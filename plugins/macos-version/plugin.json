@@ -1,0 +1,11 @@
+{
+  "id": "macos-version",
+  "name": "macOS version",
+  "description": "The macOS version and build from sw_vers, plus the Darwin kernel version.",
+  "entry": "macos-version.sh",
+  "refreshSeconds": 3600,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": { "network": false, "data": false },
+  "render": "both"
+}
