@@ -163,6 +163,15 @@ impl Rt {
         self.switch(sys, None, true)
     }
 
+    /// On quit, put back everything a profile changed (#B1): without this, quitting with a profile
+    /// applied leaves Spotlight and Time Machine paused, and the user has no Restore button left
+    /// because the app is gone. The hand-picked choice is cleared too — a quit is not a switch.
+    /// Restores the whole recorded set, admin knobs included; the same knobs were set with a prompt
+    /// when the profile was applied, so putting them back asks at most once, at quit.
+    pub fn restore_on_quit(&mut self, sys: &impl System) -> Outcome {
+        self.restore(sys)
+    }
+
     /// Follows the power source while nothing is picked by hand. Returns `Some` only when the
     /// profile in effect changed, so the sampler reacts to real switches only.
     pub fn observe(&mut self, sys: &impl System, auto: bool, on_ac: bool) -> Option<Outcome> {
@@ -389,6 +398,29 @@ mod tests {
         }
         let out = Rt::default().select(&Refusing(Fake::new(&ALL_OFF)), Profile::Performance);
         assert_eq!(out.failed, vec![Knob::Spotlight, Knob::TimeMachine]);
+    }
+
+    #[test]
+    fn quitting_puts_back_every_knob_a_profile_changed() {
+        let fake = Fake::new(&ALL_OFF);
+        let before = fake.snapshot();
+        let mut rt = Rt::default();
+        rt.select(&fake, Profile::Performance);
+        // The pause the bug is about: Spotlight and Time Machine are off while the profile holds.
+        assert_eq!(fake.get(Knob::Spotlight), Some(false));
+        assert_eq!(fake.get(Knob::TimeMachine), Some(false));
+        let out = rt.restore_on_quit(&fake);
+        assert_eq!(out.profile, None);
+        assert_eq!(fake.snapshot(), before, "quit restores Spotlight and Time Machine");
+        assert!(rt.status(false).applied.is_empty(), "nothing is left held");
+    }
+
+    #[test]
+    fn quitting_with_nothing_applied_changes_nothing() {
+        let fake = Fake::new(&ALL_OFF);
+        let mut rt = Rt::default();
+        rt.restore_on_quit(&fake);
+        assert!(fake.writes().is_empty(), "no writes when no profile was applied");
     }
 
     #[test]

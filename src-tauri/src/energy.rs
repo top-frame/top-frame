@@ -31,6 +31,8 @@ pub const SAMPLE_EVERY_SECS: u64 = 10;
 const MAX_INTERVAL_S: f64 = 60.0;
 /// Apps shown by the ranking.
 pub const TOP_N: usize = 8;
+/// The accuracy ceiling, in one line the UI shows beside the numbers: this is a CPU-share estimate.
+pub const ESTIMATE_NOTE: &str = "estimated from CPU share; GPU, disk and wakeups are not counted";
 
 /// One process as read at one instant.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +130,8 @@ pub struct Tracker {
     last: Option<Session>,
     /// When the previous non-empty sample was taken, for the coalescing interval.
     last_sample: Option<Instant>,
+    /// Whole-machine GPU utilisation, fed by the sampler; shown beside the estimate (#B4).
+    gpu_pct: Option<f32>,
 }
 
 /// One app's slice of the session.
@@ -153,6 +157,16 @@ pub struct Report {
     /// Apps tracked this session, before the `TOP_N` cut.
     pub apps: usize,
     pub top: Vec<Entry>,
+    /// The ranking is an estimate only: each app's CPU share is the one unprivileged signal, so GPU,
+    /// disk and idle wakeups are not attributed. Always `true` on a real session — the UI must label
+    /// the numbers as estimates, never as measured energy.
+    pub estimated: bool,
+    /// The note to show next to the estimate, so the UI copies one string instead of inventing one.
+    pub estimate_note: &'static str,
+    /// Whole-machine GPU utilisation at the last sample, when the sampler had one. GPU work is not
+    /// attributed to an app, so this is the only hint that a GPU-bound app is under-ranked (#B4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_pct: Option<f32>,
 }
 
 impl Tracker {
@@ -211,7 +225,16 @@ impl Tracker {
             drain_pct,
             apps: session.cpu.len(),
             top,
+            estimated: true,
+            estimate_note: ESTIMATE_NOTE,
+            gpu_pct: self.gpu_pct,
         }
+    }
+
+    /// Records the machine's current GPU utilisation, so the report can say a GPU-bound app is
+    /// under-ranked instead of silently ranking it low (#B4).
+    pub fn set_gpu(&mut self, pct: Option<f32>) {
+        self.gpu_pct = pct;
     }
 }
 
@@ -345,6 +368,25 @@ mod tests {
         let r = t.report();
         assert_eq!(r.drain_pct, 0.0);
         assert_eq!(r.top[0].pct, 0.0);
+    }
+
+    #[test]
+    fn the_ranking_is_labelled_an_estimate_and_carries_the_gpu_hint() {
+        let mut t = Tracker::default();
+        t.current = Some(Session {
+            start: 0,
+            end: Some(10),
+            start_pct: Some(90.0),
+            pct: Some(80.0),
+            cpu: [("Safari".to_string(), 1.0)].into_iter().collect(),
+        });
+        t.set_gpu(Some(72.0));
+        let r = t.report();
+        assert!(r.estimated, "the numbers are always an estimate");
+        assert_eq!(r.estimate_note, ESTIMATE_NOTE);
+        assert_eq!(r.gpu_pct, Some(72.0));
+        // No session yet: no estimate is claimed.
+        assert!(!Tracker::default().report().estimated);
     }
 
     /// Live: lists what this Mac says is using CPU right now

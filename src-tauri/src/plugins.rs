@@ -640,17 +640,129 @@ fn write_state(p: &Path, v: &Value) -> Result<(), String> {
 }
 fn record(p: &Path, m: &Manifest) -> Value {
     let s = state(p);
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"cacheBytes":cache_bytes(&p.join("cache"))})
 }
 pub fn list(base: &Path) -> Result<Value, String> {
-    Ok(Value::Array(dirs(base)?.iter().map(|(p, m)| record(p, m)).collect()))
+    let mut out: Vec<Value> = dirs(base)?.iter().map(|(p, m)| record(p, m)).collect();
+    out.extend(broken_entries(base));
+    Ok(Value::Array(out))
 }
-pub fn remove(base: &Path, id: &str) -> Result<Value, String> {
+
+/// Plugin folders whose manifest or entry is unreadable (#B17). They are listed with `broken: true`
+/// and the reason, so an installed plugin that goes bad stays visible with its Remove button
+/// instead of quietly disappearing from the store.
+fn broken_entries(base: &Path) -> Vec<Value> {
+    let Ok(rd) = fs::read_dir(root(base)) else { return vec![] };
+    let mut out = vec![];
+    for ent in rd.flatten() {
+        let p = ent.path();
+        if !ent.file_type().map(|t| t.is_dir() && !t.is_symlink()).unwrap_or(false) {
+            continue;
+        }
+        if let Err(e) = checked_manifest(&p) {
+            let id = ent.file_name().to_string_lossy().to_string();
+            out.push(json!({"id": id, "name": id, "broken": true, "error": e, "enabled": false, "output": null, "items": [], "cacheBytes": cache_bytes(&p.join("cache"))}));
+        }
+    }
+    out.sort_by(|a, b| a["id"].as_str().unwrap_or("").cmp(b["id"].as_str().unwrap_or("")));
+    out
+}
+
+/// Bytes held by a plugin's cache folder. Symlinks are not followed and never counted, so a link
+/// planted inside the cache cannot make the size (or a clear) reach outside it.
+pub fn cache_bytes(dir: &Path) -> u64 {
+    let Ok(rd) = fs::read_dir(dir) else { return 0 };
+    let mut total = 0;
+    for ent in rd.flatten() {
+        let Ok(meta) = fs::symlink_metadata(ent.path()) else { continue };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            total += cache_bytes(&ent.path());
+        } else if meta.is_file() {
+            total += meta.len();
+        }
+    }
+    total
+}
+
+/// What a plugin's cache may hold before the next run trims it. Plugin output is capped at 64 KiB,
+/// so 16 MiB is plenty for any plugin that caches responses; past it, the oldest files go first.
+pub const CACHE_CAP: u64 = 16 * 1024 * 1024;
+
+/// Keeps the cache under `CACHE_CAP` by deleting its oldest files first. Called before every run;
+/// returns the bytes removed. Errors are swallowed: a cache that cannot be trimmed must not stop
+/// the plugin from running.
+fn trim_cache(dir: &Path) -> u64 {
+    fn walk(d: &Path, out: &mut Vec<(std::time::SystemTime, u64, PathBuf)>) {
+        if let Ok(rd) = fs::read_dir(d) {
+            for ent in rd.flatten() {
+                let Ok(meta) = fs::symlink_metadata(ent.path()) else { continue };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_dir() {
+                    walk(&ent.path(), out);
+                } else if meta.is_file() {
+                    out.push((meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len(), ent.path()));
+                }
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(dir, &mut files);
+    let mut total: u64 = files.iter().map(|(_, n, _)| *n).sum();
+    let mut removed = 0u64;
+    if total > CACHE_CAP {
+        files.sort_by_key(|(t, _, _)| *t);
+        for (_, n, path) in files {
+            if total <= CACHE_CAP {
+                break;
+            }
+            if fs::remove_file(&path).is_ok() {
+                total = total.saturating_sub(n);
+                removed += n;
+            }
+        }
+    }
+    removed
+}
+
+/// Unticks the cache of one plugin (#B7): the button beside the plugin's cache size in the store.
+/// Refuses symlinks inside the cache, the same as `run`.
+pub fn clear_cache(base: &Path, id: &str) -> Result<Value, String> {
     if !valid_id(id) {
         return Err("invalid plugin id".into());
     }
     let p = root(base).join(id);
-    if !p.exists() {
+    if !p.is_dir() {
+        return Err("plugin not found".into());
+    }
+    if p.join(".running").exists() {
+        return Err("wait for plugin run to finish before clearing its cache".into());
+    }
+    let cache = p.join("cache");
+    if fs::symlink_metadata(&cache).is_ok_and(|m| m.file_type().is_symlink() || !m.is_dir()) {
+        return Err("plugin cache path is not a regular directory".into());
+    }
+    let before = cache_bytes(&cache);
+    if cache.is_dir() {
+        fs::remove_dir_all(&cache).map_err(|e| e.to_string())?;
+    }
+    // Put the empty folder back with the same private mode `run` gives it.
+    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+    crate::platform::proc::set_mode(&cache, 0o700).map_err(|e| e.to_string())?;
+    Ok(json!({"id": id, "cleared_bytes": before}))
+}
+pub fn remove(base: &Path, id: &str) -> Result<Value, String> {
+    // A broken plugin can carry a folder name that is not a valid id (#B17); any one path component
+    // is removable, never a path that could leave `plugins/`.
+    if !valid_id(id) && (id.is_empty() || id.len() > 64 || id == "." || id == ".." || id.contains(['/', '\\']) || id.contains('\0')) {
+        return Err("invalid plugin id".into());
+    }
+    let p = root(base).join(id);
+    if !p.is_dir() {
         return Err("plugin not found".into());
     }
     if p.join(".running").exists() {
@@ -830,6 +942,7 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
     }
     fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     crate::platform::proc::set_mode(&cache, 0o700).map_err(|e| e.to_string())?;
+    let _ = trim_cache(&cache);
     let quote_path = |path: &Path| path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
     let cache_profile_path = quote_path(&cache);
     let plugin_profile_path = quote_path(&p);
@@ -1738,5 +1851,75 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         // The same blob through `install`, which is what the CLI and the UI call.
         assert!(install(&base, blob.to_string().as_str()).is_err(), "id already taken");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    // ---- B7: cache cap and clear cache ------------------------------------------------
+
+    #[test]
+    fn the_cache_cap_drops_the_oldest_files_first() {
+        let dir = std::env::temp_dir().join(format!("topframe-plugin-cachecap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Three 8 MiB files: 24 MiB, over the 16 MiB cap. The oldest two go, leaving 8 MiB.
+        for (i, name) in ["a.bin", "b.bin", "c.bin"].iter().enumerate() {
+            let path = dir.join(name);
+            fs::write(&path, vec![0u8; 8 * 1024 * 1024]).unwrap();
+            // Modified times an hour apart, oldest first: the filesystem may have a coarse clock.
+            let t = std::time::SystemTime::now() - std::time::Duration::from_secs(3600 * (3 - i as u64));
+            let f = fs::OpenOptions::new().write(true).open(&path).unwrap();
+            let _ = f.set_modified(t);
+        }
+        assert_eq!(cache_bytes(&dir), 24 * 1024 * 1024);
+        let removed = trim_cache(&dir);
+        assert!(removed >= 8 * 1024 * 1024, "removed {removed}");
+        assert!(cache_bytes(&dir) <= CACHE_CAP, "under the cap now");
+        assert!(dir.join("c.bin").exists(), "the newest file is kept");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_cache_empties_the_folder_and_reports_the_bytes() {
+        let (root, source) = fixture(10, &[], "#!/bin/sh\nprintf ok\n");
+        let store = root.join("store");
+        let rec = install_dir(&store, &source).unwrap();
+        let id = rec["id"].as_str().unwrap();
+        let cache = store.join(id).join("cache");
+        fs::create_dir_all(cache.join("sub")).unwrap();
+        fs::write(cache.join("one.bin"), vec![0u8; 5000]).unwrap();
+        fs::write(cache.join("sub/two.bin"), vec![0u8; 7000]).unwrap();
+        let listed = list(&store).unwrap();
+        assert_eq!(listed[0]["cacheBytes"], 12000);
+        let out = clear_cache(&store, id).unwrap();
+        assert_eq!(out["cleared_bytes"], 12000);
+        assert_eq!(cache_bytes(&cache), 0);
+        assert!(cache.exists(), "the cache folder itself is recreated by the next run");
+        // Unknown id and traversal attempts are refused.
+        assert!(clear_cache(&store, "no-such").is_err());
+        assert!(clear_cache(&store, "../store").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // ---- B17: a corrupt plugin stays visible -------------------------------------------
+
+    #[test]
+    fn a_plugin_with_a_broken_manifest_is_listed_and_removable() {
+        let (root, source) = fixture(10, &[], "#!/bin/sh\nprintf ok\n");
+        let store = root.join("store");
+        install_dir(&store, &source).unwrap();
+        // A second folder whose plugin.json is not JSON at all.
+        let bad = store.join("half-installed");
+        fs::create_dir_all(&bad).unwrap();
+        fs::write(bad.join("plugin.json"), "{ not json").unwrap();
+        let listed = list(&store).unwrap();
+        let arr = listed.as_array().unwrap();
+        let broken = arr.iter().find(|r| r["id"] == "half-installed").expect("the broken plugin is listed");
+        assert_eq!(broken["broken"], true);
+        assert!(broken["error"].as_str().unwrap().contains("plugin.json"), "{broken}");
+        // It can be removed by its folder name, even though that name is not a manifest id.
+        remove(&store, "half-installed").unwrap();
+        assert!(!bad.exists());
+        // ...and remove still refuses anything that could leave the store.
+        assert!(remove(&store, "../store").is_err());
+        let _ = fs::remove_dir_all(&root);
     }
 }

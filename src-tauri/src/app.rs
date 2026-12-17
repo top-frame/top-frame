@@ -2725,6 +2725,9 @@ fn spawn_sampler(app: AppHandle) {
                     };
                     let pct = snap.battery.as_ref().map(|b| b.percent);
                     lock(&st.energy).observe(now, on_battery, pct, samples);
+                    // The GPU is not attributed to any app; hand it to the report so a GPU-bound
+                    // app is shown as under-ranked rather than invisible (#B4).
+                    lock(&st.energy).set_gpu(snap.gpu);
                     if !quiet {
                         let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
                         if st.metered.swap(metered, Relaxed) != metered {
@@ -2815,6 +2818,7 @@ fn spawn_sampler(app: AppHandle) {
                                 recorder.charge_limit = charge::run(&["get"]).ok().filter(|info| info.supported).map(|info| info.limit);
                             }
                             let outage = matches!(event, Some(history::Event::Started));
+                            recorder.keep_days = u64::from(cfg.dvr_keep_days);
                             let _ = recorder.record(&st.data_dir, now, &snap, outage);
                         } else if cfg.timeline_enabled && !quiet {
                             // Timeline without the full DVR: write the gauge sample only. No disk
@@ -4042,6 +4046,10 @@ struct Dash {
     vpn_detail: VpnDash,
     /// The Wi-Fi roaming log, newest first.
     wifi_roam: Vec<wifi::Roam>,
+    /// Which power-helper backend is live: SMAppService, LaunchDaemon, or not installed (#B5).
+    power_helper: tools::HelperStatus,
+    /// The notice left when settings.json had bad values on load (#B9); `null` when clean.
+    settings_bad: Option<String>,
 }
 
 /// The VPN popover's payload.
@@ -4378,8 +4386,11 @@ fn diagnostics(st: &AppState) -> String {
         })
         .collect::<Vec<_>>()
         .join("; ");
-    let items = bar::summary(&lock(&st.bar));
-    format!(
+    let (items, unplaced) = {
+        let b = lock(&st.bar);
+        (bar::summary(&b), bar::unplaced_modules(&b))
+    };
+    let mut out = format!(
         "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {} P + {} E cores\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}",
         env!("CARGO_PKG_VERSION"),
         s.os,
@@ -4406,7 +4417,25 @@ fn diagnostics(st: &AppState) -> String {
         hide::supported(),
         mouse::input_monitoring(),
         if items.is_empty() { "none".to_string() } else { items },
-    )
+    );
+    if !unplaced.is_empty() {
+        out.push_str(&format!(
+            "\n\n⚠ macOS left {} menu bar item(s) off the bar — the menu bar is full ({}). Turn on Menu Bar › Overflow priority or remove items.",
+            unplaced.len(),
+            unplaced.join(", ")
+        ));
+    }
+    out
+}
+
+/// The `bar_fit` reply (#B13): the item list with estimated widths, which macOS left off, the screen
+/// width and the estimated fit. The screen width is read on the main thread — AppKit names screens
+/// only there — so off it the width is 0 and the estimate claims every item is dropped.
+async fn bar_fit(app: &AppHandle, st: &AppState) -> Value {
+    let cfg = lock(&st.cfg).clone();
+    let screen = on_main(app, crate::mouse::screen_frames).await.unwrap_or_default().first().map(|f| f[2]).unwrap_or(0.0);
+    let unplaced = bar::unplaced_modules(&lock(&st.bar));
+    bar::fit_json(&cfg, screen, &unplaced)
 }
 
 /// `defaults` keys macOS reads for the gap between status items.
@@ -4594,10 +4623,13 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "doctor" => {
             let start = Instant::now();
             let report = diagnostics(&st);
+            let fit = bar_fit(app, &st).await;
             return to_json(json!({
                 "report":report,"query_us":start.elapsed().as_micros(),"pid":std::process::id(),
                 "peak_resident_bytes": process_rss(),
-                "external_displays":lid::external_displays()
+                "external_displays":lid::external_displays(),
+                "power_helper": tools::helper_status(),
+                "bar": fit,
             }));
         }
         "plugin" => {
@@ -4610,7 +4642,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "run" => "plugin_run",
                 "open" => "plugin_open",
                 "remove" => "plugin_remove",
-                _ => return Err("use: topframe plugin list|install|enable|disable|run|open|remove".into()),
+                "clear-cache" => "plugin_clear_cache",
+                _ => return Err("use: topframe plugin list|install|enable|disable|run|open|remove|clear-cache".into()),
             };
             return plugin_action(st.data_dir.clone(), cmd, json!({"id":rest,"source":rest,"enabled":sub == "enable"})).await;
         }
@@ -4956,6 +4989,7 @@ async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, S
             None => Err("this plugin has nothing to open".into()),
         },
         "plugin_remove" => plugins::remove(&root, str_arg(&args, "id")?),
+        "plugin_clear_cache" => plugins::clear_cache(&root, str_arg(&args, "id")?),
         _ => Err("unknown plugin command".into()),
     })
     .await?
@@ -4972,7 +5006,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(json!({"dash":dash,"settings":settings}))
         }
         "plugin_list" | "plugin_gallery" | "plugin_install" | "plugin_set_enabled" | "plugin_run" | "plugin_remove" | "plugin_set_env"
-        | "plugin_open" => plugin_action(st.data_dir.clone(), cmd, args).await,
+        | "plugin_open" | "plugin_clear_cache" => plugin_action(st.data_dir.clone(), cmd, args).await,
         "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
         "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),
         // Focus / energy profiles (#293): list the state, apply one by name, or restore.
@@ -5129,6 +5163,14 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let path = st.data_dir.clone();
             to_json(blocking(move || dvr::disk_history(&path)).await?.map_err(|e| e.to_string())?)
         }
+        "bar_fit" => to_json(bar_fit(app, &st).await),
+        // Dismiss the "settings were reset" notice (#B9). The .bad copy of the file is kept.
+        "settings_clear_bad" => {
+            crate::settings::Settings::clear_bad_note(&st.cfg_path);
+            to_json(Value::Null)
+        }
+        // Bytes the DVR segments hold (#B6), for the Settings page.
+        "dvr_usage" => to_json(dvr::usage_bytes(&st.data_dir)),
         "dash" => {
             debug("dash");
             let (outages, net_up) = {
@@ -5219,6 +5261,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 timemachine_stale_hours: cfg.timemachine.stale_hours,
                 vpn_detail,
                 wifi_roam,
+                power_helper: tools::helper_status(),
+                settings_bad: crate::settings::Settings::bad_note(&st.cfg_path),
             })
         }
         // ---- 0.16: the Mac toolbox, network tools, media, exports
@@ -6036,6 +6080,9 @@ pub fn run() {
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
         RunEvent::Exit => {
             let st = app.state::<AppState>();
+            // Put back what a profile changed, so quitting does not leave Spotlight or Time Machine
+            // paused with no Restore button left (#B1).
+            lock(&st.profiles).restore_on_quit(&profiles::Os);
             let _ = lock(&st.usage_checkpoint).save(&st.data_dir.join("usage.json"));
             if lock(&st.cfg).clipboard_clear_on_quit {
                 clipboard::clear(&st.data_dir);

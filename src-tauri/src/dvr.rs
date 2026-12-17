@@ -81,6 +81,9 @@ pub struct Recorder {
     capped_day: Option<u64>,
     date: Option<String>,
     pruned_day: Option<u64>,
+    /// Days of recordings to keep, today included (#B6). 0 means the default 2 (48 h); the sampler
+    /// copies `settings.dvr_keep_days` here every tick.
+    pub keep_days: u64,
     marks: u8,
     /// Rising edges seen since the last written sample. Kept across buckets so a condition that
     /// starts between two samples is still marked on the next one (#115).
@@ -196,7 +199,10 @@ impl Recorder {
                         .and_then(|name| name.strip_suffix(".jsonl"))
                         .and_then(|n| n.parse::<u64>().ok())
                     {
-                        if file_day < day.saturating_sub(1) {
+                        // Keep `keep_days` days including today: with the default 2 that drops
+                        // anything older than yesterday, the same 48 h as before.
+                        let keep = if self.keep_days == 0 { 2 } else { self.keep_days.clamp(1, 30) };
+                        if file_day + keep <= day {
                             let _ = fs::remove_file(file.path());
                         }
                     }
@@ -354,6 +360,19 @@ pub fn incident(dir: &Path, now: u64, ts: u64, span: u64, kind: &str) -> Result<
     Ok(report)
 }
 
+/// Bytes the DVR segments hold in `dir` (#B6), so Settings can show "using 3.1 MB".
+pub fn usage_bytes(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with("dvr-") && n.ends_with(".jsonl")))
+                .filter_map(|e| e.metadata().ok())
+                .map(|m| m.len())
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
 pub fn battery(dir: &Path) -> io::Result<Vec<BatteryDay>> {
     rows(&dir.join("battery_history.jsonl"))
 }
@@ -454,5 +473,44 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[1]["marks"][0], "Network outage");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_keep_days_setting_decides_which_segments_survive() {
+        let dir = std::env::temp_dir().join(format!("topframe-dvr-keepdays-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let now = 10 * DAY + 5;
+        // Segments for day 3 (7 days old), day 8 (2 days old) and today.
+        for d in [3u64, 8, 10] {
+            fs::write(dir.join(format!("dvr-{d}.jsonl")), b"").unwrap();
+        }
+        // Default 2 days keeps today and yesterday: day 8 is 2 days old (8 + 2 <= 10), so it goes.
+        let mut recorder = Recorder::default();
+        recorder.record(&dir, now, &Snapshot::default(), false).unwrap();
+        assert!(!dir.join("dvr-3.jsonl").exists());
+        assert!(!dir.join("dvr-8.jsonl").exists(), "10 - 8 = 2 days back is dropped with keep_days 2");
+        assert!(dir.join("dvr-10.jsonl").exists());
+
+        // keep_days 7 keeps day 8 (only 2 days old) while day 3 (7 days old) is at the edge: 3 + 7 = 10.
+        let dir2 = std::env::temp_dir().join(format!("topframe-dvr-keepdays7-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir2);
+        fs::create_dir_all(&dir2).unwrap();
+        for d in [2u64, 4, 8, 10] {
+            fs::write(dir2.join(format!("dvr-{d}.jsonl")), b"").unwrap();
+        }
+        let mut r7 = Recorder { keep_days: 7, ..Recorder::default() };
+        r7.record(&dir2, now, &Snapshot::default(), false).unwrap();
+        assert!(!dir2.join("dvr-2.jsonl").exists(), "8 days old is past a 7-day keep");
+        assert!(dir2.join("dvr-4.jsonl").exists(), "6 days old is inside a 7-day keep");
+        assert!(dir2.join("dvr-8.jsonl").exists());
+        // The usage figure is the size of the dvr-*.jsonl segments only.
+        let base = usage_bytes(&dir2);
+        assert!(base > 0, "today's segment has a sample in it");
+        fs::write(dir2.join("dvr-9.jsonl"), b"12345").unwrap();
+        fs::write(dir2.join("battery_history.jsonl"), b"xx").unwrap();
+        assert_eq!(usage_bytes(&dir2), base + 5, "other files are not counted");
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(dir2);
     }
 }

@@ -48,6 +48,11 @@ pub struct Report {
     pub top: Option<AppNet>,
     /// Seconds the window spans.
     pub span_s: f64,
+    /// This module only measures. A real per-app network *blocker* needs a Network Extension and its
+    /// entitlement (#290), so blocking is not implemented and the UI must not offer it (#B3).
+    pub monitor_only: bool,
+    /// False for the same reason, spelled out so the UI can bind its copy to a field, not a guess.
+    pub blocking: bool,
 }
 
 /// Parses `nettop -P -l 1 -x`. Each process line is `<time> <name>.<pid> <bytes_in> <bytes_out> …`
@@ -154,7 +159,7 @@ impl Window {
             _ => 0.0,
         };
         let top = apps.first().cloned();
-        Report { apps, top, span_s }
+        Report { apps, top, span_s, monitor_only: true, blocking: false }
     }
 }
 
@@ -246,6 +251,13 @@ time                                                                          in
         assert_eq!(r.top.as_ref().map(|a| a.name.as_str()), Some("fast"));
         assert_eq!(r.apps.iter().map(|a| a.bps).collect::<Vec<_>>(), [3000.0, 1000.0, 500.0]);
         assert!(r.apps.iter().all(|a| a.name != "new"), "{:?}", r.apps);
+    }
+
+    #[test]
+    fn the_report_says_it_only_monitors_and_cannot_block() {
+        let r = Window::new(8).report();
+        assert!(r.monitor_only, "this module only measures");
+        assert!(!r.blocking, "a per-app blocker is not implemented (#290); the UI must not offer it");
     }
 
     /// Live: one real reading parses and reports (`cargo test -- --ignored live_netmon`).

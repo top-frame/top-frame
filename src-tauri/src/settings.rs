@@ -577,6 +577,8 @@ pub struct Settings {
     pub timer_sound: bool,
     pub mode_auto: crate::modes::SettingsAuto,
     pub dvr_enabled: bool,
+    /// How many days of DVR recordings to keep, today included (#B6): 1-30, default 2 (48 h).
+    pub dvr_keep_days: u32,
     pub agent_history: bool,
     pub leak_hours: u32,
     pub mcp_writes: bool,
@@ -682,6 +684,7 @@ impl Default for Settings {
             timer_sound: true,
             mode_auto: crate::modes::SettingsAuto::default(),
             dvr_enabled: false,
+            dvr_keep_days: 2,
             agent_history: false,
             leak_hours: 0,
             mcp_writes: false,
@@ -858,6 +861,12 @@ fn dedupe(v: &mut Vec<String>) {
     v.retain(|x| seen.insert(x.clone()));
 }
 
+/// Writes the #B9 notice file next to `settings.json`. Best effort: a notice that cannot be
+/// written must never stop settings from loading.
+fn write_bad_note(path: &Path, text: &str) {
+    let _ = fs::write(path.with_extension("json.bad-note"), text);
+}
+
 impl Settings {
     /// Whether `module` is on the bar. This is the switch that decides if a module is sampled at
     /// all: off the bar, no module spawns a thread or runs a command.
@@ -866,6 +875,7 @@ impl Settings {
     }
 
     pub fn sanitize(&mut self) {
+        self.dvr_keep_days = self.dvr_keep_days.clamp(1, 30);
         self.bar.retain(|m| valid_module(m));
         dedupe(&mut self.bar);
         // Per-display lists (#265): unknown displays and modules are dropped, so a settings file
@@ -1019,6 +1029,7 @@ impl Settings {
                         // Keep the original: the next save writes defaults for the reset keys.
                         eprintln!("settings: {} has bad values for {bad:?}; those reset, kept as .bad", path.display());
                         let _ = fs::copy(path, path.with_extension("json.bad"));
+                        write_bad_note(path, &format!("Some settings had invalid values and were reset: {}. The original file is kept as settings.json.bad.", bad.join(", ")));
                     }
                     s
                 }
@@ -1026,6 +1037,7 @@ impl Settings {
                     // Keep the broken file: the next save would otherwise overwrite the user's settings.
                     eprintln!("settings: {} is not valid ({e}); kept as .bad, using defaults", path.display());
                     let _ = fs::copy(path, path.with_extension("json.bad"));
+                    write_bad_note(path, &format!("settings.json could not be read ({e}); defaults are in use and the original file is kept as settings.json.bad."));
                     Settings::default()
                 }
             },
@@ -1033,6 +1045,20 @@ impl Settings {
         };
         s.sanitize();
         s
+    }
+
+    /// The note left beside settings.json when the last load had to reset values (#B9), so the
+    /// dashboard can say so once instead of only writing to stderr. `None` after a clean load or
+    /// once the note is dismissed.
+    pub fn bad_note(path: &Path) -> Option<String> {
+        let text = fs::read_to_string(path.with_extension("json.bad-note")).ok()?;
+        let text = text.trim().to_string();
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Drops the notice (#B9). The `.bad` copy of the file itself is kept for the user.
+    pub fn clear_bad_note(path: &Path) {
+        let _ = fs::remove_file(path.with_extension("json.bad-note"));
     }
 
     /// Keep five versioned backups of the exact config before replacement.
@@ -1073,6 +1099,8 @@ impl Settings {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
+        // A successful save accepts the reset, so the notice goes away with it.
+        Self::clear_bad_note(path);
         // One temp name per write: two saves at once must not rename each other's half file.
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1389,5 +1417,35 @@ mod tests {
         let mut s: Settings = serde_json::from_str(r#"{"hide":{"enabled":true,"visible":[]}}"#).unwrap();
         s.sanitize();
         assert_eq!(s.hide.show_new, Some(true), "nothing kept visible: unsorted apps stay");
+    }
+
+    #[test]
+    fn a_bad_load_leaves_a_notice_that_a_save_or_dismiss_clears() {
+        let dir = std::env::temp_dir().join(format!("topframe-settings-badnote-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        // A clean load leaves no notice.
+        fs::write(&path, r#"{"ping_warn_ms": 300}"#).unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(Settings::bad_note(&path), None);
+        // One wrong-typed key: the key resets, the .bad copy and the notice appear.
+        fs::write(&path, r#"{"ping_warn_ms": 300, "bar_interval_s": null}"#).unwrap();
+        let _ = Settings::load(&path);
+        let note = Settings::bad_note(&path).expect("a notice after resetting a bad key");
+        assert!(note.contains("bar_interval_s"), "{note}");
+        assert!(dir.join("settings.json.bad").exists());
+        // Saving the settings accepts the reset and removes the notice; the .bad copy stays.
+        s.save(&path).unwrap();
+        assert_eq!(Settings::bad_note(&path), None);
+        assert!(dir.join("settings.json.bad").exists(), "the original is kept for the user");
+        // An unparseable file: defaults + notice, and Dismiss clears it without touching the copy.
+        fs::write(&path, "{ nope").unwrap();
+        let _ = Settings::load(&path);
+        assert!(Settings::bad_note(&path).unwrap().contains("could not be read"));
+        Settings::clear_bad_note(&path);
+        assert_eq!(Settings::bad_note(&path), None);
+        assert!(dir.join("settings.json.bad").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
