@@ -137,6 +137,9 @@ What the sandbox allows, so a script can be written against it:
 
 - reads of the system paths a shell tool needs (`/usr`, `/bin`, `/sbin`, `/System`, `/dev`, the
   Homebrew prefixes, the plugin's own folder, `/private/etc/ssl` and the resolver and hosts files)
+- the app's own data directory **only** when the manifest asks for `permissions.data`, and read-only:
+  a plugin can read your recordings and settings, but no write rule is added, so it can never rewrite
+  the history the app shows you. `$TOPFRAME_CONFIG_DIR` points at that directory when it is granted
 - writes only to the plugin's cache directory and to `/dev/null`, so `2>/dev/null` is fine but
   nothing outside the cache is — that includes your home folder and `/tmp`
 - sockets only when the manifest asks for `permissions.network`, and that covers loopback too; a

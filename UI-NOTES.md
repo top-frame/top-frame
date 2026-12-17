@@ -312,3 +312,27 @@ All already in scope: `group`, `row`, `btn`, `el`, `call`, `ok`, `say`, `toast`,
   in full when `failed` is non-empty.
 - A profile is not undone by quitting Top Frame: Spotlight or Time Machine stay paused until you
   Restore or change them in System Settings.
+
+# UI notes — plugin `data` permission badge (#291, #292)
+
+`plugins.rs` now has a second declared permission. A manifest may ask for
+`"permissions": { "network": true, "data": true }`.
+
+- `data` (read-only) opens the app's own data directory to the plugin and exports
+  `$TOPFRAME_CONFIG_DIR`. Writes stay denied, so a plugin can read your recordings and never
+  rewrite them. It is off unless the manifest asks, and it is never grantable from a pasted blob
+  or the gallery (same rule as `network`).
+- The plugin store built for #292 already shows a permission line per card
+  (`asks for network access` / `no network access`). Extend that one line to name **both**:
+
+```js
+const perm = (p) => {
+  const bits = [];
+  if (p?.network) bits.push("network");
+  if (p?.data) bits.push("read your recordings");
+  return bits.length ? `asks for ${bits.join(" and ")}` : "no permissions";
+};
+```
+
+- Keep the wording honest: `data` is read-only, so say "read your recordings", not "access your
+  data". Do not claim a plugin can change anything.

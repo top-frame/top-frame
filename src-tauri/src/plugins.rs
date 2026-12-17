@@ -76,6 +76,11 @@ fn default_render() -> String {
 pub struct Permissions {
     #[serde(default)]
     pub network: bool,
+    /// Read-only access to the app's own data directory (settings, recorded history).
+    /// Off by default, and never a write: a plugin that could rewrite the recordings would make
+    /// every reading in the app untrustworthy, so the sandbox opens `file-read*` for it only.
+    #[serde(default)]
+    pub data: bool,
 }
 
 fn root(base: &Path) -> &Path {
@@ -183,6 +188,7 @@ fn blocked_env_key(key: &str) -> bool {
             | "TMP"
             | "TEMP"
             | "TOPFRAME_CACHE"
+            | "TOPFRAME_CONFIG_DIR"
             | "XDG_CACHE_HOME"
     ) || key.starts_with("DYLD_")
         || key.starts_with("LD_")
@@ -825,6 +831,17 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
     let quote_path = |path: &Path| path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
     let cache_profile_path = quote_path(&cache);
     let plugin_profile_path = quote_path(&p);
+    // The recordings live in the app's data directory, one level above `plugins/` (see the callers
+    // in app.rs). A plugin that declared the data permission may read them; the profile adds no
+    // write rule, so the history it reads is still the history the user recorded.
+    let data_dir = m.permissions.data.then(|| {
+        let parent = base.parent().unwrap_or(base);
+        fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
+    });
+    let read_data = data_dir
+        .as_ref()
+        .map(|d| format!("(allow file-read* (subpath \"{}\"))", quote_path(d)))
+        .unwrap_or_default();
     let profile = format!(
         "(version 1)(deny default)\
         (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (subpath \"/private/etc/ssl\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\"))\
@@ -832,9 +849,10 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
         (allow file-write* (literal \"/dev/null\") (subpath \"{}\"))\
         (allow sysctl-read)\
         (allow process-fork)\
-        (allow process-exec){}",
+        (allow process-exec){}{}",
         plugin_profile_path, cache_profile_path,
-        if m.permissions.network { "(allow network*)" } else { "" }
+        if m.permissions.network { "(allow network*)" } else { "" },
+        read_data
     );
     let entry = p.join(&m.entry);
     let mut cmd = Command::new(sandbox);
@@ -850,6 +868,11 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
         .env("XDG_CACHE_HOME", &cache)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Set here rather than left to the manifest: a plugin must not be able to point the app's
+    // recordings somewhere it chose. `blocked_env_key` also refuses the key from a manifest.
+    if let Some(d) = &data_dir {
+        cmd.env("TOPFRAME_CONFIG_DIR", d);
+    }
     let env_values: Value = fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}));
     for key in &m.environment {
         if let Some(v) = env_values.get(key).and_then(Value::as_str) {
@@ -1363,6 +1386,38 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
         let _ = server.join();
         assert!(hit.load(std::sync::atomic::Ordering::SeqCst), "the plugin never reached the server: {output}");
         assert!(output.contains("200"), "expected the server's status line in: {output}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    // "Ask my Mac" reads the recordings the app already writes, so a plugin has to be able to reach
+    // them — but only to read. A plugin that could rewrite `battery_history.jsonl` would make every
+    // reading the app shows untrustworthy, so the permission opens `file-read*` and nothing else.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_granted_data_permission_reads_the_recordings_and_cannot_rewrite_them() {
+        let script = "#!/bin/sh\n\
+if /bin/cat \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" > \"$TOPFRAME_CACHE/probe\" 2>/dev/null; then printf 'DATA_READ_OK '; else printf 'DATA_READ_BLOCKED '; fi\n\
+if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; then printf 'DATA_WRITE_ALLOWED '; else printf 'DATA_WRITE_BLOCKED '; fi\n";
+        let (root, source) = fixture(9, &[], script);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join("plugin.json")).unwrap()).unwrap();
+        manifest["permissions"] = json!({"data": true});
+        fs::write(source.join("plugin.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let base = root.join("store");
+        // `base` is `<data_dir>/plugins`, so the data directory the permission opens is `root`.
+        let history = root.join("battery_history.jsonl");
+        fs::write(&history, "{\"day\":\"2026-12-17\"}\n").unwrap();
+        install(&base, source.to_str().unwrap()).unwrap();
+        assert!(list(&base).unwrap()[0]["permissions"]["data"].as_bool().unwrap());
+        set_enabled(&base, "runner-test", true).unwrap();
+        let output = run(&base, "runner-test").expect("installed script should run inside sandbox");
+        let output = output["output"].as_str().unwrap().to_owned();
+        assert!(output.contains("DATA_READ_OK"), "the granted data permission did not open the recordings: {output}");
+        assert!(output.contains("DATA_WRITE_BLOCKED"), "a plugin rewrote the recordings: {output}");
+        assert_eq!(
+            fs::read_to_string(&history).unwrap(),
+            "{\"day\":\"2026-12-17\"}\n",
+            "the recordings changed"
+        );
         let _ = fs::remove_dir_all(root);
     }
 

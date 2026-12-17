@@ -107,84 +107,21 @@ row covers it; the plugin tells you so instead of guessing. Questions that need 
 
 ---
 
-## The one core hook this plugin needs
+## Reading your recordings
 
-Today the plugin can answer **nothing**, because the plugin sandbox does not let it read the app's
-data directory. This is the exact, minimal hook needed. It is deliberately written as a proposal:
-this file does not change any `src-tauri` code.
+The plugin declares both permissions it needs:
 
-### What is missing
-
-`plugins.rs::run` builds the `sandbox-exec` profile. The read allowlist covers the system paths a
-shell tool needs, **the plugin's own folder**, and its cache — but not the app's data directory:
-
-```rust
-(allow file-read* (literal "/") (subpath "/System") (subpath "/usr") … (subpath "<plugin dir>")
-                  (subpath "/private/etc/ssl") …)
+```json
+"permissions": { "network": true, "data": true }
 ```
 
-A plugin is also not told where that directory is: `HOME` is rewritten to the plugin's cache, and no
-variable carries the data directory. So `battery_history.jsonl` and `dvr-*.jsonl` are both
-**unfindable and unreadable** from inside a plugin. Separately, network access is *already* solved —
-`permissions.network` opens `(allow network*)` — so no network hook is needed.
+`data` is the read-only permission for the app's own data directory. With it the sandbox adds a
+`file-read*` rule for that directory and exports `$TOPFRAME_CONFIG_DIR`, so `battery_history.jsonl`,
+`dvr-*.jsonl` and `disk_history.jsonl` are readable from inside the plugin. No `file-write*` rule is
+added, so a plugin can read the history the app shows you and can never rewrite it. A plugin that
+does not declare `data` still cannot read any of it. See [docs/PLUGINS.md](docs/PLUGINS.md).
 
-### The hook (about six lines, in `src-tauri/src/plugins.rs::run`)
-
-`run` is called with `base = <data dir>/plugins`, so the data directory is `base.parent()`.
-Add the data directory to the **read-only** allowlist (never to `file-write*`, so a plugin can read
-your history and never rewrite it), and export its path under the same name the app itself already
-accepts (`app.rs`, `ui.rs` read `TOPFRAME_CONFIG_DIR`):
-
-```rust
-     let plugin_profile_path = quote_path(&p);
-+    // A plugin may read the recordings stored beside the plugin store, but never rewrite them:
-+    // this path is added to file-read* only.
-+    let data_profile_path = base.parent().map(quote_path).unwrap_or_default();
-     let profile = format!(
-         "(version 1)(deny default)\
-         … (subpath \"{}\") (subpath \"{}\") (subpath \"/private/etc/ssl\") …
--        plugin_profile_path, cache_profile_path,
-+        plugin_profile_path, data_profile_path, cache_profile_path,
-         if m.permissions.network { "(allow network*)" } else { "" }
-     );
-```
-
-```rust
-     for key in &m.environment {
-         if let Some(v) = env_values.get(key).and_then(Value::as_str) {
-             cmd.env(key, v);
-         }
-     }
-+    // Tell the plugin where its recordings live, the same way the app resolves its own data dir.
-+    if let Some(dir) = base.parent() {
-+        cmd.env("TOPFRAME_CONFIG_DIR", dir);
-+    }
-```
-
-Nothing else changes: `plugin.json` already declares `TOPFRAME_CONFIG_DIR` and `ASK_DATA_DIR` in
-`environment`, and `ask-my-mac.js` reads `ASK_DATA_DIR` first, then `TOPFRAME_CONFIG_DIR`. The two
-changes above make it work with no further plugin edit, and the whole feature stays scoped to
-reading files the app already wrote.
-
-A test that would pin it, in `plugins.rs`'s own style: install a fixture plugin whose cache is
-outside the data dir, run it with `PLUGIN_PROBE=<data dir>/battery_history.jsonl` in its granted
-environment, and assert that reading the file succeeds while **writing** it does not.
-
-### Stopgap that works today
-
-The plugin's own cache folder *is* both readable and writable inside the sandbox. Point
-`ASK_DATA_DIR` at it and copy the recordings in before a run:
-
-```console
-$ DIR="$HOME/Library/Application Support/io.github.ollama123.barwatch"
-$ CACHE="$DIR/plugins/ask-my-mac/cache"     # created on the first run
-$ cp "$DIR/battery_history.jsonl" "$DIR/disk_history.jsonl" "$CACHE/" 2>/dev/null
-$ cp "$DIR"/dvr-*.jsonl "$CACHE/" 2>/dev/null
-```
-
-then set `ASK_DATA_DIR` to `$CACHE` in Settings and press **Run now**. Re-copy to refresh. It is a
-manual step, which is exactly why the hook above is worth having — but it means the plugin is not
-useless while the hook is pending.
+Set `ASK_DATA_DIR` to read somewhere else; otherwise the plugin uses `$TOPFRAME_CONFIG_DIR`.
 
 ## Verify it
 
