@@ -41,7 +41,8 @@
     insights: { enabled: true, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 },
     weather: { location: "Berlin", unit: "C", refresh_min: 15, air_quality: true, air_refresh_min: 30 }, timemachine: { stale_hours: 24 },
     countdowns: [{ label: "Trip", date: "2027-03-01" }], bar_icons: {}, bar_overflow: false, bar_priority: [],
-    clipboard_enabled: false, clipboard_clear_on_quit: true, clipboard_remember_n: 100, bt_device: "", bt_interval_s: 60, audio_interval_s: 5 };
+    clipboard_enabled: false, clipboard_clear_on_quit: true, clipboard_remember_n: 100, bt_device: "", bt_interval_s: 60, audio_interval_s: 5,
+    webhooks: [{ url: "https://example.com/hook", enabled: true, secret: "", events: [] }] };
   const defaultSettings = structuredClone(settings);
   let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";
   let mockClip = [{ text: "https://example.com/some/long/link", at: Math.floor(Date.now() / 1000) - 90, pinned: false }, { text: "ssh deploy@example.com", at: Math.floor(Date.now() / 1000) - 600, pinned: true }];
@@ -104,6 +105,8 @@
     rules_add: ({ rule }) => { const r = { id: "r" + (++ruleSeq), enabled: true, allow_command: false, ...rule }; mockRules.push(r); return { rule: { ...r }, rules: ruleList() }; },
     rules_delete: ({ id }) => { const i = mockRules.findIndex((r) => r.id === id); const removed = i >= 0; if (removed) mockRules.splice(i, 1); return { removed, rules: ruleList() }; },
     rules_toggle: ({ id, enabled }) => { const r = mockRules.find((x) => x.id === id); if (r) r.enabled = !!enabled; return { found: !!r, rules: ruleList() }; },
+    webhook_list: () => (settings.webhooks || []).map((h) => ({ ...h, secret: undefined, has_secret: !!h.secret, last: null })),
+    webhook_test: ({ url, secret }) => ({ ok: true, status: 200, error: null, at: Math.floor(Date.now() / 1000), attempts: 1, url, signed: !!secret }),
     rules_dry_run: () => ({ would_fire: mockRules.filter((r) => r.enabled && r.metric === "cpu").map((r) => ({ id: r.id, name: r.name, action: r.action, arg: r.arg, body: "", allowed: r.action !== "command" || (r.allow_command && !!settings.rules_allow_commands) })), allow_commands: !!settings.rules_allow_commands }),
     // Per-app network monitor (#290) and energy attribution (#289).
     net_mon: () => ({ span_s: 4, apps: [{ name: "Google Chrome", pid: 812, rx: 302000, tx: 18000, rx_bps: 75500, tx_bps: 4500, bps: 80000 }, { name: "Dropbox", pid: 915, rx: 40000, tx: 60000, rx_bps: 10000, tx_bps: 15000, bps: 25000 }], top: { name: "Google Chrome", pid: 812, rx: 302000, tx: 18000, rx_bps: 75500, tx_bps: 4500, bps: 80000 } }),

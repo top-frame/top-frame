@@ -2679,6 +2679,7 @@
         row("Wi-Fi network changed", null, onoff(A, "wifi_change")), row("VPN connected or disconnected", null, onoff(A, "vpn"))),
       group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active", onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal"))),
       rulesGroup(),
+      webhooksGroup(),
     ];
   }
 
@@ -2753,6 +2754,69 @@
       row("Allow commands", "Lets an opted-in rule run a shell command or Shortcut. Off by default; a blocked rule still notifies", onoff(S, "rules_allow_commands")),
       ruleList, newRule(), row("Test", "Show what would fire against the latest sample — nothing is run", checkNow), rulesMsg,
       note("Metrics: CPU %, memory %, CPU temperature, free disk %, battery %, or the best target's ping in ms. A rule fires once per sustained stretch."));
+  }
+
+  // Outgoing webhooks (F39). The list lives in S.webhooks and is saved with the rest of the settings;
+  // the tray drops a row without a valid http(s) URL, so a blank row is only kept in the page until
+  // it gets one. No hook, nothing leaves the Mac.
+  function webhooksGroup() {
+    if (!Array.isArray(S.webhooks)) S.webhooks = [];
+    const list = el("div"), msg = el("div", "msg");
+    const EVENTS = [["alert", "Alert"], ["rule", "Rule"], ["battery_low", "Battery low"], ["mode", "Mode"]];
+    // Mirrors webhook::valid_url: http(s) with a host, and none of the shell metacharacters.
+    const urlOk = (u) => /^https?:\/\/[^\/\s]+/i.test(u) && !/["'\\<>`{}|^$();&!*\s]/.test(u);
+
+    const draw = () => {
+      list.replaceChildren(...S.webhooks.map((h, i) => {
+        const n = i + 1;
+        const url = el("input"); url.type = "text"; url.placeholder = "https://example.com/hook"; url.value = h.url || "";
+        url.addEventListener("change", () => {
+          h.url = url.value.trim();
+          if (!urlOk(h.url)) { msg.className = "msg err"; msg.textContent = h.url ? "The URL must start with http:// or https:// and cannot contain spaces or \" ' \\ < > ` { } | ^ $ ( ) ; & ! *" : "A webhook needs a URL."; return; }
+          msg.className = "msg"; msg.textContent = ""; save();
+        });
+        const on = checkbox("sw", h.enabled !== false);
+        on.addEventListener("change", () => { h.enabled = on.checked; save(); });
+        const secret = el("input"); secret.type = "password"; secret.value = h.secret || ""; secret.placeholder = "Optional"; secret.autocomplete = "off";
+        secret.addEventListener("change", () => { h.secret = secret.value; save(); });
+        if (!Array.isArray(h.events)) h.events = [];
+        const chips = wrapEl("mods", ...EVENTS.map(([id, label]) => checkLabel(label, h.events.includes(id), (ticked) => {
+          h.events = h.events.filter((e) => e !== id);
+          if (ticked) h.events.push(id);
+          save();
+        })));
+        const out = el("div", "msg");
+        const test = btn("Test", async (b) => {
+          if (!urlOk(h.url || "")) { out.className = "msg err"; out.textContent = "Enter a valid URL first"; return; }
+          b.disabled = true;
+          const q = await call("webhook_test", { url: h.url, secret: h.secret || "", events: h.events, enabled: true });
+          b.disabled = false;
+          if (!ok(q)) { out.className = "msg err"; out.textContent = errText(q); return; }
+          out.className = "msg" + (q.ok ? "" : " err");
+          out.textContent = q.ok ? "Test delivered — HTTP " + (q.status || 200) : "Test failed: " + (q.error || "no response");
+        });
+        const remove = btn("Remove", () => { S.webhooks.splice(i, 1); draw(); save(); });
+        return wrapEl("div",
+          row("Webhook " + n + " URL", "Where to POST events", url),
+          row("Webhook " + n + " enabled", null, on),
+          row("Webhook " + n + " signing secret", "Signs every request with HMAC-SHA256", secret),
+          row("Webhook " + n + " events", "None ticked = every event", chips),
+          row("Webhook " + n + " test", null, wrapEl("pill", test, remove)),
+          out);
+      }));
+      if (!S.webhooks.length) list.append(note("No webhooks yet. Nothing leaves this Mac until you add one."));
+      add.disabled = S.webhooks.length >= 8;
+    };
+
+    const add = btn("Add webhook", () => {
+      if (S.webhooks.length >= 8) return;
+      S.webhooks.push({ url: "", enabled: true, secret: "", events: [] });
+      draw();
+    });
+    draw();
+    return group("Webhooks",
+      note("Top Frame POSTs JSON to these URLs when an alert, a rule, a low battery or a mode change happens. Signed with HMAC-SHA256 when a secret is set. Nothing is sent until a URL is added."),
+      list, add, msg);
   }
 
   function pingGroups() {
@@ -3306,7 +3370,7 @@
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled", "insights"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery"],
-    alerts: ["alerts", "mode_auto", "rules_allow_commands"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history"],
+    alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: []
   };
   const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation", "lights", "theme-install"] };

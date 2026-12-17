@@ -517,6 +517,24 @@ test("every visible dashboard control has an accessible name", async ({ page }) 
   expect(unnamed).toEqual([]);
 });
 
+test("webhooks can be added, tested and removed from Alerts", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  const url = page.getByRole("textbox", { name: "Webhook 1 URL" });
+  await expect(url).toHaveValue("https://example.com/hook");
+  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await expect(page.getByText("Test delivered — HTTP 200")).toBeVisible();
+  await page.getByRole("button", { name: "Add webhook" }).click();
+  await expect(page.getByRole("textbox", { name: "Webhook 2 URL" })).toHaveValue("");
+  await url.fill("https://bad url/$(x)");
+  await url.blur();
+  await expect(page.getByText(/cannot contain spaces/)).toBeVisible();
+  await page.getByRole("button", { name: "Remove", exact: true }).last().click();
+  await expect(page.getByRole("textbox", { name: "Webhook 2 URL" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await expect(page.getByText(/Enter a valid URL first/)).toBeVisible();
+});
+
 test("settings rows name their control from the visible title", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Dashboard" }).click();
