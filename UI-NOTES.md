@@ -813,3 +813,66 @@ So the page renders under the mock server, add this beside the `battery_history`
 The ranking is a CPU-share proxy, not macOS's own energy counters: per-process energy impact needs
 `powermetrics` (root). Do not claim it accounts for GPU or disk, and do not claim it is exact. It
 is a ranking and a rough "x% of the battery" estimate, tied to the measured percent drop.
+
+---
+
+# Power helper: what SMAppService still needs (#263)
+
+The power helper can now be installed two ways, chosen at runtime by one pure function
+(`tools::helper_backend(bundled, signed, macos13plus)`):
+
+- **SMAppService** (macOS 13+) — a daemon that ships **inside the app bundle** and is registered with
+  `ServiceManagement`; no administrator password.
+- **LaunchDaemon** (unchanged) — the root plist + shell script written by the one-password
+  `osascript` prompt in `/Library`. This is the fallback and still the default.
+
+`helper_install()` / `helper_uninstall()` / `helper_installed()` / `helper_current()` /
+`helper_supports()` / `helper_send()` all keep working for both. `helper_send()` is unchanged: both
+backends end in the same root daemon listening on `/var/run/io.github.ollama123.barwatch.power.fifo`.
+
+**Nothing is different today, and that is expected.** Top Frame is ad-hoc signed
+(`tauri.conf.json` → `signingIdentity: "-"`, see #262), so the capability check reports
+`signed = false` and every build keeps using the LaunchDaemon path. The SMAppService arm compiles
+and is exercised only through the unit-tested `helper_backend` decision; it is not faked and not
+claimed to work.
+
+## What SMAppService still needs (all missing in this repo)
+
+1. **A Developer ID signature.** The check accepts only a bundle that passes
+   `codesign --verify --deep --strict` *and* whose `codesign -dv` report contains
+   `Authority=Developer ID Application`. Ad-hoc and unsigned builds are refused (that is the
+   honest part of this change). This is exactly what #262 (sign & notarize) would provide, and it
+   is deferred — no Apple Developer ID is available yet.
+
+2. **The daemon plist inside the bundle.** Nothing builds
+   `Top Frame.app/Contents/Library/LaunchDaemons/io.github.ollama123.barwatch.power.plist` today.
+   It has to be added to the bundle (a Tauri `bundle.resources` entry, or a build step), and its
+   `ProgramArguments` must point at a helper **inside the bundle** (a `BundleProgram` relative to
+   `Contents/…`), not at `/Library/PrivilegedHelperTools/…`.
+
+3. **The helper program/script inside the bundle.** The current `HELPER` script is written into
+   `/Library` by the password path. For SMAppService the same script (or a built helper) must ship
+   in the app bundle and be signed with the **same identity** as the app — SMAppService refuses a
+   daemon whose signature does not match the app's.
+
+4. **The `$1` uid argument cannot be baked into a static, bundled plist.** The LaunchDaemon install
+   passes the installing user's uid as `$1` (the script `chown`s the fifo to it). A plist shipped in
+   the signed bundle is fixed at build time, so the bundled helper must work out the allowed user
+   itself (or the fifo ownership scheme must change). This is a real design change to `HELPER` and
+   is **not implemented** here.
+
+5. **Admin approval in System Settings.** Registering a *daemon* via SMAppService does not run it
+   immediately: an administrator approves it under System Settings › General › Login Items &
+   Extensions. `helper_installed()` already counts the `RequiresApproval` status as installed, so the
+   app will not re-register in a loop while it waits.
+
+6. **Uninstall differs.** `helper_uninstall()` unregisters the service instead of deleting files
+   from `/Library`; there is no password prompt on that path.
+
+## Not touched (other owners)
+
+- `src-tauri/src/main.rs`: the `--help` line says `helper install  (re)install the root power helper
+  (one password)`. That is still true for the LaunchDaemon default; if/when SMAppService becomes the
+  active path, this copy needs a follow-up. `main.rs` is outside this change.
+- `ui/app.js`: untouched (owned elsewhere). No UI change is needed — the RPCs and their replies are
+  the same on both backends.
