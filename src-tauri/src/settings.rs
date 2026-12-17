@@ -409,6 +409,8 @@ pub struct AlertSettings {
     /// Suggest a stretch on battery after this many days parked at 95%+ on the charger (#279);
     /// 0 is off, and the suggestion re-arms only after the SoC drops below ~90%.
     pub battery_high_days: u32,
+    /// Remind to run a full calibration cycle every this many days; 0 is off (never nag by default).
+    pub battery_calibration_days: u32,
 }
 
 impl Default for AlertSettings {
@@ -439,6 +441,7 @@ impl Default for AlertSettings {
             break_min: 0,
             bluetooth_low: false,
             battery_high_days: 0,
+            battery_calibration_days: 0,
         }
     }
 }
