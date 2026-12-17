@@ -7,7 +7,7 @@
 
 use crate::{
     agents, alerts, bar, calibration, charge, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, nethist,
-    netmon, network_tools, ping,
+    netmon, network_tools, personal, ping,
     ping::lock,
     plugins, profiles, rpc, rules, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -147,6 +147,9 @@ pub struct AppState {
     vpn_geo: Mutex<VpnGeo>,
     /// The tunnel (interface, address) and when it took the default route: how long it has been up.
     vpn_since: Mutex<Option<(String, String, Instant)>>,
+    /// Next meeting / reminders / Focus: the last read and when, so a bar that shows them reads
+    /// again about once a minute instead of every tick.
+    personal: Mutex<personal::Cache>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
     helper_starting: AtomicBool,
@@ -1968,6 +1971,43 @@ fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snaps
     });
 }
 
+/// Reads the personal modules (Next meeting, Reminders, Focus) on a background thread, about once a
+/// minute and only while one of them is on the bar. `try_lock` throughout so the sampler never waits
+/// on a lock a reply thread holds.
+fn personal_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
+    let on = |m: &str| cfg.bar.iter().any(|b| b == m);
+    let (meeting, reminders, focus) = (on("meeting"), on("reminders"), on("focus"));
+    if !(meeting || reminders || focus) {
+        if let Ok(mut c) = st.personal.try_lock() {
+            c.view = personal::View::default();
+            c.at = None;
+        }
+        return;
+    }
+    {
+        let Ok(mut c) = st.personal.try_lock() else { return };
+        if !c.due(true, Instant::now()) {
+            return;
+        }
+        c.busy = true;
+    }
+    let a = app.clone();
+    thread::spawn(move || {
+        let (now, _start, day_end) = personal::day_bounds();
+        // EventKit wants the caller to drain its autoreleased objects; the read never blocks the
+        // sampler, and the run loop inside `read_reminders` is bounded by `READ_TIMEOUT`.
+        let view = crate::platform::proc::autorelease(|| personal::read(meeting, reminders, focus, now, day_end));
+        let st = a.state::<AppState>();
+        {
+            let mut c = lock(&st.personal);
+            c.view = view;
+            c.at = Some(Instant::now());
+            c.busy = false;
+        }
+        st.wake();
+    });
+}
+
 /// Once per sampler tick: sessions that ran out, the battery and heat limits and the triggers.
 fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool, privacy: (bool, bool)) {
     // The mode's session ended on its own (the battery floor was reached, or the app was told to
@@ -2668,8 +2708,17 @@ fn spawn_sampler(app: AppHandle) {
                     let awake = awake_on(&st).then(|| awake_left(&st));
                     vpn_geo_tick(&a, &st, &cfg, &snap);
                     let vpn_geo = lock(&st.vpn_geo).value.clone();
-                    let ctx =
-                        bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake, privacy, vpn_geo };
+                    personal_tick(&a, &st, &cfg);
+                    let personal = lock(&st.personal).view.clone();
+                    let ctx = bar::Ctx {
+                        timer,
+                        hide_open: hide::mode() != hide::Mode::Hidden,
+                        clock: bar::clock(&cfg),
+                        awake,
+                        privacy,
+                        vpn_geo,
+                        personal,
+                    };
                     refresh(&a, &st, &cfg, snap, view, ctx);
                 }
                 if !powerbank_on(&st) && cost != modes::Cost::Minimal && watched.elapsed() >= Duration::from_secs(20) {
@@ -3704,6 +3753,8 @@ struct Dash {
     vpn_up_s: Option<u64>,
     /// The tunnel's MTU, from the interface list.
     vpn_mtu: Option<u32>,
+    /// Next meeting / reminders / Focus for the bar's popover, from the background probe.
+    personal: Value,
 }
 
 /// `TOPFRAME_DEBUG=1` logs UI calls, which is how a headless run proves the web view loaded.
@@ -4643,6 +4694,21 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             st.wake();
             to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
         }
+        // F3/F4: ask macOS for Calendar or Reminders access. The prompt belongs to the system; the
+        // cache is cleared so the next background probe reads the real status.
+        "personal_request" => {
+            let reminders = match str_arg(&args, "kind")? {
+                "events" => false,
+                "reminders" => true,
+                _ => return Err("kind must be `events` or `reminders`".into()),
+            };
+            app.run_on_main_thread(move || personal::request(reminders)).map_err(|e| e.to_string())?;
+            if let Ok(mut c) = st.personal.try_lock() {
+                c.at = None;
+            }
+            st.wake();
+            to_json("asked")
+        }
         "folder" => folder_action(app, &st, str_arg(&args, "action")?),
         "snapshot" => snapshot_action(app, &st, str_arg(&args, "action")?),
         "mcp_token" => {
@@ -4774,6 +4840,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 g.as_ref().filter(|(si, sa, _)| (si, sa) == (i, a)).map(|(_, _, at)| at.elapsed().as_secs())
             });
             let vpn_mtu = snap.vpn.as_ref().and_then(|(i, _)| snap.ifaces.iter().find(|f| &f.name == i).and_then(|f| f.mtu));
+            let personal = {
+                let c = lock(&st.personal);
+                let on = |m: &str| cfg.bar.iter().any(|b| b == m);
+                c.view.report(on("meeting"), on("reminders"), on("focus"), history::unix_now() as i64)
+            };
             to_json(Dash {
                 platform: crate::platform::capabilities(),
                 snap,
@@ -4804,6 +4875,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 vpn_ip,
                 vpn_up_s,
                 vpn_mtu,
+                personal,
             })
         }
         // ---- 0.16: the Mac toolbox, network tools, media, exports
@@ -5455,6 +5527,7 @@ pub fn run() {
                 charge: Mutex::new(charge::Rt::default()),
                 vpn_geo: Mutex::new(VpnGeo::default()),
                 vpn_since: Mutex::new(None),
+                personal: Mutex::new(personal::Cache::default()),
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
                 alerts: Mutex::new(alerts::Engine::default()),

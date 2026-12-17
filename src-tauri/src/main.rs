@@ -60,6 +60,7 @@ mod netapps;
 mod nethist;
 mod netmon;
 mod network_tools;
+mod personal;
 mod ping;
 mod platform;
 mod plugins;
