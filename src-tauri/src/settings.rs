@@ -18,7 +18,7 @@ pub const MODULES: [&str; 19] = [
 pub const STYLES: [&str; 8] = ["auto", "bars", "line", "gauge", "ring", "pie", "text", "status"];
 pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line", "circle", "grid", "panel", "twodots"];
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
-pub const HOTKEYS: [(&str, &str, &str); 8] = [
+pub const HOTKEYS: [(&str, &str, &str); 9] = [
     ("toggle", "Alt+Cmd+Comma", "Reveal or hide menu bar icons"),
     ("reveal_all", "Ctrl+Alt+Cmd+Comma", "Reveal every icon"),
     ("dashboard", "Alt+Cmd+Period", "Open the dashboard"),
@@ -27,6 +27,7 @@ pub const HOTKEYS: [(&str, &str, &str); 8] = [
     ("pause", "Alt+Cmd+KeyP", "Pause or resume monitoring"),
     ("timer", "", "Start or stop a 25 minute focus timer"),
     ("folder_cycle", "", "Cycle menu bar folders"),
+    ("profile_cycle", "", "Cycle focus / energy profiles"),
 ];
 /// Tray menu entries that can be left out (Dimble's right-click menu card).
 pub const MENU_ITEMS: [&str; 11] =
@@ -533,6 +534,9 @@ pub struct Settings {
     pub charge_full_by: u32,
     /// Pause a running top-up above ~35 °C and resume once it cools.
     pub charge_hot_pause: bool,
+    /// Focus / energy profiles (#293): the automatic switch, and nothing else — a hand-picked
+    /// profile is runtime state, like modes.
+    pub profiles: crate::profiles::ProfileSettings,
 }
 
 impl Default for Settings {
@@ -593,6 +597,7 @@ impl Default for Settings {
             charge_smart: false,
             charge_full_by: 7 * 60,
             charge_hot_pause: true,
+            profiles: crate::profiles::ProfileSettings::default(),
         }
     }
 }

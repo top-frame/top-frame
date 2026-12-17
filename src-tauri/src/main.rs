@@ -60,6 +60,7 @@ mod network_tools;
 mod ping;
 mod platform;
 mod plugins;
+mod profiles;
 mod rpc;
 mod schedule;
 #[cfg(target_os = "macos")]
