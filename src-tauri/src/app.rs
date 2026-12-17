@@ -6,8 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, calibration, charge, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, nethist,
-    netmon, network_tools, personal, ping,
+    agents, alerts, audio, bar, btbatt, calibration, charge, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse,
+    nethist, netmon, network_tools, personal, ping,
     ping::lock,
     plugins, profiles, rpc, rules, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -2437,6 +2437,11 @@ fn spawn_sampler(app: AppHandle) {
                         disk: !quiet && (has("disk") || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0),
                         disk_io: dvr_due,
                         bluetooth: bluetooth_due,
+                        // Only while the module is in the bar: a disabled module reads nothing.
+                        btbatt: has("btbatt"),
+                        btbatt_s: cfg.bt_interval_s,
+                        audio: has("audio"),
+                        audio_s: cfg.audio_interval_s,
                     };
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
                     let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
@@ -4972,6 +4977,41 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 .await??,
             )
         }
+        // Bluetooth peripheral batteries (`btbatt`): the popover and settings ask for the full list
+        // on demand. The sampler's cached read is used when the module is on; otherwise a fresh
+        // one runs here. `system_profiler` takes about a second, so it never runs on the sampler
+        // thread's blocking path. A read that fails says so instead of looking like "Bluetooth off".
+        "bt_batteries" => {
+            let cached = st.snapshot().btbatt.clone();
+            let report = if cached.is_some() { cached } else { blocking(btbatt::read).await? };
+            let available = report.is_some();
+            let r = report.unwrap_or_default();
+            to_json(json!({ "available": available, "on": r.on, "devices": r.devices }))
+        }
+        // Audio output (`audio`): the current device with its volume, mute state and the devices
+        // there are to switch to. Read on demand, off the sampler thread.
+        "audio_output" => {
+            let cached = st.snapshot().audio.clone();
+            let out = if cached.is_some() { cached } else { blocking(audio::read).await? };
+            to_json(match out {
+                Some(a) => json!({ "available": true, "name": a.name, "volume": a.volume, "muted": a.muted, "devices": a.devices }),
+                None => json!({ "available": false, "devices": [] }),
+            })
+        }
+        // Switching the default output changes it for the whole Mac. An error means CoreAudio
+        // refused: the UI then opens Sound Settings and says so.
+        "audio_set_output" => {
+            let name = str_arg(&args, "name")?.to_string();
+            let applied = blocking(move || audio::set_output(&name)).await??;
+            st.wake();
+            to_json(json!({ "name": applied }))
+        }
+        "audio_set_mute" => {
+            let muted = bool_arg(&args, "muted")?;
+            blocking(move || audio::set_mute(muted)).await??;
+            st.wake();
+            to_json(json!({ "muted": muted }))
+        }
         "port_check" => {
             let host = crate::settings::normalize_host(str_arg(&args, "host")?).ok_or("not a host name or address")?;
             let port = args["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0).ok_or("the port is 1-65535")?;
@@ -5406,6 +5446,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         // macOS 26+ asks you to allow each app's menu bar items in System Settings.
         "open_activity_monitor" => open_with_system("/System/Applications/Utilities/Activity Monitor.app"),
         "open_menubar_settings" => open_with_system("x-apple.systempreferences:com.apple.ControlCenter-Settings.extension"),
+        // The audio popover falls back to this when CoreAudio refuses to switch the output device.
+        "open_sound_settings" => open_with_system("x-apple.systempreferences:com.apple.Sound-Settings.extension"),
         "open_settings" => {
             match args.get("section").and_then(Value::as_str).filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase())) {
                 Some(section) => ui::open_section(app, section),
