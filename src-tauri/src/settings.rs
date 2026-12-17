@@ -504,6 +504,59 @@ impl TimemachineSettings {
     }
 }
 
+/// The "system insight pack" (4.0): a disk fill forecast, a SMART verdict, a thermal history, a
+/// memory-growth hunter, a crash digest and the listening ports. Off by default; while off the
+/// sampler records nothing and `lsof`/`diskutil` are never run for it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct InsightSettings {
+    /// Master switch. While off, the whole pack is off and reads nothing.
+    pub enabled: bool,
+    /// F22: forecast when the boot volume fills up, from a recorded free-space history.
+    pub disk_forecast: bool,
+    /// F23: the SMART verdict for the boot disk.
+    pub smart: bool,
+    /// F24: keep a rolling thermal-state history (in memory only).
+    pub thermal_history: bool,
+    /// F25: rank the fastest-growing processes by memory.
+    pub memory_leaks: bool,
+    /// F27: a digest of the newest crash reports.
+    pub crash_digest: bool,
+    /// F29: the TCP ports listening on this Mac.
+    pub ports: bool,
+    /// Days of free-space history the fill forecast looks back over (7-365).
+    pub forecast_days: u32,
+    /// Days back the crash digest counts (1-90).
+    pub crash_days: u32,
+    /// Only processes using at least this much memory are watched for growth (50-64000 MB).
+    pub leak_floor_mb: u32,
+}
+
+impl Default for InsightSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            disk_forecast: true,
+            smart: true,
+            thermal_history: true,
+            memory_leaks: true,
+            crash_digest: true,
+            ports: true,
+            forecast_days: 30,
+            crash_days: 7,
+            leak_floor_mb: 200,
+        }
+    }
+}
+
+impl InsightSettings {
+    pub fn sanitize(&mut self) {
+        self.forecast_days = self.forecast_days.clamp(7, 365);
+        self.crash_days = self.crash_days.clamp(1, 90);
+        self.leak_floor_mb = self.leak_floor_mb.clamp(50, 64_000);
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -634,6 +687,8 @@ pub struct Settings {
     pub bar_overflow: bool,
     /// Module priority for the overflow, highest first (F14).
     pub bar_priority: Vec<String>,
+    /// The 4.0 system insight pack: disk forecast, SMART, thermal, leaks, crashes, ports.
+    pub insights: InsightSettings,
 }
 
 impl Default for Settings {
@@ -711,6 +766,7 @@ impl Default for Settings {
             bar_icons: BTreeMap::new(),
             bar_overflow: false,
             bar_priority: Vec::new(),
+            insights: InsightSettings::default(),
         }
     }
 }
@@ -1008,6 +1064,7 @@ impl Settings {
         self.bar_priority.retain(|m| valid_module(m));
         dedupe(&mut self.bar_priority);
         self.bar_priority.truncate(64);
+        self.insights.sanitize();
     }
 
     /// Missing or corrupt files fall back to defaults; a settings file must never block start-up.
