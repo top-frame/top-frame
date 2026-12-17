@@ -464,7 +464,7 @@
   // VPN rides with the network numbers: the state, the tunnel and the exit location when one is known.
   const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up,vpn";
   // Cards of the detailed view, by menu bar module id (the first word of data-m).
-  const CARDS = [["rings", "Activity rings"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["clock", "Clocks"], ["vpn", "VPN"]];
+  const CARDS = [["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["clock", "Clocks"], ["vpn", "VPN"]];
 
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = false, procsMoreBuilt = false;
@@ -745,6 +745,52 @@
     // Menu bar module ids, so a click on a menu bar item can open its card.
     Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId); const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
     ov.rings.dataset.orderId = "rings"; ov.rings.tabIndex = 0; ov.rings.setAttribute("aria-labelledby", ov.rings._ctId); const ringsGrip = el("span", "drag-grip"); ringsGrip.title = "Drag to reorder"; $(".ch", ov.rings).append(ringsGrip);
+    // Timeline replay (#288): scrub back over the recorded gauges. The slider is the whole window;
+    // dragging it re-reads the sample at that moment. Nothing is recorded or shown until the
+    // "Timeline replay" setting is on.
+    ov.timeline = (() => {
+      const cardEl = card("Timeline", "clock", "--misc-a", "--misc-b", "");
+      cardEl.dataset.m = "timeline"; cardEl.dataset.orderId = "timeline"; cardEl.tabIndex = 0; cardEl.setAttribute("aria-labelledby", cardEl._ctId);
+      { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", cardEl)?.append(grip); }
+      const range = el("input"); range.type = "range"; range.min = "0"; range.max = "100"; range.value = "100";
+      range.setAttribute("aria-label", "Scrub through recorded history");
+      const when = el("div", "sub", "—");
+      const readout = el("div");
+      let lastAt = 0, lastData = null;
+      range.addEventListener("input", paint);          // the slider re-reads the cached samples, no poll
+      cardEl.append(range, when, readout);
+      cardEl.draw = drawTimeline;
+      return cardEl;
+
+      // The scrub readout: the sample nearest the slider position, in the same units the cards use.
+      function paint() {
+        if (!lastData) return;
+        if (!lastData.samples.length) { when.textContent = "No samples recorded in this window yet."; readout.replaceChildren(); return; }
+        const s = lastData.samples[Math.round((lastData.samples.length - 1) * (Number(range.value) / 100))];
+        when.textContent = new Date(s.ts * 1000).toLocaleString() + (s.marks?.length ? " · " + s.marks.join(", ") : "");
+        readout.replaceChildren(kvEl([
+          ["CPU", pct(s.cpu)],
+          ["Memory", gb(s.mem)],
+          ...(s.gpu != null ? [["GPU", pct(s.gpu)]] : []),
+          ...(s.temp != null ? [["Temp", tmp(s.temp)]] : []),
+          ["Down", rate(s.down)],
+          ["Up", rate(s.up)],
+          ...(s.battery != null ? [["Battery", pct(s.battery)]] : []),
+        ]));
+      }
+
+      async function drawTimeline(force) {
+        const at = Date.now();
+        if (!force && at - lastAt < 5000) return;      // a poll every 5 s is plenty for six hours of samples
+        lastAt = at;
+        const to = Math.floor(at / 1000), from = to - 6 * 3600;
+        const r = await call("timeline", { from, to });
+        if (!ok(r)) { say(when, r); readout.replaceChildren(); return; }
+        lastData = r;
+        if (!r.enabled) { when.textContent = "Off — turn on Timeline replay in Dashboard settings."; readout.replaceChildren(); return; }
+        paint();
+      }
+    })();
     // Simple (just the numbers) or Detailed (cards with graphs); Customize picks the tiles and cards.
     ov.view = el("div", "viewbar");
     const vbtn = (v, label) => { const b = el("button", "", label); b.dataset.v = v; b.addEventListener("click", () => { setPref("view", v); if (lastDash) render(lastDash); }); return b; };
@@ -756,7 +802,7 @@
     ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
     ov.tiles = el("section", "tiles");
     ov.plugins = overviewPluginsCard();
-    p.append(ov.view, ov.tiles, ov.rings, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk, ov.plugins);
+    p.append(ov.view, ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk, ov.plugins);
     setupDragOrder(p, ".card[data-order-id]", "card-order");
   }
 
@@ -1028,6 +1074,7 @@
       hide(ov.clk, !(d.clocks && d.clocks.length));
       if (d.clocks && d.clocks.length) { const rows = d.clocks.map((z) => { const t = clockTime(z); return t == null ? [z, "?"] : [z.split("/").pop().replace(/_/g, " "), t]; }); swap(ov.clk.body, rows.join(), () => [listEl(rows)]); }
     }
+    if (on(ov.timeline)) ov.timeline.draw();
   }
 
   /** macOS shares the Wi-Fi name only with apps allowed to use Location Services. */
@@ -1081,6 +1128,35 @@
     range.setAttribute("aria-label", "Data usage time range");
     const head = el("div", "pill"); range.style.flex = "none"; range.style.width = "auto"; head.append(el("div", "sub grow", "Apps"), range); tools.usage.range = range;
     du.append(tools.usage.bars, tools.usage.kv, head, tools.usage.apps); p.append(du);
+    // Live per-app bandwidth (#290): the tray keeps a rolling nettop window, so a poll is a rate,
+    // not a cumulative total. Sortable: tap a header to rank by total, download, upload or name.
+    // This only measures; blocking an app needs the Network Extension from #262, so there is no
+    // Block button here.
+    const na = card("Network by app", "activity", "--net-a", "--net-b", "");
+    const naMsg = el("div", "sub", "Measuring…"), naList = el("div", "list"), naHead = el("div", "pill");
+    let naSort = "bps", naLast = null;
+    const naCols = { bps: "Total", rx_bps: "Download", tx_bps: "Upload", name: "App" };
+    const naBtns = Object.entries(naCols).map(([k, label]) =>
+      btn(label, () => { naSort = k; naBtns.forEach((b, j) => b.classList.toggle("primary", Object.keys(naCols)[j] === k)); drawByApp(); }, "mini"));
+    naHead.append(...naBtns);
+    function drawByApp() {
+      const r = naLast; if (!r) return;
+      set(na.cv, r.top ? clean(r.top.name) : "");
+      set(naMsg, r.span_s ? `Over the last ${r.span_s.toFixed(0)} s.` : "Warming up — a rate needs a second reading.");
+      const rows = (r.apps || []).slice().sort((a, b) => (naSort === "name" ? a.name.localeCompare(b.name) : b[naSort] - a[naSort]));
+      naList.replaceChildren(...(rows.length
+        ? rows.slice(0, 12).map((x, i) => liRow(`${i === 0 ? "▲ " : ""}${clean(x.name)}`, `↓ ${rate(x.rx_bps)}/s · ↑ ${rate(x.tx_bps)}/s`))
+        : [liRow(r.span_s ? "Nothing is using the network" : "Measuring…", "")]));
+    }
+    const naTimer = setInterval(async () => {
+      if (!na.isConnected) return clearInterval(naTimer);
+      const r = await call("net_mon");
+      if (ok(r)) { naLast = r; drawByApp(); } else say(naMsg, r);
+    }, 2000);
+    na.append(naHead, naMsg, naList);
+    p.append(na);
+    call("net_mon").then((r) => { if (ok(r)) { naLast = r; drawByApp(); } });
+    naBtns[0].classList.add("primary");
     $("#dns-go").addEventListener("click", () => applyDns("dns_set", { preset: $("#dns-sel").value }));
     $("#dns-go2").addEventListener("click", () => applyDns("dns_set_custom", { servers: $("#dns-custom").value }));
   }
@@ -1940,7 +2016,7 @@
         row("Dashboard style", "Simple shows only percentages and values, like a status board. Also on the Overview tab", viewSel),
         row("Tile size", "Compact fits three tiles per row", prefSelect([["", "Large"], ["compact", "Compact"]], "tilesize", "")),
         tiles, cards, note("Click a tile to see its details. Cards with no data on this Mac (no GPU, no battery…) stay hidden either way.")),
-      group("History", row("Record local system history", "Stores 10-second samples on this Mac. Off by default; uses local disk while enabled.", onoff(S, "dvr_enabled")), row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")), row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h"))),
+      group("History", row("Record local system history", "Stores 10-second samples on this Mac. Off by default; uses local disk while enabled.", onoff(S, "dvr_enabled")), row("Timeline replay", "Keep scrubbable gauge samples so the dashboard can look back at any moment. Off by default; shares the DVR's two-day window.", onoff(S, "timeline_enabled")), row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")), row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h"))),
       group("Units",
         row("Temperature", null, prefSelect([["c", "Celsius"], ["f", "Fahrenheit"]], "temp", "c")),
         row("Network speeds", null, prefSelect([["bytes", "Bytes (MB/s)"], ["bits", "Bits (Mbit/s)"]], "units", "bytes"))),
@@ -2057,7 +2133,81 @@
         rule("Data used today above", "Download and upload together, once a day. 0 = off", "data_gb", "GB", 0, 10000),
         row("Wi-Fi network changed", null, onoff(A, "wifi_change")), row("VPN connected or disconnected", null, onoff(A, "vpn"))),
       group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active", onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal"))),
+      rulesGroup(),
     ];
+  }
+
+  // Rules engine (#287): a metric crossing a threshold for a while runs an action. The global command
+  // permission and the per-rule opt-in must both be on before a rule may run a shell command or
+  // Shortcut; a blocked rule still notifies, and every list call returns the fresh rules.
+  function rulesGroup() {
+    const rulesMsg = el("div", "msg"), ruleList = el("div");
+
+    // One row per rule: name + condition, an on/off switch, and a delete button.
+    const ruleRow = (r) => {
+      const label = r.name || (r.metric + " " + r.cmp + " " + r.value);
+      const desc = `${r.metric} ${r.cmp} ${r.value} for ${r.hold_s}s → ${r.action}` +
+        (r.action === "command" && !r.allow_command ? " (blocked: rule opt-in off)" : "");
+      const on = checkbox("sw", r.enabled);
+      on.setAttribute("aria-label", "Rule enabled");
+      on.addEventListener("change", async () => {
+        const q = await call("rules_toggle", { id: r.id, enabled: on.checked });
+        if (!ok(q)) { on.checked = !on.checked; return say(rulesMsg, q); }
+        void drawRules();
+      });
+      const del = btn("Delete", async (b) => {
+        b.disabled = true; const q = await call("rules_delete", { id: r.id }); b.disabled = false;
+        if (ok(q)) { toast("Rule deleted"); void drawRules(); } else say(rulesMsg, q);
+      });
+      return row(label, desc, wrapEl("pill", on, del));
+    };
+
+    // The add form: metric / cmp / value / hold / action / arg, plus the per-rule command opt-in.
+    const newRule = () => {
+      const metric = el("select"), cmp = el("select"), action = el("select");
+      metric.replaceChildren(...["cpu", "mem", "temp", "disk", "battery", "ping"].map((m) => new Option(m, m)));
+      cmp.replaceChildren(...[">", "<", ">=", "<="].map((c) => new Option(c, c)));
+      action.replaceChildren(...["notify", "command", "charge_limit", "dns"].map((a) => new Option(a, a)));
+      metric.setAttribute("aria-label", "Rule metric"); cmp.setAttribute("aria-label", "Comparison"); action.setAttribute("aria-label", "Rule action");
+      const value = el("input"); value.type = "number"; value.value = "90"; value.style.width = "6em"; value.setAttribute("aria-label", "Rule value");
+      const hold = el("input"); hold.type = "number"; hold.value = "60"; hold.style.width = "6em"; hold.setAttribute("aria-label", "Seconds the condition must hold");
+      const name = el("input"); name.placeholder = "Name (optional)"; name.setAttribute("aria-label", "Rule name");
+      const arg = el("input"); arg.placeholder = "Arg (command, limit 80–100, or DNS preset)"; arg.setAttribute("aria-label", "Rule argument");
+      const allow = checkbox("sw", false); allow.setAttribute("aria-label", "Allow this rule to run a command");
+      const add = btn("Add rule", async (b) => {
+        b.disabled = true;
+        const q = await call("rules_add", { rule: {
+          name: name.value, metric: metric.value, cmp: cmp.value,
+          value: Number(value.value), hold_s: Number(hold.value),
+          action: action.value, arg: arg.value, allow_command: allow.checked,
+        } });
+        b.disabled = false;
+        if (ok(q)) { toast("Rule added"); void drawRules(); } else say(rulesMsg, q);
+      });
+      return wrapEl("pill", metric, cmp, value, hold, el("span", "mut small", "seconds"), action, arg, name,
+        wrapEl("label", allow, document.createTextNode("Allow command")), add);
+    };
+
+    const checkNow = btn("Check now", async (b) => {
+      b.disabled = true; const q = await call("rules_dry_run"); b.disabled = false;
+      if (!ok(q)) return say(rulesMsg, q);
+      rulesMsg.textContent = (q.would_fire || []).length
+        ? "Would fire now: " + q.would_fire.map((f) => f.name + " → " + f.action + (f.allowed ? "" : " (blocked)")).join(", ")
+        : "No rule would fire right now.";
+    });
+
+    const drawRules = async () => {
+      const q = await call("rules");
+      if (!ok(q)) return say(rulesMsg, q);
+      ruleList.replaceChildren(...(q.rules || []).map(ruleRow));
+      if (!(q.rules || []).length) ruleList.textContent = "No rules yet.";
+    };
+
+    call("rules").then(drawRules);
+    return group("Rules",
+      row("Allow commands", "Lets an opted-in rule run a shell command or Shortcut. Off by default; a blocked rule still notifies", onoff(S, "rules_allow_commands")),
+      ruleList, newRule(), row("Test", "Show what would fire against the latest sample — nothing is run", checkNow), rulesMsg,
+      note("Metrics: CPU %, memory %, CPU temperature, free disk %, battery %, or the best target's ping in ms. A rule fires once per sustained stretch."));
   }
 
   function pingGroups() {
@@ -2149,6 +2299,30 @@
       out.push(group("Layout", r1, r2));
     }
     if (folderEditor) out.push(group("Folders & layouts", folderEditor));
+    // Per-display bar (#265): AppKit has no per-screen status item, so Top Frame shows the item
+    // list of the display hosting the menu bar. Everything here is the global `bar` unless a
+    // display is named below.
+    const MINIMAL_BAR = ["cpu", "mem", "clock"]; // what "minimal" means; the global bar is the rest
+    const dispRows = el("div");
+    const displays = group("Bar per display",
+      dispRows,
+      note("macOS shows one menu bar item across displays, so Top Frame follows the display you are on. A display left off follows the full bar."));
+    (async () => {
+      const r = await call("displays");
+      if (!ok(r)) { say(dispRows, r); return; }
+      dispRows.replaceChildren(...r.map((d) => {
+        const box = el("input"); box.type = "checkbox"; box.checked = !!d.custom; box.setAttribute("aria-label", `Minimal bar on ${d.name}`);
+        box.addEventListener("change", () => {
+          S.bar_displays ||= {};
+          if (box.checked) S.bar_displays[d.name] = [...MINIMAL_BAR];
+          else delete S.bar_displays[d.name];
+          save();
+          toast(box.checked ? "Minimal bar on " + d.name : d.name + " follows the full bar");
+        });
+        return row(d.name + (d.active ? " (this one)" : ""), null, box);
+      }));
+    })();
+    out.push(displays);
     // The quick actions come first: they are what you open this page for most often.
     const now = el("div", "pill");
     [["hidden", "Hide now"], ["revealed", "Reveal"], ["all", "Reveal all"]].forEach(([m, label]) => now.append(btn(label, async () => { const r = await call("hide_mode", { mode: m }); flash(ok(r) ? "Done" : errText(r)); })));
@@ -2400,8 +2574,51 @@
       group("Monitoring",
         row("Pause monitoring", "Stops sampling entirely", onoff(S, "paused")),
         adv(row("Clocks", "Extra time zones, e.g. Europe/Berlin, Asia/Tokyo. The first one feeds the Clock module.", text(() => S.clocks.join(", "), (v) => (S.clocks = v.split(",")), "America/New_York, Asia/Tokyo")))),
+      profilesGroup(),
     );
     return out;
+  }
+
+  // Focus / energy profiles (#293): one click flips several system settings at once. The tray
+  // records the prior value of everything it changes, so switching profile or Restore puts the Mac
+  // back. Battery is Low Power Mode alone, so automatic switching never opens a password prompt.
+  function profilesGroup() {
+    const P = S.profiles || (S.profiles = {});
+    const msg = el("div", "msg"), pills = el("div", "pill");
+    const HELP = {
+      performance: "Low Power Mode off; Spotlight indexing and Time Machine backups paused",
+      silent: "Low Power Mode on and notifications muted",
+      battery: "Low Power Mode on",
+    };
+    const summary = (o) => {
+      const failed = (o && o.failed) || [];
+      if (!o || !o.profile) return failed.length ? "Some settings could not be changed" : "Back to how it was";
+      const label = o.profile[0].toUpperCase() + o.profile.slice(1);
+      return failed.length ? label + " on: " + failed.join(", ") + " could not be changed" : label + " profile on";
+    };
+    const draw = (st) => {
+      if (!ok(st)) { say(msg, st); pills.replaceChildren(); return; }
+      pills.replaceChildren(...(st.available || []).map((name) => {
+        const b = btn(name[0].toUpperCase() + name.slice(1), async (el2) => {
+          el2.disabled = true; const r = await call("profile_set", { name }); el2.disabled = false;
+          if (ok(r)) { draw(r.status); toast(summary(r.outcome)); } else say(msg, r);
+        });
+        if (name === st.active) b.classList.add("on");
+        return b;
+      }), btn("Restore", async (el2) => {
+        el2.disabled = true; const r = await call("profile_restore"); el2.disabled = false;
+        if (ok(r)) { draw(r.status); toast(summary(r.outcome)); } else say(msg, r);
+      }, "mini"));
+      msg.className = "msg";
+      const held = (st.applied || []).length;
+      msg.textContent = st.active
+        ? HELP[st.active] + (held ? ` \u00b7 ${held} setting${held === 1 ? "" : "s"} held; Restore puts them back.` : "")
+        : "No profile: the Mac is as you left it.";
+    };
+    call("profiles").then(draw);
+    return group("Focus & energy profiles", pills, msg,
+      row("Follow the power adapter", "Performance on the adapter, Battery on battery. Only settings that need no password move by themselves", onoff(P, "auto")),
+      note("Silent and Performance can pause Spotlight indexing and Time Machine backups, which asks for your password once. Battery only uses Low Power Mode, so automatic switching never interrupts you."));
   }
 
   const ACCENTS = ["#0a84ff", "#5e5ce6", "#bf5af2", "#ff375f", "#ff453a", "#ff9f0a", "#ffd60a", "#30d158", "#64d2ff"];
@@ -2531,9 +2748,9 @@
   const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, battery: batteryGroups, about: aboutGroups };
 
   const SECTION_FIELDS = {
-    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s"],
+    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds"],
-    alerts: ["alerts", "mode_auto"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps"],
+    alerts: ["alerts", "mode_auto", "rules_allow_commands"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: []
   };
   const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation", "lights", "theme-install"] };
@@ -2767,7 +2984,32 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, adviceGroup, health, savings, ac, limit, smart, calibration];
+    // Energy attribution (#289): which apps used the battery since the last unplug. The tray
+    // estimates this from each app's CPU share, since the real per-process energy counters need
+    // root. GPU and disk work is not counted, so the note says so and the ranking is honest.
+    const energyRows = el("div", "list"), energyMsg = el("div", "msg"), energyNote = el("div", "sub");
+    energyNote.style.marginTop = "10px";
+    const energy = group("Energy", energyRows, energyMsg, energyNote);
+    const drawEnergy = (r) => {
+      energyMsg.className = "msg";
+      if (!ok(r)) { say(energyMsg, r); energyRows.replaceChildren(); return; }
+      if (!r.session_start) {
+        energyRows.replaceChildren(el("div", "sub", "No battery session yet: unplug the Mac and this fills in."));
+        energyNote.textContent = "";
+        return;
+      }
+      energyMsg.textContent = `${r.drain_pct > 0 ? pct(r.drain_pct) + " of battery used" : "No measurable drain"} ${r.on_battery ? "so far" : "in the last session"}, over ${dur(r.elapsed_secs)}${r.apps ? " · " + r.apps + (r.apps === 1 ? " app" : " apps") : ""}.`;
+      energyRows.replaceChildren(...(r.top && r.top.length
+        ? r.top.map((e) => liRow(e.name, `${e.share_pct.toFixed(0)}% · ${e.pct.toFixed(1)}% of battery`))
+        : [el("div", "sub", "Nothing used measurable CPU yet.")]));
+      energyNote.textContent = "Estimated from each app's CPU share, sampled every 10 s while the dashboard is open or the Mac is on battery. Real per-process energy counters need root, which Top Frame never asks for; GPU and disk work is not counted, so a game or video encoder can rank lower than it should.";
+    };
+    const energyTimer = setInterval(async () => {
+      if (!energy.isConnected) return clearInterval(energyTimer);
+      drawEnergy(await call("energy"));
+    }, 5000);
+    call("energy").then(drawEnergy);
+    return [charge, adviceGroup, health, savings, ac, limit, smart, calibration, energy];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.
@@ -2785,8 +3027,9 @@
     search.type = "search"; search.className = "find"; search.placeholder = "Search by name or what it does";
     search.setAttribute("aria-label", "Search the plugin gallery");
     let entries = null, installed = new Set();
-    // The permission line, as declared in the manifest, shown on the card before Install is pressed.
-    const perms = (m) => (m && m.permissions && m.permissions.network ? "asks for network access" : "no network access");
+    // The permission line, as declared in the manifest. `data` is read-only, so say "read your
+    // recordings" and never claim a plugin can change anything.
+    const perms = (m) => { const p = (m && m.permissions) || {}, bits = []; if (p.network) bits.push("network"); if (p.data) bits.push("read your recordings"); return bits.length ? `asks for ${bits.join(" and ")}` : "no permissions"; };
     const draw = () => {
       const q = search.value.trim().toLowerCase();
       const shown = (entries || []).filter((e) => !q || `${e.name || ""} ${e.id || ""} ${e.description || ""}`.toLowerCase().includes(q));
