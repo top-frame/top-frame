@@ -51,7 +51,7 @@ objc2-core-wlan = "0.3"
 # SMAppService registration for the power helper's bundled-daemon path (macOS 13+, signed bundle
 # only). The LaunchDaemon path needs nothing extra and stays the fallback for unsigned builds.
 smappservice-rs = "0.1"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSWorkspace", "NSApplication", "NSAppearance", "NSImage", "NSRunningApplication", "NSEvent", "NSScreen", "NSBezierPath", "NSBitmapImageRep", "NSColor", "NSColorSpace", "NSFont", "NSFontDescriptor", "NSGraphics", "NSGraphicsContext", "NSImageRep", "NSStringDrawing", "NSAttributedString", "NSText", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSPopover", "NSViewController", "NSImageView", "NSTextField", "NSActionCell", "NSCell", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSWorkspace", "NSApplication", "NSAppearance", "NSImage", "NSRunningApplication", "NSEvent", "NSScreen", "NSBezierPath", "NSBitmapImageRep", "NSColor", "NSColorSpace", "NSFont", "NSFontDescriptor", "NSGraphics", "NSGraphicsContext", "NSImageRep", "NSStringDrawing", "NSAttributedString", "NSText", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSPopover", "NSViewController", "NSImageView", "NSTextField", "NSActionCell", "NSCell", "NSWindow", "NSPasteboard"] }
 objc2-event-kit = "0.3"
 
 [features]

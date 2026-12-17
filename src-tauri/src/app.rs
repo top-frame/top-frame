@@ -6,10 +6,10 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, audio, bar, btbatt, calibration, charge, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse,
-    nethist, netmon, network_tools, personal, ping,
+    agents, alerts, audio, bar, btbatt, calibration, charge, clipboard, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes,
+    mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
-    plugins, profiles, rpc, rules, schedule,
+    plugins, profiles, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
     stats, system, timeline, timemachine, tools, ui, vpn, weather, wifi,
 };
@@ -2529,6 +2529,37 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     }
 }
 
+/// Clipboard history (F10). Its own thread: a slow change-count poll that reads the pasteboard
+/// only while the setting is on. The sampler never waits on this.
+fn spawn_clipboard(app: AppHandle) {
+    let a = app.clone();
+    thread::Builder::new()
+        .name("bw-clipboard".into())
+        .spawn(move || {
+            let mut last = -1isize;
+            loop {
+                thread::sleep(Duration::from_millis(600));
+                let st = a.state::<AppState>();
+                let (enabled, remember) = {
+                    let c = lock(&st.cfg);
+                    (c.clipboard_enabled, c.clipboard_remember_n as usize)
+                };
+                if !enabled {
+                    // Re-enabling later starts from whatever is on the clipboard then.
+                    last = -1;
+                    continue;
+                }
+                let Some(reading) = clipboard::read() else { continue };
+                if reading.change == last {
+                    continue;
+                }
+                last = reading.change;
+                let _ = clipboard::record(&st.data_dir, remember, &reading);
+            }
+        })
+        .expect("spawn clipboard");
+}
+
 fn spawn_sampler(app: AppHandle) {
     let a = app.clone();
     let handle = thread::Builder::new()
@@ -4161,6 +4192,10 @@ fn bool_arg(args: &Value, key: &str) -> Result<bool, String> {
     args.get(key).and_then(Value::as_bool).ok_or_else(|| format!("missing argument `{key}`"))
 }
 
+fn index_arg(args: &Value, key: &str) -> Result<usize, String> {
+    args.get(key).and_then(Value::as_u64).map(|n| n as usize).ok_or_else(|| format!("missing argument `{key}`"))
+}
+
 /// `status`, not `spawn`: `open` returns at once, and a child nobody waits for stays a zombie.
 fn open_with_system(arg: &str) -> Result<Value, String> {
     std::process::Command::new("/usr/bin/open").arg(arg).status().map(|_| Value::Null).map_err(|e| e.to_string())
@@ -5010,6 +5045,27 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "battery_history" => {
             let path = st.data_dir.clone();
             to_json(blocking(move || dvr::battery(&path)).await?.map_err(|e| e.to_string())?)
+        }
+        // Clipboard history (F10). The file is private and holds copied text: never echoed to logs.
+        "clipboard_list" => to_json(clipboard::load(&st.data_dir)),
+        "clipboard_search" => to_json(clipboard::search(&clipboard::load(&st.data_dir), args["q"].as_str().unwrap_or(""))),
+        "clipboard_copy" => to_json(clipboard::copy_back(&st.data_dir, index_arg(&args, "index")?)?),
+        "clipboard_pin" => to_json(clipboard::set_pin(&st.data_dir, index_arg(&args, "index")?, bool_arg(&args, "pinned")?)?),
+        "clipboard_clear" => {
+            clipboard::clear(&st.data_dir);
+            to_json(clipboard::load(&st.data_dir))
+        }
+        // Scratchpad (F11): one plain-text note, trimmed and capped on save.
+        "scratchpad_get" => to_json(scratchpad::read(&st.data_dir)),
+        "scratchpad_set" => to_json(json!({"bytes": scratchpad::save(&st.data_dir, str_arg(&args, "text")?)?})),
+        // Countdowns (F12) for the bar item's popover: nearest first, `days` negative once past.
+        "countdown_list" => {
+            let list = lock(&st.cfg).countdowns.clone();
+            let rows: Vec<Value> = crate::countdown::list_with_days(&list, crate::countdown::today())
+                .into_iter()
+                .map(|(c, days)| json!({ "label": c.label, "date": c.date, "days": days }))
+                .collect();
+            to_json(rows)
         }
         // Which apps are draining the battery since the last unplug (#289).
         "energy" => to_json(lock(&st.energy).report()),
@@ -5899,6 +5955,7 @@ pub fn run() {
                 let _ = auto.enable();
             }
             spawn_sampler(handle.clone());
+            spawn_clipboard(handle.clone());
             spawn_updater(&handle);
             spawn_plugins(&handle, st.data_dir.join("plugins"));
             #[cfg(target_os = "macos")]
@@ -5980,6 +6037,9 @@ pub fn run() {
         RunEvent::Exit => {
             let st = app.state::<AppState>();
             let _ = lock(&st.usage_checkpoint).save(&st.data_dir.join("usage.json"));
+            if lock(&st.cfg).clipboard_clear_on_quit {
+                clipboard::clear(&st.data_dir);
+            }
             lock(&st.mode_effects).clear();
             modes::unhide_others();
             ui::close_all(app);

@@ -33,7 +33,7 @@ const MAIN: &str = "main";
 /// The hide/reveal chevron.
 pub const CHEVRON: &str = "chevron";
 
-const LABELS: [(&str, &str); 26] = [
+const LABELS: [(&str, &str); 27] = [
     ("cpu", "CPU"),
     ("mem", "RAM"),
     ("gpu", "GPU"),
@@ -60,6 +60,7 @@ const LABELS: [(&str, &str); 26] = [
     ("audio", ""),
     ("weather", "WX"),
     ("timemachine", "TM"),
+    ("countdown", "DUE"),
 ];
 
 /// Everything besides the samples that a face can depend on.
@@ -644,6 +645,14 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 None => Face { parts: vec![block(cfg, label, "—".into(), "999d")], tip: "Time Machine: reading…".into() },
             }
         }
+        // The nearest upcoming countdown (F12); past ones drop off, so the item hides itself.
+        "countdown" => match crate::countdown::nearest(&cfg.countdowns, crate::countdown::today()) {
+            Some((c, days)) => Face {
+                parts: vec![block(cfg, label, crate::countdown::bar_text(days), "9999d")],
+                tip: format!("{} · {} ({})", c.label, c.date, crate::countdown::bar_text(days)),
+            },
+            None => Face { parts: vec![], tip: String::new() },
+        },
         "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "" }], tip: "Open AirDrop".into() },
         "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "" }], tip: "Lock the screen".into() },
         m if m.starts_with("sep:") => Face { parts: vec![Part::Rule(cfg.sep_opacity.clamp(10, 100) as u8)], tip: String::new() },
@@ -663,6 +672,11 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
 
 pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
     let mut face = base_face(module, cfg, s, v, ctx);
+    // F13: a custom icon replaces the module's drawn face, keeping its tooltip.
+    if let Some(icon) = cfg.bar_icons.get(module).filter(|i| crate::settings::valid_icon(i)) {
+        face.parts = vec![Part::Icon { text: icon.clone(), symbol: crate::settings::icon_is_symbol(icon) }];
+        return face;
+    }
     if let Some(template) = cfg.bar_templates.get(module) {
         let default = face
             .parts
@@ -771,7 +785,41 @@ pub fn item_modules(cfg: &Settings) -> Vec<String> {
     if cfg.hide.enabled && cfg.hide.chevron && hide::supported() {
         modules.insert(0, CHEVRON.to_string());
     }
+    if cfg.bar_overflow {
+        // F14: macOS keeps the right end of the bar and drops the left one. Probed here: 46 status
+        // items, and the ~20 created first keep a real frame while the newest (leftmost) get height
+        // 0 (see `by_priority`). `rebuild` creates the list last-to-first, so the highest priority
+        // must sit at the END of this list to be created first and land rightmost.
+        let chevron_first = modules.first().is_some_and(|m| m.as_str() == CHEVRON);
+        let rest = if chevron_first { modules[1..].to_vec() } else { std::mem::take(&mut modules) };
+        let mut ordered = by_priority(&rest, &cfg.bar_priority);
+        if chevron_first {
+            ordered.insert(0, CHEVRON.to_string());
+        }
+        modules = ordered;
+    }
     modules
+}
+
+/// F14: `modules` with the highest-priority ones last — created first, so they sit at the right end
+/// of the bar, where macOS is least likely to drop them (its trimming starts from the left).
+///
+/// Probed on this Mac: 46 `NSStatusItem`s, each created after the last. Items keep the placement
+/// rule "newest is leftmost", and when the bar fills up the ones that lose their frame are the
+/// newest (leftmost) ones — the ~20 created first stayed, the rest read `h=0`:
+/// ```text
+/// created  0: x=889 h=33      (oldest, rightmost, kept)
+/// created  7: x=844 h=33
+/// created 19: x=0   h=33      (kept)
+/// created 20: x=0   h=0       (first dropped)
+/// created 45: x=0   h=0       (newest, leftmost, dropped)
+/// ```
+/// Modules named in `priority` (highest first) are placed highest last; anything not named keeps
+/// its listed order at the front, so it is dropped first.
+pub fn by_priority(modules: &[String], priority: &[String]) -> Vec<String> {
+    let mut out = modules.to_vec();
+    out.sort_by_key(|m| priority.iter().position(|p| p == m).map_or(0, |i| priority.len() - i));
+    out
 }
 
 /// The item list one display shows (#265): its own list when the settings name it, else the global
@@ -1498,5 +1546,17 @@ mod tests {
         // The item layout is built from the display's list, so `item_modules` agrees.
         let per = Settings { bar: display_bar(&cfg, "Built-in Retina Display").to_vec(), ..cfg.clone() };
         assert_eq!(item_modules(&per), ["cpu", "mem"]);
+    }
+
+    #[test]
+    fn overflow_priority_reorders_without_losing_modules() {
+        let mods = ["cpu", "net", "batt"].map(String::from).to_vec();
+        // The ranked modules move to the end (rightmost, where macOS drops last), highest last of
+        // all; the unnamed ones stay at the front, keeping their listed order, and are dropped first.
+        assert_eq!(by_priority(&mods, &["batt".into(), "cpu".into()]), ["net", "cpu", "batt"]);
+        // No priority at all leaves the order untouched.
+        assert_eq!(by_priority(&mods, &[]), mods);
+        // A rank that is not in the bar is ignored, and every module survives.
+        assert_eq!(by_priority(&mods, &["ghost".into(), "net".into()]), ["cpu", "batt", "net"]);
     }
 }
