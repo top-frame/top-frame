@@ -31,6 +31,13 @@ pub fn run_ok(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     run_child(cmd, args, secs, false).filter(|r| r.code == Some(0)).map(|r| r.stdout)
 }
 
+/// Like `run_ok`, but keeps the exit code and output so the caller can show why a command
+/// refused. `None` only when the command could not be started at all.
+#[cfg(target_os = "macos")]
+pub fn run_full(cmd: &str, args: &[&str], secs: u64) -> Option<Ran> {
+    run_child(cmd, args, secs, false)
+}
+
 /// What a command printed and how it ended.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Ran {

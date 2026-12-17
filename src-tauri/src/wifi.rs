@@ -9,6 +9,8 @@ pub struct Wifi {
     pub on: bool,
     /// `None` until Location Services are granted to this app (see `name_access`).
     pub ssid: Option<String>,
+    /// The access point's address, when macOS reports it (also gated by Location Services).
+    pub bssid: Option<String>,
     /// Received signal strength in dBm (about -30 great, -90 unusable); 0 when not connected.
     pub rssi: i32,
     pub noise: i32,
@@ -17,6 +19,8 @@ pub struct Wifi {
     pub channel: u32,
     /// 2, 5 or 6 (GHz); 0 when unknown.
     pub band: u8,
+    /// Active PHY mode: `802.11ax`, `802.11ac`, ... Empty when not associated.
+    pub phy: &'static str,
     /// Can the network name be read: `allowed`, `ask` (not decided yet), `denied`, or `off`
     /// (Location Services switched off for the whole Mac). Empty while the name is known.
     pub name_access: &'static str,
@@ -39,6 +43,75 @@ impl Wifi {
             r if r >= -85 => 1,
             _ => 0,
         }
+    }
+}
+
+/// The CoreWLAN active PHY mode as the name macOS prints (`802.11ax`). Empty when not associated.
+#[cfg(target_os = "macos")]
+fn phy_name(m: objc2_core_wlan::CWPHYMode) -> &'static str {
+    use objc2_core_wlan::CWPHYMode;
+    if m == CWPHYMode::Mode11a {
+        "802.11a"
+    } else if m == CWPHYMode::Mode11b {
+        "802.11b"
+    } else if m == CWPHYMode::Mode11g {
+        "802.11g"
+    } else if m == CWPHYMode::Mode11n {
+        "802.11n"
+    } else if m == CWPHYMode::Mode11ac {
+        "802.11ac"
+    } else if m == CWPHYMode::Mode11ax {
+        "802.11ax"
+    } else {
+        ""
+    }
+}
+
+/// One entry in the roaming log: the network identity seen at a Unix time.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Roam {
+    pub ssid: Option<String>,
+    pub bssid: Option<String>,
+    pub ts: u64,
+    /// `joined` (first seen), `roamed` (same name, new access point) or `changed` (new name).
+    pub event: &'static str,
+}
+
+/// The last few SSID/BSSID changes, in memory only. Feeds the Wi-Fi popover's roaming list.
+#[derive(Default, Clone)]
+pub struct RoamLog {
+    entries: std::collections::VecDeque<Roam>,
+}
+
+impl RoamLog {
+    /// How many changes are kept.
+    pub const MAX: usize = 20;
+
+    /// Record the current identity; false when nothing was known or nothing changed.
+    pub fn observe(&mut self, ssid: Option<&str>, bssid: Option<&str>, now: u64) -> bool {
+        if ssid.is_none() && bssid.is_none() {
+            return false;
+        }
+        if let Some(last) = self.entries.back() {
+            if last.ssid.as_deref() == ssid && last.bssid.as_deref() == bssid {
+                return false;
+            }
+        }
+        let event = match self.entries.back() {
+            None => "joined",
+            Some(last) if last.ssid.as_deref() == ssid => "roamed",
+            Some(_) => "changed",
+        };
+        if self.entries.len() >= Self::MAX {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(Roam { ssid: ssid.map(str::to_string), bssid: bssid.map(str::to_string), ts: now, event });
+        true
+    }
+
+    /// Newest first.
+    pub fn recent(&self) -> Vec<Roam> {
+        self.entries.iter().rev().cloned().collect()
     }
 }
 
@@ -78,6 +151,7 @@ pub fn read() -> Option<Wifi> {
                 Some(Wifi {
                     on: true,
                     ssid,
+                    bssid: iface.bssid().map(|s| s.to_string()),
                     rssi,
                     noise: iface.noiseMeasurement() as i32,
                     tx_rate: iface.transmitRate(),
@@ -88,6 +162,7 @@ pub fn read() -> Option<Wifi> {
                         Some(CWChannelBand::Band6GHz) => 6,
                         _ => 0,
                     },
+                    phy: phy_name(iface.activePHYMode()),
                     name_access,
                 })
             }
@@ -180,5 +255,39 @@ mod tests {
         // on but not connected, and off
         assert_eq!(w(0).bars(), 0);
         assert_eq!(Wifi::default().bars(), 0);
+        // not associated: nothing is invented
+        assert_eq!(Wifi::default().phy, "");
+        assert_eq!(Wifi::default().bssid, None);
+    }
+
+    #[test]
+    fn roam_log_keeps_the_last_changes_newest_first() {
+        let mut log = RoamLog::default();
+        assert!(!log.observe(None, None, 1), "nothing known, nothing logged");
+        assert!(log.observe(Some("Home"), Some("aa:bb:cc:00:00:01"), 10));
+        assert!(!log.observe(Some("Home"), Some("aa:bb:cc:00:00:01"), 11), "unchanged");
+        assert!(log.observe(Some("Home"), Some("aa:bb:cc:00:00:02"), 12), "same name, new AP");
+        assert!(log.observe(Some("Cafe"), Some("aa:bb:cc:00:00:03"), 13), "new name");
+        let r = log.recent();
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[0].event, "changed");
+        assert_eq!(r[0].ssid.as_deref(), Some("Cafe"));
+        assert_eq!(r[1].event, "roamed");
+        assert_eq!(r[2].event, "joined");
+        // Bounded.
+        let mut log = RoamLog::default();
+        for i in 0..(RoamLog::MAX as u64 + 5) {
+            log.observe(Some(&format!("net{i}")), None, i);
+        }
+        assert_eq!(log.recent().len(), RoamLog::MAX);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn phy_modes_are_named_like_macos() {
+        use objc2_core_wlan::CWPHYMode;
+        assert_eq!(phy_name(CWPHYMode::Mode11ax), "802.11ax");
+        assert_eq!(phy_name(CWPHYMode::Mode11ac), "802.11ac");
+        assert_eq!(phy_name(CWPHYMode::ModeNone), "", "not associated");
     }
 }

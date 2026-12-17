@@ -80,8 +80,11 @@ mod system;
 #[path = "platform/stubs/system.rs"]
 mod system;
 mod timeline;
+mod timemachine;
 mod tools;
 mod ui;
+mod vpn;
+mod weather;
 mod widget;
 mod wifi;
 
