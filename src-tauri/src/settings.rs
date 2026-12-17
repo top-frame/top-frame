@@ -9,9 +9,9 @@ use std::{
 };
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
-pub const MODULES: [&str; 19] = [
+pub const MODULES: [&str; 22] = [
     "cpu", "mem", "gpu", "disk", "net", "batt", "ping", "temp", "wifi", "clock", "timer", "awake", "power", "fan", "date", "today", "load",
-    "privacy", "vpn",
+    "privacy", "vpn", "meeting", "reminders", "focus",
 ];
 /// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).

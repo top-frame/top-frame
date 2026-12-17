@@ -33,7 +33,7 @@ const MAIN: &str = "main";
 /// The hide/reveal chevron.
 pub const CHEVRON: &str = "chevron";
 
-const LABELS: [(&str, &str); 19] = [
+const LABELS: [(&str, &str); 22] = [
     ("cpu", "CPU"),
     ("mem", "RAM"),
     ("gpu", "GPU"),
@@ -53,6 +53,9 @@ const LABELS: [(&str, &str); 19] = [
     ("load", "LOAD"),
     ("privacy", ""),
     ("vpn", "VPN"),
+    ("meeting", "NEXT"),
+    ("reminders", "DUE"),
+    ("focus", "FOCUS"),
 ];
 
 /// Everything besides the samples that a face can depend on.
@@ -70,6 +73,8 @@ pub struct Ctx {
     pub privacy: (bool, bool),
     /// The VPN's exit location, when it is known: "City, CC".
     pub vpn_geo: Option<String>,
+    /// Next meeting, reminders and Focus, from the background probe (`app::personal_tick`).
+    pub personal: crate::personal::View,
 }
 
 /// Dimble-style extras: launchers, buttons and separators with their own item even in the
@@ -461,6 +466,49 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             }
             None => Face { parts: vec![block(cfg, "VPN", "OFF".into(), "")], tip: "No VPN tunnel on the default route".into() },
         },
+        // F3: minutes to the next event above its short title; `—` when Calendar access is missing.
+        "meeting" => match crate::personal::meeting_bar(&ctx.personal.meeting, crate::history::unix_now() as i64) {
+            Some((title, value)) => {
+                let tip = ctx.personal.meeting.next.as_ref().map_or_else(
+                    || "Next meeting".to_string(),
+                    |e| format!("{} · {} · {}", e.title, value, e.calendar),
+                );
+                Face { parts: vec![block(cfg, &title, value, "99m")], tip }
+            }
+            None => {
+                let m = &ctx.personal.meeting;
+                let tip = if m.access.granted() {
+                    "No more events today".to_string()
+                } else {
+                    crate::personal::probe_message(m.access, crate::personal::CALENDAR_MESSAGE)
+                };
+                dash(&tip)
+            }
+        },
+        // F4: overdue / due-today count; `—` when Reminders access is missing.
+        "reminders" => {
+            let r = &ctx.personal.reminders;
+            if r.access.granted() {
+                Face {
+                    parts: vec![block(cfg, label, crate::personal::reminders_bar(r), "99/99")],
+                    tip: format!("{} overdue · {} due today", r.overdue, r.due_today),
+                }
+            } else {
+                dash(&crate::personal::probe_message(r.access, crate::personal::REMINDERS_MESSAGE))
+            }
+        }
+        // F5: the Focus mode's name, or a moon when none is on or the state cannot be read.
+        "focus" => {
+            let f = &ctx.personal.focus;
+            if f.state == crate::personal::FocusState::Active && !f.name.is_empty() {
+                let until = crate::personal::until_hhmm(f.until);
+                let tip = until.map_or_else(|| format!("{} is on", f.name), |t| format!("{} until {t}", f.name));
+                Face { parts: vec![block(cfg, label, f.name.clone(), "Focus")], tip }
+            } else {
+                let tip = if f.state == crate::personal::FocusState::Off { "No Focus mode is on".to_string() } else { crate::personal::focus_message(f.state) };
+                Face { parts: vec![Part::Value { text: "☾".into(), reserve: "☾" }], tip }
+            }
+        }
         "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "" }], tip: "Open AirDrop".into() },
         "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "" }], tip: "Lock the screen".into() },
         m if m.starts_with("sep:") => Face { parts: vec![Part::Rule(cfg.sep_opacity.clamp(10, 100) as u8)], tip: String::new() },
@@ -917,7 +965,7 @@ pub fn debug_rects(bar: &Bar) -> String {
 /// Items that show measurements, so they read `paused` while sampling is paused. Chevron, extras
 /// and the time-only items keep working.
 fn paused_item(module: &str) -> bool {
-    module != CHEVRON && !is_extra(module) && !matches!(module, "clock" | "date" | "timer" | "awake" | "privacy")
+    module != CHEVRON && !is_extra(module) && !matches!(module, "clock" | "date" | "timer" | "awake" | "privacy" | "meeting" | "reminders" | "focus")
 }
 
 /// Shows `paused` on every measurement item while sampling is paused, so no live number is
