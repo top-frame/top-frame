@@ -187,3 +187,128 @@ So the page renders under the mock server, add these to the same object that alr
 ---
 
 DONE: both edit sets applied to `ui/app.js` (smart-charging + calibration groups, `SECTION_FIELDS.battery`, merged return `[charge, adviceGroup, health, savings, ac, limit, smart, calibration]`) and the calibration mocks added to `ui/mock.js`. `node --check` passes on both files.
+
+# UI notes — focus / energy profiles (#293)
+
+The tray side is done (`src-tauri/src/profiles.rs`, settings, RPC). `ui/app.js` is owned by another
+track, so the exact edits are below. No build step: `ui/` is served as-is, so save and reload.
+
+Named profiles flip several system settings at once, and every change is recorded, so switching to
+another profile or Restore puts the Mac back exactly as it was found. The app's existing "modes"
+(`src-tauri/src/modes.rs`) stay as they are: profiles are a second, coarser layer.
+
+## What the backend gives the page
+
+One new settings key, read by `settings_get` / written by `settings_set`:
+
+| key | type | meaning |
+|-----|------|---------|
+| `profiles` | `{ auto: bool }` | Follow the power source. Default `{ auto: false }`. |
+
+Three RPC commands (in `src-tauri/src/app.rs`):
+
+- `profiles` → the state: `{ manual, active, applied, auto, available }`
+  - `manual`: the hand-picked profile or `null`; `active`: the profile in effect or `null`.
+  - `applied`: `[{ knob, was }, …]` — what is currently held, and the value each knob had before.
+  - `available`: `["performance", "silent", "battery"]`.
+- `profile_set` `{ name }` → `{ outcome, status }`. `name` is one of the three, or
+  `"off" | "none" | "restore"` to put everything back. `outcome` is
+  `{ profile, failed }`: the profile now on (or `null`) and any knobs the system refused
+  (a dismissed password dialog, say). `status` is the same shape as `profiles`.
+- `profile_restore` → `{ outcome, status }`. Same as `profile_set` with `"restore"`.
+
+Profiles and the settings save through the existing path; only the group and the buttons are new.
+
+## Edit 1 — register the field for "Reset section"
+
+`SECTION_FIELDS.general` (line 2515) holds the fields the General page resets. Add `profiles` to it:
+
+```js
+    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s"],
+```
+
+## Edit 2 — a `profilesGroup()` and a row on the General page
+
+Add this function next to `generalGroups()` (line ~2363):
+
+```js
+  // Focus / energy profiles: one click flips several system settings at once. The tray records
+  // the prior value of everything it changes, so switching profile or Restore puts the Mac back.
+  function profilesGroup() {
+    const msg = el("div", "msg"), pills = el("div", "pill");
+    const HELP = {
+      performance: "Low Power Mode off; Spotlight indexing and Time Machine backups paused",
+      silent: "Low Power Mode on and notifications muted",
+      battery: "Low Power Mode on",
+    };
+    const summary = (o) => {
+      const failed = (o && o.failed) || [];
+      if (!o || !o.profile) return failed.length ? "Some settings could not be changed" : "Back to how it was";
+      const label = o.profile[0].toUpperCase() + o.profile.slice(1);
+      return failed.length ? label + " on: " + failed.join(", ") + " could not be changed" : label + " profile on";
+    };
+    const draw = (st) => {
+      if (!ok(st)) { say(msg, st); pills.replaceChildren(); return; }
+      pills.replaceChildren(...(st.available || []).map((name) => {
+        const b = btn(name[0].toUpperCase() + name.slice(1), async (el2) => {
+          el2.disabled = true; const r = await call("profile_set", { name }); el2.disabled = false;
+          if (ok(r)) { draw(r.status); toast(summary(r.outcome)); } else say(msg, r);
+        });
+        if (name === st.active) b.classList.add("on");
+        return b;
+      }), btn("Restore", async (el2) => {
+        el2.disabled = true; const r = await call("profile_restore"); el2.disabled = false;
+        if (ok(r)) { draw(r.status); toast(summary(r.outcome)); } else say(msg, r);
+      }, "mini"));
+      msg.className = "msg";
+      msg.textContent = st.active
+        ? HELP[st.active] + (st.applied.length ? ` \u00b7 ${st.applied.length} setting${st.applied.length === 1 ? "" : "s"} held; Restore puts them back.` : "")
+        : "No profile: the Mac is as you left it.";
+    };
+    call("profiles").then(draw);
+    return group("Focus & energy profiles", pills, msg,
+      row("Follow the power adapter", "Performance on the adapter, Battery on battery. Only settings that need no password move by themselves", onoff(S, "auto")),
+      note("Silent and Performance can pause Spotlight indexing and Time Machine backups, which asks for your password once. Battery only uses Low Power Mode, so automatic switching never interrupts you."));
+  }
+```
+
+Then add it to the end of `generalGroups()`'s `out.push(...)` list (after the "Monitoring" group,
+line ~2383):
+
+```js
+        adv(row("Clocks", "Extra time zones, e.g. Europe/Berlin, Asia/Tokyo. The first one feeds the Clock module.", text(() => S.clocks.join(", "), (v) => (S.clocks = v.split(",")), "America/New_York, Asia/Tokyo")))),
+      profilesGroup(),
+    );
+```
+
+## Edit 3 — a hotkey (optional, in `keyGroups()` if you want a row)
+
+The tray registers one new `HOTKEYS` id, `profile_cycle` (default none, like `timer` and
+`folder_cycle`), which cycles Performance → Silent → Battery → Restore. It shows up in
+Settings › Shortcuts through the existing `hotkeys_default` list, so no code change is needed to
+bind it; the row already lists every `HOTKEYS` id.
+
+## Edit 4 — a mock for the UI dev server (optional, `ui/mock.js`)
+
+```js
+    profiles: () => ({ manual: "performance", active: "performance", applied: [{ knob: "spotlight", was: true }, { knob: "time_machine", was: true }], auto: false, available: ["performance", "silent", "battery"] }),
+    profile_set: ({ name }) => ({ outcome: { profile: name === "restore" ? null : name, failed: [] }, status: { manual: name === "restore" ? null : name, active: name === "restore" ? null : name, applied: [], auto: false, available: ["performance", "silent", "battery"] } }),
+    profile_restore: () => ({ outcome: { profile: null, failed: [] }, status: { manual: null, active: null, applied: [], auto: false, available: ["performance", "silent", "battery"] } }),
+```
+
+## Helpers used
+
+All already in scope: `group`, `row`, `btn`, `el`, `call`, `ok`, `say`, `toast`, `onoff`, `note`,
+`adv`, `text`. Nothing new to define.
+
+## Honest copy the UI must keep
+
+- Battery is Low Power Mode alone, on purpose: Spotlight and Time Machine need an administrator
+  prompt, and an automatic switch must not open one just because a cable moved.
+- A knob whose state cannot be read is left alone (Do Not Disturb is ignored by newer macOS), so
+  Silent may mute nothing on some systems. Say "muted" only when it is.
+- `profile_set` on Performance or Silent asks for the password once *per knob it changes*; if the
+  dialog is dismissed, `outcome.failed` lists what did not change. Do not claim a profile applied
+  in full when `failed` is non-empty.
+- A profile is not undone by quitting Top Frame: Spotlight or Time Machine stay paused until you
+  Restore or change them in System Settings.

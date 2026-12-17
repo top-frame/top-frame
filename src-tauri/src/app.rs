@@ -9,7 +9,7 @@ use crate::{
     agents, alerts, bar, calibration, charge, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse,
     network_tools, ping,
     ping::lock,
-    plugins, rpc, schedule,
+    plugins, profiles, rpc, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
     stats, system, tools, ui, wifi,
 };
@@ -122,6 +122,8 @@ pub struct AppState {
     powerbank_prev: Mutex<Option<PowerbankPrev>>,
     modes: Mutex<modes::Runtime>,
     mode_effects: Mutex<ModeEffects>,
+    /// Focus / energy profiles (#293): the hand-picked choice and what it changed.
+    profiles: Mutex<profiles::Rt>,
     /// `mode_cfg`'s last answer: deriving one deep-clones `Settings`, and the sampler asks for
     /// it every tick.
     derived_cfg: Mutex<Option<DerivedCfg>>,
@@ -2187,6 +2189,12 @@ fn mode_action(st: &AppState, name: &str) -> Result<Value, String> {
     }))
 }
 
+/// The profile state plus the settings flag, for the UI and the command line.
+fn profile_json(st: &AppState) -> Result<Value, String> {
+    let auto = lock(&st.cfg).profiles.auto;
+    to_json(lock(&st.profiles).status(auto))
+}
+
 fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     let mut effects = lock(&st.mode_effects);
     let next = active_mode(st);
@@ -2377,6 +2385,17 @@ fn spawn_sampler(app: AppHandle) {
                         }
                     }
                     on_battery = snap.battery.as_ref().is_some_and(|b| !b.on_ac && !b.charging);
+                    // Focus / energy profiles: follow the power source while nothing is picked by
+                    // hand. Only the knobs that need no password move here, so a cable moving never
+                    // opens a dialog.
+                    let auto = cfg.profiles.auto;
+                    if let Some(outcome) = lock(&st.profiles).observe(&profiles::Os, auto, !on_battery) {
+                        if let Some(profile) = outcome.profile {
+                            let on = if on_battery { "battery" } else { "power" };
+                            alerts::notify("Top Frame profile", &format!("{} profile is on ({on}).", profile.label()));
+                        }
+                        st.wake();
+                    }
                     if !quiet {
                         let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
                         if st.metered.swap(metered, Relaxed) != metered {
@@ -3096,6 +3115,26 @@ fn hotkey_action(app: &AppHandle, id: &str) {
             } else {
                 timer_start(app, 25 * 60);
             }
+        }
+        // Cycle the focus / energy profiles: Performance, Silent, Battery, then Restore.
+        "profile_cycle" => {
+            let st = app.state::<AppState>();
+            let mut rt = lock(&st.profiles);
+            let next = match rt.manual {
+                None => Some(profiles::Profile::Performance),
+                Some(profiles::Profile::Performance) => Some(profiles::Profile::Silent),
+                Some(profiles::Profile::Silent) => Some(profiles::Profile::Battery),
+                Some(profiles::Profile::Battery) => None,
+            };
+            let outcome = match next {
+                Some(profile) => rt.select(&profiles::Os, profile),
+                None => rt.restore(&profiles::Os),
+            };
+            drop(rt);
+            if let Some(profile) = outcome.profile {
+                alerts::notify("Top Frame profile", &format!("{} profile is on.", profile.label()));
+            }
+            st.wake();
         }
         _ => {}
     }
@@ -4343,6 +4382,8 @@ fn url_allowed(action: &str, arg: &str) -> bool {
     match action {
         // Not from a web page: an install-and-restart, or a layout read from a file path.
         "charge" | "update" | "quit" | "dvr" | "mcp" | "plugin" | "theme" | "snapshot" | "schedule" => false,
+        // Profiles change system settings (Spotlight, Time Machine, ...): never from a web page.
+        "profiles" | "profile_set" | "profile_restore" => false,
         "mode" => matches!(arg, "work" | "off" | "status" | "list"),
         "layout" => arg.trim_start_matches("set ").trim_start().starts_with('{') || matches!(arg, "" | "get"),
         "lid" => matches!(arg, "off" | "skip" | "cancel"),
@@ -4462,6 +4503,26 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         | "plugin_open" => plugin_action(st.data_dir.clone(), cmd, args).await,
         "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
         "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),
+        // Focus / energy profiles (#293): list the state, apply one by name, or restore.
+        "profiles" => profile_json(&st),
+        "profile_set" => {
+            let name = str_arg(&args, "name")?.to_string();
+            let outcome = {
+                let mut rt = lock(&st.profiles);
+                match profiles::Profile::parse(&name) {
+                    Some(profile) => rt.select(&profiles::Os, profile),
+                    None if matches!(name.as_str(), "off" | "none" | "restore") => rt.restore(&profiles::Os),
+                    None => return Err(format!("unknown profile `{name}`")),
+                }
+            };
+            st.wake();
+            to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
+        }
+        "profile_restore" => {
+            let outcome = lock(&st.profiles).restore(&profiles::Os);
+            st.wake();
+            to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
+        }
         "folder" => folder_action(app, &st, str_arg(&args, "action")?),
         "snapshot" => snapshot_action(app, &st, str_arg(&args, "action")?),
         "mcp_token" => {
@@ -5170,6 +5231,7 @@ pub fn run() {
                 powerbank_prev: Mutex::new(None),
                 modes: Mutex::default(),
                 mode_effects: Mutex::default(),
+                profiles: Mutex::default(),
                 derived_cfg: Mutex::new(None),
                 external_layout: AtomicBool::new(lid::external_displays() > 0),
                 metered: AtomicBool::new(false),
