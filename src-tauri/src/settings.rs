@@ -519,6 +519,13 @@ pub struct Settings {
     pub alert_sounds: BTreeMap<String, String>,
     pub metered_wifi: Vec<String>,
     pub app_quotas_mb: BTreeMap<String, u64>,
+    /// Smart charging: hold at the macOS limit and add one top-up so the pack is full by
+    /// `charge_full_by`. Off by default: the macOS limit alone is the gentle default.
+    pub charge_smart: bool,
+    /// Local time for the full-by top-up, minutes after midnight (0-1439).
+    pub charge_full_by: u32,
+    /// Pause a running top-up above ~35 °C and resume once it cools.
+    pub charge_hot_pause: bool,
 }
 
 impl Default for Settings {
@@ -576,6 +583,9 @@ impl Default for Settings {
             alert_sounds: BTreeMap::new(),
             metered_wifi: Vec::new(),
             app_quotas_mb: BTreeMap::new(),
+            charge_smart: false,
+            charge_full_by: 7 * 60,
+            charge_hot_pause: true,
         }
     }
 }
@@ -716,6 +726,7 @@ impl Settings {
         self.powerbank.max_temp_c = if self.powerbank.max_temp_c == 0 { 0 } else { self.powerbank.max_temp_c.clamp(50, 110) };
         self.lid.sanitize();
         self.schedule.sanitize();
+        self.charge_full_by = self.charge_full_by.min(1439);
         one_of(&mut self.material, &MATERIALS, "solid");
         self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
         self.bar_interval_s = self.bar_interval_s.clamp(1, 60);
