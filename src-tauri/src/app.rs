@@ -9,7 +9,7 @@ use crate::{
     agents, alerts, bar, calibration, charge, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse,
     network_tools, ping,
     ping::lock,
-    plugins, rpc, schedule,
+    plugins, rpc, rules, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
     stats, system, tools, ui, wifi,
 };
@@ -144,6 +144,8 @@ pub struct AppState {
     nosleep: Mutex<Option<(bool, Instant)>>,
     helper_starting: AtomicBool,
     alerts: Mutex<alerts::Engine>,
+    /// Rules engine (#287): the persisted list plus the in-memory hold timers.
+    rules: Mutex<rules::Store>,
     outages: Mutex<history::Outages>,
     dns_applied: Mutex<Option<String>>,
     dns_restore: Mutex<Option<String>>,
@@ -2593,6 +2595,9 @@ fn spawn_sampler(app: AppHandle) {
                         } else {
                             pending_alerts.clear();
                         }
+                        // Rules (#287) are independent of the alert gate; like alerts, they run here
+                        // whenever the sampler is not paused and not in power bank mode.
+                        run_rules(&st, &snap, &view, cfg.rules_allow_commands);
                         if cfg.dns_auto_revert && cost == modes::Cost::Normal {
                             dns_revert(&st, &prev_captive, &view.captive.state);
                         }
@@ -3815,6 +3820,40 @@ fn charge_tick(st: &AppState, cfg: &Settings, snap: &stats::Snapshot) {
     }
 }
 
+/// Runs every rule whose condition just held long enough, off the sampler thread. Each action is
+/// fire-and-forget: a slow shell command or a DNS authorization dialog must not stall sampling.
+/// A blocked command rule still notifies, so a silent non-action is impossible.
+fn run_rules(st: &AppState, snap: &stats::Snapshot, view: &ping::View, allow_commands: bool) {
+    let fired = lock(&st.rules).check(history::unix_now(), snap, view, allow_commands);
+    for f in fired {
+        if !f.allowed {
+            alerts::notify(&format!("Rule: {}", f.name), &format!("{} — command actions are off, so this was not run.", f.body));
+            continue;
+        }
+        match f.action.as_str() {
+            "command" => {
+                let cmd = f.arg.clone();
+                thread::spawn(move || {
+                    let _ = std::process::Command::new("/bin/sh").arg("-c").arg(&cmd).status();
+                });
+            }
+            "charge_limit" => {
+                let arg = f.arg.clone();
+                thread::spawn(move || {
+                    let _ = charge::run(&["set", arg.as_str()]);
+                });
+            }
+            "dns" => {
+                let arg = f.arg.clone();
+                thread::spawn(move || {
+                    let _ = dns::set(&arg);
+                });
+            }
+            _ => alerts::notify(&format!("Rule: {}", f.name), &f.body),
+        }
+    }
+}
+
 /// The smart-charging state for the settings page and scripts.
 fn charge_status(st: &AppState) -> Value {
     let cfg = lock(&st.cfg).clone();
@@ -4515,6 +4554,37 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let info = blocking(|| charge::run(&["full"])).await??;
             to_json(json!({"charge":info}))
         }
+        // Rules (#287): list, create, delete, toggle, and a dry run of what WOULD fire now.
+        "rules" => {
+            let allow_commands = lock(&st.cfg).rules_allow_commands;
+            to_json(json!({
+                "rules": lock(&st.rules).rules(),
+                "allow_commands": allow_commands,
+                "metrics": rules::METRICS,
+                "actions": rules::ACTIONS,
+            }))
+        }
+        "rules_add" => {
+            let rule: rules::Rule = serde_json::from_value(args["rule"].clone()).map_err(|e| e.to_string())?;
+            let added = lock(&st.rules).add(rule).map_err(|e| e.to_string())?;
+            to_json(json!({"rule": added, "rules": lock(&st.rules).rules()}))
+        }
+        "rules_delete" => {
+            let removed = lock(&st.rules).delete(str_arg(&args, "id")?).map_err(|e| e.to_string())?;
+            to_json(json!({"removed": removed, "rules": lock(&st.rules).rules()}))
+        }
+        "rules_toggle" => {
+            let enabled = bool_arg(&args, "enabled")?;
+            let found = lock(&st.rules).set_enabled(str_arg(&args, "id")?, enabled).map_err(|e| e.to_string())?;
+            to_json(json!({"found": found, "rules": lock(&st.rules).rules()}))
+        }
+        "rules_dry_run" => {
+            let allow_commands = lock(&st.cfg).rules_allow_commands;
+            let snap = st.snapshot();
+            let view = lock(&st.ping).view();
+            let would_fire = lock(&st.rules).dry_run(history::unix_now(), &snap, &view, allow_commands);
+            to_json(json!({"would_fire": would_fire, "allow_commands": allow_commands}))
+        }
         "disk_history" => {
             let path = st.data_dir.clone();
             to_json(blocking(move || dvr::disk_history(&path)).await?.map_err(|e| e.to_string())?)
@@ -5184,6 +5254,7 @@ pub fn run() {
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
                 alerts: Mutex::new(alerts::Engine::default()),
+                rules: Mutex::new(rules::Store::load(&data_dir.join("rules.json"))),
                 outages: Mutex::new(history::Outages::load(&data_dir.join("outages.json"))),
                 dns_applied: Mutex::new(None),
                 dns_restore: Mutex::new(None),

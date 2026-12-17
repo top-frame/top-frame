@@ -61,6 +61,7 @@ mod ping;
 mod platform;
 mod plugins;
 mod rpc;
+mod rules;
 mod schedule;
 #[cfg(target_os = "macos")]
 mod sensors;

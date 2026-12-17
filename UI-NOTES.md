@@ -183,3 +183,116 @@ So the page renders under the mock server, add these to the same object that alr
     calibration_export: () => ({ format: "json", data: "[]" }),
     calibration_full: () => ({ charge: { supported: true, limit: 100, limits: [80, 85, 90, 95, 100] } }),
 ```
+---
+
+# UI notes — rules engine (#287)
+
+The tray side is done (rules are evaluated on each sampler tick, persisted to `rules.json`, and
+exposed over RPC). `ui/app.js` is owned by another track, so the exact edits are below.
+
+## RPCs added (all JSON, same shape as the rest)
+
+| Command | Args | Returns |
+| --- | --- | --- |
+| `rules` | — | `{rules, allow_commands, metrics, actions}` — the list, the global command permission, and the allowed metric/action ids. |
+| `rules_add` | `{rule}` | `{rule, rules}` — adds (assigning an id) and returns the stored rule plus the list. |
+| `rules_delete` | `{id}` | `{removed, rules}` — `removed:false` when the id was not found. |
+| `rules_toggle` | `{id, enabled}` | `{found, rules}` — turns one rule on or off. |
+| `rules_dry_run` | — | `{would_fire, allow_commands}` — what WOULD fire against the latest sample, without firing or arming anything. |
+
+A rule is `{id, name, enabled, metric, cmp, value, hold_s, action, arg, allow_command}`:
+
+- `metric` is one of `cpu | mem | temp | disk | battery | ping` (the `metrics` array).
+- `cmp` is one of `> | < | >= | <=`.
+- `disk` means **free** space in %. `ping` is the best target's average, in ms.
+- `action` is one of `notify | command | charge_limit | dns` (the `actions` array).
+- `arg` is the notification body (currently unused — the backend writes the sentence), the shell
+  command / Shortcut, the charge limit (`80`–`100`), or a DNS preset id (`cloudflare`, …).
+- `hold_s` is how long the comparison must stay true; a disabled rule is never evaluated, and a
+  rule fires once per sustained stretch.
+
+Files/Settings: rules live in `rules.json` in the app's data dir; the one new setting is
+`S.rules_allow_commands` (default `false`).
+
+## Edit 1 — a Rules group in the Settings page
+
+Add near the other groups (settings are in scope as `S`, saved through the existing save path):
+
+```js
+    const rulesMsg = el("div", "msg"), ruleList = el("div", "pill");
+
+    // One row per rule: name + condition, an on/off switch, and a delete button.
+    const ruleRow = (r) => {
+      const label = r.name || (r.metric + " " + r.cmp + " " + r.value);
+      const desc = `${r.metric} ${r.cmp} ${r.value} for ${r.hold_s}s → ${r.action}` +
+        (r.action === "command" && !r.allow_command ? " (blocked: rule opt-in off)" : "");
+      const on = onoff(r, "enabled");
+      on.onchange = async () => {
+        const q = await call("rules_toggle", { id: r.id, enabled: on.checked });
+        if (!ok(q)) { on.checked = !on.checked; return say(rulesMsg, q); }
+        void drawRules();
+      };
+      const del = btn("Delete", async (b) => {
+        b.disabled = true; const q = await call("rules_delete", { id: r.id }); b.disabled = false;
+        if (ok(q)) { toast("Rule deleted"); void drawRules(); } else say(rulesMsg, q);
+      });
+      return row(label, desc, el("div", "pill", on, del));
+    };
+
+    // The add form: metric / cmp / value / hold / action / arg, plus the per-rule command opt-in.
+    const newRule = () => {
+      const metric = el("select"), cmp = el("select"), action = el("select");
+      metric.replaceChildren(...["cpu", "mem", "temp", "disk", "battery", "ping"].map((m) => new Option(m, m)));
+      cmp.replaceChildren(...[">", "<", ">=", "<="].map((c) => new Option(c, c)));
+      action.replaceChildren(...["notify", "command", "charge_limit", "dns"].map((a) => new Option(a, a)));
+      const value = el("input"); value.type = "number"; value.value = "90"; value.style.width = "6em";
+      const hold = el("input"); hold.type = "number"; hold.value = "60"; hold.style.width = "6em";
+      const name = el("input"); name.placeholder = "Name (optional)";
+      const arg = el("input"); arg.placeholder = "Arg (command, limit 80–100, or DNS preset)";
+      const allow = onoff({ allow_command: false }, "allow_command");
+      const add = btn("Add rule", async (b) => {
+        b.disabled = true;
+        const q = await call("rules_add", { rule: {
+          name: name.value, metric: metric.value, cmp: cmp.value,
+          value: Number(value.value), hold_s: Number(hold.value),
+          action: action.value, arg: arg.value, allow_command: allow.checked,
+        } });
+        b.disabled = false;
+        if (ok(q)) { toast("Rule added"); void drawRules(); } else say(rulesMsg, q);
+      });
+      return el("div", "sub",
+        metric, " ", cmp, " ", value, " for ", hold, "s → ", action, " ", arg, " ", name, " ", allow, " ", add);
+    };
+
+    const checkNow = btn("Check now", async (b) => {
+      b.disabled = true; const q = await call("rules_dry_run"); b.disabled = false;
+      if (!ok(q)) return say(rulesMsg, q);
+      rulesMsg.textContent = (q.would_fire || []).length
+        ? "Would fire now: " + q.would_fire.map((f) => f.name + " → " + f.action + (f.allowed ? "" : " (blocked)")).join(", ")
+        : "No rule would fire right now.";
+    });
+
+    const drawRules = async () => {
+      const q = await call("rules");
+      if (!ok(q)) return say(rulesMsg, q);
+      ruleList.replaceChildren(...(q.rules || []).map(ruleRow));
+      if (!(q.rules || []).length) ruleList.textContent = "No rules yet.";
+    };
+
+    const rulesGroup = group("Rules",
+      row("Allow commands", "Lets an opted-in rule run a shell command or Shortcut. Off by default; a blocked rule still notifies", onoff(S, "rules_allow_commands")),
+      ruleList, newRule(), row("Test", "Show what would fire against the latest sample — nothing is run", checkNow), rulesMsg);
+
+    call("rules").then(drawRules);
+```
+
+Then add `rulesGroup` to the returned array of whatever group function the Settings page uses
+(`return [..., rulesGroup];`).
+
+Notes:
+- `S.rules_allow_commands` is saved through the existing settings save; the per-rule
+  `allow_command` checkbox is separate, and a command only runs when **both** are on.
+- `rules_toggle`, `rules_delete` and `rules_add` all return the fresh list, so `drawRules()` re-fetches.
+- `group`, `row`, `btn`, `el`, `call`, `ok`, `say`, `toast`, `onoff` are the existing helpers.
+- Mode/profile actions are not in this cut (a TODO in `src-tauri/src/rules.rs`); only the four
+  action kinds above are accepted.

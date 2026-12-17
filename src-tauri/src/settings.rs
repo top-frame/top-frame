@@ -533,6 +533,9 @@ pub struct Settings {
     pub charge_full_by: u32,
     /// Pause a running top-up above ~35 °C and resume once it cools.
     pub charge_hot_pause: bool,
+    /// Rules (#287): allow a rule to run a shell command or Shortcut. Off by default, and each
+    /// rule must also set its own `allow_command`, so command actions are always opt-in twice.
+    pub rules_allow_commands: bool,
 }
 
 impl Default for Settings {
@@ -593,6 +596,7 @@ impl Default for Settings {
             charge_smart: false,
             charge_full_by: 7 * 60,
             charge_hot_pause: true,
+            rules_allow_commands: false,
         }
     }
 }
