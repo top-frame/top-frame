@@ -197,6 +197,8 @@
     while (v >= 999.5 && i < 3) { v /= base; i++; }
     return (i === 0 || v >= 9.95 ? v.toFixed(0) : v.toFixed(1)) + (bits ? ["b", "Kb", "Mb", "Gb"] : ["B", "K", "M", "G"])[i];
   };
+  // #toast is a polite live region: VoiceOver announces the outcome. shortcut: repeating the identical
+  // text within the timeout is not re-announced (a live-region limit); clear e.textContent if that matters.
   const toast = (t) => { const e = $("#toast"); if (!e) return; e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 1300); };
   const size = (b) => { let v = Math.max(0, b || 0), i = 0; while (v >= 1023.5 && i < 4) { v /= 1024; i++; } return v.toFixed(i > 2 ? 1 : v >= 100 || i === 0 ? 0 : 1) + " " + ["B", "KB", "MB", "GB", "TB"][i]; };
   const gb = (b) => (b / 1073741824).toFixed(1) + " GB";
@@ -325,6 +327,7 @@
     const c = tpl(`<section class="card rings-card"><div class="ch">${badge("activity", "--ping-a", "--ping-b")}<div class="ct">At a glance</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
       <div class="rings"><svg viewBox="0 0 120 120"><defs>${defs}</defs>${arcs}</svg><div class="alist">${rows}</div></div></section>`);
     const r = refs(c);
+    const ct = $(".ct", c); ct.id = c._ctId = "card-t" + (++gid);
     const arcEls = RINGS.map(([k]) => $(`.arp[data-k=${k}]`, c));
     const valEls = RINGS.map(([k]) => $(`[data-v=${k}]`, c));
     const battLbl = $("[data-l=batt]", c);
@@ -421,7 +424,7 @@
   const diagBtn = (msg) => btn("Copy diagnostics", async () => { const r = await call("diagnostics"); msg.textContent = !ok(r) ? errText(r) : (await copyText(r)) ? "Copied" : "Could not copy"; });
   const card = (title, ico, a, b, right) => {
     const c = tpl(`<section class="card" style="--a:var(${a});--b:var(${b});--c:var(${a})"><div class="ch">${badge(ico, a, b)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
-    $(".ct", c).textContent = title; const r = refs(c); if (right != null) r.cv.textContent = right; c.cv = r.cv;
+    const ct = $(".ct", c); ct.textContent = title; ct.id = c._ctId = "card-t" + (++gid); const r = refs(c); if (right != null) r.cv.textContent = right; c.cv = r.cv;
     // Cards that only exist on macOS: hidden on a portable build (see `.portable [data-mac]`).
     if (["Charge limit", "Lid action", "Mac", "Now playing"].includes(title)) c.dataset.mac = "1";
     return c;
@@ -482,7 +485,7 @@
         <button id="tab-proc" role="tab" data-t="proc" aria-controls="p-proc" aria-selected="false" tabindex="-1">${icon("list")}Processes</button>
         <button id="tab-tools" role="tab" data-t="tools" aria-controls="p-tools" aria-selected="false" tabindex="-1">${icon("sliders")}Tools</button></nav>
       <main><section id="p-ov" role="tabpanel" aria-labelledby="tab-ov" class="pane on"></section><section id="p-net" role="tabpanel" aria-labelledby="tab-net" class="pane"></section><section id="p-proc" role="tabpanel" aria-labelledby="tab-proc" class="pane"></section><section id="p-tools" role="tabpanel" aria-labelledby="tab-tools" class="pane"></section></main>
-      <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast"></div></div>`;
+      <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast" role="status" aria-live="polite"></div></div>`;
     $("#tabs").style.setProperty("--tabs", TABS.length);
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
     $("#b-set").addEventListener("click", () => call("open_settings"));
@@ -717,7 +720,7 @@
 
     // VPN rides next to the network card: the state, the tunnel and the exit location.
     ov.vpn = bodyCard("VPN", "globe", "--ping-a", "--misc-b", "");
-    ov.vpn.dataset.m = "vpn"; ov.vpn.dataset.orderId = "vpn"; ov.vpn.tabIndex = 0;
+    ov.vpn.dataset.m = "vpn"; ov.vpn.dataset.orderId = "vpn"; ov.vpn.tabIndex = 0; ov.vpn.setAttribute("aria-labelledby", ov.vpn._ctId);
     { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", ov.vpn)?.append(grip); }
 
     ov.wifi = card("Wi-Fi", "wifi", "--wifi-a", "--wifi-b", ""); ov.wifi.hidden = true;
@@ -740,8 +743,8 @@
     ov.clk = bodyCard("Clocks", "clock", "--misc-a", "--misc-b", "");
     ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
     // Menu bar module ids, so a click on a menu bar item can open its card.
-    Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
-    ov.rings.dataset.orderId = "rings"; ov.rings.tabIndex = 0; const ringsGrip = el("span", "drag-grip"); ringsGrip.title = "Drag to reorder"; $(".ch", ov.rings).append(ringsGrip);
+    Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId); const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
+    ov.rings.dataset.orderId = "rings"; ov.rings.tabIndex = 0; ov.rings.setAttribute("aria-labelledby", ov.rings._ctId); const ringsGrip = el("span", "drag-grip"); ringsGrip.title = "Drag to reorder"; $(".ch", ov.rings).append(ringsGrip);
     // Simple (just the numbers) or Detailed (cards with graphs); Customize picks the tiles and cards.
     ov.view = el("div", "viewbar");
     const vbtn = (v, label) => { const b = el("button", "", label); b.dataset.v = v; b.addEventListener("click", () => { setPref("view", v); if (lastDash) render(lastDash); }); return b; };
@@ -1067,7 +1070,7 @@
     const p = $("#p-net");
     p.append(el("div", "", ""), tpl(`<section class="card" id="dns-card" style="--a:var(--net-a);--b:var(--net-b)"><div class="ch">${badge("globe", "--net-a", "--net-b")}<div class="ct">DNS</div><div class="grow"></div><div class="cv mut small" id="dns-svc"></div></div>
       <div class="sub" id="dns-cur">Using the system default</div>
-      <div class="pill"><select id="dns-sel"></select><button class="btn primary" id="dns-go">Apply</button></div>
+      <div class="pill"><select id="dns-sel" aria-label="DNS resolver"></select><button class="btn primary" id="dns-go">Apply</button></div>
       <div class="pill"><input type="text" id="dns-custom" placeholder="Custom: 1.1.1.1, 9.9.9.9"><button class="btn" id="dns-go2">Use</button></div>
       <div class="msg" id="dns-msg">Changing DNS asks for your administrator password.</div></section>`));
     p.firstChild.style.display = "contents"; p.firstChild.id = "net-live";
@@ -1075,6 +1078,7 @@
     const du = card("Data usage", "activity", "--net-a", "--net-b", "");
     tools.usage = { cv: du.cv, bars: el("div", "ubars"), kv: el("div"), key: "", apps: el("div", "list"), akey: "" };
     const range = select([["1", "Today"], ["7", "7 days"], ["30", "30 days"]], () => pref("usage-range", "1"), (v) => { setPref("usage-range", v); tools.usage.akey = ""; if (lastDash) drawUsage(lastDash.snap); });
+    range.setAttribute("aria-label", "Data usage time range");
     const head = el("div", "pill"); range.style.flex = "none"; range.style.width = "auto"; head.append(el("div", "sub grow", "Apps"), range); tools.usage.range = range;
     du.append(tools.usage.bars, tools.usage.kv, head, tools.usage.apps); p.append(du);
     $("#dns-go").addEventListener("click", () => applyDns("dns_set", { preset: $("#dns-sel").value }));
@@ -1671,7 +1675,7 @@
   /** The optional Overview card: built with the other cards, shown only when the preference is on. */
   function overviewPluginsCard() {
     const c = bodyCard("Plugins", "plug", "--temp-a", "--misc-b", "");
-    c.dataset.m = "plugins"; c.dataset.orderId = "plugins"; c.tabIndex = 0;
+    c.dataset.m = "plugins"; c.dataset.orderId = "plugins"; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId);
     const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip);
     c.listEl = el("div", "list"); c.msgEl = el("div", "msg");
     c.body.append(el("div", "sub", "Optional: the plugins you enabled, on the dashboard."), c.listEl, managePluginsPill(), c.msgEl);
@@ -1876,13 +1880,26 @@
     };
     return visit(S, []);
   }
+  // A row's control has no <label> of its own: name it from the visible title, so the text stays the
+  // single source of truth (VoiceOver reads the title, then the control).
+  let rowSeq = 0;
+  function labelRow(control, nameId, subId) {
+    const forms = control.matches("input, select, textarea") ? [control] : [...control.querySelectorAll("input, select, textarea")];
+    for (const f of forms) {
+      if (f.type === "button" || f.type === "submit" || f.labels?.length || f.getAttribute("aria-label") || f.getAttribute("aria-labelledby")) continue;
+      f.setAttribute("aria-labelledby", nameId);
+      if (subId) f.setAttribute("aria-describedby", subId);
+    }
+  }
   function row(title, sub, control) {
-    const r = el("div", "set"), t = el("div", "t", title);
-    if (sub) t.append(el("small", "", sub));
+    const r = el("div", "set"), t = el("div", "t");
+    const name = el("span", "", title); name.id = "set-t" + (++rowSeq); t.append(name);
+    let subEl = null;
+    if (sub) { subEl = el("small", "", sub); subEl.id = name.id + "-d"; t.append(subEl); }
     const isChangedSetting = control?._settingPath && (() => { const d = control._settingPath.reduce((v, k) => v?.[k], DEFAULTS); const current = control._settingPath.reduce((v, k) => v?.[k], S); return d !== undefined && JSON.stringify(d) !== JSON.stringify(current); })();
     const isChangedPref = control?._prefKey && pref(control._prefKey, control._prefDefault) !== control._prefDefault;
     if (isChangedSetting || isChangedPref) { r.classList.add("modified"); t.append(el("span", "modified-mark", "Modified")); }
-    r.append(t); if (control) r.append(control); return r;
+    r.append(t); if (control) { r.append(control); labelRow(control, name.id, subEl && subEl.id); } return r;
   }
   function toggle(get, setv) { const i = checkbox("sw", get()); i.addEventListener("change", () => { setv(i.checked); save(); }); return i; }
   function select(opts, get, setv) {
@@ -1973,12 +1990,14 @@
       wrap.replaceChildren(...order().map((id) => {
         const on = S.bar.includes(id), name = modName(id), r = el("div", "modrow" + (on ? "" : " off")), extra = isExtra(id);
         const cb = checkbox("", on);
+        cb.setAttribute("aria-label", name);
         cb.addEventListener("change", () => { S.bar = cb.checked ? [...S.bar, id] : S.bar.filter((m) => m !== id); save(); redraw(); });
         const opts = STYLE_OPTS[id], styles = STYLES.filter(([v]) => opts && opts.includes(v));
         const sel = extra || !opts ? el("span") : select(styles, () => (styles.some(([v]) => v === S.widgets[id]) ? S.widgets[id] : "auto"), (v) => { if (v === "auto") delete S.widgets[id]; else S.widgets[id] = v; });
+        if (sel.tagName === "SELECT") sel.setAttribute("aria-label", name + " style");
         if (S.bar_text_only && opts) sel.disabled = true;
-        const up = btn("↑", () => { const i = S.bar.indexOf(id); if (i > 0) { [S.bar[i - 1], S.bar[i]] = [S.bar[i], S.bar[i - 1]]; save(); redraw(); } }, "mini"); up.setAttribute("aria-label", "Move up");
-        const dn = btn("↓", () => { const i = S.bar.indexOf(id); if (i >= 0 && i < S.bar.length - 1) { [S.bar[i + 1], S.bar[i]] = [S.bar[i], S.bar[i + 1]]; save(); redraw(); } }, "mini"); dn.setAttribute("aria-label", "Move down");
+        const up = btn("↑", () => { const i = S.bar.indexOf(id); if (i > 0) { [S.bar[i - 1], S.bar[i]] = [S.bar[i], S.bar[i - 1]]; save(); redraw(); } }, "mini"); up.setAttribute("aria-label", "Move " + name + " up");
+        const dn = btn("↓", () => { const i = S.bar.indexOf(id); if (i >= 0 && i < S.bar.length - 1) { [S.bar[i + 1], S.bar[i]] = [S.bar[i], S.bar[i + 1]]; save(); redraw(); } }, "mini"); dn.setAttribute("aria-label", "Move " + name + " down");
         r.append(cb, el("span", "grow", name), sel, up, dn); up.disabled = dn.disabled = !on; return r;
       }));
     };
@@ -2146,8 +2165,8 @@
       cb.addEventListener("change", () => { A.schedule_days = A.schedule_days.filter((x) => x !== i); if (cb.checked) A.schedule_days.push(i); A.schedule_days.sort(); l.classList.toggle("on", cb.checked); save(); });
       l.append(cb, document.createTextNode(n)); days.append(l);
     });
-    const time = (k) => { const i = el("input"); i.type = "time"; i.value = hhmm(A[k] ?? 0); i.addEventListener("change", () => { const [h, m] = i.value.split(":").map(Number); if (Number.isFinite(h)) { A[k] = h * 60 + (m || 0); save(); } }); return i; };
-    w.append(el("div", "t", "Schedule"), days, wrapEl("pill", el("span", "mut small", "From"), time("schedule_from"), el("span", "mut small", "to"), time("schedule_to")));
+    const time = (k, label) => { const i = el("input"); i.type = "time"; i.setAttribute("aria-label", label); i.value = hhmm(A[k] ?? 0); i.addEventListener("change", () => { const [h, m] = i.value.split(":").map(Number); if (Number.isFinite(h)) { A[k] = h * 60 + (m || 0); save(); } }); return i; };
+    w.append(el("div", "t", "Schedule"), days, wrapEl("pill", el("span", "mut small", "From"), time("schedule_from", "From"), el("span", "mut small", "to"), time("schedule_to", "To")));
     return w;
   }
   function awakeGroups() {
@@ -2879,7 +2898,8 @@
     };
     find.addEventListener("input", () => { clearTimeout(search.t); search.t = setTimeout(search, 120); });
     document.addEventListener("keydown", (e) => { if (e.metaKey && e.key.toLowerCase() === "f") { e.preventDefault(); find.focus(); find.select(); } });
-    root.replaceChildren(shell, Object.assign(el("div", "saved"), { id: "saved" }));
+    const saved = el("div", "saved"); saved.id = "saved"; saved.setAttribute("role", "status"); saved.setAttribute("aria-live", "polite");
+    root.replaceChildren(shell, saved);
     let start = "general"; try { start = window.__WELCOME ? "general" : window.__FOCUS || sessionStorage.getItem("bw-section") || "general"; } catch (_) { /* ignore */ }
     show(SECTIONS.some((s) => s[0] === start) ? start : start === "backup" ? "about" : "general");
   }

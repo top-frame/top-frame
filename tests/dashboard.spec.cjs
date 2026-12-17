@@ -501,3 +501,34 @@ test("dashboard tabs bind to their panels and navigate by keyboard", async ({ pa
   expect(await page.evaluate(() => !!document.activeElement?.closest("#p-ov"))).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test("every visible dashboard control has an accessible name", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await expect(page.locator("#b-pause")).toHaveText(/.+/); // its label arrives with the first sample
+  const sel = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="switch"], [role="tab"], [role="combobox"], [role="slider"], [role="button"]';
+  const controls = page.locator(sel);
+  const unnamed = [];
+  for (let i = 0, n = await controls.count(); i < n; i++) {
+    const c = controls.nth(i);
+    if (!(await c.isVisible())) continue;
+    try { await expect(c).toHaveAccessibleName(/\S/); }
+    catch { unnamed.push(await c.evaluate((el) => el.outerHTML.slice(0, 110))); }
+  }
+  expect(unnamed).toEqual([]);
+});
+
+test("settings rows name their control from the visible title", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Dashboard" }).click();
+  const input = page.locator(".set", { hasText: "Memory leak window" }).first().locator("input");
+  await expect(input).toHaveAccessibleName(/Memory leak window/);
+});
+
+test("action feedback and the saved state are polite live regions", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await expect(page.locator("#toast")).toHaveAttribute("role", "status");
+  await expect(page.locator("#toast")).toHaveAttribute("aria-live", "polite");
+  // A query string forces a real navigation: a hash-only change would not reload the mock's view.
+  await page.goto("/index.html?saved-live=1#mock-settings");
+  await expect(page.locator("#saved")).toHaveAttribute("role", "status");
+});
