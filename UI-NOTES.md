@@ -183,3 +183,102 @@ So the page renders under the mock server, add these to the same object that alr
     calibration_export: () => ({ format: "json", data: "[]" }),
     calibration_full: () => ({ charge: { supported: true, limit: 100, limits: [80, 85, 90, 95, 100] } }),
 ```
+---
+
+# UI notes — energy attribution (#289)
+
+The tray side is done: it ranks apps by how much of the battery they used since the Mac was last
+unplugged, using `ps` as an unprivileged energy proxy. `ui/app.js` is owned by another track, so
+the exact edits are below. No build step: save and reload.
+
+## RPC added (all JSON, same shape as the rest)
+
+| Command | Args | Returns |
+| --- | --- | --- |
+| `energy` | — | The current battery session while on battery, else the last finished one. |
+
+```jsonc
+{
+  "on_battery": true,          // a session is running now; false shows the last one
+  "session_start": 1793520000, // unix seconds, null before the first unplug
+  "session_end":  1793530000,  // last tick on battery, or the replug
+  "elapsed_secs": 3600,
+  "drain_pct":    12.4,        // battery % lost this session (0 if unknown or still charging)
+  "apps":         3,           // apps tracked, before the top-8 cut
+  "top": [                     // highest CPU share first
+    { "name": "Safari", "share_pct": 41.2, "pct": 5.1, "cpu_secs": 148.0 },
+    { "name": "WindowServer", "share_pct": 22.5, "pct": 2.8, "cpu_secs": 81.0 }
+  ]
+}
+```
+
+`share_pct` is the app's share of the session's total CPU seconds; `pct` is that share of the
+measured battery drop ("this app used ~5.1% of the battery"). The tray samples `ps` every 10 s and
+only while it matters (on battery, or with the dashboard open), and never in power-bank/minimal
+mode.
+
+## Edit — an "Energy" group in `batteryGroups()` (ui/app.js ~line 2533)
+
+Its `return` is at ~line 2684. Paste this block just before that `return` (after the `Time on AC`
+group is built):
+
+```js
+    // Energy attribution (#289): which apps used the battery since the last unplug. The tray
+    // estimates this from each app's CPU share, since the real per-process energy counters need
+    // root. GPU and disk work is not counted, so the note says so and the ranking is honest.
+    const energyRows = el("div", "list"), energyMsg = el("div", "msg"), energyNote = el("div", "sub");
+    energyNote.style.marginTop = "10px";
+    const energy = group("Energy", energyRows, energyMsg, energyNote);
+    const drawEnergy = (r) => {
+      energyMsg.className = "msg";
+      if (!ok(r)) { say(energyMsg, r); energyRows.replaceChildren(); return; }
+      if (!r.session_start) {
+        energyRows.replaceChildren(el("div", "sub", "No battery session yet: unplug the Mac and this fills in."));
+        energyNote.textContent = "";
+        return;
+      }
+      energyMsg.textContent = `${r.drain_pct > 0 ? pct(r.drain_pct) + " of battery used" : "No measurable drain"} ${r.on_battery ? "so far" : "in the last session"}, over ${dur(r.elapsed_secs)}${r.apps ? " · " + r.apps + (r.apps === 1 ? " app" : " apps") : ""}.`;
+      energyRows.replaceChildren(...(r.top && r.top.length
+        ? r.top.map((e) => liRow(e.name, `${e.share_pct.toFixed(0)}% · ${e.pct.toFixed(1)}% of battery`))
+        : [el("div", "sub", "Nothing used measurable CPU yet.")]));
+      energyNote.textContent = "Estimated from each app's CPU share, sampled every 10 s while the dashboard is open or the Mac is on battery. Real per-process energy counters need root, which Top Frame never asks for; GPU and disk work is not counted, so a game or video encoder can rank lower than it should.";
+    };
+    const energyTimer = setInterval(async () => {
+      if (!energy.isConnected) return clearInterval(energyTimer);
+      drawEnergy(await call("energy"));
+    }, 5000);
+    call("energy").then(drawEnergy);
+```
+
+Then change the last line of `batteryGroups()` from:
+
+```js
+    return [charge, adviceGroup, health, savings, ac, limit];
+```
+
+to:
+
+```js
+    return [charge, adviceGroup, health, savings, ac, limit, energy];
+```
+
+Helpers used, all already in scope at that point: `el`, `group`, `listEl`'s `liRow`, `call`, `ok`,
+`say`, `pct`, `dur`. Nothing new to define.
+
+## Edit 2 — a mock for the UI dev server (ui/mock.js, optional)
+
+So the page renders under the mock server, add this beside the `battery_history` mock:
+
+```js
+    energy: () => ({ on_battery: true, session_start: 1793520000, session_end: 1793530000, elapsed_secs: 3600, drain_pct: 12.4, apps: 3, top: [
+      { name: "Safari", share_pct: 41.2, pct: 5.1, cpu_secs: 148.0 },
+      { name: "WindowServer", share_pct: 22.5, pct: 2.8, cpu_secs: 81.0 },
+      { name: "kernel_task", share_pct: 12.0, pct: 1.5, cpu_secs: 43.2 },
+    ] }),
+```
+
+## Honest copy the UI must keep
+
+The ranking is a CPU-share proxy, not macOS's own energy counters: per-process energy impact needs
+`powermetrics` (root). Do not claim it accounts for GPU or disk, and do not claim it is exact. It
+is a ranking and a rough "x% of the battery" estimate, tied to the measured percent drop.

@@ -6,8 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, calibration, charge, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse,
-    network_tools, ping,
+    agents, alerts, bar, calibration, charge, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, network_tools,
+    ping,
     ping::lock,
     plugins, rpc, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -108,6 +108,8 @@ pub struct AppState {
     pub set_pid: Mutex<Option<u32>>,
     sampler: OnceLock<thread::Thread>,
     pub procs: Mutex<Option<stats::Procs>>,
+    /// Which apps are draining the battery, per battery session (#289).
+    energy: Mutex<energy::Tracker>,
     menu: OnceLock<MenuParts>,
     pub bar: Mutex<bar::Bar>,
     /// Bumped on every manual hide/reveal so a stale auto-rehide timer can tell it was overtaken.
@@ -2262,6 +2264,7 @@ fn spawn_sampler(app: AppHandle) {
             let mut quota_at: Option<Instant> = None;
             let mut recorded_procs: Option<stats::Procs> = None;
             let mut processes_at: Option<Instant> = None;
+            let mut energy_at: Option<Instant> = None;
             let mut disk_health_date: Option<String> = None;
             let mut charge_at: Option<Instant> = None;
             let mut calib = calibration::Tracker::default();
@@ -2377,6 +2380,20 @@ fn spawn_sampler(app: AppHandle) {
                         }
                     }
                     on_battery = snap.battery.as_ref().is_some_and(|b| !b.on_ac && !b.charging);
+                    // Energy attribution (#289): rank apps by their share of the battery since the
+                    // Mac was unplugged. The `ps` reading is taken only while it matters (on
+                    // battery or the dashboard is open) and never in the quiet modes, but the
+                    // on-battery state is fed every tick so a session still starts and ends on
+                    // time and a stale sample clock cannot credit an app with minutes of CPU.
+                    let energy_due = energy_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(energy::SAMPLE_EVERY_SECS));
+                    let samples = if !quiet && (on_battery || ui) && energy_due {
+                        energy_at = Some(Instant::now());
+                        energy::read()
+                    } else {
+                        Vec::new()
+                    };
+                    let pct = snap.battery.as_ref().map(|b| b.percent);
+                    lock(&st.energy).observe(now, on_battery, pct, samples);
                     if !quiet {
                         let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
                         if st.metered.swap(metered, Relaxed) != metered {
@@ -4490,6 +4507,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let path = st.data_dir.clone();
             to_json(blocking(move || dvr::battery(&path)).await?.map_err(|e| e.to_string())?)
         }
+        // Which apps are draining the battery since the last unplug (#289).
+        "energy" => to_json(lock(&st.energy).report()),
         // Battery calibration: the log, a manual stamp, an export and the charge-limit handoff.
         "calibration" => {
             let path = st.data_dir.clone();
@@ -5159,6 +5178,7 @@ pub fn run() {
                 set_pid: Mutex::new(None),
                 sampler: OnceLock::new(),
                 procs: Mutex::new(None),
+                energy: Mutex::new(energy::Tracker::default()),
                 menu: OnceLock::new(),
                 bar: Mutex::new(bar::Bar::default()),
                 hide_gen: AtomicU64::new(0),
