@@ -726,3 +726,8 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .group .kv + .sub { margin-top: 8px; }
 .battbar.small { height: 6px; margin-top: 10px; }
 .battbar.small > i { background: var(--batt-b, #ff9f0a); }
+
+/* 4.0: icon designer input (F13), clipboard rows (F10) and the scratchpad (F11). */
+.modrow .iconin { width: 60px; flex: none; padding: 3px 6px; font-size: 12px; }
+.card > textarea { width: 100%; box-sizing: border-box; min-height: 96px; resize: vertical; margin: 6px 0; }
+#clip-list .li { align-items: center; flex-wrap: wrap; }

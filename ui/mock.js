@@ -37,9 +37,15 @@
     powerbank: { min_battery: 15, max_temp_c: 85, screen_off: true, slow_updates: true, low_power: true, notify: true },
     schedule: { enabled: false, at: 1380, action: "poweroff", repeat: "daily", warn_s: 60, notify: true, dry_run: false },
     hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], hidden: ["com.getdropbox.dropbox"], show_new: true, always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron", middle_click_all: false },
-    dvr_enabled: false, agent_history: false, leak_hours: 6, net_apps_history: false, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null, profiles: { auto: false }, rules_allow_commands: false, timeline_enabled: false, bar_displays: {} };
+    dvr_enabled: false, agent_history: false, leak_hours: 6, net_apps_history: false, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null, profiles: { auto: false }, rules_allow_commands: false, timeline_enabled: false, bar_displays: {},
+    weather: { location: "Berlin", unit: "C", refresh_min: 15, air_quality: true, air_refresh_min: 30 }, timemachine: { stale_hours: 24 },
+    countdowns: [{ label: "Trip", date: "2027-03-01" }], bar_icons: {}, bar_overflow: false, bar_priority: [],
+    clipboard_enabled: false, clipboard_clear_on_quit: true, clipboard_remember_n: 100, bt_device: "", bt_interval_s: 60, audio_interval_s: 5 };
   const defaultSettings = structuredClone(settings);
   let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";
+  let mockClip = [{ text: "https://example.com/some/long/link", at: Math.floor(Date.now() / 1000) - 90, pinned: false }, { text: "ssh deploy@example.com", at: Math.floor(Date.now() / 1000) - 600, pinned: true }];
+  let mockNote = "Cellar keys are in the blue tin.";
+  const mockAudio = { available: true, name: "MacBook Pro Speakers", volume: 42, muted: false, devices: ["MacBook Pro Speakers", "AirPods Pro"] };
   const toggles = { dark_mode: false, desktop_icons: true, hidden_files: false };
   const charge = { supported: true, limit: 80, limits: [80, 85, 90, 95, 100] };
   const lid = { supported: true, helper: false, armed: false, armed_left: null, pending_left: null, skip_next: false, action: "power off", log: ["14:02:11  armed: closing the lid will power off", "14:05:40  lid closed: ignored, an external display is connected"] };
@@ -55,6 +61,13 @@
       personal: { meeting: { enabled: true, access: "granted", message: "", settings_url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars", error: null, now: Math.floor(Date.now() / 1000), next: { title: "Standup", calendar: "Work", start: Math.floor(Date.now() / 1000) + 720, end: Math.floor(Date.now() / 1000) + 1800 }, today: [] },
         reminders: { enabled: true, access: "granted", message: "", settings_url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders", error: null, overdue: 2, due_today: 1, items: [] },
         focus: { enabled: true, state: "active", name: "Work", until: Math.floor(Date.now() / 1000) + 5400, reason: "", message: "" } },
+      weather: { place: "Berlin, DE", time: "2026-12-17T20:15", temp_c: 7.9, apparent_c: 5.6, code: 3, condition: "Overcast", precip_mm: 0, high_c: 8.4, low_c: 5.9, hourly: Array.from({ length: 6 }, (_, i) => ({ time: `2026-12-17T${String((20 + i) % 24).padStart(2, "0")}:00`, temp_c: 8 - i * 0.4, code: 3, condition: i < 3 ? "Overcast" : "Partly cloudy" })), fetched: Math.floor(Date.now() / 1000) - 300 },
+      air: { aqi: 56, pm2_5: 16.6, pm10: 21.1, band: "Moderate", time: "2026-12-17T20:00", fetched: Math.floor(Date.now() / 1000) - 300 },
+      weather_error: null, air_error: null,
+      timemachine: { running: true, phase: "Copying", percent: 42, last: Math.floor(Date.now() / 1000) - 5400, destinations: [{ name: "Backups", kind: "Local", id: "8F2A", mount: "/Volumes/Backups" }], off: false, error: null, checked: Math.floor(Date.now() / 1000) },
+      timemachine_stale_hours: settings.timemachine.stale_hours,
+      vpn_detail: { services: [{ name: "ProtonVPN", kind: "VPN", connected: true, enabled: true }, { name: "Work VPN", kind: "VPN", connected: false, enabled: true }], session: { name: "ProtonVPN", status: "Connected", interface: "utun4", since: Math.floor(Date.now() / 1000) - 5400 }, bytes: [1867677284, 609536370] },
+      wifi_roam: [{ ssid: "Cafe", bssid: "aa:bb:cc:dd:ee:ff", ts: Math.floor(Date.now() / 1000) - 600, event: "roamed" }, { ssid: "Cafe", bssid: "aa:bb:cc:dd:ee:01", ts: Math.floor(Date.now() / 1000) - 4000, event: "joined" }],
       outages: [{ start: Math.floor(Date.now() / 1000) - 7200, end: Math.floor(Date.now() / 1000) - 7100 }, { start: Math.floor(Date.now() / 1000) - 86400, end: Math.floor(Date.now() / 1000) - 86400 + 45 }],
       snap: {
       host: "MacBook-Pro", os: "macOS 27.2.1", uptime: 191000, cpu: H.cpu.at(-1), cpu_user: H.cpu.at(-1) * 0.7, cpu_system: H.cpu.at(-1) * 0.3, cpu_idle: 100 - H.cpu.at(-1),
@@ -65,7 +78,9 @@
       disks: [{ name: "Macintosh HD", mount: "/", used: 288 * GB, total: 994 * GB, removable: false }, { name: "Backup SSD", mount: "/Volumes/Backup", used: 410 * GB, total: 931 * GB, removable: true }],
       net_down: down, net_up: up, down_hist: [...H.down], up_hist: [...H.up], session_down: 3.2 * GB, session_up: 0.4 * GB, today_down: 8.9 * GB, today_up: 1.1 * GB, apps_today: [["Google Chrome", 4.1 * GB, 0.3 * GB], ["Claude", 1.2 * GB, 0.2 * GB], ["Steam", 2.0 * GB, 0.01 * GB], ["Safari", 0.4 * GB, 0.05 * GB]], apps_total: [7.7 * GB, 0.56 * GB],
       ifaces: [{ name: "en0", ips: ["192.168.1.24", "2a02:8109::24"] }],
-      wifi: { on: true, ssid: null, rssi: -63, noise: -93, tx_rate: 288, channel: 44, band: 5, name_access: "ask" },
+      wifi: { on: true, ssid: null, rssi: -63, noise: -93, tx_rate: 288, channel: 44, band: 5, name_access: "ask", bssid: "aa:bb:cc:dd:ee:ff", phy: "802.11ax" },
+      btbatt: { on: true, devices: [{ name: "Magic Keyboard", percent: 72, connected: true }, { name: "Magic Trackpad", percent: null, connected: true }, { name: "AirPods Pro", percent: 41, connected: false }] },
+      audio: { name: "MacBook Pro Speakers", volume: 42, muted: false, devices: ["MacBook Pro Speakers", "AirPods Pro"] },
       battery: { percent: 83, charging: true, plugged: true, on_ac: true, full: false, cycles: 497, health: 89.3, temp_c: 31.5, adapter_watts: 96, watts: 38.6, minutes: 47, design_mah: 5700, design_mv: 11500, design_cycles: 1000 },
       cycles: { actual_cycles: 497, design_cycles: 1000, used_pct: 49.7, saved_cycles: 3.3, saved_low: -3.5, saved_high: 10.1, avoided_cycles: 11.55, avoided_low: 7.9, avoided_high: 15.2, calendar_cycles: 8.25, calendar_low: 5.1, calendar_high: 11.4, design_voltage_v: 11.5, voltage_source: "pack", ac_hours_per_day: 6.6, energy_wh: 6548.5, ac_hours: 266.2, avg_ac_w: 24.6, per_30d: 24.1, today_saved: 0.16, tracked_days: 41.2, since: "2026-10-25", samples: 11842, reset_gaps: 3 },
       temps: [{ label: "PMU tdie1", c: 65.8 }, { label: "PMU tdie2", c: 68.3 }, { label: "PMU tdev1", c: 56.2 }, { label: "NAND CH0 temp", c: 43 }, { label: "gas gauge battery", c: 34 }],
@@ -154,6 +169,15 @@
     net_extra: () => ({ gateway: "192.168.1.1", vpn: ["utun4", "100.88.12.4"], thermal: "Fair", low_power: false }),
     port_check: ({ port }) => (port === 22 ? { __error: "Connection refused" } : 18.4), dns_lookup: () => ({ ips: ["93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"], ms: 12.7 }),
     wake_on_lan: () => "Magic packet sent", time_machine: () => ({ running: true, phase: "Copying", percent: 42 }),
+    vpn_set: ({ name, connect }) => (connect ? (name === "Blocked VPN" ? { __error: "No service" } : null) : null),
+    countdown_list: () => (settings.countdowns || []).map((c) => ({ ...c, days: (() => { const d = new Date(String(c.date) + "T00:00:00"); return Number.isFinite(d.getTime()) ? Math.ceil((d - new Date()) / 86400000) : 0; })() })),
+    clipboard_list: () => [...mockClip], clipboard_search: ({ q }) => mockClip.filter((x) => String(x.text).toLowerCase().includes(String(q || "").toLowerCase())),
+    clipboard_copy: ({ index }) => { const [x] = mockClip.splice(index, 1); if (x) mockClip.unshift({ ...x, at: Math.floor(Date.now() / 1000) }); return [...mockClip]; },
+    clipboard_pin: ({ index, pinned }) => { if (mockClip[index]) mockClip[index].pinned = !!pinned; return [...mockClip]; },
+    clipboard_clear: () => { mockClip = []; return []; },
+    scratchpad_get: () => mockNote, scratchpad_set: ({ text }) => { mockNote = String(text || "").trim(); return { bytes: new TextEncoder().encode(mockNote).length }; },
+    bt_batteries: () => ({ available: true, on: true, devices: [{ name: "Magic Keyboard", percent: 72, connected: true }, { name: "Magic Trackpad", percent: null, connected: true }] }),
+    audio_output: () => ({ ...mockAudio }), audio_set_output: ({ name }) => { mockAudio.name = name; return { name }; }, audio_set_mute: ({ muted }) => { mockAudio.muted = !!muted; return { muted: mockAudio.muted }; }, open_sound_settings: () => null,
     now_playing: () => ({ app: "Spotify", state: "playing", track: "Midnight City", artist: "M83" }), media: () => null,
     pomodoro_start: ({ work, rest, rounds }) => { pomodoro = { work: work * 60, rest: rest * 60, round: 1, rounds, on_break: false }; timer = Math.floor(Date.now() / 1000) + work * 60; return null; },
     export_file: ({ name }) => "/Users/you/Downloads/" + name,

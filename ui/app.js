@@ -464,7 +464,7 @@
   // VPN rides with the network numbers: the state, the tunnel and the exit location when one is known.
   const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up,vpn";
   // Cards of the detailed view, by menu bar module id (the first word of data-m).
-  const CARDS = [["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["clock", "Clocks"], ["vpn", "VPN"]];
+  const CARDS = [["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["audio", "Audio output"], ["clock", "Clocks"], ["vpn", "VPN"], ["weather", "Weather"], ["timemachine", "Time Machine"], ["countdown", "Countdowns"]];
 
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = false, procsMoreBuilt = false;
@@ -678,7 +678,7 @@
     if (t === "dvr" || t === "plugins") { call("open_settings", { section: t }); return; } // moved into Settings
     const from = TABS.indexOf(tab);
     tab = t;
-    if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); loadMode(); loadAgentAudit(); }
+    if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); loadMode(); loadAgentAudit(); tools.refreshNotes?.(); }
     const i = TABS.indexOf(t);
     $$("#tabs button").forEach((b) => { const on = b.dataset.t === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
     const thumb = $("#tabs .thumb");
@@ -740,6 +740,7 @@
     ov.sens = bodyCard("Sensors", "temp", "--temp-a", "--temp-b", "");
     ov.pwr = bodyCard("Power & fans", "power", "--batt-a", "--temp-a", "");
     ov.bt = bodyCard("Bluetooth", "bt", "--net-b", "--cpu-b", "");
+    ov.audio = bodyCard("Audio output", "music", "--gpu-a", "--misc-b", ""); ov.audio.hidden = true;
     ov.clk = bodyCard("Clocks", "clock", "--misc-a", "--misc-b", "");
     // Personal glanceables (F3/F4/F5): the next meeting, reminders and Focus. Opt-in bar modules;
     // when macOS has not granted access the card says which pane to open instead of guessing a value.
@@ -760,9 +761,19 @@
         ...(asks.length ? [wrapEl("pill", ...asks.map(([kind, label]) => btn(label, async () => { const t = await call("personal_request", { kind }); toast(t === "asked" ? "Answer the macOS prompt" : errText(t)); }, "mini")))] : []),
       ]);
     };
+    // Weather (F1, with air quality), Time Machine (F2) and Countdowns (F12): opt-in bar modules that
+    // get a card here, shown only while there is something to say.
+    const glanceCard = (title, ico, a, b, m, draw) => {
+      const c = bodyCard(title, ico, a, b, ""); c.dataset.m = m; c.dataset.orderId = m; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId);
+      { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); }
+      c.draw = draw; return c;
+    };
+    ov.weather = glanceCard("Weather", "globe", "--net-a", "--misc-b", "weather", drawWeatherCard);
+    ov.tm = glanceCard("Time Machine", "archive", "--misc-a", "--misc-b", "timemachine", drawTmCard);
+    ov.countdown = glanceCard("Countdowns", "clock", "--temp-a", "--misc-b", "countdown", drawCountdownCard);
     ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
     // Menu bar module ids, so a click on a menu bar item can open its card.
-    Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId); const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
+    Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, audio: ov.audio, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId); const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
     ov.rings.dataset.orderId = "rings"; ov.rings.tabIndex = 0; ov.rings.setAttribute("aria-labelledby", ov.rings._ctId); const ringsGrip = el("span", "drag-grip"); ringsGrip.title = "Drag to reorder"; $(".ch", ov.rings).append(ringsGrip);
     // Timeline replay (#288): scrub back over the recorded gauges. The slider is the whole window;
     // dragging it re-reads the sample at that moment. Nothing is recorded or shown until the
@@ -821,8 +832,139 @@
     ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
     ov.tiles = el("section", "tiles");
     ov.plugins = overviewPluginsCard();
-    p.append(ov.view, ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk, ov.personal, ov.plugins);
+    p.append(ov.view, ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.personal, ov.plugins);
     setupDragOrder(p, ".card[data-order-id]", "card-order");
+  }
+
+  // Weather (F1 + air quality), Time Machine (F2) and the countdown list (F12).
+  // The display unit comes from the `weather.unit` setting (`tickOnce` reads it with the clocks).
+  let weatherUnit = "C", weatherRefreshMin = 15;
+  const wxTemp = (c, d = 0) => ((weatherUnit === "F" ? (c * 9) / 5 + 32 : c).toFixed(d) + "°" + weatherUnit);
+  function drawWeatherCard(d) {
+    const w = d.weather, air = d.air, err = d.weather_error, aerr = d.air_error;
+    hide(ov.weather, !(w || err));
+    if (!(w || err)) return;
+    const now = Math.floor(Date.now() / 1000);
+    // Stale: older than three refresh intervals, never flagged under 30 minutes.
+    const stale = !!w && !!w.fetched && now - w.fetched > Math.max(3 * (weatherRefreshMin || 15) * 60, 1800);
+    set(ov.weather.cv, w ? wxTemp(w.temp_c) : "—");
+    swap(ov.weather.body, JSON.stringify([w, air, err, aerr, weatherUnit]) + "|" + Math.floor(now / 60000), () => {
+      if (!w) return [el("div", "sub", !err || err === "set a location" ? "Set a location in Settings › Menu bar." : err)];
+      const out = [];
+      out.push(el("div", "sub", `${w.place || "Weather"}${stale ? " · stale" : ""}${w.fetched ? " · updated " + agoText(w.fetched) : ""}`));
+      const rows = [["Now", `${wxTemp(w.temp_c)} · ${w.condition || ""}`.trim()]];
+      if (w.apparent_c != null) rows.push(["Feels like", wxTemp(w.apparent_c)]);
+      if (w.high_c != null && w.low_c != null) rows.push(["Today", `${wxTemp(w.high_c)} / ${wxTemp(w.low_c)}`]);
+      if (w.precip_mm) rows.push(["Precipitation", `${Number(w.precip_mm).toFixed(1)} mm`]);
+      out.push(kvEl(rows));
+      if (w.hourly && w.hourly.length) out.push(listEl(w.hourly.slice(0, 12).map((h) => [`${(h.time || "").slice(11, 16)} · ${wxTemp(h.temp_c)}`, h.condition || ""])));
+      if (air) {
+        out.push(el("div", "sub", "Air quality"));
+        out.push(kvEl([["US AQI", `${air.aqi}${air.band ? " · " + air.band : ""}`], air.pm2_5 != null ? ["PM2.5", Number(air.pm2_5).toFixed(1) + " µg/m³"] : null, air.pm10 != null ? ["PM10", Number(air.pm10).toFixed(1) + " µg/m³"] : null]));
+        out.push(el("div", "mut small", "U.S. EPA Air Quality Index."));
+      } else if (aerr) out.push(el("div", "sub", "Air quality: " + aerr));
+      if (err) out.push(el("div", "sub", "Last weather update failed: " + err + " — showing the last reading."));
+      return out;
+    });
+  }
+  function drawTmCard(d) {
+    const tm = d.timemachine, staleH = d.timemachine_stale_hours ?? 24;
+    hide(ov.tm, !tm);
+    if (!tm) return;
+    const now = Math.floor(Date.now() / 1000);
+    set(ov.tm.cv, tm.off ? "Off" : tm.running ? (tm.percent != null ? tm.percent + "%" : "Running") : tm.last ? agoText(tm.last).replace(" ago", "") : "—");
+    swap(ov.tm.body, JSON.stringify([tm, staleH]) + "|" + Math.floor(now / 60000), () => {
+      const out = [];
+      if (tm.off) return [el("div", "sub", "Time Machine off — no backup destinations are configured.")];
+      const rows = [];
+      if (tm.running) rows.push(["Backup", (tm.phase || "Running") + (tm.percent != null ? ` — ${tm.percent}%` : "")]);
+      rows.push(["Last backup", tm.last ? `${agoText(tm.last)} · ${new Date(tm.last * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "last backup unknown"]);
+      out.push(kvEl(rows));
+      if (!tm.running && tm.last && staleH > 0 && now - tm.last > staleH * 3600) out.push(el("div", "msg err", `No backup for more than ${staleH} h.`));
+      if ((tm.destinations || []).length) {
+        out.push(el("div", "sub", "Destinations"));
+        out.push(listEl(tm.destinations.map((x) => [x.name || "Backup", [x.kind, x.mount].filter(Boolean).join(" · ")])));
+      }
+      if (tm.error) out.push(el("div", "msg err", tm.error));
+      return out;
+    });
+  }
+  const cdCache = { at: 0, rows: null };
+  function drawCountdownCard() {
+    // countdown_list once every 30 s: the list only changes in the settings window.
+    if (!cdCache.rows || Date.now() - cdCache.at > 30000) {
+      cdCache.at = Date.now();
+      call("countdown_list").then((r) => {
+        if (!ok(r) || !Array.isArray(r)) return;
+        const had = (cdCache.rows || []).length;
+        cdCache.rows = r;
+        if (r.length !== had) { hide(ov.countdown, !r.length); if (r.length) drawCountdownCard(); }
+      });
+    }
+    const rows = cdCache.rows || [];
+    hide(ov.countdown, !rows.length);
+    if (!rows.length) return;
+    const up = rows.find((r) => r.days >= 0);
+    set(ov.countdown.cv, up ? (up.days === 0 ? "today" : up.days + "d") : "");
+    swap(ov.countdown.body, JSON.stringify(rows), () => [listEl(rows.map((r) => [`${r.label} — ${r.date}`, r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"}` : r.days === 0 ? "today" : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]))]);
+  }
+
+  // F6 Bluetooth batteries + F7 Audio output: the card reads the fresh RPC on a short throttle and
+  // falls back to the sampler's copy; a missing reading is said in words, never shown as 0%.
+  let btRt = { at: 0, data: null }, audioRt = { at: 0, data: null, msg: "" };
+  const freshBt = async () => {
+    if (Date.now() - btRt.at < 15000) return;
+    btRt.at = Date.now();
+    const r = await call("bt_batteries");
+    if (ok(r) && r) { btRt.data = r; if (lastDash) drawBtCard(lastDash); }
+  };
+  const freshAudio = async () => {
+    if (Date.now() - audioRt.at < 5000) return;
+    audioRt.at = Date.now();
+    const r = await call("audio_output");
+    if (ok(r) && r) { audioRt.data = r.available === false ? { available: false, name: null, volume: null, muted: false, devices: [] } : r; audioRt.msg = ""; }
+    else if (!ok(r)) audioRt.msg = errText(r);
+    if (lastDash) drawAudioCard(lastDash);
+  };
+  function drawBtCard(d) {
+    const b = btRt.data || d.snap.btbatt;
+    if (!b) { // no btbatt module: keep the old list from snap.bluetooth, when present
+      const list = d.snap.bluetooth || [];
+      hide(ov.bt, !list.length);
+      if (list.length) { const rows = list.map((x) => [x.name, x.percent + "%"]); swap(ov.bt.body, rows.join(), () => [listEl(rows)]); }
+      return;
+    }
+    freshBt();
+    hide(ov.bt, false);
+    const rows = b.available === false ? [["Bluetooth", "Could not read Bluetooth devices"]]
+      : !b.on ? [["Bluetooth", "Bluetooth is off"]]
+      : !(b.devices || []).length ? [["Bluetooth", "No Bluetooth devices paired"]]
+      : (b.devices || []).slice().sort((x, y) => (y.connected ? 1 : 0) - (x.connected ? 1 : 0)).map((x) => [x.name, (x.percent == null ? "no battery" : x.percent + "%") + (x.connected ? "" : " · not connected")]);
+    set(ov.bt.cv, rows.length === 1 && rows[0][0] === "Bluetooth" ? "" : String(rows.length));
+    swap(ov.bt.body, JSON.stringify(b), () => [listEl(rows)]);
+  }
+  function drawAudioCard(d) {
+    const a = audioRt.data || d.snap.audio;
+    hide(ov.audio, !a || a.available === false);
+    if (!a || a.available === false) return;
+    freshAudio();
+    set(ov.audio.cv, a.muted ? "Muted" : a.volume != null ? Math.round(a.volume) + "%" : "—");
+    swap(ov.audio.body, JSON.stringify([a, audioRt.msg]), () => {
+      const out = [kvEl([["Output", a.name || "No audio output device"], ["Volume", a.volume == null ? "no volume control" : Math.round(a.volume) + "%"]])];
+      out.push(wrapEl("pill", btn(a.muted ? "Unmute" : "Mute", async (b) => { b.disabled = true; const r = await call("audio_set_mute", { muted: !a.muted }); b.disabled = false; if (ok(r)) { audioRt.at = 0; freshAudio(); } else { audioRt.msg = errText(r); drawAudioCard(lastDash); } }, "mini")));
+      const devs = a.devices || [];
+      if (devs.length) {
+        out.push(el("div", "sub", "Output devices"));
+        const l = el("div", "list");
+        devs.forEach((name) => {
+          const li = el("div", "li"); li.append(el("span", "", name), name === a.name ? chip("current") : btn("Use", async (b) => { b.disabled = true; const r = await call("audio_set_output", { name }); b.disabled = false; if (ok(r)) { audioRt.at = 0; audioRt.msg = ""; freshAudio(); } else { audioRt.msg = errText(r); drawAudioCard(lastDash); } }, "mini"));
+          l.append(li);
+        });
+        out.push(l);
+      }
+      if (audioRt.msg) out.push(wrapEl("pill", el("div", "msg err", audioRt.msg), btn("Open Sound Settings", () => call("open_sound_settings"), "mini")));
+      return out;
+    });
   }
 
   function setupDragOrder(container, selector, key) {
@@ -1039,10 +1181,20 @@
   const durLong = (s) => (s >= 86_400 ? `${Math.floor(s / 86_400)}d ${Math.floor((s % 86_400) / 3600)}h` : dur(s));
   function updateVpnCard(d) {
     const s = d.snap, v = s.vpn, place = d.vpn_geo, ip = d.vpn_ip, mtu = d.vpn_mtu, up = d.vpn_up_s;
+    const vd = d.vpn_detail || {}, services = vd.services || [], session = vd.session || null, bytes = vd.bytes || null;
+    if (!ov.vpn.msg) ov.vpn.msg = el("div", "msg");
     ov.vpn.hidden = false;
-    set($(".cv", ov.vpn), v ? "On" : "Off");
-    swap(ov.vpn.body, JSON.stringify([v, place, ip, mtu, up == null ? null : Math.floor(up / 60)]), () => {
-      const rows = [["Status", v ? "Connected" : "Not connected"]];
+    set($(".cv", ov.vpn), session || v ? "On" : "Off");
+    // F8: the confirmed session (only when macOS itself says Connected), bytes on the tunnel, and
+    // one connect/disconnect row per configured service. A refusal from `vpn_set` shows in `msg`.
+    const key = JSON.stringify([v, place, ip, mtu, up == null ? null : Math.floor(up / 60), services, session, bytes]);
+    swap(ov.vpn.body, key, () => {
+      const rows = [["Status", session || v ? "Connected" : "Not connected"]];
+      if (session) {
+        rows.push(["Session", session.name || "VPN"]);
+        if (session.interface) rows.push(["Interface", session.interface]);
+        if (session.since) rows.push(["Up since", new Date(session.since * 1000).toLocaleString([], { hour: "2-digit", minute: "2-digit", month: "short", day: "numeric" })]);
+      }
       if (v) {
         rows.push(["Interface", v[0]], ["Tunnel address", v[1]]);
         if (place) rows.push(["Exit location", place]);
@@ -1050,10 +1202,26 @@
         if (mtu) rows.push(["MTU", `${mtu} bytes`]);
         if (up != null) rows.push(["Connected for", durLong(up)]);
       }
-      const l = listEl(rows);
-      if (v && !place) l.append(el("div", "sub", "The exit location follows the public IP; the lookup runs every 15 minutes while a tunnel is up."));
-      if (!v) l.append(el("div", "sub", "A VPN shows here while its tunnel carries the default route."));
-      return [l];
+      if (bytes) rows.push(["Tunnel traffic", `↓ ${size(bytes[0])} · ↑ ${size(bytes[1])}`]);
+      const out = [listEl(rows)];
+      if (services.length) {
+        out.push(el("div", "sub", "VPN services"));
+        const svList = el("div", "list");
+        services.forEach((sv) => {
+          const li = el("div", "li"), on = sv.connected && (!session || session.name === sv.name);
+          li.append(el("span", "", sv.name + (sv.enabled === false ? " (off)" : "")), btn(on ? "Disconnect" : "Connect", async (b) => {
+            b.disabled = true; ov.vpn.msg.className = "msg";
+            const r = await call("vpn_set", { name: sv.name, connect: !on }); b.disabled = false;
+            if (ok(r)) { ov.vpn.msg.textContent = ""; toast(on ? `Disconnect requested: ${sv.name}` : `Connect requested: ${sv.name}`); } else { ov.vpn.msg.className = "msg err"; ov.vpn.msg.textContent = errText(r); }
+          }, "mini"));
+          svList.append(li);
+        });
+        out.push(svList);
+      }
+      out.push(ov.vpn.msg);
+      if (session && !place) out.push(el("div", "sub", "The exit location follows the public IP; the lookup runs every 15 minutes while a tunnel is up."));
+      if (!v && !session) out.push(el("div", "sub", "A VPN shows here while its tunnel carries the default route."));
+      return out;
     });
   }
 
@@ -1066,7 +1234,10 @@
     if (on(ov.mem)) updateMem(s);
     if (on(ov.net)) updateNet(s);
     if (on(ov.vpn)) updateVpnCard(d);
-    if (on(ov.wifi)) { hide(ov.wifi, !s.wifi); if (s.wifi) updateWifi(s.wifi); }
+    if (on(ov.wifi)) { hide(ov.wifi, !s.wifi); if (s.wifi) updateWifi(s.wifi, d.wifi_roam); }
+    if (on(ov.weather)) ov.weather.draw(d);
+    if (on(ov.tm)) ov.tm.draw(d);
+    if (on(ov.countdown)) drawCountdownCard();
     if (on(ov.disk)) updateDisk(s);
     if (on(ov.batt)) { hide(ov.batt, !s.battery); if (s.battery) updateBatt(s.battery, s.temps); }
     if (on(ov.gpu)) {
@@ -1085,10 +1256,8 @@
     }
     const x = s.sensors, has = x && (x.fans.length || x.power.length || x.cpu_mhz.length || x.voltage?.length || x.current?.length || x.gpu_mhz != null || x.system_w != null);
     if (on(ov.pwr)) { hide(ov.pwr, !has); if (has) updatePower(x); }
-    if (on(ov.bt)) {
-      hide(ov.bt, !s.bluetooth.length);
-      if (s.bluetooth.length) { const rows = s.bluetooth.map((x) => [x.name, x.percent + "%"]); swap(ov.bt.body, rows.join(), () => [listEl(rows)]); }
-    }
+    if (on(ov.bt)) drawBtCard(d);
+    if (on(ov.audio)) drawAudioCard(d);
     if (on(ov.clk)) {
       hide(ov.clk, !(d.clocks && d.clocks.length));
       if (d.clocks && d.clocks.length) { const rows = d.clocks.map((z) => { const t = clockTime(z); return t == null ? [z, "?"] : [z.split("/").pop().replace(/_/g, " "), t]; }); swap(ov.clk.body, rows.join(), () => [listEl(rows)]); }
@@ -1107,7 +1276,13 @@
     });
     return b;
   };
-  function updateWifi(w) {
+  /** "not reported" when macOS withholds a Wi-Fi value (F9): RSSI 0, channel 0, band 0, empty phy. */
+  const orNot = (v, raw) => (raw == null || raw === "" || raw === 0 ? "not reported" : v);
+  const agoText = (ts) => {
+    const s = Math.max(0, Math.floor(Date.now() / 1000) - (ts || 0));
+    return s < 90 ? dur(s) + " ago" : s < 5400 ? Math.floor(s / 60) + " min ago" : s < 172800 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago";
+  };
+  function updateWifi(w, roam) {
     const r = ov.wifi.r, conn = w.on && w.rssi !== 0;
     if (!ov.wifi.sw.disabled) ov.wifi.sw.checked = w.on;
     const bars = !conn ? 0 : wifiBars(w.rssi);
@@ -1118,8 +1293,31 @@
     swap(r.q, qk, () => (q ? [chip(q[0], q[1])] : []));
     swap(r.name, !w.on ? "off" : !conn ? "idle" : w.ssid ? "n:" + w.ssid : "a:" + w.name_access, () => (
       !w.on ? ["Wi-Fi is off"] : !conn ? ["Not connected"] : w.ssid ? [w.ssid] : w.name_access === "allowed" ? ["Connected"] : [el("span", "mut", "Name hidden "), nameBtn(w.name_access)]));
-    set(r.meta, conn ? `${w.rssi} dBm · ${w.band ? bandText(w.band) + " · " : ""}channel ${w.channel}` : w.on ? "Pick a network in Control Center" : "Switch it on to connect");
-    swap(r.kv, conn ? [w.tx_rate, w.rssi, w.noise].join() : "", () => (conn ? [kvEl([["Link speed", w.tx_rate.toFixed(0) + " Mbit/s"], ["Signal-to-noise", `${w.rssi - w.noise} dB`], ["Noise", w.noise + " dBm"]])] : []));
+    set(r.meta, conn ? `${w.rssi} dBm · ${w.band ? bandText(w.band) + " · " : ""}${w.channel ? "channel " + w.channel : "channel not reported"}` : w.on ? "Pick a network in Control Center" : "Switch it on to connect");
+    // F9: the full detail (BSSID, PHY mode, band, link speed, noise) with "not reported" for anything macOS hides.
+    const rows = conn ? [
+      ["BSSID", w.bssid || "not reported"],
+      ["PHY mode", w.phy || "not reported"],
+      ["Channel", orNot(String(w.channel), w.channel)],
+      ["Band", w.band ? bandText(w.band) : "not reported"],
+      ["Link speed", orNot(w.tx_rate ? w.tx_rate.toFixed(0) + " Mbit/s" : "", w.tx_rate)],
+      ["Signal", orNot(w.rssi + " dBm", w.rssi)],
+      ["Noise", orNot(w.noise + " dBm", w.noise)],
+      ["Signal-to-noise", w.noise && w.rssi ? `${w.rssi - w.noise} dB` : "not reported"],
+    ] : [];
+    const log = roam || [], key = JSON.stringify([rows, log]) + "|" + Math.floor(Date.now() / 60000);
+    swap(r.kv, key, () => {
+      const out = [];
+      if (rows.length) out.push(kvEl(rows));
+      if (log.length) {
+        out.push(el("div", "sub", "Roaming log"));
+        out.push(listEl(log.map((e) => {
+          const what = e.event === "joined" ? "joined" : e.event === "roamed" ? "new access point" : "network changed";
+          return [`${e.ssid || e.bssid || "Network"} · ${what}`, agoText(e.ts)];
+        })));
+      } else if (conn) out.push(el("div", "sub", "No Wi-Fi changes recorded yet."));
+      return out;
+    });
   }
 
   // ---- Network tab
@@ -1683,6 +1881,11 @@
     tools.sec.focus.append(awake, timer, np);
     tools.sec.power.append(chg, lidC, power);
     tools.sec.bar.append(tools.hide, mac, quick, more);
+    // F10 clipboard history + F11 scratchpad: their own small cluster at the end of the Tools tab.
+    const notesSec = sec("Notes & clipboard", true);
+    tools.clipboard = buildClipboardCard(); tools.scratchpad = buildScratchpadCard();
+    notesSec.append(tools.clipboard, tools.scratchpad);
+    tools.refreshNotes = () => { tools.clipboard?.refresh?.(); tools.scratchpad?.refresh?.(); };
     buildToolsPlugins();
     $("#p-net").append(speed, tr, nt);
   }
@@ -1761,6 +1964,77 @@
     tools.dvr.track.replaceChildren(...marks);
     if (dvrRows.length) tools.dvr.drawDvrPoint(); else set(tools.dvr.summary, "No history recorded yet.");
     historyChart(tools.dvr.batteryCard, ok(battery) ? battery : [], "health", "%"); historyChart(tools.dvr.diskCard, ok(disk) ? disk : [], "wear_used_pct", "%"); historyChart(tools.dvr.powerCard, dvrRows, "system_watts", " W"); historyLoaded = true;
+  }
+
+  // F10: clipboard history (opt-in). Off: the master switch and one honest line.
+  function buildClipboardCard() {
+    const c = card("Clipboard history", "archive", "--misc-a", "--temp-a"), ctl = el("div"), listHost = el("div", "list"), msg = el("div", "msg");
+    c.append(ctl, listHost, msg);
+    let state = { enabled: false, remember: 100, clearOnQuit: true }, list = [], q = "", qT = null;
+    const patch = async (fields) => {
+      const s = await call("settings_get"); if (!ok(s)) return say(msg, s);
+      const r = await call("settings_set", { settings: { ...s, ...fields } });
+      if (!ok(r)) return say(msg, r);
+      Object.assign(state, fields); controls(); if (state.enabled) refresh(); else drawList();
+    };
+    const drawList = () => {
+      set(c.cv, state.enabled ? (list.length ? String(list.length) : "0") : "Off");
+      if (!state.enabled) { listHost.replaceChildren(el("div", "sub", "Off. Turn it on above, then copy something.")); return; }
+      listHost.replaceChildren(...(list.length ? list.map((x, i) => {
+        const li = el("div", "li"), txt = String(x.text || "").replace(/\s+/g, " ");
+        li.append(el("span", "", txt.slice(0, 80) || "(empty)"), el("span", "mut small", (x.pinned ? "pinned · " : "") + agoText(x.at)));
+        li.append(btn(x.pinned ? "Unpin" : "Pin", async () => { const r = await call("clipboard_pin", { index: i, pinned: !x.pinned }); if (ok(r) && Array.isArray(r)) { list = r; drawList(); } else say(msg, r); }, "mini"));
+        li.append(btn("Copy", async () => { const r = await call("clipboard_copy", { index: i }); if (ok(r) && Array.isArray(r)) { list = r; drawList(); toast("Copied"); } else say(msg, r); }, "mini"));
+        return li;
+      }) : [el("div", "sub", "Nothing copied yet. Copy something and it shows here.")]));
+    };
+    const refresh = async () => {
+      if (!state.enabled) return;
+      const r = q ? await call("clipboard_search", { q }) : await call("clipboard_list");
+      if (!ok(r)) { say(msg, r); return; }
+      list = Array.isArray(r) ? r : []; drawList();
+    };
+    const controls = () => {
+      c.hidden = false;
+      const sw = checkbox("sw", state.enabled); sw.setAttribute("aria-label", "Keep clipboard history");
+      sw.addEventListener("change", () => patch({ clipboard_enabled: sw.checked }));
+      const rows = [row("Keep clipboard history", "Keeps the last " + state.remember + " things you copy. Passwords and other concealed items are never stored. Off by default.", sw)];
+      if (state.enabled) {
+        const cq = checkbox("sw", state.clearOnQuit); cq.setAttribute("aria-label", "Forget the clipboard history when Top Frame quits");
+        cq.addEventListener("change", () => patch({ clipboard_clear_on_quit: cq.checked }));
+        const num = el("input"); num.type = "number"; num.min = 1; num.max = 1000; num.value = state.remember; num.style.width = "5em"; num.setAttribute("aria-label", "Recent entries to keep");
+        num.addEventListener("change", () => patch({ clipboard_remember_n: Math.round(Math.min(1000, Math.max(1, Number(num.value) || 100))) }));
+        const find = el("input"); find.type = "search"; find.className = "find"; find.placeholder = "Search the clipboard"; find.value = q; find.setAttribute("aria-label", "Search the clipboard history");
+        find.addEventListener("input", () => { q = find.value.trim(); clearTimeout(qT); qT = setTimeout(refresh, 250); });
+        rows.push(row("Forget when Top Frame quits", "Clears the whole history on quit", cq), row("Recent entries to keep", null, num),
+          wrapEl("pill", find, btn("Clear all", async () => { const r = await call("clipboard_clear"); if (ok(r)) { list = Array.isArray(r) ? r : []; drawList(); toast("Clipboard history cleared"); } else say(msg, r); }, "danger mini")));
+      }
+      ctl.replaceChildren(...rows);
+    };
+    c.refresh = () => call("settings_get").then((s) => {
+      if (!ok(s)) return;
+      state = { enabled: !!s.clipboard_enabled, remember: s.clipboard_remember_n || 100, clearOnQuit: s.clipboard_clear_on_quit !== false };
+      controls(); drawList(); if (state.enabled) refresh();
+    });
+    controls(); drawList();
+    return c;
+  }
+  // F11: the scratchpad. One note, saved on this Mac, 400 ms after typing stops; a failed save keeps the text.
+  function buildScratchpadCard() {
+    const c = card("Scratchpad", "keyboard", "--misc-a", "--temp-a"), ta = el("textarea"), msg = el("div", "msg");
+    ta.rows = 5; ta.placeholder = "A quick note"; ta.setAttribute("aria-label", "Scratchpad");
+    let loaded = false, t = null;
+    const saveNote = async () => {
+      t = null; msg.className = "msg"; msg.textContent = "Saving…";
+      const r = await call("scratchpad_set", { text: ta.value });
+      if (ok(r)) { msg.className = "msg"; msg.textContent = "Saved" + (r && r.bytes != null ? ` · ${r.bytes} bytes` : ""); } else { msg.className = "msg err"; msg.textContent = errText(r); }
+    };
+    ta.addEventListener("input", () => { clearTimeout(t); t = setTimeout(saveNote, 400); });
+    ta.addEventListener("change", () => { if (t) { clearTimeout(t); saveNote(); } });
+    addEventListener("pagehide", () => { if (t) { clearTimeout(t); call("scratchpad_set", { text: ta.value }); } });
+    c.refresh = async () => { if (loaded) return; loaded = true; const r = await call("scratchpad_get"); if (ok(r) && typeof r === "string") ta.value = r; else if (!ok(r)) say(msg, r); };
+    c.append(el("div", "sub", "A plain text note, saved on this Mac. It stays out of the clipboard."), ta, msg);
+    return c;
   }
 
   async function loadPlugins() { if (!tools.plugin || tools.plugin.loaded) return; tools.plugin.loaded = true; if (window.TopFramePlugins?.render) await window.TopFramePlugins.render(tools.plugin, call); else tools.plugin.textContent = "Plugin interface unavailable."; }
@@ -1923,7 +2197,7 @@
   }
 
   // ------------------------------------------------------------ settings
-  const MODS = [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"], ["net", "Network speed"], ["batt", "Battery"], ["ping", "Ping"], ["temp", "CPU temperature"], ["wifi", "Wi-Fi signal"], ["clock", "Clock"], ["timer", "Timer"], ["awake", "Keep awake (click toggles)"], ["power", "Power draw (W)"], ["fan", "Fan speed"], ["date", "Date"], ["today", "Data used today"], ["load", "Load average"], ["privacy", "Camera and mic in use"], ["vpn", "VPN status and exit location"], ["meeting", "Next meeting (needs Calendars access)"], ["reminders", "Reminders due (needs Reminders access)"], ["focus", "Focus status (needs Full Disk Access)"]];
+  const MODS = [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"], ["net", "Network speed"], ["batt", "Battery"], ["ping", "Ping"], ["temp", "CPU temperature"], ["wifi", "Wi-Fi signal"], ["clock", "Clock"], ["timer", "Timer"], ["awake", "Keep awake (click toggles)"], ["power", "Power draw (W)"], ["fan", "Fan speed"], ["date", "Date"], ["today", "Data used today"], ["load", "Load average"], ["privacy", "Camera and mic in use"], ["vpn", "VPN status and exit location"], ["meeting", "Next meeting (needs Calendars access)"], ["reminders", "Reminders due (needs Reminders access)"], ["focus", "Focus status (needs Full Disk Access)"], ["btbatt", "Bluetooth batteries"], ["audio", "Audio output"], ["weather", "Weather (set a location below)"], ["timemachine", "Time Machine"], ["countdown", "Countdown"]];
   const appNames = {};
   const EXTRA_NAMES = { airdrop: "AirDrop", lock: "Lock screen" };
   const isExtra = (id) => id in EXTRA_NAMES || /^(app|sc|sep):/.test(id);
@@ -2128,7 +2402,14 @@
         if (S.bar_text_only && opts) sel.disabled = true;
         const up = btn("↑", () => { const i = S.bar.indexOf(id); if (i > 0) { [S.bar[i - 1], S.bar[i]] = [S.bar[i], S.bar[i - 1]]; save(); redraw(); } }, "mini"); up.setAttribute("aria-label", "Move " + name + " up");
         const dn = btn("↓", () => { const i = S.bar.indexOf(id); if (i >= 0 && i < S.bar.length - 1) { [S.bar[i + 1], S.bar[i]] = [S.bar[i], S.bar[i + 1]]; save(); redraw(); } }, "mini"); dn.setAttribute("aria-label", "Move " + name + " down");
-        r.append(cb, el("span", "grow", name), sel, up, dn); up.disabled = dn.disabled = !on; return r;
+        // F13: an SF Symbol name or one emoji replaces the module's drawn face (drawn in Rust).
+        let iconIn = null;
+        if (!extra) {
+          iconIn = el("input", "iconin"); iconIn.type = "text"; iconIn.value = (S.bar_icons || {})[id] || ""; iconIn.placeholder = "Icon"; iconIn.title = "SF Symbol name (like bolt.fill) or one emoji";
+          iconIn.setAttribute("aria-label", name + " icon");
+          iconIn.addEventListener("change", () => { S.bar_icons = S.bar_icons || {}; const v = iconIn.value.trim(); if (v) S.bar_icons[id] = v; else delete S.bar_icons[id]; save(); });
+        }
+        r.append(cb, el("span", "grow", name), iconIn || el("span"), sel, up, dn); up.disabled = dn.disabled = !on; return r;
       }));
     };
     redraw();
@@ -2145,6 +2426,39 @@
       row("Separator", "A thin divider; ⌘-drag it anywhere", btn("Add", () => { let n = 1; while (S.bar.includes("sep:" + n)) n++; add("sep:" + n); })),
       row("AirDrop · Lock screen", null, wrapEl("pill", btn("Add AirDrop", () => add("airdrop")), btn("Add Lock", () => add("lock")))),
     ];
+    // F12: the countdown list editor. Rows with a blank label or a bad date are dropped by the backend.
+    const cdEditor = () => {
+      const list = el("div", "mods2");
+      const draw = () => {
+        S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : [];
+        const rows = S.countdowns.map((c, i) => {
+          const r = el("div", "modrow"), label = el("input"), date = el("input");
+          label.type = "text"; label.maxLength = 24; label.value = c.label || ""; label.placeholder = "Label"; label.setAttribute("aria-label", "Countdown label");
+          label.addEventListener("change", () => { c.label = label.value.trim(); save(); });
+          date.type = "date"; date.value = c.date || ""; date.setAttribute("aria-label", "Countdown date");
+          date.addEventListener("change", () => { c.date = date.value; save(); });
+          r.append(btn("Remove", () => { S.countdowns.splice(i, 1); save(); draw(); }, "mini"), label, date);
+          return r;
+        });
+        list.replaceChildren(...rows, wrapEl("pill", btn("Add countdown", () => { S.countdowns = [...S.countdowns, { label: "", date: "" }]; draw(); })));
+      };
+      draw();
+      return list;
+    };
+    // F14: priority order (highest first = created first = rightmost = trimmed last by macOS).
+    const priWrap = el("div", "mods2");
+    const priOrder = () => { const base = S.bar.filter((id) => !isExtra(id)), pr = (S.bar_priority || []).filter((id) => base.includes(id)); return [...pr, ...base.filter((id) => !pr.includes(id))]; };
+    const drawPri = () => {
+      const list = priOrder();
+      priWrap.replaceChildren(...(list.length ? list.map((id, i) => {
+        const r = el("div", "modrow"), name = modName(id);
+        const up = btn("↑", () => { const l = priOrder(); [l[i - 1], l[i]] = [l[i], l[i - 1]]; S.bar_priority = l; save(); drawPri(); }, "mini"), dn = btn("↓", () => { const l = priOrder(); [l[i + 1], l[i]] = [l[i], l[i + 1]]; S.bar_priority = l; save(); drawPri(); }, "mini");
+        up.disabled = i === 0; dn.disabled = i === list.length - 1;
+        up.setAttribute("aria-label", "Give " + name + " higher priority"); dn.setAttribute("aria-label", "Give " + name + " lower priority");
+        r.append(el("span", "grow", name), el("span", "mut small", i === 0 ? "kept longest" : i === list.length - 1 ? "dropped first" : ""), up, dn); return r;
+      }) : [el("div", "sub", "No fixed modules in the bar yet.")]));
+    };
+    drawPri();
     return [
       group("Look",
         row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); })),
@@ -2155,7 +2469,23 @@
         spacingRow(),
         row("Update every", "Longer intervals use less energy", choose(SPEEDS, S, "bar_interval_s")),
         adv(row("On battery, update every", "Saves battery while unplugged", choose([[0, "Same as above"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], S, "battery_interval_s", 0)))),
-      group("Modules", modsRow),
+      group("Modules", modsRow, note("Type an SF Symbols name (like bolt.fill) or one emoji in a module's Icon box to replace its look. Leave it empty for the normal face.")),
+      group("Countdowns", cdEditor(), note("The bar shows the nearest one as 12d, or today on the day. Past countdowns drop off the bar.")),
+      group("When the bar runs out of room",
+        row("Keep my priority modules", "Keep the modules you rank highest visible on the right, and let the lowest-priority ones be hidden first when the bar runs out of room", onoff(S, "bar_overflow")),
+        priWrap,
+        note("macOS decides what fits; Top Frame cannot count the room. Ranked highest = created rightmost, which is the end macOS trims last. A chevron listing the trimmed modules is not built yet.")),
+      group("Weather & Time Machine",
+        row("Weather location", "A city (Berlin) or literal lat,lon (52.52,13.41). Empty makes no request", text(() => S.weather.location || "", (v) => (S.weather.location = v.trim()), "Berlin or 52.52,13.41")),
+        row("Temperature unit", null, choose([["C", "Celsius (°C)"], ["F", "Fahrenheit (°F)"]], S.weather, "unit", "C")),
+        row("Refresh weather every", null, amount(S.weather, "refresh_min", 5, 120, "min")),
+        row("Air quality (U.S. AQI)", "Show the U.S. EPA Air Quality Index with the weather. A second Open-Meteo request; off by default", onoff(S.weather, "air_quality")),
+        row("Refresh air quality every", null, amount(S.weather, "air_refresh_min", 5, 120, "min")),
+        row("Time Machine: warn when older than", "Hours since the last backup; 0 never warns", amount(S.timemachine, "stale_hours", 0, 8760, "h"))),
+      group("Bluetooth & audio",
+        row("Bluetooth batteries: show device", "Empty shows the connected device with the lowest battery. A device name picks that one", text(() => S.bt_device || "", (v) => (S.bt_device = v.trim()), "Magic Keyboard")),
+        row("Read Bluetooth every", null, amount(S, "bt_interval_s", 15, 3600, "s")),
+        row("Read the audio output every", null, amount(S, "audio_interval_s", 1, 3600, "s"))),
       group("Right-click menu", (() => {
         const box = el("div", "mods"), w = el("div", "set col");
         MENU_NAMES.forEach(([id, label]) => box.append(checkLabel(label, !(S.menu_hide || []).includes(id), (on) => { S.menu_hide = (S.menu_hide || []).filter((x) => x !== id); if (!on) S.menu_hide.push(id); save(); })));
@@ -2804,7 +3134,7 @@
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled"],
-    menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds"],
+    menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s"],
     alerts: ["alerts", "mode_auto", "rules_allow_commands"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: []
   };
@@ -3133,6 +3463,9 @@
     if (!ok(S)) { root.textContent = "Could not load settings: " + errText(S); return; }
     applyInstalledTheme(S.theme_install);
     S.clocks = S.clocks || []; S.widgets = S.widgets || {}; S.mode_auto = S.mode_auto || { meeting: false, battery: false, thermal: false }; S.layouts = S.layouts || { folders: [], snapshots: {}, internal: "", external: "" }; base = snapLive(S);
+    S.weather = S.weather || { location: "", unit: "C", refresh_min: 15, air_quality: false, air_refresh_min: 30 };
+    S.timemachine = S.timemachine || { stale_hours: 24 };
+    S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : []; S.bar_icons = S.bar_icons || {}; S.bar_priority = Array.isArray(S.bar_priority) ? S.bar_priority : [];
     const [defs, auto, hide, dash, hotkeys] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default")]);
     DEFAULTS = ok(defs) ? defs : null;
     const appsR = ok(hide) && hide.supported ? await call("running_apps") : null, apps = ok(appsR) ? appsR : null;
@@ -3229,7 +3562,11 @@
     const d = await call("dash");
     if (!ok(d)) { if (!lastDash) { set($("#sub"), "Can't reach the menu bar app"); shown(); } return; }
     const s = await pending;
-    if (ok(s)) clocksLast = Array.isArray(s.clocks) ? s.clocks : []; else if (clocksCache === pending) clocksCache = null;
+    if (ok(s)) {
+      clocksLast = Array.isArray(s.clocks) ? s.clocks : [];
+      weatherUnit = s.weather && s.weather.unit === "F" ? "F" : "C";
+      weatherRefreshMin = (s.weather && Number(s.weather.refresh_min)) || 15;
+    } else if (clocksCache === pending) clocksCache = null;
     d.clocks = clocksLast;
     if (smart == null) { smart = ""; call("smart").then((r) => { if (ok(r) && r) smart = r; }); }
     if (window.__FOCUS && !focusModule.done) { focusModule.done = true; pendingFocus = window.__FOCUS; }
