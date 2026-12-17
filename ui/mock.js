@@ -185,6 +185,13 @@
     clipboard_clear: () => { mockClip = []; return []; },
     scratchpad_get: () => mockNote, scratchpad_set: ({ text }) => { mockNote = String(text || "").trim(); return { bytes: new TextEncoder().encode(mockNote).length }; },
     bt_batteries: () => ({ available: true, on: true, devices: [{ name: "Magic Keyboard", percent: 72, connected: true }, { name: "Magic Trackpad", percent: null, connected: true }] }),
+    battery_insights: () => ({
+      charger: { state: "charging", rated_watts: 96, pack_watts: 38.6, system_in_watts: 12.4, percent: 83, note: null },
+      charge_graph: { available: true, reason: null, minutes: 720, points: Array.from({ length: 12 }, (_, i) => ({ ts: Math.floor(Date.now() / 1000) - (11 - i) * 3600, percent: 62 + i * 1.9, watts: 30 + (i % 4) })), rate_pct_per_h: 1.9, watts_avg: 31.5 },
+      sleep: { available: true, reason: null, events: [{ ts: Math.floor(Date.now() / 1000) - 3600, kind: "Wake", reason: "PWRB/HID Activity", on_battery: false, charge: 83, secs: null }, { ts: Math.floor(Date.now() / 1000) - 30000, kind: "Sleep", reason: "Clamshell Sleep", on_battery: false, charge: 100, secs: 28800 }], sleeps_24h: 2, darkwakes_24h: 1, asleep_24h_s: 29400, last_sleep: { ts: Math.floor(Date.now() / 1000) - 30000, kind: "Sleep", reason: "Clamshell Sleep", on_battery: false, charge: 100, secs: 28800 }, last_wake: { ts: Math.floor(Date.now() / 1000) - 3600, kind: "Wake", reason: "PWRB/HID Activity", on_battery: false, charge: 83, secs: null }, top_wake_reason: "PWRB/HID Activity" },
+      overnight: { available: true, reason: null, kind: "night", from: Math.floor(Date.now() / 1000) - 40000, to: Math.floor(Date.now() / 1000) - 12000, drop_pct: 10.0, hours: 8.0, rate_pct_per_h: 1.25, top_drainer: "backupd (42% CPU)" },
+      forecast: { available: true, reason: null, eol_pct: 80, points: [{ date: "2026-09-01", health: 94.0, cycles: 60 }, { date: "2026-10-01", health: 92.7, cycles: 68 }, { date: "2026-11-30", health: 90.0, cycles: 84 }], health_now: 90.0, cycles_now: 84, health_per_30d: -1.33, months_to_eol: 7.4, eol_at: "2027-07-15" },
+    }),
     audio_output: () => ({ ...mockAudio }), audio_set_output: ({ name }) => { mockAudio.name = name; return { name }; }, audio_set_mute: ({ muted }) => { mockAudio.muted = !!muted; return { muted: mockAudio.muted }; }, open_sound_settings: () => null,
     now_playing: () => ({ app: "Spotify", state: "playing", track: "Midnight City", artist: "M83" }), media: () => null,
     pomodoro_start: ({ work, rest, rounds }) => { pomodoro = { work: work * 60, rest: rest * 60, round: 1, rounds, on_break: false }; timer = Math.floor(Date.now() / 1000) + work * 60; return null; },

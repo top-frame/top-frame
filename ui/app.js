@@ -464,7 +464,7 @@
   // VPN rides with the network numbers: the state, the tunnel and the exit location when one is known.
   const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up,vpn";
   // Cards of the detailed view, by menu bar module id (the first word of data-m).
-  const CARDS = [["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["audio", "Audio output"], ["clock", "Clocks"], ["vpn", "VPN"], ["weather", "Weather"], ["timemachine", "Time Machine"], ["countdown", "Countdowns"]];
+  const CARDS = [["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["audio", "Audio output"], ["clock", "Clocks"], ["vpn", "VPN"], ["weather", "Weather"], ["timemachine", "Time Machine"], ["countdown", "Countdowns"], ["battin", "Battery insights"]];
 
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = false, procsMoreBuilt = false;
@@ -771,6 +771,9 @@
     ov.weather = glanceCard("Weather", "globe", "--net-a", "--misc-b", "weather", drawWeatherCard);
     ov.tm = glanceCard("Time Machine", "archive", "--misc-a", "--misc-b", "timemachine", drawTmCard);
     ov.countdown = glanceCard("Countdowns", "clock", "--temp-a", "--misc-b", "countdown", drawCountdownCard);
+    // Battery insights (F15-F19): the charger flow, charge-rate graph, sleep/wake, overnight drain
+    // and the aging forecast, in one RPC. Fetched at most every 15 s and only while the card is on.
+    ov.battin = glanceCard("Battery insights", "bolt", "--batt-a", "--misc-a", "battin", drawBattInsightsCard);
     ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
     // Menu bar module ids, so a click on a menu bar item can open its card.
     Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, audio: ov.audio, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId); const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
@@ -832,7 +835,7 @@
     ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
     ov.tiles = el("section", "tiles");
     ov.plugins = overviewPluginsCard();
-    p.append(ov.view, ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.personal, ov.plugins);
+    p.append(ov.view, ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.battin, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.personal, ov.plugins);
     setupDragOrder(p, ".card[data-order-id]", "card-order");
   }
 
@@ -1162,6 +1165,59 @@
     ]);
   }
 
+  // Battery insights (F15-F19). One `battery_insights` call per 15 s while the card is visible;
+  // the reply is drawn once per change (swap keys on the whole JSON).
+  let battInAt = 0, battInData = null, battInBusy = false;
+  function loadBattInsights(force) {
+    if (battInBusy || (!force && Date.now() - battInAt < 15000)) return;
+    battInAt = Date.now(); battInBusy = true;
+    call("battery_insights").then((r) => { battInBusy = false; if (ok(r)) battInData = r; drawBattInsightsCard(); });
+  }
+  function drawBattInsightsCard() {
+    const c = ov.battin, r = battInData;
+    loadBattInsights(false);
+    if (!r) { set(c.cv, "—"); swap(c.body, "loading", () => [el("div", "sub", "Reading the battery…")]); return; }
+    const ch = r.charger || {}, cg = r.charge_graph || {}, sl = r.sleep || {}, ovn = r.overnight || {}, fc = r.forecast || {};
+    const stNames = { charging: "Charging", full: "Fully charged", "on-adapter": "On adapter", "on-battery": "On battery", unknown: "Unknown" };
+    const w = (v) => (v == null ? null : Number(v).toFixed(1) + " W");
+    set(c.cv, stNames[ch.state] || "—");
+    swap(c.body, JSON.stringify(r), () => {
+      const out = [];
+      const chRows = [["State", stNames[ch.state] || "—"]];
+      if (ch.rated_watts != null) chRows.push(["Adapter", ch.rated_watts + " W"]);
+      if (ch.pack_watts != null) chRows.push([ch.state === "charging" ? "Into the pack" : "Out of the pack", w(ch.pack_watts)]);
+      if (ch.system_in_watts != null) chRows.push(["System draw", w(ch.system_in_watts)]);
+      out.push(kvEl(chRows));
+      if (ch.note) out.push(el("div", "msg err", ch.note));
+      out.push(el("div", "sub", "Charge over the last " + Math.round((cg.minutes || 0) / 60) + " h"));
+      if (cg.available && cg.rate_pct_per_h != null) {
+        out.push(kvEl([["Rising at", Number(cg.rate_pct_per_h).toFixed(1) + " %/h"], cg.watts_avg != null ? ["Average power", w(cg.watts_avg)] : null]));
+      } else out.push(el("div", "sub", cg.reason || "No charge graph yet."));
+      out.push(el("div", "sub", "Sleep & wake"));
+      if (sl.available) {
+        const sRows = [["Last 24 h", `${sl.sleeps_24h} sleep${sl.sleeps_24h === 1 ? "" : "s"} · ${sl.darkwakes_24h} dark wake${sl.darkwakes_24h === 1 ? "" : "s"} · asleep ${dur(sl.asleep_24h_s || 0)}`]];
+        if (sl.last_sleep) sRows.push(["Last sleep", (sl.last_sleep.reason || "?") + " · " + agoText(sl.last_sleep.ts)]);
+        if (sl.last_wake) sRows.push(["Last wake", (sl.last_wake.reason || "?") + " · " + agoText(sl.last_wake.ts)]);
+        if (sl.top_wake_reason) sRows.push(["Noisiest waker", sl.top_wake_reason]);
+        out.push(kvEl(sRows));
+      } else out.push(el("div", "sub", sl.reason || "Sleep diagnostics are off."));
+      out.push(el("div", "sub", "Overnight drain"));
+      if (ovn.available) {
+        out.push(kvEl([["Loss", `${Number(ovn.drop_pct || 0).toFixed(1)}% over ${Number(ovn.hours || 0).toFixed(1)} h (${Number(ovn.rate_pct_per_h || 0).toFixed(2)} %/h)`], ovn.top_drainer ? ["Busiest app", ovn.top_drainer] : null]));
+        out.push(el("div", "mut small", ovn.kind === "night" ? "From the last completed 23:00–07:00 night." : "From the longest gap-free recorded stretch that lost charge."));
+      } else out.push(el("div", "sub", ovn.reason || "No overnight drain recorded."));
+      out.push(el("div", "sub", "Aging forecast"));
+      if (fc.available) {
+        const fRows = [];
+        if (fc.health_now != null) fRows.push(["Health now", Number(fc.health_now).toFixed(1) + "%" + (fc.cycles_now != null ? ` · ${fc.cycles_now} cycles` : "")]);
+        if (fc.health_per_30d != null) fRows.push(["Trend", Number(fc.health_per_30d).toFixed(2) + "% per 30 days"]);
+        if (fc.months_to_eol != null) fRows.push(["Reaches " + fc.eol_pct + "%", `about ${Math.round(fc.months_to_eol)} months${fc.eol_at ? " · " + fc.eol_at : ""}`]);
+        out.push(kvEl(fRows));
+      } else out.push(el("div", "sub", fc.reason || "No aging forecast yet."));
+      return out;
+    });
+  }
+
   function updatePower(x) {
     const w = (v) => (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)) + " W", mhz = (v) => (v >= 1000 ? (v / 1000).toFixed(2) + " GHz" : v.toFixed(0) + " MHz");
     if (x.system_w != null) set(ov.pwr.cv, x.system_w.toFixed(0) + " W");
@@ -1241,6 +1297,7 @@
     if (on(ov.countdown)) drawCountdownCard();
     if (on(ov.disk)) updateDisk(s);
     if (on(ov.batt)) { hide(ov.batt, !s.battery); if (s.battery) updateBatt(s.battery, s.temps); }
+    if (on(ov.battin)) drawBattInsightsCard();
     if (on(ov.gpu)) {
       hide(ov.gpu, s.gpu == null);
       if (s.gpu != null) { set($(".ct", ov.gpu), s.gpu_name || "GPU"); set(ov.gpu.cv, pct(s.gpu)); ov.gpu.spark.set(s.gpu_hist, 100, false, s.gpu_hist_times, "pct"); swap(ov.gpu.extra, s.gpu_temp != null ? tmp(s.gpu_temp) : "", () => (s.gpu_temp != null ? [kvEl([["Temperature", tmp(s.gpu_temp)]])] : [])); }
@@ -2580,6 +2637,10 @@
         row("Bluetooth batteries: show device", "Empty shows the connected device with the lowest battery. A device name picks that one", text(() => S.bt_device || "", (v) => (S.bt_device = v.trim()), "Magic Keyboard")),
         row("Read Bluetooth every", null, amount(S, "bt_interval_s", 15, 3600, "s")),
         row("Read the audio output every", null, amount(S, "audio_interval_s", 1, 3600, "s"))),
+      group("Battery insights",
+        row("Power log", "Read the macOS power log for sleep and wake reasons. Takes about 15 seconds of CPU and disk, is read at most every 5 minutes, and only while this is on", onoff(S.battery, "power_log")),
+        row("End of life at", "% battery health that counts as worn out for the aging forecast (50\u201395)", amount(S.battery, "eol_pct", 50, 95, "%")),
+        row("Charge graph window", "Minutes of battery history shown on the charge-rate graph (60\u20131440)", amount(S.battery, "graph_minutes", 60, 1440, "min"))),
       group("Right-click menu", (() => {
         const box = el("div", "mods"), w = el("div", "set col");
         MENU_NAMES.forEach(([id, label]) => box.append(checkLabel(label, !(S.menu_hide || []).includes(id), (on) => { S.menu_hide = (S.menu_hide || []).filter((x) => x !== id); if (!on) S.menu_hide.push(id); save(); })));
@@ -3228,7 +3289,7 @@
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled", "insights"],
-    menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s"],
+    menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery"],
     alerts: ["alerts", "mode_auto", "rules_allow_commands"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: []
   };
@@ -3559,6 +3620,7 @@
     S.clocks = S.clocks || []; S.widgets = S.widgets || {}; S.mode_auto = S.mode_auto || { meeting: false, battery: false, thermal: false }; S.layouts = S.layouts || { folders: [], snapshots: {}, internal: "", external: "" }; base = snapLive(S);
     S.weather = S.weather || { location: "", unit: "C", refresh_min: 15, air_quality: false, air_refresh_min: 30 };
     S.timemachine = S.timemachine || { stale_hours: 24 };
+    S.battery = S.battery || { power_log: false, eol_pct: 80, graph_minutes: 720 };
     S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : []; S.bar_icons = S.bar_icons || {}; S.bar_priority = Array.isArray(S.bar_priority) ? S.bar_priority : [];
     S.insights = S.insights || { enabled: false, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 };
     const [defs, auto, hide, dash, hotkeys] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default")]);
