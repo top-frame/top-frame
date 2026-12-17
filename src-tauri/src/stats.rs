@@ -3,7 +3,7 @@
 //! Memory discipline: fixed-size ring buffers, selective sysinfo refreshes, and the heavy
 //! parts (sensors, Wi-Fi, Bluetooth, process list) are only read while the UI is open.
 
-use crate::{cycles, history, mach, wifi::Wifi};
+use crate::{audio, btbatt, cycles, history, mach, wifi::Wifi};
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
@@ -181,6 +181,11 @@ pub struct Snapshot {
     pub cpu_temp: Option<f32>,
     pub gpu_temp: Option<f32>,
     pub bluetooth: Vec<iokit::Device>,
+    /// Bluetooth peripheral batteries for the `btbatt` module: `None` until the first read and
+    /// whenever the module is off (`stats::Want::btbatt`).
+    pub btbatt: Option<btbatt::Report>,
+    /// Default audio output for the `audio` module: `None` when unavailable or off.
+    pub audio: Option<audio::Output>,
     /// Fans, power, voltage, current, clocks.
     pub sensors: Option<Sensors>,
     /// `NSProcessInfo.thermalState`: 0 nominal .. 3 critical (2+ means macOS slows the Mac).
@@ -217,6 +222,12 @@ pub struct Want {
     pub disk_io: bool,
     /// Network interfaces (and so the VPN state) for the VPN alert.
     pub ifaces: bool,
+    /// Bluetooth peripheral batteries for the `btbatt` module; `btbatt_s` is its refresh.
+    pub btbatt: bool,
+    pub btbatt_s: u32,
+    /// Default audio output for the `audio` module; `audio_s` is its refresh.
+    pub audio: bool,
+    pub audio_s: u32,
 }
 
 pub struct Sampler {
@@ -245,6 +256,12 @@ pub struct Sampler {
     /// Read every 5th detail tick; the ones between reuse it instead of showing none.
     bt: Vec<iokit::Device>,
     bt_at: Option<Instant>,
+    /// Bluetooth module's own reading and its last-probe time (its probe is a slow process).
+    btbatt: Option<btbatt::Report>,
+    btbatt_at: Option<Instant>,
+    /// Default audio output and its last-read time.
+    audio: Option<audio::Output>,
+    audio_at: Option<Instant>,
     load: mach::CpuLoad,
     perf: (u32, u32),
     session: (u64, u64),
@@ -491,6 +508,10 @@ impl Sampler {
             ticks: mach::cpu_ticks(),
             bt: Vec::new(),
             bt_at: None,
+            btbatt: None,
+            btbatt_at: None,
+            audio: None,
+            audio_at: None,
             load: mach::CpuLoad::default(),
             perf: mach::perf_cores(),
             session: (0, 0),
@@ -803,6 +824,29 @@ impl Sampler {
             self.bt = iokit::bluetooth();
             self.bt_at = Some(Instant::now());
             s.bluetooth = self.bt.clone();
+        }
+        // Bluetooth module: its own probe (`system_profiler`, ~1 s) at the settings' refresh, so
+        // it is not read on every tick. Nothing is read while the module is off.
+        if want.btbatt {
+            let due = self.btbatt_at.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(want.btbatt_s.max(1) as u64));
+            if due {
+                if let Some(r) = btbatt::read() {
+                    self.btbatt = Some(r);
+                }
+                self.btbatt_at = Some(Instant::now());
+            }
+            s.btbatt = self.btbatt.clone();
+        }
+        // Audio output: a handful of CoreAudio property reads, on its own (short) refresh.
+        if want.audio {
+            let due = self.audio_at.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(want.audio_s.max(1) as u64));
+            if due {
+                if let Some(a) = audio::read() {
+                    self.audio = Some(a);
+                }
+                self.audio_at = Some(Instant::now());
+            }
+            s.audio = self.audio.clone();
         }
         Arc::new(s)
     }
@@ -1135,6 +1179,18 @@ mod tests {
         let mut s = Sampler::new(&path);
         let bar = Want { battery: true, ..Want::default() };
         assert!(s.tick(&bar).uptime > 0);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// `btbatt` and `audio` are off by default: a plain tick must not probe for them, so the
+    /// snapshot stays empty instead of showing a stale or invented value.
+    #[test]
+    fn disabled_modules_read_nothing() {
+        let path = std::env::temp_dir().join(format!("topframe-off-{}.json", std::process::id()));
+        let mut s = Sampler::new(&path);
+        let snap = s.tick(&Want::default());
+        assert!(snap.btbatt.is_none(), "btbatt off must read nothing");
+        assert!(snap.audio.is_none(), "audio off must read nothing");
         let _ = std::fs::remove_file(path);
     }
 

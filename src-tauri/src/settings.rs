@@ -9,9 +9,9 @@ use std::{
 };
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
-pub const MODULES: [&str; 19] = [
+pub const MODULES: [&str; 21] = [
     "cpu", "mem", "gpu", "disk", "net", "batt", "ping", "temp", "wifi", "clock", "timer", "awake", "power", "fan", "date", "today", "load",
-    "privacy", "vpn",
+    "privacy", "vpn", "btbatt", "audio",
 ];
 /// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
@@ -547,6 +547,14 @@ pub struct Settings {
     /// Timeline replay (#288): record scrubbable gauge samples so the dashboard can look back at
     /// "what happened at 14:32". Off by default, and off records nothing at all.
     pub timeline_enabled: bool,
+    /// Bluetooth battery module (`btbatt`): the device to show in the bar, empty for the lowest
+    /// connected device that reports a level.
+    pub bt_device: String,
+    /// How often the Bluetooth module re-reads the device list, in seconds (its probe is a
+    /// `system_profiler` process, so it is slower than the menu bar tick).
+    pub bt_interval_s: u32,
+    /// How often the audio output module re-reads the device and volume, in seconds.
+    pub audio_interval_s: u32,
 }
 
 impl Default for Settings {
@@ -611,6 +619,9 @@ impl Default for Settings {
             bar_displays: BTreeMap::new(),
             rules_allow_commands: false,
             timeline_enabled: false,
+            bt_device: String::new(),
+            bt_interval_s: 60,
+            audio_interval_s: 5,
         }
     }
 }
@@ -765,6 +776,10 @@ impl Settings {
         self.bar_interval_s = self.bar_interval_s.clamp(1, 60);
         self.ui_keep_s = self.ui_keep_s.min(120);
         self.battery_interval_s = self.battery_interval_s.min(120);
+        // The Bluetooth module's probe is a `system_profiler` process: never let it run hot.
+        self.bt_interval_s = self.bt_interval_s.clamp(15, 3600);
+        self.audio_interval_s = self.audio_interval_s.clamp(1, 3600);
+        clip(&mut self.bt_device, 64);
         self.ping_interval_s = self.ping_interval_s.clamp(1, 60);
         self.ping_warn_ms = self.ping_warn_ms.clamp(10, 5000);
         self.loss_window = self.loss_window.clamp(10, 500);

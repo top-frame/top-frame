@@ -33,7 +33,7 @@ const MAIN: &str = "main";
 /// The hide/reveal chevron.
 pub const CHEVRON: &str = "chevron";
 
-const LABELS: [(&str, &str); 19] = [
+const LABELS: [(&str, &str); 21] = [
     ("cpu", "CPU"),
     ("mem", "RAM"),
     ("gpu", "GPU"),
@@ -53,6 +53,8 @@ const LABELS: [(&str, &str); 19] = [
     ("load", "LOAD"),
     ("privacy", ""),
     ("vpn", "VPN"),
+    ("btbatt", "BT"),
+    ("audio", ""),
 ];
 
 /// Everything besides the samples that a face can depend on.
@@ -460,6 +462,36 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 Face { parts: vec![block(cfg, "VPN", code, "")], tip }
             }
             None => Face { parts: vec![block(cfg, "VPN", "OFF".into(), "")], tip: "No VPN tunnel on the default route".into() },
+        },
+        // Bluetooth peripheral batteries: the lowest level a connected device reports, or the one
+        // chosen in the settings. A device with no battery never reads as 0%.
+        "btbatt" => match &s.btbatt {
+            Some(r) if !r.on => Face { parts: vec![block(cfg, label, "off".into(), "99%")], tip: "Bluetooth is off".into() },
+            Some(r) => match r.pick(cfg.bt_device.as_str()) {
+                Some(d) if d.connected && d.percent.is_some() => {
+                    let pct = d.percent.unwrap_or(0);
+                    Face {
+                        parts: vec![Part::Battery { frac: pct as f32 / 100.0, charging: false }, block(cfg, label, format!("{pct}%"), "99%")],
+                        tip: format!("{}: {pct}%", d.name),
+                    }
+                }
+                _ => dash(if r.devices.iter().any(|d| d.connected) { "No battery reported" } else { "No Bluetooth devices" }),
+            },
+            None => dash("Bluetooth unavailable"),
+        },
+        // Audio output: the device's short name with its volume, or a mute glyph.
+        "audio" => match &s.audio {
+            Some(a) => {
+                let name = crate::audio::short_name(&a.name);
+                let value = if a.muted { "🔇".to_string() } else { a.volume.map_or("—".to_string(), |v| format!("{v}%")) };
+                let tip = match (a.volume, a.muted) {
+                    (_, true) => format!("{} · muted", a.name),
+                    (Some(v), false) => format!("{} · {v}%", a.name),
+                    (None, false) => format!("{} · no volume control", a.name),
+                };
+                Face { parts: vec![block(cfg, &name, value, "100%")], tip }
+            }
+            None => dash("No audio output"),
         },
         "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "" }], tip: "Open AirDrop".into() },
         "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "" }], tip: "Lock the screen".into() },
