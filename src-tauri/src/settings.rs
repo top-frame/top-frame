@@ -685,6 +685,9 @@ pub struct Settings {
     /// Rules (#287): allow a rule to run a shell command or Shortcut. Off by default, and each
     /// rule must also set its own `allow_command`, so command actions are always opt-in twice.
     pub rules_allow_commands: bool,
+    /// Outgoing webhooks (F39): alert/rule/battery_low/mode events POSTed to these URLs. Empty by
+    /// default: with none configured, nothing ever leaves the Mac.
+    pub webhooks: Vec<crate::webhook::Webhook>,
     /// Timeline replay (#288): record scrubbable gauge samples so the dashboard can look back at
     /// "what happened at 14:32". Off by default, and off records nothing at all.
     pub timeline_enabled: bool,
@@ -784,6 +787,7 @@ impl Default for Settings {
             profiles: crate::profiles::ProfileSettings::default(),
             bar_displays: BTreeMap::new(),
             rules_allow_commands: false,
+            webhooks: Vec::new(),
             timeline_enabled: false,
             bt_device: String::new(),
             bt_interval_s: 60,
@@ -961,7 +965,11 @@ impl Settings {
 
     pub fn sanitize(&mut self) {
         self.dvr_keep_days = self.dvr_keep_days.clamp(1, 30);
-        self.bar.retain(|m| valid_module(m));
+        self.webhooks.truncate(crate::webhook::MAX);
+        self.webhooks.retain(|h| crate::webhook::valid_url(&h.url));
+        for h in &mut self.webhooks {
+            h.sanitize();
+        }        self.bar.retain(|m| valid_module(m));
         dedupe(&mut self.bar);
         // Per-display lists (#265): unknown displays and modules are dropped, so a settings file
         // with a renamed or unplugged screen still loads. 24 matches a layout snapshot's bar.
