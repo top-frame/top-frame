@@ -6,7 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, charge, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, network_tools, ping,
+    agents, alerts, bar, calibration, charge, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse,
+    network_tools, ping,
     ping::lock,
     plugins, rpc, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -2260,6 +2261,8 @@ fn spawn_sampler(app: AppHandle) {
             let mut processes_at: Option<Instant> = None;
             let mut disk_health_date: Option<String> = None;
             let mut charge_at: Option<Instant> = None;
+            let mut calib = calibration::Tracker::default();
+            let mut calibrate_day: Option<String> = None;
             let mut pending_leaks = BTreeSet::new();
             let mut pending_quotas = Vec::new();
             let mut pending_alerts: Vec<alerts::Alert> = Vec::new();
@@ -2456,6 +2459,15 @@ fn spawn_sampler(app: AppHandle) {
                             let outage = matches!(event, Some(history::Event::Started));
                             let _ = recorder.record(&st.data_dir, now, &snap, outage);
                         }
+                        // A discharge to the floor then an uninterrupted charge to full keeps the
+                        // fuel gauge honest; log it and say so, once, when the cycle completes.
+                        if let Some(b) = snap.battery.as_ref() {
+                            if let Some(entry) = calib.observe(&st.data_dir, b, now) {
+                                if !quiet {
+                                    alerts::notify("Battery calibrated", &calibration::done_message(&entry));
+                                }
+                            }
+                        }
                         if cfg.alerts.enabled
                             && !quiet
                             && !cfg.app_quotas_mb.is_empty()
@@ -2505,6 +2517,27 @@ fn spawn_sampler(app: AppHandle) {
                                 fired.extend(engine.evaluate_bluetooth(&devices));
                             }
                             drop(engine);
+                            // Calibration reminder: opt-in, read the log once a day at most, and only
+                            // when a cadence is set, so it can never nag.
+                            let cadence = cfg.alerts.battery_calibration_days;
+                            if cadence > 0 && calibrate_day.as_deref() != Some(today.as_str()) {
+                                calibrate_day = Some(today.clone());
+                                let last = calibration::last(&st.data_dir).ok().flatten();
+                                if calibration::due(last.as_ref(), cadence, now) {
+                                    // Replace a held reminder instead of stacking one per day, so a
+                                    // closed alert gate does not turn into a burst later.
+                                    let alert = alerts::Alert {
+                                        key: "batt_calibrate",
+                                        title: "Battery calibration is due".into(),
+                                        body: calibration::due_message(cadence),
+                                    };
+                                    if let Some(i) = pending_alerts.iter().position(|old| old.key == alert.key) {
+                                        pending_alerts[i] = alert;
+                                    } else {
+                                        pending_alerts.push(alert);
+                                    }
+                                }
+                            }
                             // The engine keeps its books while quiet or in Meeting mode. Hold
                             // newly fired notices until the shared gate opens instead of losing them.
                             for al in fired {
@@ -4347,6 +4380,31 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "battery_history" => {
             let path = st.data_dir.clone();
             to_json(blocking(move || dvr::battery(&path)).await?.map_err(|e| e.to_string())?)
+        }
+        // Battery calibration: the log, a manual stamp, an export and the charge-limit handoff.
+        "calibration" => {
+            let path = st.data_dir.clone();
+            let entries = blocking(move || calibration::history(&path)).await?.map_err(|e| e.to_string())?;
+            let days = lock(&st.cfg).alerts.battery_calibration_days;
+            let last = entries.iter().max_by_key(|e| e.ts);
+            to_json(json!({"entries":entries, "days":days, "last":last,
+                "due":calibration::due(last, days, history::unix_now())}))
+        }
+        "calibration_stamp" => {
+            let path = st.data_dir.clone();
+            let entry = blocking(move || calibration::stamp(&path, history::unix_now())).await?.map_err(|e| e.to_string())?;
+            to_json(json!({"stamped":true, "entry":entry}))
+        }
+        "calibration_export" => {
+            let format = args["format"].as_str().unwrap_or("json").to_string();
+            let path = st.data_dir.clone();
+            let entries = blocking(move || calibration::history(&path)).await?.map_err(|e| e.to_string())?;
+            to_json(json!({"format":format, "data":calibration::export(&entries, &format)?}))
+        }
+        "calibration_full" => {
+            // Lift the charge limit for one cycle. macOS's own override returns to the limit after.
+            let info = blocking(|| charge::run(&["full"])).await??;
+            to_json(json!({"charge":info}))
         }
         "disk_history" => {
             let path = st.data_dir.clone();

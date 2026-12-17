@@ -406,6 +406,8 @@ pub struct AlertSettings {
     /// A break reminder after this many minutes at the Mac; 0 is off.
     pub break_min: u32,
     pub bluetooth_low: bool,
+    /// Remind to run a full calibration cycle every this many days; 0 is off (never nag by default).
+    pub battery_calibration_days: u32,
 }
 
 impl Default for AlertSettings {
@@ -435,6 +437,7 @@ impl Default for AlertSettings {
             thermal: true,
             break_min: 0,
             bluetooth_low: false,
+            battery_calibration_days: 0,
         }
     }
 }
