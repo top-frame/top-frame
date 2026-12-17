@@ -2308,6 +2308,8 @@ fn spawn_sampler(app: AppHandle) {
                     let quiet = powerbank || cost == modes::Cost::Minimal;
                     let now = history::unix_now();
                     let dvr_due = cfg.dvr_enabled && !quiet && recorder.due(now);
+                    // The once-a-day battery-health row is independent of the full DVR (#266).
+                    let battery_day_due = recorder.battery_day_due(now);
                     let bluetooth_due = !quiet
                         && cfg.alerts.enabled
                         && cfg.alerts.bluetooth_low
@@ -2327,7 +2329,8 @@ fn spawn_sampler(app: AppHandle) {
                             || aw.low_battery > 0
                             || aw.on_power
                             || aw.battery_above > 0
-                            || cfg.battery_interval_s > 0,
+                            || cfg.battery_interval_s > 0
+                            || battery_day_due,
                         // The "running hot" alert too: without it the alert never saw a temperature.
                         // Power bank mode reads it even when quiet: its safety stop needs it.
                         temps: mode == Some(modes::Mode::Cooldown)
@@ -2455,6 +2458,11 @@ fn spawn_sampler(app: AppHandle) {
                             }
                             let outage = matches!(event, Some(history::Event::Started));
                             let _ = recorder.record(&st.data_dir, now, &snap, outage);
+                        }
+                        // Battery health is a battery feature: today's row accrues even with the
+                        // full DVR off. With the DVR on, `record` above already wrote it.
+                        if battery_day_due {
+                            let _ = recorder.record_battery_day(&st.data_dir, now, &snap);
                         }
                         if cfg.alerts.enabled
                             && !quiet

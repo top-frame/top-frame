@@ -95,6 +95,37 @@ impl Recorder {
         self.bucket != Some(now / 10)
     }
 
+    /// Whether today's battery-health row still has to be written.
+    pub fn battery_day_due(&self, now: u64) -> bool {
+        self.date.as_deref() != Some(history::local_date(now).as_str())
+    }
+
+    /// One battery-health row per local day. Split out of `record` so the months-long trend
+    /// accrues even when the full DVR recorder is off — battery health is a battery feature (#266).
+    pub fn record_battery_day(&mut self, dir: &Path, now: u64, s: &Snapshot) -> io::Result<()> {
+        let Some(b) = s.battery.as_ref() else { return Ok(()) };
+        let date = history::local_date(now);
+        if self.date.as_deref() == Some(date.as_str()) {
+            return Ok(());
+        }
+        fs::create_dir_all(dir)?;
+        let path = dir.join("battery_history.jsonl");
+        if rows::<BatteryDay>(&path)?.last().is_none_or(|last| last.date != date) {
+            append(
+                &path,
+                &BatteryDay {
+                    date: date.clone(),
+                    health: b.health,
+                    cycles: b.cycles,
+                    avoided_cycles: s.cycles.as_ref().map(|c| c.saved_cycles),
+                    charge_limit: self.charge_limit,
+                },
+            )?;
+        }
+        self.date = Some(date);
+        Ok(())
+    }
+
     pub fn record(&mut self, dir: &Path, now: u64, s: &Snapshot, outage: bool) -> io::Result<()> {
         let bucket = now / 10;
         let day = now / DAY;
@@ -153,25 +184,7 @@ impl Recorder {
                 }
             }
         }
-        if let Some(b) = battery {
-            let date = history::local_date(now);
-            if self.date.as_deref() != Some(date.as_str()) {
-                let path = dir.join("battery_history.jsonl");
-                if rows::<BatteryDay>(&path)?.last().is_none_or(|last| last.date != date) {
-                    append(
-                        &path,
-                        &BatteryDay {
-                            date: date.clone(),
-                            health: b.health,
-                            cycles: b.cycles,
-                            avoided_cycles: s.cycles.as_ref().map(|c| c.saved_cycles),
-                            charge_limit: self.charge_limit,
-                        },
-                    )?;
-                }
-                self.date = Some(date);
-            }
-        }
+        self.record_battery_day(dir, now, s)?;
         if self.pruned_day != Some(day) {
             self.pruned_day = Some(day);
             if let Ok(files) = fs::read_dir(dir) {
@@ -401,6 +414,30 @@ mod tests {
         assert!(recorder.record(&dir, now + 5, &Snapshot::default(), false).is_ok());
         assert!(recorder.record(&dir, now + 10, &Snapshot::default(), false).is_ok());
         assert_eq!(fs::metadata(current).unwrap().len(), MAX_FILE);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn battery_day_accrues_without_the_dvr() {
+        let dir = std::env::temp_dir().join(format!("topframe-dvr-battery-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let s = Snapshot {
+            battery: Some(crate::iokit::Battery { health: Some(91.0), cycles: Some(123), ..Default::default() }),
+            ..Snapshot::default()
+        };
+        let mut r = Recorder::default();
+        assert!(r.battery_day_due(0));
+        // The daily row is written by its own call; `record` (the heavy DVR sampler) is never used.
+        r.record_battery_day(&dir, 0, &s).unwrap();
+        let days = battery(&dir).unwrap();
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].health, Some(91.0));
+        assert_eq!(days[0].cycles, Some(123));
+        // A second call the same day adds nothing; the next day does.
+        r.record_battery_day(&dir, 60, &s).unwrap();
+        assert_eq!(battery(&dir).unwrap().len(), 1);
+        r.record_battery_day(&dir, DAY, &s).unwrap();
+        assert_eq!(battery(&dir).unwrap().len(), 2);
         fs::remove_dir_all(dir).unwrap();
     }
 
