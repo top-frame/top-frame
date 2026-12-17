@@ -131,6 +131,9 @@ pub struct AppState {
     mcp_detail_until: AtomicU64,
     lid: Mutex<LidRt>,
     schedule: Mutex<ScheduleRt>,
+    /// Smart charging's books: the top-up already run today, whether one is in progress, and
+    /// whether it is paused for heat.
+    charge: Mutex<charge::Rt>,
     /// The VPN stat's last exit location and public IP, when they were looked up, and whether a
     /// lookup is in flight.
     vpn_geo: Mutex<VpnGeo>,
@@ -2330,7 +2333,10 @@ fn spawn_sampler(app: AppHandle) {
                             || aw.on_power
                             || aw.battery_above > 0
                             || cfg.battery_interval_s > 0
-                            || battery_day_due,
+                            // Battery-health day rollover (#266) and smart-charge decisions (#273) both
+                            // need a fresh sample even when nothing else asks for the battery.
+                            || battery_day_due
+                            || cfg.charge_smart,
                         // The "running hot" alert too: without it the alert never saw a temperature.
                         // Power bank mode reads it even when quiet: its safety stop needs it.
                         temps: mode == Some(modes::Mode::Cooldown)
@@ -2358,6 +2364,7 @@ fn spawn_sampler(app: AppHandle) {
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
                     let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
                     *st.snap.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
+                    charge_tick(&st, &cfg, &snap);
                     // How long the tunnel has carried the default route: reset when it changes.
                     {
                         let mut since = lock(&st.vpn_since);
@@ -3711,6 +3718,100 @@ async fn charge_json(args: &[&str]) -> Result<Value, String> {
     to_json(blocking(move || charge::run(&args.iter().map(String::as_str).collect::<Vec<_>>())).await??)
 }
 
+/// One smart-charging check, on the sampler thread. It only touches macOS when the state
+/// changes: a top-up starts once a day and pauses or resumes only at a temperature crossing, so
+/// the child process it launches runs a handful of times at most instead of every tick.
+///
+/// macOS only accepts 80-100 % limits, so this holds at the user's limit and ADDS a top-up; it
+/// can never hold the pack lower than 80 %.
+fn charge_tick(st: &AppState, cfg: &Settings, snap: &stats::Snapshot) {
+    let mut rt = lock(&st.charge);
+    if !cfg.charge_smart {
+        // Turning the feature off forgets the day, so switching it back on can top up again.
+        if rt.topping || rt.paused || rt.day.is_some() {
+            *rt = charge::Rt::default();
+        }
+        return;
+    }
+    let Some(batt) = snap.battery.as_ref() else { return };
+    // A top-up that reached the top is done: nothing to watch until tomorrow.
+    if rt.topping && batt.percent >= 99.5 {
+        rt.topping = false;
+        rt.paused = false;
+    }
+    let now = Local::now();
+    let today = history::local_date(history::unix_now());
+    let now_min = chrono::Timelike::hour(&now) * 60 + chrono::Timelike::minute(&now);
+    // Start the day's top-up once, when its window opens.
+    if !rt.topping && rt.day.as_deref() != Some(today.as_str()) && charge::due(now_min, cfg.charge_full_by, charge::TOPUP_LEAD_MIN) {
+        rt.day = Some(today);
+        match charge::run(&["full"]) {
+            // A 100 % limit means there is no limit to hold, so nothing to top up towards.
+            Ok(info) if info.supported && info.limit < 100 => {
+                rt.topping = true;
+                rt.paused = false;
+                rt.hold = info.limit.max(charge::MIN_LIMIT);
+            }
+            Ok(_) => rt.topping = false,
+            Err(e) => {
+                rt.day = None; // a failed start is retried on the next tick
+                eprintln!("topframe: smart charging could not start the top-up: {e}");
+            }
+        }
+    }
+    // Hot pack: pause a running top-up, resume it once it cools. Only while plugged in.
+    if rt.topping && cfg.charge_hot_pause && batt.plugged {
+        if let Some(t) = batt.temp_c {
+            match charge::heat(rt.paused, t) {
+                charge::Heat::Pause => {
+                    rt.paused = true;
+                    let hold = rt.hold.max(charge::MIN_LIMIT).to_string();
+                    if let Err(e) = charge::run(&["set", &hold]) {
+                        eprintln!("topframe: smart charging could not pause the top-up: {e}");
+                    }
+                }
+                charge::Heat::Resume => {
+                    rt.paused = false;
+                    if let Err(e) = charge::run(&["full"]) {
+                        eprintln!("topframe: smart charging could not resume the top-up: {e}");
+                    }
+                }
+                charge::Heat::Keep => {}
+            }
+        }
+    }
+}
+
+/// The smart-charging state for the settings page and scripts.
+fn charge_status(st: &AppState) -> Value {
+    let cfg = lock(&st.cfg).clone();
+    let rt = lock(&st.charge).clone();
+    let now = Local::now();
+    let temp = st.snapshot().battery.as_ref().and_then(|b| b.temp_c);
+    let state = if !cfg.charge_smart {
+        "off"
+    } else if rt.paused {
+        "paused"
+    } else if rt.topping {
+        "topping"
+    } else {
+        "holding"
+    };
+    // The label of the next top-up, reusing the schedule module's day wording.
+    let start_min = (cfg.charge_full_by + 1440 - charge::TOPUP_LEAD_MIN) % 1440;
+    let next = schedule::next(now, start_min, "daily").map(|t| format!("{} at {}", schedule::day_label(now, t), schedule::clock(start_min)));
+    json!({
+        "smart": cfg.charge_smart,
+        "full_by": schedule::clock(cfg.charge_full_by),
+        "hot_pause": cfg.charge_hot_pause,
+        "state": state,
+        "temp": temp,
+        "hot": temp.is_some_and(|t| t >= charge::HOT_PAUSE_C),
+        "next": next,
+        "presets": charge::PRESETS.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>(),
+    })
+}
+
 fn parse_mode(s: &str) -> Result<hide::Mode, String> {
     match s {
         "hidden" => Ok(hide::Mode::Hidden),
@@ -4781,6 +4882,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             charge_json(&["set", &p]).await
         }
         "charge_full" => charge_json(&["full"]).await,
+        "charge_status" => to_json(charge_status(&st)),
+        "charge_preset" => {
+            let name = str_arg(&args, "preset")?.to_string();
+            let (_, smart, by, hot) = charge::preset(&name).ok_or_else(|| format!("no preset `{name}`"))?;
+            update_cfg(&st, |c| (c.charge_smart, c.charge_full_by, c.charge_hot_pause) = (smart, by, hot));
+            to_json(charge_status(&st))
+        }
         "lid_status" => to_json(lid_view(&st)),
         "lid_arm" | "lid_disarm" | "lid_skip" | "lid_cancel" | "lid_preview" | "lid_test" => {
             match cmd {
@@ -5012,6 +5120,7 @@ pub fn run() {
                 mcp_detail_until: AtomicU64::new(0),
                 lid: Mutex::new(LidRt::default()),
                 schedule: Mutex::new(ScheduleRt::load(&data_dir.join("schedule-state.json"))),
+                charge: Mutex::new(charge::Rt::default()),
                 vpn_geo: Mutex::new(VpnGeo::default()),
                 vpn_since: Mutex::new(None),
                 nosleep: Mutex::new(None),
