@@ -6,7 +6,7 @@ use crate::{
     app, fmt, hide, ping,
     settings::Settings,
     stats::Snapshot,
-    ui,
+    timemachine, ui, weather,
     widget::{self, Part},
 };
 use std::{
@@ -33,7 +33,7 @@ const MAIN: &str = "main";
 /// The hide/reveal chevron.
 pub const CHEVRON: &str = "chevron";
 
-const LABELS: [(&str, &str); 19] = [
+const LABELS: [(&str, &str); 21] = [
     ("cpu", "CPU"),
     ("mem", "RAM"),
     ("gpu", "GPU"),
@@ -53,6 +53,8 @@ const LABELS: [(&str, &str); 19] = [
     ("load", "LOAD"),
     ("privacy", ""),
     ("vpn", "VPN"),
+    ("weather", "WX"),
+    ("timemachine", "TM"),
 ];
 
 /// Everything besides the samples that a face can depend on.
@@ -70,6 +72,14 @@ pub struct Ctx {
     pub privacy: (bool, bool),
     /// The VPN's exit location, when it is known: "City, CC".
     pub vpn_geo: Option<String>,
+    /// The connected VPN service's name, when macOS confirms one, and how long it has been up.
+    pub vpn_name: Option<String>,
+    pub vpn_up: Option<u64>,
+    /// Weather's last good reading, and the air quality when it is switched on.
+    pub weather: Option<weather::Reading>,
+    pub air: Option<weather::AirQuality>,
+    /// Time Machine's last reading.
+    pub tm: Option<timemachine::Reading>,
 }
 
 /// Dimble-style extras: launchers, buttons and separators with their own item even in the
@@ -374,15 +384,29 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             None => dash("No fans on this Mac"),
         },
         "wifi" => match &s.wifi {
-            Some(w) if w.connected() => Face {
-                parts: vec![Part::Signal(w.bars()), block(cfg, label, w.rssi.to_string(), "-100")],
-                tip: format!(
-                    "Wi-Fi {}{} dBm, {:.0} Mbit/s",
-                    w.ssid.as_deref().map(|n| format!("{n} · ")).unwrap_or_default(),
-                    w.rssi,
-                    w.tx_rate
-                ),
-            },
+            Some(w) if w.connected() => {
+                let band = match w.band {
+                    2 => "2.4 GHz",
+                    5 => "5 GHz",
+                    6 => "6 GHz",
+                    _ => "band not reported",
+                };
+                let channel = if w.channel > 0 { w.channel.to_string() } else { "not reported".into() };
+                let phy = if w.phy.is_empty() { "mode not reported" } else { w.phy };
+                Face {
+                    parts: vec![Part::Signal(w.bars()), block(cfg, label, w.rssi.to_string(), "-100")],
+                    tip: format!(
+                        "Wi-Fi {}{} dBm · {} · ch {} · {}\nTx rate {:.0} Mbit/s · noise {} dBm",
+                        w.ssid.as_deref().map(|n| format!("{n} · ")).unwrap_or_default(),
+                        w.rssi,
+                        band,
+                        channel,
+                        phy,
+                        w.tx_rate,
+                        w.noise
+                    ),
+                }
+            }
             Some(w) if w.on => {
                 Face { parts: vec![Part::Signal(0), block(cfg, label, "—".into(), "-100")], tip: "Wi-Fi is on, not connected".into() }
             }
@@ -453,14 +477,93 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             Some((iface, ip)) => {
                 let place = ctx.vpn_geo.clone();
                 let code = place.as_deref().and_then(country_code).unwrap_or_else(|| "ON".into());
-                let mut tip = format!("VPN on {iface} ({ip})");
+                // With a named session the bar shows that name; otherwise the exit country or ON.
+                let value = ctx.vpn_name.as_deref().map_or(code, |n| n.chars().take(12).collect());
+                let mut tip = match &ctx.vpn_name {
+                    Some(name) => format!("VPN \u{201c}{name}\u{201d} on {iface} ({ip})"),
+                    None => format!("VPN on {iface} ({ip})"),
+                };
+                if let Some(up) = ctx.vpn_up {
+                    tip += &format!(" · up {}", timemachine::age_short(up));
+                }
                 if let Some(p) = &place {
                     tip += &format!(" · exit {p}");
                 }
-                Face { parts: vec![block(cfg, "VPN", code, "")], tip }
+                Face { parts: vec![block(cfg, "VPN", value, "")], tip }
             }
             None => Face { parts: vec![block(cfg, "VPN", "OFF".into(), "")], tip: "No VPN tunnel on the default route".into() },
         },
+        "weather" => {
+            let unit = cfg.weather.unit.as_str();
+            match &ctx.weather {
+                Some(r) => {
+                    let t = weather::convert(r.temp_c, unit);
+                    // Temperature and condition, the two things the bar is for; the rest is detail.
+                    let cond: String = r.condition.chars().take(14).collect();
+                    let value = format!("{t:.0}{} {cond}", weather::degree(unit));
+                    let now = crate::history::unix_now();
+                    let mut tip = format!("{}: {:.0}{} · {}", r.place, t, weather::degree(unit), r.condition);
+                    // The last good reading is kept, so a stale one says so instead of blanking.
+                    if r.age_secs(now) > weather::stale_after(cfg.weather.refresh_min) {
+                        tip += &format!("\nStale: last reading {} ago", timemachine::age_short(r.age_secs(now)));
+                    }
+                    if cfg.weather.air_quality {
+                        if let Some(aq) = &ctx.air {
+                            tip += &format!("\nAir quality: {} AQI ({})", aq.aqi, aq.band);
+                            if aq.age_secs(now) > weather::stale_after(cfg.weather.air_refresh_min) {
+                                tip += &format!(", stale {} ago", timemachine::age_short(aq.age_secs(now)));
+                            }
+                        }
+                    }
+                    // One face by default; with air quality switched on, its AQI rides along as a
+                    // second part, the way net's up/down sit side by side.
+                    let mut parts = vec![block(cfg, label, value, "100°F Overcast")];
+                    if cfg.weather.air_quality {
+                        if let Some(aq) = &ctx.air {
+                            parts.push(block(cfg, "AQI", aq.aqi.to_string(), "300"));
+                        }
+                    }
+                    Face { parts, tip }
+                }
+                None => Face {
+                    parts: vec![block(cfg, label, "—".into(), "100°F Overcast")],
+                    tip: "Weather: set a location in Settings \u{203a} Menu bar".into(),
+                },
+            }
+        }
+        "timemachine" => {
+            let now = crate::history::unix_now();
+            match &ctx.tm {
+                Some(r) if r.off => Face {
+                    parts: vec![block(cfg, label, "Off".into(), "")],
+                    tip: "Time Machine: no destinations configured".into(),
+                },
+                Some(r) if r.running => {
+                    let value = r.percent.map_or_else(|| "…".to_string(), |p| format!("{p:.0}%"));
+                    let tip = match r.phase.is_empty() {
+                        true => "Time Machine backup running".into(),
+                        false => format!("Time Machine backup running ({})", r.phase),
+                    };
+                    Face { parts: vec![block(cfg, label, value, "100%")], tip }
+                }
+                Some(r) => {
+                    let age = r.last.map(|l| timemachine::age_short(now.saturating_sub(l)));
+                    let stale = r.stale(now, cfg.timemachine.stale_hours);
+                    let value = match (age.as_deref(), stale) {
+                        (Some(a), true) => format!("⚠ {a}"),
+                        (Some(a), false) => a.to_string(),
+                        (None, _) => "—".into(),
+                    };
+                    let tip = match (&age, stale) {
+                        (Some(a), true) => format!("Time Machine: last backup {a} ago (stale)"),
+                        (Some(a), false) => format!("Time Machine: last backup {a} ago"),
+                        (None, _) => "Time Machine: last backup unknown".into(),
+                    };
+                    Face { parts: vec![block(cfg, label, value, "999d")], tip }
+                }
+                None => Face { parts: vec![block(cfg, label, "—".into(), "999d")], tip: "Time Machine: reading…".into() },
+            }
+        }
         "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "" }], tip: "Open AirDrop".into() },
         "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "" }], tip: "Lock the screen".into() },
         m if m.starts_with("sep:") => Face { parts: vec![Part::Rule(cfg.sep_opacity.clamp(10, 100) as u8)], tip: String::new() },
@@ -1176,6 +1279,67 @@ mod tests {
         for m in ["date", "today", "load"] {
             assert!(!face(m, &cfg, &snap(), &view(None), &ctx).parts.is_empty(), "{m}");
         }
+    }
+
+    /// Weather and Time Machine faces: honest when there is nothing to show, and never blank once a
+    /// reading exists.
+    #[test]
+    fn weather_and_timemachine_faces() {
+        let mut cfg = Settings::default();
+        // No reading yet: a dash, never a made-up value, and the tip says what to do.
+        let f = face("weather", &cfg, &snap(), &view(None), &Ctx::default());
+        assert_eq!(f.parts, vec![mini("WX", "—", "100°F Overcast")]);
+        assert!(f.tip.contains("location"), "{}", f.tip);
+
+        let reading = weather::Reading {
+            place: "Berlin, DE".into(),
+            time: "2026-12-17T20:15".into(),
+            temp_c: 7.9,
+            apparent_c: 5.6,
+            code: 3,
+            condition: "Overcast".into(),
+            precip_mm: 0.0,
+            high_c: 8.4,
+            low_c: 5.9,
+            hourly: Vec::new(),
+            fetched: 1_765_000_000,
+        };
+        cfg.weather.unit = "F".into();
+        let ctx = Ctx { weather: Some(reading.clone()), ..Ctx::default() };
+        let f = face("weather", &cfg, &snap(), &view(None), &ctx);
+        assert_eq!(f.parts, vec![mini("WX", "46°F Overcast", "100°F Overcast")]);
+        assert!(f.tip.contains("Berlin, DE") && f.tip.contains("Overcast"));
+
+        // Air quality on adds its AQI as a second part; the temperature face is unchanged.
+        cfg.weather.air_quality = true;
+        let ctx = Ctx {
+            weather: Some(reading),
+            air: Some(weather::AirQuality {
+                aqi: 56,
+                pm2_5: 16.6,
+                pm10: 21.1,
+                band: "Moderate",
+                time: "2026-12-17T20:00".into(),
+                fetched: 1_765_000_000,
+            }),
+            ..Ctx::default()
+        };
+        let f = face("weather", &cfg, &snap(), &view(None), &ctx);
+        assert_eq!(f.parts, vec![mini("WX", "46°F Overcast", "100°F Overcast"), mini("AQI", "56", "300")]);
+        assert!(f.tip.contains("Moderate"));
+
+        // Time Machine running shows the live percent; with no destinations it says Off; a stale
+        // backup warns but still names the age.
+        let running = timemachine::Reading { running: true, percent: Some(42.0), ..Default::default() };
+        let f = face("timemachine", &cfg, &snap(), &view(None), &Ctx { tm: Some(running), ..Ctx::default() });
+        assert_eq!(f.parts, vec![mini("TM", "42%", "100%")]);
+        let off = timemachine::Reading { off: true, ..Default::default() };
+        let f = face("timemachine", &cfg, &snap(), &view(None), &Ctx { tm: Some(off), ..Ctx::default() });
+        assert_eq!(f.parts, vec![mini("TM", "Off", "")]);
+        let now = crate::history::unix_now();
+        let stale = timemachine::Reading { last: Some(now - 100 * 3600), ..Default::default() };
+        let f = face("timemachine", &cfg, &snap(), &view(None), &Ctx { tm: Some(stale), ..Ctx::default() });
+        assert_eq!(f.parts, vec![mini("TM", "⚠ 4d", "999d")]);
     }
 
     #[test]

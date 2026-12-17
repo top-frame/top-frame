@@ -9,9 +9,9 @@ use std::{
 };
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
-pub const MODULES: [&str; 19] = [
+pub const MODULES: [&str; 21] = [
     "cpu", "mem", "gpu", "disk", "net", "batt", "ping", "temp", "wifi", "clock", "timer", "awake", "power", "fan", "date", "today", "load",
-    "privacy", "vpn",
+    "privacy", "vpn", "weather", "timemachine",
 ];
 /// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
@@ -447,6 +447,63 @@ impl Default for AlertSettings {
     }
 }
 
+/// Weather module: a city name or `lat,lon`, the display unit, and the refresh cadence. Air
+/// quality rides along on the same location (and is off by default: it is its own request).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct WeatherSettings {
+    /// A city name (`Berlin`) or literal coordinates (`52.52,13.41`). Empty = nothing shown.
+    pub location: String,
+    /// `C` or `F`.
+    pub unit: String,
+    /// Minutes between forecast refreshes (5-120).
+    pub refresh_min: u32,
+    /// Fetch US AQI and particulate matter too (a separate request; off costs nothing).
+    pub air_quality: bool,
+    /// Minutes between air-quality refreshes (5-120).
+    pub air_refresh_min: u32,
+}
+
+impl Default for WeatherSettings {
+    fn default() -> Self {
+        Self { location: String::new(), unit: "C".into(), refresh_min: 15, air_quality: false, air_refresh_min: 30 }
+    }
+}
+
+impl WeatherSettings {
+    pub fn sanitize(&mut self) {
+        clip(&mut self.location, 64);
+        // Drop a location the lookup cannot use (control characters, or a lone "lat,lon" mismatch),
+        // so the bar shows "set a location" instead of a request that can never succeed.
+        if !crate::weather::valid_location(&self.location) {
+            self.location.clear();
+        }
+        one_of(&mut self.unit, &["C", "F"], "C");
+        self.refresh_min = self.refresh_min.clamp(5, 120);
+        self.air_refresh_min = self.air_refresh_min.clamp(5, 120);
+    }
+}
+
+/// Time Machine module: warn when the last backup is older than `stale_hours`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct TimemachineSettings {
+    /// Warn when the last backup is older than this many hours; 0 = never.
+    pub stale_hours: u32,
+}
+
+impl Default for TimemachineSettings {
+    fn default() -> Self {
+        Self { stale_hours: 24 }
+    }
+}
+
+impl TimemachineSettings {
+    pub fn sanitize(&mut self) {
+        self.stale_hours = self.stale_hours.min(24 * 365);
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -547,6 +604,10 @@ pub struct Settings {
     /// Timeline replay (#288): record scrubbable gauge samples so the dashboard can look back at
     /// "what happened at 14:32". Off by default, and off records nothing at all.
     pub timeline_enabled: bool,
+    /// Weather: the location, unit and refresh cadence, plus the air-quality switch.
+    pub weather: WeatherSettings,
+    /// Time Machine: after how many hours without a backup the bar warns.
+    pub timemachine: TimemachineSettings,
 }
 
 impl Default for Settings {
@@ -611,6 +672,8 @@ impl Default for Settings {
             bar_displays: BTreeMap::new(),
             rules_allow_commands: false,
             timeline_enabled: false,
+            weather: WeatherSettings::default(),
+            timemachine: TimemachineSettings::default(),
         }
     }
 }
@@ -740,6 +803,12 @@ fn dedupe(v: &mut Vec<String>) {
 }
 
 impl Settings {
+    /// Whether `module` is on the bar. This is the switch that decides if a module is sampled at
+    /// all: off the bar, no module spawns a thread or runs a command.
+    pub fn on_bar(&self, module: &str) -> bool {
+        self.bar.iter().any(|m| m == module)
+    }
+
     pub fn sanitize(&mut self) {
         self.bar.retain(|m| valid_module(m));
         dedupe(&mut self.bar);
@@ -761,6 +830,8 @@ impl Settings {
         self.schedule.sanitize();
         self.charge_full_by = self.charge_full_by.min(1439);
         one_of(&mut self.material, &MATERIALS, "solid");
+        self.weather.sanitize();
+        self.timemachine.sanitize();
         self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
         self.bar_interval_s = self.bar_interval_s.clamp(1, 60);
         self.ui_keep_s = self.ui_keep_s.min(120);
@@ -962,6 +1033,29 @@ fn parse_per_key(text: &str) -> Result<(Settings, Vec<String>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_modules_default_off_and_off_the_bar_is_not_sampled() {
+        let mut s = Settings::default();
+        // Weather and Time Machine are absent from the default bar, so their ticks spawn no thread
+        // and run no command until the user adds them.
+        assert!(!s.on_bar("weather") && !s.on_bar("timemachine"));
+        // Air quality is a separate request and off by default, so it costs nothing when unused.
+        assert!(!s.weather.air_quality);
+        s.bar.push("weather".into());
+        s.bar.push("timemachine".into());
+        assert!(s.on_bar("weather") && s.on_bar("timemachine"));
+    }
+
+    #[test]
+    fn an_unusable_location_is_dropped_to_empty() {
+        let mut w = WeatherSettings { location: "bad\nname".into(), ..WeatherSettings::default() };
+        w.sanitize();
+        assert_eq!(w.location, "", "a location with control characters cannot be looked up");
+        let mut w = WeatherSettings { location: "  Berlin  ".into(), ..WeatherSettings::default() };
+        w.sanitize();
+        assert_eq!(w.location, "Berlin", "a real place name is trimmed and kept");
+    }
 
     #[test]
     fn one_wrong_typed_key_resets_only_itself() {

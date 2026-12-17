@@ -11,7 +11,7 @@ use crate::{
     ping::lock,
     plugins, profiles, rpc, rules, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
-    stats, system, timeline, tools, ui, wifi,
+    stats, system, timeline, timemachine, tools, ui, vpn, weather, wifi,
 };
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
@@ -147,6 +147,14 @@ pub struct AppState {
     vpn_geo: Mutex<VpnGeo>,
     /// The tunnel (interface, address) and when it took the default route: how long it has been up.
     vpn_since: Mutex<Option<(String, String, Instant)>>,
+    /// Weather / air quality's last good readings and refresh bookkeeping.
+    weather: Mutex<WeatherRt>,
+    /// Time Machine's last reading.
+    tm: Mutex<TmRt>,
+    /// The VPN service list and the connected session's tunnel detail.
+    vpn_detail: Mutex<VpnDetailRt>,
+    /// The Wi-Fi roaming log: SSID/BSSID changes, in memory only.
+    wifi_roam: Mutex<wifi::RoamLog>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
     helper_starting: AtomicBool,
@@ -1968,6 +1976,211 @@ fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snaps
     });
 }
 
+/// Weather and air quality: the last good readings, when they were last attempted (which paces
+/// the refresh), and whether a fetch is in flight. A failed refresh keeps the previous reading.
+#[derive(Default)]
+struct WeatherRt {
+    reading: Option<weather::Reading>,
+    air: Option<weather::AirQuality>,
+    /// When the last forecast attempt started; `None` = never.
+    at: Option<Instant>,
+    air_at: Option<Instant>,
+    busy: bool,
+    air_busy: bool,
+    /// Why the last forecast attempt failed, for the popover.
+    error: Option<String>,
+    air_error: Option<String>,
+}
+
+/// Time Machine's last reading and when it was attempted.
+#[derive(Default)]
+struct TmRt {
+    reading: Option<timemachine::Reading>,
+    at: Option<Instant>,
+    busy: bool,
+}
+
+/// The VPN module's service list and the connected session's tunnel numbers, refreshed off-thread.
+#[derive(Default)]
+struct VpnDetailRt {
+    list: Vec<vpn::Entry>,
+    session: Option<vpn::Session>,
+    /// Bytes (received, sent) on the tunnel interface.
+    bytes: Option<(u64, u64)>,
+    at: Option<Instant>,
+    busy: bool,
+}
+
+/// Weather and (when switched on) air quality, fetched off the sampler thread while the module is
+/// in the bar. A disabled module, or one with no location, makes no request at all.
+fn weather_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
+    let w = &cfg.weather;
+    // Off the bar means off: no thread, no request, nothing kept.
+    if !cfg.on_bar("weather") {
+        if let Ok(mut rt) = st.weather.try_lock() {
+            rt.reading = None;
+            rt.air = None;
+        }
+        return;
+    }
+    let location = w.location.trim();
+    if location.is_empty() {
+        // No location: nothing to look up, and the popover says so. No request is made, and any
+        // reading from a location that was removed goes away with it.
+        if let Ok(mut rt) = st.weather.try_lock() {
+            rt.reading = None;
+            rt.air = None;
+            rt.error = Some("set a location".into());
+            rt.air_error = None;
+        }
+        return;
+    }
+    let location = location.to_string();
+    // Air quality switched off: drop its reading, so a later switch back on starts fresh.
+    if !w.air_quality {
+        if let Ok(mut rt) = st.weather.try_lock() {
+            rt.air = None;
+            rt.air_error = None;
+        }
+    }
+    let now = history::unix_now();
+    let (due, air_due) = {
+        let Ok(rt) = st.weather.try_lock() else { return };
+        (
+            !rt.busy && rt.at.is_none_or(|t| t.elapsed() >= Duration::from_secs(u64::from(w.refresh_min) * 60)),
+            w.air_quality
+                && !rt.air_busy
+                && rt.air_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(u64::from(w.air_refresh_min) * 60)),
+        )
+    };
+    if !due && !air_due {
+        return;
+    }
+    {
+        let Ok(mut rt) = st.weather.try_lock() else { return };
+        if due {
+            rt.busy = true;
+        }
+        if air_due {
+            rt.air_busy = true;
+        }
+    }
+    let a = app.clone();
+    thread::spawn(move || {
+        let st = a.state::<AppState>();
+        let spot = weather::resolve(&location);
+        let (forecast, air) = match &spot {
+            Ok(spot) => (
+                due.then(|| weather::forecast(spot, now)).transpose(),
+                air_due.then(|| weather::air_quality(spot, now)).transpose(),
+            ),
+            Err(e) => (Err(e.clone()), Err(e.clone())),
+        };
+        {
+            let mut rt = lock(&st.weather);
+            // The attempt clock moves on every try (success or not) so a failure backs off instead
+            // of retrying on the next tick.
+            if due {
+                rt.at = Some(Instant::now());
+                rt.error = None;
+                match forecast {
+                    Ok(Some(r)) => rt.reading = Some(r),
+                    Ok(None) => {}
+                    Err(e) => rt.error = Some(e),
+                }
+                rt.busy = false;
+            }
+            if air_due {
+                rt.air_at = Some(Instant::now());
+                rt.air_error = None;
+                match air {
+                    Ok(Some(aq)) => rt.air = Some(aq),
+                    Ok(None) => {}
+                    Err(e) => rt.air_error = Some(e),
+                }
+                rt.air_busy = false;
+            }
+        }
+        st.wake();
+    });
+}
+
+/// Time Machine, read off-thread while the module is in the bar. Runs every few seconds while a
+/// backup is in progress, otherwise every few minutes.
+fn tm_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
+    if !cfg.on_bar("timemachine") {
+        if let Ok(mut rt) = st.tm.try_lock() {
+            rt.reading = None;
+        }
+        return;
+    }
+    let due = {
+        let Ok(rt) = st.tm.try_lock() else { return };
+        let every = timemachine::poll_every(rt.reading.as_ref().is_some_and(|r| r.running));
+        !rt.busy && rt.at.is_none_or(|t| t.elapsed() >= every)
+    };
+    if !due {
+        return;
+    }
+    {
+        let Ok(mut rt) = st.tm.try_lock() else { return };
+        rt.busy = true;
+    }
+    let a = app.clone();
+    thread::spawn(move || {
+        let reading = timemachine::read();
+        let st = a.state::<AppState>();
+        {
+            let mut rt = lock(&st.tm);
+            rt.reading = Some(reading);
+            rt.at = Some(Instant::now());
+            rt.busy = false;
+        }
+        st.wake();
+    });
+}
+
+/// The VPN module's detail: the configured services (always), and the connected session with its
+/// tunnel bytes (while one is up). Read off-thread while the module is in the bar.
+fn vpn_detail_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snapshot) {
+    if !cfg.on_bar("vpn") {
+        if let Ok(mut rt) = st.vpn_detail.try_lock() {
+            rt.list.clear();
+            rt.session = None;
+            rt.bytes = None;
+        }
+        return;
+    }
+    let due = {
+        let Ok(rt) = st.vpn_detail.try_lock() else { return };
+        !rt.busy && rt.at.is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
+    };
+    if !due {
+        return;
+    }
+    {
+        let Ok(mut rt) = st.vpn_detail.try_lock() else { return };
+        rt.busy = true;
+    }
+    let has_tunnel = s.vpn.is_some();
+    let a = app.clone();
+    thread::spawn(move || {
+        let list = vpn::list();
+        let session = list.iter().find(|e| e.connected && e.enabled).and_then(|e| vpn::session_for(&e.name));
+        let bytes = has_tunnel.then(|| session.as_ref().and_then(|s| s.interface.as_deref()).and_then(vpn::interface_bytes)).flatten();
+        let st = a.state::<AppState>();
+        {
+            let mut rt = lock(&st.vpn_detail);
+            rt.list = list;
+            rt.session = session;
+            rt.bytes = bytes;
+            rt.at = Some(Instant::now());
+            rt.busy = false;
+        }
+        st.wake();
+    });
+}
+
 /// Once per sampler tick: sessions that ran out, the battery and heat limits and the triggers.
 fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool, privacy: (bool, bool)) {
     // The mode's session ended on its own (the battery floor was reached, or the app was told to
@@ -2667,9 +2880,40 @@ fn spawn_sampler(app: AppHandle) {
                     }
                     let awake = awake_on(&st).then(|| awake_left(&st));
                     vpn_geo_tick(&a, &st, &cfg, &snap);
+                    weather_tick(&a, &st, &cfg);
+                    tm_tick(&a, &st, &cfg);
+                    vpn_detail_tick(&a, &st, &cfg, &snap);
+                    // The Wi-Fi roaming log: remember each SSID/BSSID change while Wi-Fi is read.
+                    if let Some(w) = &snap.wifi {
+                        lock(&st.wifi_roam).observe(w.ssid.as_deref(), w.bssid.as_deref(), now);
+                    }
                     let vpn_geo = lock(&st.vpn_geo).value.clone();
-                    let ctx =
-                        bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake, privacy, vpn_geo };
+                    // Never wait for these: the tick threads hold them only briefly, but a frozen
+                    // sampler is worse than a bar one tick out of date.
+                    let (weather, air) = st
+                        .weather
+                        .try_lock()
+                        .ok()
+                        .map_or((None, None), |rt| (rt.reading.clone(), rt.air.clone()));
+                    let tm = st.tm.try_lock().ok().and_then(|rt| rt.reading.clone());
+                    let (vpn_name, vpn_up) = {
+                        let session = st.vpn_detail.try_lock().ok().and_then(|d| d.session.clone());
+                        let up = session.as_ref().and_then(|s| s.since).map(|t| now.saturating_sub(t));
+                        (session.map(|s| s.name), up)
+                    };
+                    let ctx = bar::Ctx {
+                        timer,
+                        hide_open: hide::mode() != hide::Mode::Hidden,
+                        clock: bar::clock(&cfg),
+                        awake,
+                        privacy,
+                        vpn_geo,
+                        weather,
+                        air,
+                        tm,
+                        vpn_name,
+                        vpn_up,
+                    };
                     refresh(&a, &st, &cfg, snap, view, ctx);
                 }
                 if !powerbank_on(&st) && cost != modes::Cost::Minimal && watched.elapsed() >= Duration::from_secs(20) {
@@ -3704,6 +3948,28 @@ struct Dash {
     vpn_up_s: Option<u64>,
     /// The tunnel's MTU, from the interface list.
     vpn_mtu: Option<u32>,
+    /// Weather and its air quality, for the weather popover. `None` before the first reading.
+    weather: Option<weather::Reading>,
+    air: Option<weather::AirQuality>,
+    /// Honest degradation: why the last weather / air-quality attempt failed, if it did.
+    weather_error: Option<String>,
+    air_error: Option<String>,
+    /// Time Machine's last reading and how old a backup must be to count as stale.
+    timemachine: Option<timemachine::Reading>,
+    timemachine_stale_hours: u32,
+    /// The VPN module's detail: configured services, the confirmed session, and tunnel bytes.
+    vpn_detail: VpnDash,
+    /// The Wi-Fi roaming log, newest first.
+    wifi_roam: Vec<wifi::Roam>,
+}
+
+/// The VPN popover's payload.
+#[derive(Serialize, Default)]
+struct VpnDash {
+    services: Vec<vpn::Entry>,
+    session: Option<vpn::Session>,
+    /// Bytes (received, sent) on the tunnel interface.
+    bytes: Option<(u64, u64)>,
 }
 
 /// `TOPFRAME_DEBUG=1` logs UI calls, which is how a headless run proves the web view loaded.
@@ -4112,6 +4378,7 @@ fn snapshot_json(s: &stats::Snapshot) -> Value {
         })),
         "wifi": s.wifi.as_ref().map(|w| json!({
             "on": w.on, "ssid": w.ssid, "rssi": w.rssi, "band": w.band,
+            "bssid": w.bssid, "channel": w.channel, "phy": w.phy, "tx_rate": w.tx_rate, "noise": w.noise,
         })),
         "vpn": s.vpn.as_ref().map(|(iface, address)| json!({ "iface": iface, "address": address })),
     })
@@ -4774,6 +5041,19 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 g.as_ref().filter(|(si, sa, _)| (si, sa) == (i, a)).map(|(_, _, at)| at.elapsed().as_secs())
             });
             let vpn_mtu = snap.vpn.as_ref().and_then(|(i, _)| snap.ifaces.iter().find(|f| &f.name == i).and_then(|f| f.mtu));
+            // Weather / air quality / Time Machine / VPN detail, and the Wi-Fi roaming log. Each
+            // lock is one statement, cloned out, so no guard outlives this literal.
+            let (weather, air, weather_error, air_error) = st.weather.try_lock().ok().map_or(
+                (None, None, None, None),
+                |rt| (rt.reading.clone(), rt.air.clone(), rt.error.clone(), rt.air_error.clone()),
+            );
+            let tm = st.tm.try_lock().ok().and_then(|rt| rt.reading.clone());
+            let vpn_detail = st.vpn_detail.try_lock().ok().map_or_else(VpnDash::default, |d| VpnDash {
+                services: d.list.clone(),
+                session: d.session.clone(),
+                bytes: d.bytes,
+            });
+            let wifi_roam = st.wifi_roam.try_lock().map(|log| log.recent()).unwrap_or_default();
             to_json(Dash {
                 platform: crate::platform::capabilities(),
                 snap,
@@ -4804,6 +5084,14 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 vpn_ip,
                 vpn_up_s,
                 vpn_mtu,
+                weather,
+                air,
+                weather_error,
+                air_error,
+                timemachine: tm,
+                timemachine_stale_hours: cfg.timemachine.stale_hours,
+                vpn_detail,
+                wifi_roam,
             })
         }
         // ---- 0.16: the Mac toolbox, network tools, media, exports
@@ -5025,6 +5313,12 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             blocking(move || tools::wifi_power(on)).await??;
             st.wake();
             Ok(Value::Null)
+        }
+        // Connect or disconnect a configured VPN service. The refusal message is surfaced.
+        "vpn_set" => {
+            let name = str_arg(&args, "name")?.to_string();
+            let connect = bool_arg(&args, "connect")?;
+            to_json(blocking(move || vpn::set_active(&name, connect)).await??)
         }
         // Lets Top Frame read the Wi-Fi network name: the system prompt, or the settings pane
         // once it was answered (or Location Services are off).
@@ -5430,6 +5724,10 @@ pub fn run() {
                 charge: Mutex::new(charge::Rt::default()),
                 vpn_geo: Mutex::new(VpnGeo::default()),
                 vpn_since: Mutex::new(None),
+                weather: Mutex::new(WeatherRt::default()),
+                tm: Mutex::new(TmRt::default()),
+                vpn_detail: Mutex::new(VpnDetailRt::default()),
+                wifi_roam: Mutex::new(wifi::RoamLog::default()),
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
                 alerts: Mutex::new(alerts::Engine::default()),
