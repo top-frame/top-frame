@@ -1,0 +1,11 @@
+{
+  "id": "docker-ps",
+  "name": "Running containers",
+  "description": "How many Docker containers are running, with up to three names.",
+  "entry": "docker-ps.sh",
+  "refreshSeconds": 60,
+  "timeoutSeconds": 10,
+  "environment": [],
+  "permissions": { "network": false },
+  "render": "both"
+}
