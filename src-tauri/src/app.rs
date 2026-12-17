@@ -6,7 +6,7 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, audio, bar, btbatt, calibration, charge, clipboard, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes,
+    agents, alerts, audio, bar, btbatt, calibration, charge, clipboard, dns, dvr, energy, fmt, hide, history, iokit, insights, layouts, lid, mcp, modes,
     mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
     plugins, profiles, rpc, rules, schedule, scratchpad,
@@ -158,6 +158,8 @@ pub struct AppState {
     vpn_detail: Mutex<VpnDetailRt>,
     /// The Wi-Fi roaming log: SSID/BSSID changes, in memory only.
     wifi_roam: Mutex<wifi::RoamLog>,
+    /// The 4.0 system insight pack's in-memory state: thermal ring, memory watch, port watch.
+    insights: Mutex<insights::Rt>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
     helper_starting: AtomicBool,
@@ -2576,6 +2578,7 @@ fn spawn_sampler(app: AppHandle) {
             let mut processes_at: Option<Instant> = None;
             let mut energy_at: Option<Instant> = None;
             let mut disk_health_date: Option<String> = None;
+            let mut insight_day: Option<String> = None;
             let mut charge_at: Option<Instant> = None;
             let mut calib = calibration::Tracker::default();
             let mut calibrate_day: Option<String> = None;
@@ -2678,7 +2681,10 @@ fn spawn_sampler(app: AppHandle) {
                         detail: !quiet && (ui || st.now_ms() < st.mcp_detail_until.load(Relaxed)),
                         net_apps: (cfg.net_apps && cost == modes::Cost::Normal || !cfg.app_quotas_mb.is_empty()) && !quiet,
                         sensors: dvr_due || !quiet && (has("power") || has("fan")),
-                        disk: !quiet && (has("disk") || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0),
+                        disk: !quiet
+                            && (has("disk")
+                                || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0
+                                || cfg.insights.enabled && cfg.insights.disk_forecast),
                         disk_io: dvr_due,
                         bluetooth: bluetooth_due,
                         // Only while the module is in the bar: a disabled module reads nothing.
@@ -2690,6 +2696,21 @@ fn spawn_sampler(app: AppHandle) {
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
                     let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
                     *st.snap.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
+                    // The insight pack's thermal ring: one cheap record per tick while it is on.
+                    if cfg.insights.enabled {
+                        if cfg.insights.thermal_history {
+                            if let Ok(mut rt) = st.insights.try_lock() {
+                                rt.thermal.observe(now, snap.thermal, snap.low_power);
+                            }
+                        } else if let Ok(mut rt) = st.insights.try_lock() {
+                            // Switched off: drop the ring so a later switch-on is fresh.
+                            rt.thermal = insights::ThermalLog::default();
+                        }
+                    } else if let Ok(mut rt) = st.insights.try_lock() {
+                        if !rt.is_empty() {
+                            rt.clear();
+                        }
+                    }
                     charge_tick(&st, &cfg, &snap);
                     // How long the tunnel has carried the default route: reset when it changes.
                     {
@@ -2770,7 +2791,11 @@ fn spawn_sampler(app: AppHandle) {
 
                     // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
                     if !powerbank {
-                        if !quiet && (cfg.dvr_enabled || cfg.leak_hours > 0) {
+                        if !quiet
+                            && (cfg.dvr_enabled
+                                || cfg.leak_hours > 0
+                                || cfg.insights.enabled && cfg.insights.memory_leaks)
+                        {
                             let period = if cfg.leak_hours > 0 { 60 } else { 30 };
                             if processes_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(period)) {
                                 processes_at = Some(Instant::now());
@@ -2779,6 +2804,11 @@ fn spawn_sampler(app: AppHandle) {
                                     let leaks = recorder.leak_tracker.observe(now, cfg.leak_hours, &top.mem);
                                     if cfg.alerts.enabled {
                                         pending_leaks.extend(leaks);
+                                    }
+                                    if cfg.insights.enabled && cfg.insights.memory_leaks {
+                                        if let Ok(mut rt) = st.insights.try_lock() {
+                                            rt.leaks.observe(now, &top.mem, u64::from(cfg.insights.leak_floor_mb) * 1_048_576);
+                                        }
                                     }
                                     recorder.top = cfg.dvr_enabled.then_some(top);
                                 } else {
@@ -2821,6 +2851,17 @@ fn spawn_sampler(app: AppHandle) {
                             // SMART probe and no hourly charge-limit read, so the cost stays light.
                             let outage = matches!(event, Some(history::Event::Started));
                             let _ = recorder.record(&st.data_dir, now, &snap, outage);
+                        }
+                        // The disk fill forecast's history: one free-space row per local day,
+                        // written off the sampler thread. Reads nothing when the pack is off.
+                        if cfg.insights.enabled && cfg.insights.disk_forecast && insight_day.as_deref() != Some(today.as_str()) {
+                            insight_day = Some(today.clone());
+                            let path = st.data_dir.clone();
+                            let vols: Vec<(String, u64, u64)> =
+                                snap.disks.iter().map(|v| (v.name.clone(), v.total, v.total.saturating_sub(v.used))).collect();
+                            tauri::async_runtime::spawn(async move {
+                                let _ = blocking(move || insights::record_space(&path, now, &vols)).await;
+                            });
                         }
                         // Battery health is a battery feature: today's row accrues even with the
                         // full DVR off. With the DVR on, `record` above already wrote it.
@@ -4042,6 +4083,9 @@ struct Dash {
     vpn_detail: VpnDash,
     /// The Wi-Fi roaming log, newest first.
     wifi_roam: Vec<wifi::Roam>,
+    /// The system insight pack is switched on: the dashboard shows its card and reads
+    /// `system_insights` for the detail.
+    insights: bool,
 }
 
 /// The VPN popover's payload.
@@ -5219,6 +5263,44 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 timemachine_stale_hours: cfg.timemachine.stale_hours,
                 vpn_detail,
                 wifi_roam,
+                insights: cfg.insights.enabled,
+            })
+        }
+        "system_insights" | "insights" => {
+            debug("system_insights");
+            let cfg = lock(&st.cfg).clone();
+            if !cfg.insights.enabled {
+                return Err("System insights are off".into());
+            }
+            let now = history::unix_now();
+            let ins = cfg.insights.clone();
+            let dir = st.data_dir.clone();
+            let vols: Vec<(String, u64, u64)> =
+                st.snapshot().disks.iter().map(|v| (v.name.clone(), v.total, v.total.saturating_sub(v.used))).collect();
+            // The in-memory half, cloned out so no lock is held across the shell-outs.
+            let (thermal, memory_leaks) = {
+                let rt = lock(&st.insights);
+                let live = rt.live(now, ins.thermal_history, ins.memory_leaks);
+                (live.thermal, live.memory_leaks)
+            };
+            // Every probe that forks or scans a folder, on the blocking pool.
+            let ins2 = ins.clone();
+            let shell = blocking(move || insights::collect(&dir, &ins2, &vols, now)).await?;
+            // Fold the reading into the port watch here, so opens and closes come from real looks.
+            let ports = if ins.ports {
+                lock(&st.insights).ports.observe(now, &shell.ports, shell.ports_error.clone())
+            } else {
+                insights::PortView::default()
+            };
+            to_json(insights::Report {
+                generated: now,
+                disk_forecast: shell.forecast,
+                smart: shell.smart,
+                thermal,
+                memory_leaks,
+                crash_digest: shell.crash,
+                ports,
+                notes: shell.notes,
             })
         }
         // ---- 0.16: the Mac toolbox, network tools, media, exports
@@ -5918,6 +6000,7 @@ pub fn run() {
                 tm: Mutex::new(TmRt::default()),
                 vpn_detail: Mutex::new(VpnDetailRt::default()),
                 wifi_roam: Mutex::new(wifi::RoamLog::default()),
+                insights: Mutex::new(insights::Rt::default()),
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
                 alerts: Mutex::new(alerts::Engine::default()),

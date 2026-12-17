@@ -42,6 +42,7 @@ mod iokit;
 #[cfg(not(target_os = "macos"))]
 #[path = "platform/stubs/iokit.rs"]
 mod iokit;
+mod insights;
 mod layouts;
 #[cfg(target_os = "macos")]
 mod lid;
@@ -147,6 +148,8 @@ Usage: topframe [COMMAND]
   mcp [token | --socket PATH]
                       serve local MCP over stdio or a private socket
   stats               print CPU, memory, disk, network, battery and ping as plain text
+  insights            print the system insight pack (disk forecast, SMART, thermal, leaks,
+                      crashes, listening ports) as JSON; needs it switched on in Settings
   platform            print what this build can do on this operating system
   guide               print how to make your own app show up in the menu bar
   quit                quit the menu bar app
@@ -191,6 +194,7 @@ const COMMANDS: &[&str] = &[
     "mode",
     "dvr",
     "stats",
+    "insights",
     "platform",
     "guide",
     "quit",
