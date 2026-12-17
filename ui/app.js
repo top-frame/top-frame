@@ -1046,13 +1046,14 @@
     }
     const dest = { ping: "net", timer: "tools" }[m];
     if (dest) { selectTab(dest, true); return; }
+    const alias = { btbatt: "bt" }[m] || m; // the bar item ids whose Overview card has a shorter id
     if (tab !== "ov") selectTab("ov", true);
     if (pref("view", "detailed") === "simple") {
-      const t = $(`#p-ov .tile[data-id=${m === "net" ? "down" : m}]`);
+      const t = $(`#p-ov .tile[data-id=${alias === "net" ? "down" : alias}]`);
       if (t) { t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1300); }
       return;
     }
-    const c = $(`#p-ov [data-m~=${m}]`);
+    const c = $(`#p-ov [data-m~=${alias}]`);
     if (!c || c.hidden) return;
     c.scrollIntoView({ block: "start" });
     c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 1300);
