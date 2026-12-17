@@ -6,8 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, calibration, charge, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse,
-    network_tools, ping,
+    agents, alerts, bar, calibration, charge, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, netmon, network_tools,
+    ping,
     ping::lock,
     plugins, rpc, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -4769,6 +4769,9 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             Ok(Value::Null)
         }
         "top_net" => to_json(blocking(tools::top_net).await?),
+        // Live per-process bandwidth for #290: a rolling nettop window, so a poll gets a rate
+        // without the two-second wait `top_net` spends inside one call.
+        "net_mon" => to_json(blocking(netmon::report).await?),
         "top_energy" => to_json(blocking(tools::top_energy).await?),
         "smart" => {
             // `diskutil` per dashboard open was the slowest call of its start; SMART rarely changes.

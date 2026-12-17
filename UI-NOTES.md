@@ -183,3 +183,82 @@ So the page renders under the mock server, add these to the same object that alr
     calibration_export: () => ({ format: "json", data: "[]" }),
     calibration_full: () => ({ charge: { supported: true, limit: 100, limits: [80, 85, 90, 95, 100] } }),
 ```
+---
+
+# UI notes — per-app network monitor (#290)
+
+The tray side is done (`src-tauri/src/netmon.rs` + the `net_mon` RPC). `ui/app.js` is owned by
+another track, so the exact edit is below. No build step: save and reload.
+
+## What the backend gives the page
+
+One RPC, no arguments:
+
+```
+net_mon → {
+  span_s: number,          // seconds the current reading spans (0 while warming up)
+  apps:  [{ name, pid, rx, tx, rx_bps, tx_bps, bps }],   // ranked by bps, fastest first
+  top:   { name, pid, rx, tx, rx_bps, tx_bps, bps } | null
+}
+```
+
+`rx`/`tx` are bytes moved over the window (not lifetime totals), `*_bps` are bytes per second. The
+tray holds a short rolling window of `nettop -P -l 1 -x` samples, so each poll is cheap (about
+10 ms; the first call of a fresh process waits ~0.4 s while it takes a second reading to form a
+rate). Unprivileged: no root, no prompt.
+
+## Edit — a "Network by app" card in `buildNetwork()` (ui/app.js ~line 1079)
+
+Append the card after the Data usage card (`p.append(du);`), still inside `buildNetwork()`:
+
+```js
+    // Live per-app bandwidth (#290): the tray keeps a rolling nettop window, so a poll is a rate,
+    // not a cumulative total. Sortable: tap a header to rank by total, download, upload or name.
+    const na = card("Network by app", "activity", "--net-a", "--net-b", "");
+    const naMsg = el("div", "sub", "Measuring…"), naList = el("div", "list"), naHead = el("div", "pill");
+    let naSort = "bps", naLast = null;
+    const naCols = { bps: "Total", rx_bps: "Download", tx_bps: "Upload", name: "App" };
+    const naBtns = Object.entries(naCols).map(([k, label]) =>
+      btn(label, () => { naSort = k; naBtns.forEach((b, j) => b.classList.toggle("primary", Object.keys(naCols)[j] === k)); drawByApp(); }, "mini"));
+    naHead.append(...naBtns);
+    function drawByApp() {
+      const r = naLast; if (!r) return;
+      set(na.cv, r.top ? clean(r.top.name) : "");
+      set(naMsg, r.span_s ? `Over the last ${r.span_s.toFixed(0)} s.` : "Warming up — a rate needs a second reading.");
+      const rows = (r.apps || []).slice().sort((a, b) => (naSort === "name" ? a.name.localeCompare(b.name) : b[naSort] - a[naSort]));
+      naList.replaceChildren(...(rows.length
+        ? rows.slice(0, 12).map((x, i) => liRow(`${i === 0 ? "▲ " : ""}${clean(x.name)}`, `↓ ${rate(x.rx_bps)}/s · ↑ ${rate(x.tx_bps)}/s`))
+        : [liRow(r.span_s ? "Nothing is using the network" : "Measuring…", "")]));
+    }
+    const naTimer = setInterval(async () => {
+      if (!na.isConnected) return clearInterval(naTimer);
+      const r = await call("net_mon");
+      if (ok(r)) { naLast = r; drawByApp(); } else say(naMsg, r);
+    }, 2000);
+    na.append(naHead, naMsg, naList);
+    p.append(na);
+    call("net_mon").then((r) => { if (ok(r)) { naLast = r; drawByApp(); } });
+    naBtns[0].classList.add("primary");
+```
+
+Then the card is on the Network tab. Helpers used, all already in scope at that point: `card`,
+`btn`, `el`, `set`, `call`, `ok`, `say`, `clean`, `rate`, `liRow`. Nothing new to define.
+
+## Keeping it honest
+
+- The list is what `nettop` attributes to a process; traffic of sockets that open and close between
+  two samples is not seen (the daily Data usage card already shows that as "Other").
+- The times shown are the window, not per-app active time: "Over the last N s" is the whole window.
+
+## The blocker is a separate piece (do NOT build it here)
+
+Blocking an app's traffic needs a **Network Extension** (`NEFilterDataProvider`) and its
+entitlement, which only works in a signed, notarized app — that is the work in **#262 (sign &
+notarize)**, and it is its own feature. This monitor only measures. `src-tauri/src/netmon.rs`
+carries the matching `TODO(blocking …)` note; do not add a "Block" button until that lands.
+
+## Optional mock for the UI dev server (ui/mock.js)
+
+```js
+    net_mon: () => ({ span_s: 4, apps: [{ name: "Google Chrome", pid: 812, rx: 302_000, tx: 18_000, rx_bps: 75_500, tx_bps: 4_500, bps: 80_000 }, { name: "Dropbox", pid: 915, rx: 40_000, tx: 60_000, rx_bps: 10_000, tx_bps: 15_000, bps: 25_000 }], top: { name: "Google Chrome", pid: 812, rx: 302_000, tx: 18_000, rx_bps: 75_500, tx_bps: 4_500, bps: 80_000 } }),
+```
