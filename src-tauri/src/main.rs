@@ -37,6 +37,7 @@ mod extras;
 mod fmt;
 mod hide;
 mod history;
+mod battins;
 #[cfg(target_os = "macos")]
 mod iokit;
 #[cfg(not(target_os = "macos"))]
@@ -147,6 +148,8 @@ Usage: topframe [COMMAND]
   mcp [token | --socket PATH]
                       serve local MCP over stdio or a private socket
   stats               print CPU, memory, disk, network, battery and ping as plain text
+  battery-insights    print the battery insight pack (charger, charge graph, sleep, overnight,
+                      aging forecast) as JSON
   platform            print what this build can do on this operating system
   guide               print how to make your own app show up in the menu bar
   quit                quit the menu bar app
@@ -191,6 +194,7 @@ const COMMANDS: &[&str] = &[
     "mode",
     "dvr",
     "stats",
+    "battery-insights",
     "platform",
     "guide",
     "quit",
