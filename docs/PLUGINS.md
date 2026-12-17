@@ -149,7 +149,8 @@ On Linux and Windows there is no `sandbox-exec`, so plugins refuse to run there 
 unsandboxed; `topframe plugin run` says so.
 
 Print the menu bar text first — it is drawn as-is, clipped at 24 characters. A line that is exactly
-`---` begins the dropdown; every other line is a row, and at most 250 rows are drawn. Top Frame supports
+`---` begins the dropdown; every other line is a row, and at most 250 rows are drawn (only the first
+500 lines of output are read). Top Frame supports
 dashboard output, native menu bar text and HTTP(S) links from xbar-style rows. You can retain
 other xbar attributes in shared scripts. Top Frame does not launch arbitrary xbar terminal commands.
 

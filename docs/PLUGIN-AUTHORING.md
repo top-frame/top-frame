@@ -27,9 +27,8 @@ Nothing else unless the script needs a helper file beside it (no symlinks — re
 - **Sandbox:** every run is `sandbox-exec` with `(deny default)`. Allowed reads: `/System`, `/usr`,
   `/bin`, `/sbin`, `/dev`, `/opt/homebrew/bin`, `/opt/homebrew/lib`, `/opt/homebrew/opt`,
   `/opt/homebrew/Cellar`, the plugin's own folder, `/private/etc/ssl` and the resolver/hosts files.
-  Note the mismatch the code has: `PATH` also lists `/usr/local/bin`, but **no `/usr/local` path is
-  readable**, so an Intel-Homebrew tool found there is on `PATH` yet unreachable — prefer
-  `/opt/homebrew/bin`. On Linux and Windows there is no `sandbox-exec`, so plugins refuse to run —
+  (`(subpath "/usr")` covers `/usr/local` too, so Intel-Homebrew tools on `PATH` work as well as
+  Apple-silicon ones.) On Linux and Windows there is no `sandbox-exec`, so plugins refuse to run —
   no unsandboxed fallback.
 - **Writable:** only `$TOPFRAME_CACHE` and `/dev/null`. **Everything else is read-only**, including
   your home folder, `/tmp` and the plugin's own folder. `2>/dev/null` is fine.
