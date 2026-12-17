@@ -741,6 +741,25 @@
     ov.pwr = bodyCard("Power & fans", "power", "--batt-a", "--temp-a", "");
     ov.bt = bodyCard("Bluetooth", "bt", "--net-b", "--cpu-b", "");
     ov.clk = bodyCard("Clocks", "clock", "--misc-a", "--misc-b", "");
+    // Personal glanceables (F3/F4/F5): the next meeting, reminders and Focus. Opt-in bar modules;
+    // when macOS has not granted access the card says which pane to open instead of guessing a value.
+    ov.personal = bodyCard("Calendar & Focus", "clock", "--misc-a", "--temp-a", "");
+    ov.personal.dataset.m = "meeting reminders focus";
+    ov.personal.draw = (p) => {
+      const rows = [], m = p && p.meeting, r = p && p.reminders, f = p && p.focus, now = (m && m.now) || Math.floor(Date.now() / 1000);
+      if (m && m.enabled) rows.push(["Next meeting", m.next ? `${clean(m.next.title)} · ${m.next.start <= now ? "now" : "in " + hm(Math.round((m.next.start - now) / 60))}` : m.message || "No more events today"]);
+      if (r && r.enabled) rows.push(["Reminders", r.access === "granted" ? `${r.overdue || 0} overdue · ${r.due_today || 0} due today` : r.message || "Reminders are unavailable"]);
+      if (f && f.enabled) rows.push(["Focus", f.state === "active" ? clean(f.name || "On") + (f.until ? " · until " + new Date(f.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "") : f.message || "No Focus mode is on"]);
+      // macOS answers not_granted until it has asked once. The button fires the real permission prompt.
+      const asks = [];
+      if (m && m.enabled && (m.access === "not_granted" || m.access === "denied")) asks.push(["events", "Allow Calendars access"]);
+      if (r && r.enabled && (r.access === "not_granted" || r.access === "denied")) asks.push(["reminders", "Allow Reminders access"]);
+      hide(ov.personal, !rows.length);
+      swap(ov.personal.body, JSON.stringify(rows) + asks.join(), () => [
+        listEl(rows),
+        ...(asks.length ? [wrapEl("pill", ...asks.map(([kind, label]) => btn(label, async () => { const t = await call("personal_request", { kind }); toast(t === "asked" ? "Answer the macOS prompt" : errText(t)); }, "mini")))] : []),
+      ]);
+    };
     ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
     // Menu bar module ids, so a click on a menu bar item can open its card.
     Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId); const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
@@ -802,7 +821,7 @@
     ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
     ov.tiles = el("section", "tiles");
     ov.plugins = overviewPluginsCard();
-    p.append(ov.view, ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk, ov.plugins);
+    p.append(ov.view, ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk, ov.personal, ov.plugins);
     setupDragOrder(p, ".card[data-order-id]", "card-order");
   }
 
@@ -1075,6 +1094,7 @@
       if (d.clocks && d.clocks.length) { const rows = d.clocks.map((z) => { const t = clockTime(z); return t == null ? [z, "?"] : [z.split("/").pop().replace(/_/g, " "), t]; }); swap(ov.clk.body, rows.join(), () => [listEl(rows)]); }
     }
     if (on(ov.timeline)) ov.timeline.draw();
+    if (on(ov.personal)) ov.personal.draw(d.personal);
   }
 
   /** macOS shares the Wi-Fi name only with apps allowed to use Location Services. */
@@ -1152,9 +1172,43 @@
       if (!na.isConnected) return clearInterval(naTimer);
       const r = await call("net_mon");
       if (ok(r)) { naLast = r; drawByApp(); } else say(naMsg, r);
+      drawHist();
     }, 2000);
     na.append(naHead, naMsg, naList);
     p.append(na);
+    // App bandwidth history (#F32): per-app bytes over the last 7 days, sampled once a minute while
+    // the live monitor above is reporting. Off by default: nothing is written, and nothing is read.
+    const ah = card("App bandwidth history", "archive", "--net-a", "--misc-b", "");
+    const ahMsg = el("div", "sub", "Reading…"), ahKv = el("div"), ahBars = el("div", "ubars"), ahList = el("div", "list"), ahHead = el("div", "pill");
+    let ahHours = 24, ahAt = 0;
+    const ahSel = select([["1", "1 hour"], ["6", "6 hours"], ["24", "24 hours"], ["168", "7 days"]], () => String(ahHours), (v) => { ahHours = Number(v); ahAt = 0; drawHist(); });
+    ahSel.setAttribute("aria-label", "Bandwidth history period");
+    ahSel.style.flex = "none"; ahSel.style.width = "auto";
+    ahHead.append(ahSel, el("span", "mut small", "The last 7 days are kept. Older samples are deleted automatically."));
+    async function drawHist() {
+      if (Date.now() - ahAt < 30000) return;   // a 30 s poll is plenty for a per-minute series
+      ahAt = Date.now();
+      const r = await call("net_apps_history", { hours: ahHours });
+      if (!ok(r)) { say(ahMsg, r); return; }
+      const apps = r.apps || [], buckets = r.buckets || [], empty = !r.enabled || !apps.length;
+      ahMsg.className = "sub";
+      set(ahMsg, !r.enabled ? "No history yet. Per-app bandwidth history is off; turn it on in Settings › Network, then open the Network tab to start recording." : empty ? "Nothing recorded in this period yet — it records while this tab is open." : "");
+      set(ah.cv, r.enabled ? `${size(r.received)} ↓ · ${size(r.sent)} ↑` : "Off");
+      ahKv.replaceChildren(...(empty ? [] : [kvEl([["Download", size(r.received)], ["Upload", size(r.sent)], ["Period", ahHours === 168 ? "7 days" : `${ahHours} hour${ahHours === 1 ? "" : "s"}`]])]));
+      ahBars.hidden = !buckets.length;
+      ahBars.style.gridTemplateColumns = `repeat(${Math.max(1, buckets.length)}, 1fr)`;
+      const max = Math.max(1, ...buckets.map((x) => x.received + x.sent));
+      ahBars.replaceChildren(...buckets.map((x) => {
+        const col = el("div", "ub"), bar = el("i");
+        bar.style.height = Math.max(3, (100 * (x.received + x.sent)) / max) + "%";
+        col.title = `${new Date(x.ts * 1000).toLocaleString()} · ↓ ${size(x.received)} ↑ ${size(x.sent)}`;
+        col.append(bar); return col;
+      }));
+      ahList.replaceChildren(...apps.slice(0, 8).map((a) => liRow(clean(a.name), `↓ ${size(a.received)} · ↑ ${size(a.sent)}`)));
+    }
+    ah.append(ahHead, ahMsg, ahKv, ahBars, ahList, el("div", "mut small", "One sample a minute, taken only while the network monitor is reporting. A minute with no traffic is left out, and anything past the top 8 apps that minute is grouped as other. An app nettop could not name is grouped as unknown."));
+    p.append(ah);
+    drawHist();
     call("net_mon").then((r) => { if (ok(r)) { naLast = r; drawByApp(); } });
     naBtns[0].classList.add("primary");
     $("#dns-go").addEventListener("click", () => applyDns("dns_set", { preset: $("#dns-sel").value }));
@@ -1869,7 +1923,7 @@
   }
 
   // ------------------------------------------------------------ settings
-  const MODS = [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"], ["net", "Network speed"], ["batt", "Battery"], ["ping", "Ping"], ["temp", "CPU temperature"], ["wifi", "Wi-Fi signal"], ["clock", "Clock"], ["timer", "Timer"], ["awake", "Keep awake (click toggles)"], ["power", "Power draw (W)"], ["fan", "Fan speed"], ["date", "Date"], ["today", "Data used today"], ["load", "Load average"], ["privacy", "Camera and mic in use"], ["vpn", "VPN status and exit location"]];
+  const MODS = [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"], ["net", "Network speed"], ["batt", "Battery"], ["ping", "Ping"], ["temp", "CPU temperature"], ["wifi", "Wi-Fi signal"], ["clock", "Clock"], ["timer", "Timer"], ["awake", "Keep awake (click toggles)"], ["power", "Power draw (W)"], ["fan", "Fan speed"], ["date", "Date"], ["today", "Data used today"], ["load", "Load average"], ["privacy", "Camera and mic in use"], ["vpn", "VPN status and exit location"], ["meeting", "Next meeting (needs Calendars access)"], ["reminders", "Reminders due (needs Reminders access)"], ["focus", "Focus status (needs Full Disk Access)"]];
   const appNames = {};
   const EXTRA_NAMES = { airdrop: "AirDrop", lock: "Lock screen" };
   const isExtra = (id) => id in EXTRA_NAMES || /^(app|sc|sep):/.test(id);
@@ -2229,7 +2283,8 @@
         adv(row("Revert DNS on captive portals", "Switch to the default DNS while a portal is up, restore afterwards. Asks for your password each time.", onoff(S, "dns_auto_revert"))),
         row("Show public IP", "Asks api.ipify.org every 10 minutes (off by default)", onoff(S, "public_ip")),
         row("VPN exit location", "While a tunnel is up and the VPN stat or the dashboard is visible, asks ipinfo.io for the approximate city and country every 15 minutes", onoff(S, "vpn_geo")),
-        row("Data usage per app", "A nettop reading every 5 s while traffic flows, once a minute when idle (about 20 ms of CPU each). Connections that open and close in between count as Other", onoff(S, "net_apps"))),
+        row("Data usage per app", "A nettop reading every 5 s while traffic flows, once a minute when idle (about 20 ms of CPU each). Connections that open and close in between count as Other", onoff(S, "net_apps")),
+        row("Per-app bandwidth history", "Keep 7 days of per-app bandwidth, one sample a minute while the network monitor runs. Nothing is stored until this is on", onoff(S, "net_apps_history"))),
     ];
   }
 
@@ -2750,7 +2805,7 @@
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds"],
-    alerts: ["alerts", "mode_auto", "rules_allow_commands"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps"],
+    alerts: ["alerts", "mode_auto", "rules_allow_commands"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: []
   };
   const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation", "lights", "theme-install"] };

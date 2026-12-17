@@ -37,7 +37,7 @@
     powerbank: { min_battery: 15, max_temp_c: 85, screen_off: true, slow_updates: true, low_power: true, notify: true },
     schedule: { enabled: false, at: 1380, action: "poweroff", repeat: "daily", warn_s: 60, notify: true, dry_run: false },
     hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], hidden: ["com.getdropbox.dropbox"], show_new: true, always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron", middle_click_all: false },
-    dvr_enabled: false, agent_history: false, leak_hours: 6, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null, profiles: { auto: false }, rules_allow_commands: false, timeline_enabled: false, bar_displays: {} };
+    dvr_enabled: false, agent_history: false, leak_hours: 6, net_apps_history: false, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null, profiles: { auto: false }, rules_allow_commands: false, timeline_enabled: false, bar_displays: {} };
   const defaultSettings = structuredClone(settings);
   let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";
   const toggles = { dark_mode: false, desktop_icons: true, hidden_files: false };
@@ -52,6 +52,9 @@
   const ruleList = () => mockRules.map((r) => ({ ...r }));
   const api = {
     dash: () => ({ version: "2.6.0", ping_warn_ms: settings.ping_warn_ms, loss_warn_pct: settings.loss_warn_pct, loss_bad_pct: settings.loss_bad_pct, battery_low_pct: settings.alerts.battery_low, pomodoro, paused: false, net_up: [99.88, 99.97], vpn_geo: "New York City, US", vpn_ip: "203.0.113.42", vpn_up_s: 11520, vpn_mtu: 1420, lid, awake, awake_left: awake ? 1500 : null, awake_trigger: awake, awake_why: "Claude Code is working", agents: [{ name: "Claude Code", pid: 4211, working: true }, { name: "OpenCode", pid: 5120, working: false }], awake_stats: [2, 5400], timer: timer ? [Math.max(1, timer - Math.floor(Date.now() / 1000)), 300] : null, hide: hideMode, powerbank,
+      personal: { meeting: { enabled: true, access: "granted", message: "", settings_url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars", error: null, now: Math.floor(Date.now() / 1000), next: { title: "Standup", calendar: "Work", start: Math.floor(Date.now() / 1000) + 720, end: Math.floor(Date.now() / 1000) + 1800 }, today: [] },
+        reminders: { enabled: true, access: "granted", message: "", settings_url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders", error: null, overdue: 2, due_today: 1, items: [] },
+        focus: { enabled: true, state: "active", name: "Work", until: Math.floor(Date.now() / 1000) + 5400, reason: "", message: "" } },
       outages: [{ start: Math.floor(Date.now() / 1000) - 7200, end: Math.floor(Date.now() / 1000) - 7100 }, { start: Math.floor(Date.now() / 1000) - 86400, end: Math.floor(Date.now() / 1000) - 86400 + 45 }],
       snap: {
       host: "MacBook-Pro", os: "macOS 27.2.1", uptime: 191000, cpu: H.cpu.at(-1), cpu_user: H.cpu.at(-1) * 0.7, cpu_system: H.cpu.at(-1) * 0.3, cpu_idle: 100 - H.cpu.at(-1),
@@ -85,6 +88,10 @@
     rules_dry_run: () => ({ would_fire: mockRules.filter((r) => r.enabled && r.metric === "cpu").map((r) => ({ id: r.id, name: r.name, action: r.action, arg: r.arg, body: "", allowed: r.action !== "command" || (r.allow_command && !!settings.rules_allow_commands) })), allow_commands: !!settings.rules_allow_commands }),
     // Per-app network monitor (#290) and energy attribution (#289).
     net_mon: () => ({ span_s: 4, apps: [{ name: "Google Chrome", pid: 812, rx: 302000, tx: 18000, rx_bps: 75500, tx_bps: 4500, bps: 80000 }, { name: "Dropbox", pid: 915, rx: 40000, tx: 60000, rx_bps: 10000, tx_bps: 15000, bps: 25000 }], top: { name: "Google Chrome", pid: 812, rx: 302000, tx: 18000, rx_bps: 75500, tx_bps: 4500, bps: 80000 } }),
+    net_apps_history: () => { const now = Math.floor(Date.now() / 1000), h = Math.floor(now / 3600) * 3600;
+      const buckets = Array.from({ length: 24 }, (_, i) => ({ ts: h - (23 - i) * 3600, sent: 400000 + i * 10000, received: 3000000 + (i % 5) * 800000, apps: [] }));
+      const apps = [{ name: "Google Chrome", sent: 3000000, received: 50000000 }, { name: "Dropbox", sent: 20000000, received: 10000000 }, { name: "other", sent: 1000000, received: 2000000 }];
+      return { enabled: true, hours: 24, from: buckets[0].ts, to: now, apps, sent: apps.reduce((a, x) => a + x.sent, 0), received: apps.reduce((a, x) => a + x.received, 0), buckets }; },
     energy: () => ({ on_battery: true, session_start: 1793520000, session_end: 1793530000, elapsed_secs: 3600, drain_pct: 12.4, apps: 3, top: [
       { name: "Safari", share_pct: 41.2, pct: 5.1, cpu_secs: 148.0 }, { name: "WindowServer", share_pct: 22.5, pct: 2.8, cpu_secs: 81.0 }, { name: "kernel_task", share_pct: 12.0, pct: 1.5, cpu_secs: 43.2 },
     ] }),
