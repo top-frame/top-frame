@@ -2515,7 +2515,7 @@
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds"],
     alerts: ["alerts", "mode_auto"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps"],
-    awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], schedule: ["schedule"], keys: ["hotkeys"], appearance: [] , about: []
+    awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: []
   };
   const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation", "lights", "theme-install"] };
   function resetSection(id, refresh) {
@@ -2590,6 +2590,73 @@
       limMsg.textContent = "";
     };
     limMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawLimit);
+
+    // Smart charging: sit at the limit above and add ONE top-up so the pack is full by a set
+    // time. macOS only accepts 80/85/90/95/100, so 80% is the floor: top Frame can add a top-up
+    // or hold at 80-100, never hold the pack below 80%. That is macOS's own limit, not a bug.
+    const smartMsg = el("div", "msg"), smartPill = el("div", "pill");
+    const byIn = el("input"); byIn.type = "time"; byIn.value = hhmm(S.charge_full_by ?? 420);
+    byIn._settingPath = settingPath(S, "charge_full_by");
+    byIn.addEventListener("change", () => { const [h, m] = byIn.value.split(":").map(Number); if (Number.isFinite(h)) { S.charge_full_by = h * 60 + (m || 0); save(); } });
+    const smart = group("Smart charging",
+      row("Hold, then top up by a time", "Sits at the limit above and charges to 100% so the pack is full by the time you set; macOS drops back to the limit afterwards", onoff(S, "charge_smart")),
+      row("Full by", "Local, 24-hour. The top-up starts about 45 minutes before this", byIn),
+      row("Don't charge a hot pack", "Pauses the top-up above 35 \u00b0C and resumes once the pack cools", onoff(S, "charge_hot_pause")),
+      row("Presets", null, smartPill),
+      smartMsg,
+      note("macOS only accepts limits of 80, 85, 90, 95 or 100, so 80% is the floor: Top Frame can add a top-up or hold at 80-100, never hold below 80%."));
+    const drawSmart = (st) => {
+      smartMsg.className = "msg";
+      if (!ok(st)) { say(smartMsg, st); smartPill.replaceChildren(); return; }
+      smartPill.replaceChildren(...(st.presets || []).map(([id, label]) => btn(label, async (b) => {
+        b.disabled = true; const q = await call("charge_preset", { preset: id }); b.disabled = false;
+        if (ok(q)) { toast(label); location.reload(); } else say(smartMsg, q);
+      })));
+      const what = { off: "Off: holding at the limit only", holding: "Holding at the limit", topping: "Topping up to 100%", paused: "Paused: the pack is hot" }[st.state] || "";
+      smartMsg.textContent = [what, st.next ? "next top-up " + st.next : "", st.temp != null ? "pack " + tmp(st.temp) : ""].filter(Boolean).join(" \u00b7 ") + ".";
+    };
+    const smartTimer = setInterval(async () => { if (!smart.isConnected) return clearInterval(smartTimer); drawSmart(await call("charge_status")); }, 2000);
+    call("charge_status").then(drawSmart);
+
+    // Calibration: an optional full cycle keeps the fuel gauge honest. It does not change battery
+    // health (modern Macs manage that themselves), so this is opt-in and the copy says so.
+    const calRows = el("div", "kv"), calMsg = el("div", "msg"), calExports = el("div", "pill");
+    const calExport = (fmt, label) => btn(label, async (b) => {
+      b.disabled = true;
+      const r = await call("calibration_export", { format: fmt });
+      b.disabled = false;
+      if (!ok(r)) return say(calMsg, r);
+      const w = await call("export_file", { name: "topframe-calibration." + fmt, text: r.data });
+      toast(ok(w) ? "Saved to Downloads" : errText(w));
+    }, "mini");
+    calExports.append(calExport("csv", "Export CSV"), calExport("json", "Export JSON"));
+    const calLift = btn("Charge to 100% once", async (b) => {
+      b.disabled = true; const r = await call("calibration_full"); b.disabled = false;
+      if (ok(r)) toast("Charging to 100% this time"); else say(calMsg, r);
+    });
+    const calStamp = btn("I calibrated today", async (b) => {
+      b.disabled = true; const r = await call("calibration_stamp"); b.disabled = false;
+      if (ok(r)) { toast("Calibration logged"); void loadCal(); } else say(calMsg, r);
+    });
+    const calibration = group("Calibration", calRows, calMsg,
+      row("I calibrated today", "Log a full cycle by hand, dated today", calStamp),
+      row("Remind me every", "0 = off. For gauge accuracy only; modern Macs manage battery health themselves", amount(S.alerts, "battery_calibration_days", 0, 365, "days")),
+      row("Charge limit in the way?", "Calibrating needs one unimpeded charge to 100%; macOS puts the limit back after", calLift),
+      row("Export the log", "Beside battery history, as JSON or CSV", calExports),
+      el("div", "sub", "Optional: a full cycle — run down to the floor, then one uninterrupted charge to 100% — keeps the fuel gauge accurate. It does not change battery health."));
+    async function loadCal() {
+      const r = await call("calibration");
+      if (!ok(r)) { say(calMsg, r); return; }
+      calRows.replaceChildren(...kvEl([
+        ["Last calibrated", r.last ? r.last.date + (r.last.manual ? " (by hand)" : "") : "never"],
+        ["Reminder", r.days > 0 ? (r.due ? "due now" : "not due") : "off"],
+        ["Logged cycles", String(r.entries.length)],
+      ]).childNodes);
+      // Offer the lift only when macOS actually holds a limit below 100%.
+      const c = await call("charge_get");
+      calLift.hidden = !(ok(c) && c.supported && c.limit < 100);
+    }
+    loadCal();
 
     const draw = (d) => {
       const b = d && d.snap && d.snap.battery;
@@ -2681,7 +2748,7 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, adviceGroup, health, savings, ac, limit];
+    return [charge, adviceGroup, health, savings, ac, limit, smart, calibration];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.

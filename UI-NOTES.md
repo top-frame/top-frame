@@ -183,3 +183,7 @@ So the page renders under the mock server, add these to the same object that alr
     calibration_export: () => ({ format: "json", data: "[]" }),
     calibration_full: () => ({ charge: { supported: true, limit: 100, limits: [80, 85, 90, 95, 100] } }),
 ```
+
+---
+
+DONE: both edit sets applied to `ui/app.js` (smart-charging + calibration groups, `SECTION_FIELDS.battery`, merged return `[charge, adviceGroup, health, savings, ac, limit, smart, calibration]`) and the calibration mocks added to `ui/mock.js`. `node --check` passes on both files.
