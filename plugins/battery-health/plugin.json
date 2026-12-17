@@ -1,0 +1,11 @@
+{
+  "id": "battery-health",
+  "name": "Battery health",
+  "description": "Battery health percentage and cycle count from the IO Registry, with charge level in the dropdown.",
+  "entry": "battery-health.sh",
+  "refreshSeconds": 60,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": { "network": false },
+  "render": "both"
+}
