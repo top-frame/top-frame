@@ -1,0 +1,11 @@
+{
+  "id": "public-ip",
+  "name": "Public IP",
+  "description": "Your public IP address, and whether a VPN or tunnel interface is up.",
+  "entry": "public-ip.sh",
+  "refreshSeconds": 300,
+  "timeoutSeconds": 10,
+  "environment": [],
+  "permissions": { "network": true },
+  "render": "both"
+}
