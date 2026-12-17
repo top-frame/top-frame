@@ -1887,6 +1887,10 @@
     tools.clipboard = buildClipboardCard(); tools.scratchpad = buildScratchpadCard();
     notesSec.append(tools.clipboard, tools.scratchpad);
     tools.refreshNotes = () => { tools.clipboard?.refresh?.(); tools.scratchpad?.refresh?.(); };
+    // 4.0 system insight pack: one card of its own, hidden until the master switch is on (dash.insights).
+    const insightSec = sec("System insights", true);
+    tools.insights = buildInsightsCard(); tools.insights.hidden = true;
+    insightSec.append(tools.insights);
     buildToolsPlugins();
     $("#p-net").append(speed, tr, nt);
   }
@@ -2035,6 +2039,79 @@
     addEventListener("pagehide", () => { if (t) { clearTimeout(t); call("scratchpad_set", { text: ta.value }); } });
     c.refresh = async () => { if (loaded) return; loaded = true; const r = await call("scratchpad_get"); if (ok(r) && typeof r === "string") ta.value = r; else if (!ok(r)) say(msg, r); };
     c.append(el("div", "sub", "A plain text note, saved on this Mac. It stays out of the clipboard."), ta, msg);
+    return c;
+  }
+
+  // 4.0 system insight pack (F22 disk forecast, F23 SMART, F24 thermal history, F25 memory leaks,
+  // F27 crash digest, F29 listening ports). One RPC, fetched while the card is shown and the pack
+  // is on (dash.insights); when it is off the card is hidden and nothing is called.
+  function buildInsightsCard() {
+    const c = card("System insights", "activity", "--disk-a", "--net-a"), msg = el("div", "msg"), body = el("div");
+    c.append(msg, body);
+    let at = 0, timer = null, data = null;
+    const draw = () => {
+      if (!data) { body.replaceChildren(); return; }
+      const r = data, out = [];
+      set(c.cv, r.smart ? r.smart.verdict : "—");
+      out.push(el("div", "sub", "Disk fill forecast"));
+      const df = r.disk_forecast;
+      if (df) {
+        out.push(kvEl([["Free", `${size(df.free)} of ${size(df.total)}${df.used_pct != null ? " (" + df.used_pct + "% used)" : ""}`],
+          ["Trend", df.days_left != null ? `${size(df.per_day)}/day · full in ${Math.round(df.days_left)} days (${df.full_by})` : (df.note || "not shrinking")]]));
+      } else out.push(el("div", "sub", "—"));
+      out.push(el("div", "sub", "Disk health (SMART)"));
+      if (r.smart) {
+        const sm = r.smart, rows = [["Verdict", sm.verdict + (sm.status ? " · " + sm.status : "")]];
+        if (sm.temperature_c != null) rows.push(["Temperature", sm.temperature_c + " °C"]);
+        if (sm.life_used_pct != null) rows.push(["Rated life used", sm.life_used_pct + "%"]);
+        if (sm.power_on_hours != null) rows.push(["Power-on hours", String(sm.power_on_hours)]);
+        if (sm.media_errors != null) rows.push(["Media errors", String(sm.media_errors)]);
+        out.push(kvEl(rows));
+        (sm.reasons || []).forEach((t) => out.push(el("div", "msg err", t)));
+      } else out.push(el("div", "sub", "—"));
+      out.push(el("div", "sub", "Thermal history"));
+      const th = r.thermal;
+      if (th && !th.off) out.push(kvEl([["Now", th.state_name], ["For", dur(th.since_s || 0)], ["Slow in the last hour", (th.throttled_secs_1h || 0) > 0 ? dur(th.throttled_secs_1h) : "not at all"]]));
+      else out.push(el("div", "sub", "—"));
+      out.push(el("div", "sub", "Memory growth"));
+      const leaks = r.memory_leaks || [];
+      out.push(leaks.length ? listEl(leaks.map((x) => [`${x.name} (${x.pid})`, `${Number(x.slope_mb_min).toFixed(1)} MB/min for ${Math.round(x.minutes)} min · ${Math.round(x.rss_mb)} MB now`])) : el("div", "sub", "Nothing is growing right now"));
+      out.push(el("div", "sub", "Crash digest"));
+      const cd = r.crash_digest;
+      if (cd) {
+        if ((cd.groups || []).length) out.push(listEl(cd.groups.map((g) => [g.app, `${g.count} crash${g.count === 1 ? "" : "es"} · last ${String(g.last || "").slice(0, 16)}`])));
+        if (cd.note) out.push(el("div", "sub", cd.note));
+        else if (!(cd.groups || []).length) out.push(el("div", "sub", "No crashes in the scanned reports."));
+      } else out.push(el("div", "sub", "—"));
+      out.push(el("div", "sub", "Listening ports"));
+      const pt = r.ports;
+      if (pt) {
+        if (pt.unavailable) out.push(el("div", "msg err", pt.unavailable));
+        const ls = pt.listening || [];
+        if (ls.length) out.push(listEl(ls.slice(0, 20).map((p) => [`${p.proto} ${p.port} · ${p.command || "?"} (${p.pid})`, p.addr || ""])));
+        else if (!pt.unavailable) out.push(el("div", "sub", "No listening TCP ports were seen."));
+        const ev = (pt.events || []).slice(0, 8);
+        if (ev.length) out.push(el("div", "sub", "Recent changes"), listEl(ev.map((e) => [`${e.opened ? "Opened" : "Closed"} ${e.port} · ${e.command || "?"}`, agoText(e.ts)])));
+      } else out.push(el("div", "sub", "—"));
+      if ((r.notes || []).length) out.push(el("div", "sub", (r.notes || []).join(" · ")));
+      body.replaceChildren(...out);
+    };
+    const load = async (force) => {
+      if (!force && Date.now() - at < 30000) return;
+      at = Date.now();
+      const r = await call("system_insights");
+      if (!ok(r)) { say(msg, r); return; }
+      msg.className = "msg"; msg.textContent = "";
+      data = r; draw();
+    };
+    c.refresh = (on) => {
+      c.hidden = !on;
+      if (!on) { if (timer) { clearInterval(timer); timer = null; } return; }
+      if (!timer) {
+        load(true);
+        timer = setInterval(() => { if (!c.isConnected) return clearInterval(timer); load(false); }, 30000);
+      }
+    };
     return c;
   }
 
@@ -2195,6 +2272,7 @@
     if (tools.pomoInfo) { const m = d.pomodoro; set(tools.pomoInfo, m ? `Pomodoro: round ${m.round} of ${m.rounds}, ${m.on_break ? "break" : "focus"}. Stop ends it.` : "Pomodoro: focus and break rounds, with a notification at each switch."); }
     if (tools.npRefresh && Date.now() - (tools.npAt || 0) > 5000) tools.npRefresh();
     if (tools.hideInfo) set(tools.hideInfo, d.hide === "hidden" ? "Icons are hidden." : d.hide === "revealed" ? "Hidden icons are revealed." : "All icons are shown.");
+    if (tools.insights) tools.insights.refresh(d.insights === true);
   }
 
   // ------------------------------------------------------------ settings
@@ -2352,6 +2430,21 @@
       group("Motion", (() => { const c = prefSelect([["off", "Off"], ["snappy", "Snappy"], ["expressive", "Expressive"]], "animation", "snappy"); c.addEventListener("change", () => applyMotion()); return row("Animation speed", "Reduce motion in the dashboard and settings", c); })()),
       adv(group("Memory",
         row("Keep the dashboard ready after closing", "Reopening within this time is instant; after it, all its memory is freed. Off is lightest", select([[0, "Off"], [5, "5 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"]], () => S.ui_keep_s ?? 5, (v) => (S.ui_keep_s = v))))),
+      (() => {
+        const I = S.insights, box = el("div");
+        const drawI = () => {
+          const sw = onoff(I, "enabled"); sw.addEventListener("change", () => drawI());
+          const rows = [row("System insights", "Disk fill forecast, disk health (SMART), thermal history, memory growth, crash digest and listening ports. Off by default: nothing is sampled or run while off", sw)];
+          if (I.enabled) rows.push(
+            ...["disk_forecast|Disk fill forecast|How fast the boot volume fills, and the date it would be full", "smart|Disk health (SMART)|The disk's own health verdict, in plain words", "thermal_history|Thermal history|Has the Mac been slowing itself down, and for how long", "memory_leaks|Memory growth|Which apps are growing, and how fast, in MB/min", "crash_digest|Crash digest|What has been crashing lately (DiagnosticReports)", "ports|Listening ports|Which TCP ports are listening, and what opened or closed"].map((s) => { const [k, t, sub] = s.split("|"); return row(t, sub, onoff(I, k)); }),
+            row("Forecast window", "Days of disk history to average", amount(I, "forecast_days", 7, 365, "days")),
+            row("Crash window", "Days of crash reports to scan", amount(I, "crash_days", 1, 90, "days")),
+            row("Watch apps above", "Only processes using at least this much memory are watched for growth", amount(I, "leak_floor_mb", 50, 64000, "MB")));
+          box.replaceChildren(...rows);
+        };
+        drawI();
+        return group("System insights", box);
+      })(),
     ];
   }
 
@@ -3134,7 +3227,7 @@
   const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, battery: batteryGroups, about: aboutGroups };
 
   const SECTION_FIELDS = {
-    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled"],
+    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled", "insights"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s"],
     alerts: ["alerts", "mode_auto", "rules_allow_commands"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: []
@@ -3467,6 +3560,7 @@
     S.weather = S.weather || { location: "", unit: "C", refresh_min: 15, air_quality: false, air_refresh_min: 30 };
     S.timemachine = S.timemachine || { stale_hours: 24 };
     S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : []; S.bar_icons = S.bar_icons || {}; S.bar_priority = Array.isArray(S.bar_priority) ? S.bar_priority : [];
+    S.insights = S.insights || { enabled: false, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 };
     const [defs, auto, hide, dash, hotkeys] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default")]);
     DEFAULTS = ok(defs) ? defs : null;
     const appsR = ok(hide) && hide.supported ? await call("running_apps") : null, apps = ok(appsR) ? appsR : null;
