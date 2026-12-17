@@ -339,8 +339,8 @@ fn validate_gallery(bytes: &[u8]) -> Result<Value, String> {
         let mut manifest: Manifest =
             serde_json::from_value(p["manifest"].clone()).map_err(|e| format!("invalid gallery plugin manifest: {e}"))?;
         validate_manifest(&mut manifest)?;
-        if manifest.id != id || manifest.entry != file || manifest.permissions.network {
-            return Err("gallery plugin manifest does not match pinned asset or requests network".into());
+        if manifest.id != id || manifest.entry != file || manifest.permissions.network || manifest.permissions.data {
+            return Err("gallery plugin manifest does not match pinned asset or asks for network/recordings".into());
         }
         if p["license"].as_str().is_none_or(|l| l.is_empty() || l.len() > 64) {
             return Err("gallery plugin needs a license badge".into());
@@ -598,8 +598,10 @@ pub fn install_paste(base: &Path, text: &str) -> Result<Value, String> {
     }
     let mut manifest: Manifest = serde_json::from_value(v).map_err(|e| format!("invalid plugin manifest: {e}"))?;
     validate_manifest(&mut manifest)?;
-    if manifest.permissions.network {
-        return Err("a pasted plugin cannot ask for network access; install a folder if you need it".into());
+    // A pasted blob is code from somewhere else, so it gets the same refusal as the gallery: it can
+    // never be handed the recordings, which are the evidence every reading in the app rests on.
+    if manifest.permissions.network || manifest.permissions.data {
+        return Err("a pasted plugin cannot ask for network access or to read your recordings; install a folder if you need it".into());
     }
 
     stage_and_install(base, &manifest, script.as_bytes(), "plugin-paste")
@@ -638,7 +640,7 @@ fn write_state(p: &Path, v: &Value) -> Result<(), String> {
 }
 fn record(p: &Path, m: &Manifest) -> Value {
     let s = state(p);
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"permissions":{"network":m.permissions.network},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
 }
 pub fn list(base: &Path) -> Result<Value, String> {
     Ok(Value::Array(dirs(base)?.iter().map(|(p, m)| record(p, m)).collect()))
