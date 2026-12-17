@@ -13,8 +13,9 @@ Nested array in `Settings`: `webhooks: [{ "url": "https://…", "enabled": true,
   backend sanitize. Characters `" ' \ < > ` { } | ^ $ ( ) ; & ! *` and spaces are refused — a URL
   with them never saves as valid.
 - `events`: any of `alert`, `rule`, `battery_low`, `mode`; an **empty list means all of them**.
-- `secret`: optional shared secret; with one set, every request carries `X-TopFrame-Signature:
-  t=<unix>,v1=<hex>` where hex is HMAC-SHA256(secret, `<t>.<body>`). Empty = unsigned.
+- `secret`: optional shared secret; with one set, every request carries `X-TopFrame-Timestamp: <unix>`
+  and `X-TopFrame-Signature: sha256=<hex>` where hex is HMAC-SHA256(secret, `<unix>.<body>`).
+  Empty = unsigned.
 
 Settings UI: a **"Webhooks"** group (Alerts section). One row per hook: URL text input, "Enabled"
 switch, "Signing secret" password input, event chips (Alert / Rule / Battery low / Mode — none

@@ -279,6 +279,7 @@ pub fn fire(event: &str, data: Value) {
 }
 
 /// Deliveries refused because the queue was full since start-up.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn dropped() -> u64 {
     DROPPED.load(Relaxed)
 }
