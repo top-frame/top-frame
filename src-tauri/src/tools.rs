@@ -863,6 +863,62 @@ pub fn helper_current() -> bool {
     }
 }
 
+/// Which power-helper backend is live, as the dashboard and doctor report it (#B5). The backend is
+/// chosen by the build and macOS, not by the user, so this is the only honest answer to "SMAppService
+/// or LaunchDaemon?"; `installed`/`current` say how far along that path the machine actually is.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct HelperStatus {
+    /// `smappservice` or `launchdaemon`: the install path this copy would use.
+    pub backend: &'static str,
+    /// Nothing is installed on that path yet (`backend` is a plan, not a running helper).
+    pub installed: bool,
+    /// Installed and this build's version; an older LaunchDaemon lacks newer lid actions.
+    pub current: bool,
+}
+
+/// One probe, one answer: the backend is computed once and reused, so a doctor run does not repeat
+/// the `codesign`/`sw_vers` probes for the installed and current checks.
+pub fn helper_status() -> HelperStatus {
+    // The dashboard asks every second, so the answer is reused for 10 s: the backend is a fixed
+    // property of the build (its `codesign`/`sw_vers` probes would otherwise run every dash), and
+    // the SMAppService status is an XPC round trip.
+    static CACHED: Mutex<Option<(Instant, HelperStatus)>> = Mutex::new(None);
+    if let Ok(g) = CACHED.lock() {
+        if let Some((at, st)) = g.as_ref() {
+            if at.elapsed() < Duration::from_secs(10) {
+                return st.clone();
+            }
+        }
+    }
+    let st = helper_status_uncached();
+    if let Ok(mut g) = CACHED.lock() {
+        *g = Some((Instant::now(), st.clone()));
+    }
+    st
+}
+
+fn helper_status_uncached() -> HelperStatus {
+    let backend = helper_backend_now();
+    let (installed, current) = match backend {
+        Backend::SmAppService => {
+            let registered = smapp_registered();
+            (registered, registered)
+        }
+        Backend::LaunchDaemon => {
+            let installed = std::path::Path::new(&helper_plist()).exists() && std::path::Path::new(&helper_script()).exists();
+            (installed, installed && std::fs::read_to_string(helper_script()).is_ok_and(|s| s == HELPER))
+        }
+    };
+    HelperStatus {
+        backend: match backend {
+            Backend::SmAppService => "smappservice",
+            Backend::LaunchDaemon => "launchdaemon",
+        },
+        installed,
+        current,
+    }
+}
+
 /// Whether the installed helper can run `action`. Only a helper that cannot is replaced, so the
 /// password is asked once, not again after every Top Frame update that touches the script.
 pub fn helper_supports(action: &str) -> bool {

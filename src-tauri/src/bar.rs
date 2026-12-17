@@ -1117,16 +1117,32 @@ pub fn anchor(bar: &Bar) -> Option<tauri::Rect> {
 /// Whether macOS left one of our items off the bar: an item it never placed sits at the bottom
 /// of the screen with no height. Happens to items (re)created while icons are hidden.
 pub fn unplaced(bar: &Bar) -> bool {
-    bar.items.iter().filter(|it| !it.parts.is_empty() || it.module.starts_with("app:")).any(|it| {
-        it.tray.rect().ok().flatten().is_none_or(|r| {
-            let (h, x) = match (r.size, r.position) {
-                (tauri::Size::Physical(s), tauri::Position::Physical(p)) => (s.height as f64, p.x as f64),
-                (tauri::Size::Logical(s), tauri::Position::Logical(p)) => (s.height, p.x),
-                _ => return false,
-            };
-            h <= 0.0 || x == 0.0
-        })
+    !unplaced_modules(bar).is_empty()
+}
+
+/// Whether an item asks for a slot on the bar. An item hidden by its own rules (empty parts) never
+/// asked, so it must not count as "unplaced".
+fn draws(it: &Item) -> bool {
+    !it.parts.is_empty() || it.module.starts_with("app:")
+}
+
+/// Whether macOS actually placed this item: a placed item has a real frame with height, never the
+/// bottom-of-screen `x = 0` a dropped item gets. An unknown rect variant counts as placed.
+fn placed(it: &Item) -> bool {
+    it.tray.rect().ok().flatten().is_some_and(|r| {
+        let (h, x) = match (r.size, r.position) {
+            (tauri::Size::Physical(s), tauri::Position::Physical(p)) => (s.height as f64, p.x as f64),
+            (tauri::Size::Logical(s), tauri::Position::Logical(p)) => (s.height, p.x),
+            _ => return true,
+        };
+        h > 0.0 && x != 0.0
     })
+}
+
+/// Modules macOS left off the bar, in bar order (#B13): it never placed them, because the bar is
+/// full. The doctor names them and the `bar_fit` reply lists them.
+pub fn unplaced_modules(bar: &Bar) -> Vec<String> {
+    bar.items.iter().filter(|it| draws(it) && !placed(it)).map(|it| it.module.clone()).collect()
 }
 
 /// One line per status item with its on-screen rectangle (`TOPFRAME_DEBUG=1`), the only way
@@ -1192,6 +1208,64 @@ pub fn summary(bar: &Bar) -> String {
         .map(|it| format!("{} {}", it.module, if it.parts.is_empty() { "hidden" } else { "shown" }))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The app menu (left) and the system status items (right) share the bar with us. Assume they hold a
+/// share of the width so the fit estimate warns a little early rather than after macOS drops an item.
+const SYSTEM_BAR_SHARE: f64 = 0.35;
+
+/// Estimated on-bar width of each item in points, in `item_modules` order (left to right) (#B13).
+/// Drawing the same picture `rebuild` draws and taking its pixel width is the closest estimate
+/// available without a real frame; a hidden item still reserves a separator's width.
+pub fn estimated_widths(cfg: &Settings) -> Vec<(String, f64)> {
+    let (snap, view) = (Snapshot::default(), ping::View::default());
+    let ctx = Ctx { clock: clock(cfg), hide_open: hide::mode() != hide::Mode::Hidden, ..Ctx::default() };
+    item_modules(cfg)
+        .into_iter()
+        .map(|module| {
+            let f = face_for(&module, cfg, &snap, &view, &ctx);
+            let img = widget::compose(if f.parts.is_empty() { &[Part::Separator] } else { &f.parts });
+            (module, f64::from(img.w))
+        })
+        .collect()
+}
+
+/// How many of `widths` fit in `available` points, keeping the right end: macOS drops the leftmost
+/// items first and `item_modules` lists left to right, so we count from the back. Pure, so the
+/// truncation test drives it with fixed widths on a narrow, notched display.
+pub fn count_that_fits(widths: &[f64], available: f64) -> usize {
+    let mut left = available;
+    let mut n = 0;
+    for w in widths.iter().rev() {
+        if *w > left {
+            break;
+        }
+        left -= *w;
+        n += 1;
+    }
+    n
+}
+
+/// The `bar_fit` reply (#B13): every item with its estimated width and whether macOS dropped it, the
+/// screen width, and how many the estimate says fit. `items` is in bar order, left to right.
+pub fn fit_json(cfg: &Settings, screen_width: f64, unplaced: &[String]) -> serde_json::Value {
+    let widths = estimated_widths(cfg);
+    let usable = (screen_width * (1.0 - SYSTEM_BAR_SHARE)).max(0.0);
+    let px: Vec<f64> = widths.iter().map(|(_, w)| *w).collect();
+    let total: f64 = px.iter().sum();
+    let fits = count_that_fits(&px, usable);
+    serde_json::json!({
+        "items": widths
+            .iter()
+            .map(|(module, w)| serde_json::json!({"module": module, "width_px": w, "unplaced": unplaced.contains(module)}))
+            .collect::<Vec<_>>(),
+        "unplaced": unplaced,
+        "screen_width": screen_width,
+        "usable_width": usable,
+        "total_width": total,
+        "estimated_fit": fits,
+        "estimated_dropped": widths.len().saturating_sub(fits),
+    })
 }
 
 #[cfg(test)]
@@ -1558,5 +1632,39 @@ mod tests {
         assert_eq!(by_priority(&mods, &[]), mods);
         // A rank that is not in the bar is ignored, and every module survives.
         assert_eq!(by_priority(&mods, &["ghost".into(), "net".into()]), ["cpu", "batt", "net"]);
+    }
+
+    #[test]
+    fn fit_keeps_the_right_end_and_drops_the_leftmost() {
+        let widths = [40.0; 10];
+        assert_eq!(count_that_fits(&widths, 400.0), 10, "everything fits");
+        assert_eq!(count_that_fits(&widths, 120.0), 3, "120 / 40 = 3; the leftmost are dropped");
+        assert_eq!(count_that_fits(&widths, 39.0), 0, "a single item wider than the bar fits none");
+        assert_eq!(count_that_fits(&[], 100.0), 0, "no items, nothing to fit");
+        // The rightmost item is counted first, so a too-wide one blocks the rest instead of skipping.
+        assert_eq!(count_that_fits(&[10.0, 10.0, 1000.0], 50.0), 0);
+    }
+
+    #[test]
+    fn a_narrow_notched_bar_truncates_the_extra_modules() {
+        // A 14" laptop bar is ~1512 points; 27 modules at a conservative 40 pt each cannot fit the
+        // ~65% share left after the app menu and system items.
+        let widths = [40.0; 27];
+        let usable = 1512.0 * (1.0 - SYSTEM_BAR_SHARE);
+        let fits = count_that_fits(&widths, usable);
+        assert_eq!(fits, 24, "{usable} / 40 fits 24");
+        assert!(widths.len() - fits > 0, "the rest are what macOS leaves off the bar");
+    }
+
+    #[test]
+    fn fit_json_names_every_item_and_echoes_the_unplaced_ones() {
+        let cfg = Settings { bar: vec!["cpu".into(), "mem".into()], ..Settings::default() };
+        let v = fit_json(&cfg, 1000.0, &["mem".to_string()]);
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), item_modules(&cfg).len(), "one entry per item");
+        assert_eq!(v["screen_width"], 1000.0);
+        assert_eq!(v["unplaced"], serde_json::json!(["mem"]));
+        assert!(items.iter().any(|i| i["module"] == "mem" && i["unplaced"] == true), "{v}");
+        assert!(items.iter().all(|i| i["width_px"].as_f64().is_some_and(|w| w > 0.0)), "{v}");
     }
 }
