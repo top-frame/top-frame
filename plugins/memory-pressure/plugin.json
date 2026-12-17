@@ -1,0 +1,11 @@
+{
+  "id": "memory-pressure",
+  "name": "Memory pressure",
+  "description": "System-wide memory free percentage from memory_pressure, with wired, compressed and app memory from vm_stat.",
+  "entry": "memory-pressure.sh",
+  "refreshSeconds": 60,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": { "network": false, "data": false },
+  "render": "both"
+}

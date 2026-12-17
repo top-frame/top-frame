@@ -1,0 +1,11 @@
+{
+  "id": "sip-status",
+  "name": "System integrity",
+  "description": "System Integrity Protection and Gatekeeper state, read from csrutil and spctl without root.",
+  "entry": "sip-status.sh",
+  "refreshSeconds": 3600,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": { "network": false, "data": false },
+  "render": "both"
+}

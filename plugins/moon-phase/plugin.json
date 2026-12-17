@@ -1,0 +1,11 @@
+{
+  "id": "moon-phase",
+  "name": "Moon phase",
+  "description": "Tonight's moon phase and illumination, and the dates of the next new and full moon, computed locally.",
+  "entry": "moon-phase.sh",
+  "refreshSeconds": 21600,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": { "network": false, "data": false },
+  "render": "both"
+}

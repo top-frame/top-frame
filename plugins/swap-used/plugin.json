@@ -1,0 +1,11 @@
+{
+  "id": "swap-used",
+  "name": "Swap used",
+  "description": "Swap file usage from sysctl, with cumulative swap-in and swap-out counters from vm_stat.",
+  "entry": "swap-used.sh",
+  "refreshSeconds": 60,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": { "network": false, "data": false },
+  "render": "both"
+}
