@@ -6,8 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, calibration, charge, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, netmon, network_tools,
-    ping,
+    agents, alerts, bar, calibration, charge, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, nethist,
+    netmon, network_tools, ping,
     ping::lock,
     plugins, profiles, rpc, rules, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -4992,8 +4992,33 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "top_net" => to_json(blocking(tools::top_net).await?),
         // Live per-process bandwidth for #290: a rolling nettop window, so a poll gets a rate
-        // without the two-second wait `top_net` spends inside one call.
-        "net_mon" => to_json(blocking(netmon::report).await?),
+        // without the two-second wait `top_net` spends inside one call. While the per-app history
+        // is on, each report also files one compact sample (#F32) — so history only accrues while
+        // the monitor is reporting, and never exists unless the setting was switched on.
+        "net_mon" => {
+            let enabled = lock(&st.cfg).net_apps_history;
+            let dir = st.data_dir.clone();
+            to_json(
+                blocking(move || {
+                    let report = netmon::report();
+                    if enabled {
+                        let apps: Vec<(String, u64, u64)> = report.apps.iter().map(|a| (a.name.clone(), a.tx, a.rx)).collect();
+                        let _ = nethist::record(&dir, history::unix_now(), &apps, enabled);
+                    }
+                    report
+                })
+                .await?,
+            )
+        }
+        // Per-app bandwidth history (#F32): hourly buckets over the stored samples. Off or empty
+        // answers with an empty, explicitly-off result and no disk read. Reading is gated by the
+        // feature itself: turning the live monitor off stops recording but still shows the past.
+        "net_apps_history" => {
+            let path = st.data_dir.clone();
+            let enabled = lock(&st.cfg).net_apps_history;
+            let hours = args["hours"].as_u64().unwrap_or(24);
+            to_json(blocking(move || nethist::history(&path, history::unix_now(), hours, enabled)).await?.map_err(|e| e.to_string())?)
+        }
         "top_energy" => to_json(blocking(tools::top_energy).await?),
         "smart" => {
             // `diskutil` per dashboard open was the slowest call of its start; SMART rarely changes.
