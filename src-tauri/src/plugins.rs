@@ -846,7 +846,7 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
         .unwrap_or_default();
     let profile = format!(
         "(version 1)(deny default)\
-        (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (subpath \"/private/etc/ssl\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\"))\
+        (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/private/var/db/timezone\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (subpath \"/private/etc/ssl\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\") (literal \"/private/etc/localtime\"))\
         (allow file-read-metadata)\
         (allow file-write* (literal \"/dev/null\") (subpath \"{}\"))\
         (allow sysctl-read)\
@@ -1321,6 +1321,23 @@ mod tests {
 
     // Plugins run inside macOS's sandbox-exec. Elsewhere they refuse to run, by design.
     #[cfg(target_os = "macos")]
+    /// The read allowlist must include the timezone database, or every plugin sees UTC.
+    #[test]
+    fn plugins_see_the_host_time_zone_not_utc() {
+        let host = std::process::Command::new("/bin/date").arg("+%z").output().unwrap();
+        let host = String::from_utf8_lossy(&host.stdout).trim().to_owned();
+        if host == "+0000" {
+            return; // the host is UTC, so there is nothing to distinguish
+        }
+        let (root, source) = fixture(5, &[], "#!/bin/sh\n/bin/date +%z\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        set_enabled(&base, "runner-test", true).unwrap();
+        let output = run(&base, "runner-test").expect("installed script should run inside sandbox");
+        let output = output["output"].as_str().unwrap();
+        assert!(output.contains(&host), "plugin clock is not on the host timezone: got {output:?}, host offset {host}");
+    }
+
     #[test]
     fn installed_script_runs_with_isolated_environment_and_private_outputs() {
         let (port, hit, server) = serve_once();

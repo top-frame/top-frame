@@ -136,7 +136,8 @@ Time-limited plugins pause until you enable them again.
 What the sandbox allows, so a script can be written against it:
 
 - reads of the system paths a shell tool needs (`/usr`, `/bin`, `/sbin`, `/System`, `/dev`, the
-  Homebrew prefixes, the plugin's own folder, `/private/etc/ssl` and the resolver and hosts files)
+  Homebrew prefixes, the plugin's own folder, `/private/etc/ssl`, the resolver and hosts files, and
+  the timezone database (so `/bin/date` reports local time, not UTC).)
 - the app's own data directory **only** when the manifest asks for `permissions.data`, and read-only:
   a plugin can read your recordings and settings, but no write rule is added, so it can never rewrite
   the history the app shows you. `$TOPFRAME_CONFIG_DIR` points at that directory when it is granted

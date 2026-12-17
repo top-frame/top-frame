@@ -229,7 +229,7 @@ if [ -x /usr/bin/sandbox-exec ]; then
   profile="$work/profile.sb"
   {
     printf '(version 1)(deny default)'
-    printf '(allow file-read* (literal "/") (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/dev") (subpath "/private/var/db/dyld") (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/lib") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/Cellar") (subpath "%s") (subpath "/private/etc/ssl") (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf") (literal "/private/etc/paths"))' "$plugin_q"
+    printf '(allow file-read* (literal "/") (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/dev") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/lib") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/Cellar") (subpath "%s") (subpath "/private/etc/ssl") (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf") (literal "/private/etc/paths") (literal "/private/etc/localtime"))' "$plugin_q"
     printf '(allow file-read-metadata)'
     printf '(allow file-write* (literal "/dev/null") (subpath "%s"))' "$cache_q"
     printf '(allow sysctl-read)(allow process-fork)(allow process-exec)'
@@ -237,9 +237,12 @@ if [ -x /usr/bin/sandbox-exec ]; then
     printf '\n'
   } > "$profile" || fail "cannot write the sandbox profile"
   [ "$data" = true ] && note "the data permission needs the app's own data dir; this lint cannot grant it, so a data-only failure here is expected"
+  # The run below has the plugin's own declared env keys UNSET, so only the unconfigured path is
+  # exercised. Test the configured paths by hand; a plugin must still exit 0 with no env.
+  [ "$(j '.environment | length')" -gt 0 ] && note "the sandboxed run has this plugin's env keys unset - test the configured paths by hand"
   sout="$work/sandbox-stdout"
   serr="$work/sandbox-stderr"
-  run_limited "$limit" "$sout" "$serr" /usr/bin/sandbox-exec -f "$profile" "$entry_path"
+  run_limited "$limit" "$sout" "$serr" plugin_env /usr/bin/sandbox-exec -f "$profile" "$entry_path"
   src=$?
   [ "$src" -eq 0 ] || fail "works unsandboxed but not under the app's sandbox (exit $src); stderr: $(head -c 300 "$serr" | tr '\n' ' ')"
   validate_rows "$sout" "sandbox" || fail "the sandboxed run printed rows the app cannot parse"

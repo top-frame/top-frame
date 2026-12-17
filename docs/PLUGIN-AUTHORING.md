@@ -26,10 +26,13 @@ Nothing else unless the script needs a helper file beside it (no symlinks — re
 
 - **Sandbox:** every run is `sandbox-exec` with `(deny default)`. Allowed reads: `/System`, `/usr`,
   `/bin`, `/sbin`, `/dev`, `/opt/homebrew/bin`, `/opt/homebrew/lib`, `/opt/homebrew/opt`,
-  `/opt/homebrew/Cellar`, the plugin's own folder, `/private/etc/ssl` and the resolver/hosts files.
-  (`(subpath "/usr")` covers `/usr/local` too, so Intel-Homebrew tools on `PATH` work as well as
-  Apple-silicon ones.) On Linux and Windows there is no `sandbox-exec`, so plugins refuse to run —
-  no unsandboxed fallback.
+  `/opt/homebrew/Cellar`, the plugin's own folder, `/private/etc/ssl`, the resolver/hosts files, and
+  the timezone database. (`(subpath "/usr")` covers `/usr/local` too, so Intel-Homebrew tools on
+  `PATH` work as well as Apple-silicon ones.) On Linux and Windows there is no `sandbox-exec`, so
+  plugins refuse to run — no unsandboxed fallback.
+- **Declared env values are redacted from your output.** Every string value of every key you declare
+  in `environment` is replaced with `[redacted]` wherever it appears in stdout. Never echo a setting
+  back as a row — it will read `[redacted]`. Print a derived or formatted value instead.
 - **Writable:** only `$TOPFRAME_CACHE` and `/dev/null`. **Everything else is read-only**, including
   your home folder, `/tmp` and the plugin's own folder. `2>/dev/null` is fine.
 - **`HOME` is the cache dir.** `TOPFRAME_CACHE`, `TMPDIR`, `TMP`, `TEMP`, `XDG_CACHE_HOME` all point

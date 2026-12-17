@@ -4,7 +4,7 @@
 set -u
 
 ttl=21600
-cache="$TOPFRAME_CACHE/brew-outdated.txt"
+cache="${TOPFRAME_CACHE:-${HOME:-.}}/brew-outdated.txt"
 now=$(/bin/date +%s)
 count=""
 age=""
