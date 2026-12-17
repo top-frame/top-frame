@@ -1,0 +1,12 @@
+{
+  "id": "hackernews",
+  "name": "Hacker News",
+  "description": "Top Hacker News story: its score in the menu bar, the top five with points and comments in the dropdown.",
+  "entry": "hackernews.sh",
+  "refreshSeconds": 600,
+  "timeoutSeconds": 10,
+  "environment": [],
+  "permissions": { "network": true },
+  "render": "both",
+  "open": "https://news.ycombinator.com/"
+}
