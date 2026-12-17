@@ -27,8 +27,8 @@
   // Two demo plugins so the Settings cards and the optional dashboard surfaces have something to show.
   // Kiosk can Open and Guide; Humanizer only Guides (no `open`, no linked dropdown row).
   const pluginList = [
-    { id: "kiosk", name: "Kiosk", enabled: true, refreshSeconds: 60, timeoutSeconds: 5, render: "menu-bar", description: "Shows the kiosk's state without opening it.", guide: "https://example.com/kiosk/readme", open: "https://example.com/kiosk", permissions: { network: false }, envKeys: [] },
-    { id: "humanizer", name: "Humanizer", enabled: true, refreshSeconds: 30, timeoutSeconds: 5, render: "dashboard", description: "Rewrites a draft so it sounds like you.", guide: "https://example.com/humanizer", permissions: { network: false }, envKeys: [] },
+    { id: "kiosk", name: "Kiosk", enabled: true, refreshSeconds: 60, timeoutSeconds: 5, render: "menu-bar", description: "Shows the kiosk's state without opening it.", guide: "https://example.com/kiosk/readme", open: "https://example.com/kiosk", permissions: { network: false }, envKeys: [], cacheBytes: 0 },
+    { id: "humanizer", name: "Humanizer", enabled: true, refreshSeconds: 30, timeoutSeconds: 5, render: "dashboard", description: "Rewrites a draft so it sounds like you.", guide: "https://example.com/humanizer", permissions: { network: false }, envKeys: [], cacheBytes: 48200 },
   ];
   let settings = { bar: ["cpu", "mem", "ping"], bar_mode: "items", bar_labels: true, bar_interval_s: 2, widgets: { cpu: "line" }, ping_hosts: ["https://1.1.1.1/", "https://8.8.8.8/"], ping_interval_s: 2,
     ping_warn_ms: 200, loss_window: 50, loss_mode: "passive", active_interval_s: 30, active_burst: 5, dns_probe: true, captive_check: true, dns_auto_revert: false, public_ip: false,
@@ -37,7 +37,7 @@
     powerbank: { min_battery: 15, max_temp_c: 85, screen_off: true, slow_updates: true, low_power: true, notify: true },
     schedule: { enabled: false, at: 1380, action: "poweroff", repeat: "daily", warn_s: 60, notify: true, dry_run: false },
     hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], hidden: ["com.getdropbox.dropbox"], show_new: true, always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron", middle_click_all: false },
-    dvr_enabled: false, agent_history: false, leak_hours: 6, net_apps_history: false, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null, profiles: { auto: false }, rules_allow_commands: false, timeline_enabled: false, bar_displays: {},
+    dvr_enabled: false, dvr_keep_days: 2, agent_history: false, leak_hours: 6, net_apps_history: false, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null, profiles: { auto: false }, rules_allow_commands: false, timeline_enabled: false, bar_displays: {},
     insights: { enabled: true, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 },
     weather: { location: "Berlin", unit: "C", refresh_min: 15, air_quality: true, air_refresh_min: 30 }, timemachine: { stale_hours: 24 },
     countdowns: [{ label: "Trip", date: "2027-03-01" }], bar_icons: {}, bar_overflow: false, bar_priority: [],
@@ -63,6 +63,8 @@
         reminders: { enabled: true, access: "granted", message: "", settings_url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders", error: null, overdue: 2, due_today: 1, items: [] },
         focus: { enabled: true, state: "active", name: "Work", until: Math.floor(Date.now() / 1000) + 5400, reason: "", message: "" } },
       insights: true,
+      power_helper: { backend: "launchdaemon", installed: true, current: true },
+      settings_bad: null,
       weather: { place: "Berlin, DE", time: "2026-12-17T20:15", temp_c: 7.9, apparent_c: 5.6, code: 3, condition: "Overcast", precip_mm: 0, high_c: 8.4, low_c: 5.9, hourly: Array.from({ length: 6 }, (_, i) => ({ time: `2026-12-17T${String((20 + i) % 24).padStart(2, "0")}:00`, temp_c: 8 - i * 0.4, code: 3, condition: i < 3 ? "Overcast" : "Partly cloudy" })), fetched: Math.floor(Date.now() / 1000) - 300 },
       air: { aqi: 56, pm2_5: 16.6, pm10: 21.1, band: "Moderate", time: "2026-12-17T20:00", fetched: Math.floor(Date.now() / 1000) - 300 },
       weather_error: null, air_error: null,
@@ -115,6 +117,7 @@
     // Per-display bar (#265).
     displays: () => [{ name: "Built-in Retina Display", active: true, custom: !!settings.bar_displays["Built-in Retina Display"], items: settings.bar_displays["Built-in Retina Display"] || settings.bar }, { name: "DELL U2723QE", active: false, custom: !!settings.bar_displays["DELL U2723QE"], items: settings.bar_displays["DELL U2723QE"] || settings.bar }],
     settings_get: () => settings, settings_defaults: () => structuredClone(defaultSettings), settings_set: ({ settings: s }) => (settings = s),
+    dvr_usage: () => 3145728, settings_clear_bad: () => null, plugin_clear_cache: ({ id }) => ({ id, cleared_bytes: 12000 }),
     mode: ({ name } = {}) => { if (name === "undo") name = ""; if (name === "off") name = ""; if (name != null) modeName = name; return { requested: modeName, effective: modeName || "normal", cost: modeName ? "reduced" : "normal", pending: false, available: ["gaming", "work", "meeting", "battery-saver", "cooldown"] }; },
     dvr: ({ minutes }) => Array.from({ length: Math.min(144, Math.max(12, Math.floor(minutes / 10))) }, (_, i) => ({ ts: Math.floor(Date.now() / 1000) - (143 - i) * 600, cpu: H.cpu[i % H.cpu.length], gpu: H.gpu[i % H.gpu.length], mem: 45 * GB, read: 5e5 + i * 900, write: 4e5 + i * 500, down: H.down[i % H.down.length], up: H.up[i % H.up.length], battery: 83, temp: 65 + (i % 7), system_watts: 18 + i % 11, charger_watts: 52, top: { cpu: "Xcode", mem: "Chrome", disk: "mds_stores" }, marks: i % 29 === 0 ? ["CPU spike"] : [] })),
     battery_history: () => Array.from({ length: 8 }, (_, i) => ({ date: `2026-${String(i + 1).padStart(2, "0")}-01`, health: 96 - i, cycles: 420 + i * 11, avoided_cycles: i * .7, charge_limit: 80 })),

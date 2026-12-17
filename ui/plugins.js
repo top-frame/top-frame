@@ -3,6 +3,7 @@
   const el = (tag, cls, value) => { const n = document.createElement(tag); if (cls) n.className = cls; if (value != null) n.textContent = value; return n; };
   const button = (label, action, danger = false) => { const b = el("button", danger ? "btn danger" : "btn", label); b.type = "button"; b.addEventListener("click", action); return b; };
   const callOk = (v) => v != null && !v.__error;
+  const size = (b) => { let v = Math.max(0, b || 0), i = 0; while (v >= 1023.5 && i < 4) { v /= 1024; i++; } return v.toFixed(i > 2 ? 1 : v >= 100 || i === 0 ? 0 : 1) + " " + ["B", "KB", "MB", "GB", "TB"][i]; };
   const err = (v) => v && v.__error ? v.__error : "Request failed";
   // View preferences shared with the dashboard (web storage). "" is off.
   const pref = (k, d) => { try { return localStorage.getItem("bw-" + k) || d; } catch (_) { return d; } };
@@ -97,6 +98,21 @@
     }
     function card(plugin) {
       const item = el("article", "plugin-card");
+      // A folder whose plugin.json or entry will not load is still listed (#B17): dimmed, with the
+      // reason and only a Remove button, so it does not silently vanish from the store.
+      if (plugin.broken) {
+        item.classList.add("broken");
+        const top = el("div", "plugin-card-top"), title = el("div", "plugin-title");
+        title.append(el("strong", "", plugin.name || plugin.id), el("small", "", `${plugin.id} · broken plugin`));
+        top.append(title); item.append(top);
+        item.append(el("p", "plugin-desc", "This plugin folder could not be loaded: " + (plugin.error || "invalid plugin.json")));
+        const bActions = el("div", "plugin-actions");
+        bActions.append(button("Remove", async () => {
+          if (!(await window.TopFrameDialogs.confirm(`Remove the broken plugin folder ${plugin.id}?`, { title: "Remove plugin?", confirmLabel: "Remove", danger: true }))) return;
+          const r = await call("plugin_remove", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = `${plugin.id} removed`; load(); }
+        }, true));
+        item.append(bActions); return item;
+      }
       const top = el("div", "plugin-card-top"), title = el("div", "plugin-title");
       title.append(el("strong", "", plugin.name || plugin.id), el("small", "", `${plugin.id} · ${plugin.refreshSeconds}s refresh · ${plugin.timeoutSeconds}s timeout`));
       const toggle = el("input", ""); toggle.type = "checkbox"; toggle.checked = !!plugin.enabled; toggle.setAttribute("aria-label", `Enable ${plugin.name}`);
@@ -107,6 +123,15 @@
       if (plugin.render) meta.push(`Display: ${plugin.render}`);
       meta.push(plugin.permissions && plugin.permissions.network ? "Network permission granted" : "Network blocked");
       item.append(el("p", "plugin-meta", meta.join(" · ")));
+      if (plugin.cacheBytes != null) {
+        const cacheRow = el("p", "plugin-meta", `Cache: ${size(plugin.cacheBytes)}`);
+        if (plugin.cacheBytes > 0) cacheRow.append(" ", button("Clear cache", async () => {
+          const r = await call("plugin_clear_cache", { id: plugin.id });
+          if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); }
+          else { message.className = "msg"; message.textContent = `Cleared ${size(r.cleared_bytes || 0)} of cache`; load(); }
+        }));
+        item.append(cacheRow);
+      }
       // A plugin can say where its "Open" button goes (its manifest `open`), or the first dropdown
       // row that carries an href is used. If neither exists, there is nothing to open.
       const canOpen = hasOpen(plugin);
