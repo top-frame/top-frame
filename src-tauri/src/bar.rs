@@ -591,6 +591,43 @@ pub fn item_modules(cfg: &Settings) -> Vec<String> {
     modules
 }
 
+/// The item list one display shows (#265): its own list when the settings name it, else the global
+/// `bar`. A display that is not named (a new screen) follows `bar`, so nothing changes until a
+/// per-display list is set for it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn display_bar<'a>(cfg: &'a Settings, display: &str) -> &'a [String] {
+    cfg.bar_displays.get(display).map_or(cfg.bar.as_slice(), Vec::as_slice)
+}
+
+/// The display hosting the menu bar right now, by name (#265). Empty off the main thread (AppKit
+/// names a screen only there) or when the name is unknown; callers then keep the global `bar`.
+/// AppKit has no API to put one status item on one screen, so this is the display whose list the
+/// whole bar follows, not a separate bar per screen.
+#[cfg(target_os = "macos")]
+pub fn active_display() -> String {
+    use objc2::MainThreadMarker;
+    let Some(mtm) = MainThreadMarker::new() else { return String::new() };
+    objc2_app_kit::NSScreen::mainScreen(mtm).map(|s| s.localizedName().to_string()).unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn active_display() -> String {
+    String::new()
+}
+
+/// Names of every attached display, as AppKit lists them (#265). Main thread only; empty elsewhere.
+#[cfg(target_os = "macos")]
+pub fn screen_names() -> Vec<String> {
+    use objc2::MainThreadMarker;
+    let Some(mtm) = MainThreadMarker::new() else { return Vec::new() };
+    objc2_app_kit::NSScreen::screens(mtm).iter().map(|s| s.localizedName().to_string()).collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn screen_names() -> Vec<String> {
+    Vec::new()
+}
+
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 struct Item {
     module: String,
@@ -1202,5 +1239,20 @@ mod tests {
         assert!(double_click(Some(t), t + Duration::from_millis(300), within));
         assert!(!double_click(Some(t), t + Duration::from_millis(500), within), "two single clicks");
         assert!(double_click_time() >= Duration::from_millis(150));
+    }
+
+    #[test]
+    fn each_display_shows_its_own_items() {
+        let mut cfg = Settings { bar: ["cpu", "mem", "ping"].map(String::from).to_vec(), ..Settings::default() };
+        cfg.bar_displays.insert("Built-in Retina Display".into(), ["cpu", "mem"].map(String::from).to_vec());
+        cfg.bar_displays.insert("DELL U2720Q".into(), vec![]);
+        assert_eq!(display_bar(&cfg, "Built-in Retina Display").to_vec(), ["cpu", "mem"]);
+        assert!(display_bar(&cfg, "DELL U2720Q").is_empty(), "an empty list means no stat items");
+        // A display that is not named (a new screen) follows the global `bar`.
+        assert_eq!(display_bar(&cfg, "Some New Monitor").to_vec(), ["cpu", "mem", "ping"]);
+        assert_eq!(display_bar(&Settings::default(), "Anything").to_vec(), ["cpu", "mem", "ping"]);
+        // The item layout is built from the display's list, so `item_modules` agrees.
+        let per = Settings { bar: display_bar(&cfg, "Built-in Retina Display").to_vec(), ..cfg.clone() };
+        assert_eq!(item_modules(&per), ["cpu", "mem"]);
     }
 }

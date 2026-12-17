@@ -533,6 +533,10 @@ pub struct Settings {
     pub charge_full_by: u32,
     /// Pause a running top-up above ~35 °C and resume once it cools.
     pub charge_hot_pause: bool,
+    /// Per-display menu bar items (#265): display name -> module list. A display that is not named
+    /// here (a new screen) follows `bar`. Top Frame shows the list of the display hosting the menu
+    /// bar, since AppKit has no per-screen status item; an empty list behaves like an empty `bar`.
+    pub bar_displays: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Settings {
@@ -593,6 +597,7 @@ impl Default for Settings {
             charge_smart: false,
             charge_full_by: 7 * 60,
             charge_hot_pause: true,
+            bar_displays: BTreeMap::new(),
         }
     }
 }
@@ -725,6 +730,14 @@ impl Settings {
     pub fn sanitize(&mut self) {
         self.bar.retain(|m| valid_module(m));
         dedupe(&mut self.bar);
+        // Per-display lists (#265): unknown displays and modules are dropped, so a settings file
+        // with a renamed or unplugged screen still loads. 24 matches a layout snapshot's bar.
+        self.bar_displays.retain(|name, _| !name.trim().is_empty() && name.chars().count() <= 64 && !name.chars().any(char::is_control));
+        for list in self.bar_displays.values_mut() {
+            list.retain(|m| valid_module(m));
+            dedupe(list);
+            list.truncate(24);
+        }
         one_of(&mut self.bar_mode, &["items", "single"], "items");
         self.awake.sanitize();
         self.powerbank.min_battery = self.powerbank.min_battery.min(90);
@@ -1130,6 +1143,17 @@ mod tests {
         assert_eq!((s.awake.schedule_days.clone(), s.awake.schedule_to), (vec![0, 2], 1440));
         assert_eq!((s.alerts.break_min, s.alerts.quiet_from), (10, 23));
         assert!(valid_module("date") && valid_module("privacy") && STYLES.contains(&"status") && CHEVRON_STYLES.len() == 9);
+    }
+
+    #[test]
+    fn per_display_bars_are_cleaned() {
+        let mut s = Settings::default();
+        s.bar_displays.insert("Built-in Retina Display".into(), vec!["cpu".into(), "bogus".into(), "cpu".into()]);
+        s.bar_displays.insert("  ".into(), vec!["mem".into()]);
+        s.bar_displays.insert("\u{1}".into(), vec![]);
+        s.sanitize();
+        assert_eq!(s.bar_displays.len(), 1, "blank and control-character names are dropped");
+        assert_eq!(s.bar_displays["Built-in Retina Display"], vec!["cpu"], "unknown modules and repeats are dropped");
     }
 
     #[test]

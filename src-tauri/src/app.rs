@@ -126,6 +126,9 @@ pub struct AppState {
     /// it every tick.
     derived_cfg: Mutex<Option<DerivedCfg>>,
     external_layout: AtomicBool,
+    /// The display hosting the menu bar (#265), by name. Empty = no per-display rule. Written on
+    /// the main thread by `watch_display`; the sampler reads it to pick the bar's item list.
+    display: Mutex<String>,
     metered: AtomicBool,
     folder_index: AtomicUsize,
     mcp_audit: Mutex<VecDeque<mcp::Audit>>,
@@ -170,6 +173,8 @@ struct Pomo {
 struct DerivedCfg {
     base: Arc<Settings>,
     layout: bool,
+    /// The menu-bar display the answer was derived for (#265); part of the memo key.
+    display: String,
     mode: Option<modes::Mode>,
     cfg: Arc<Settings>,
 }
@@ -2121,10 +2126,16 @@ fn active_mode(st: &AppState) -> Option<modes::Mode> {
 
 /// The settings with the selected display layout, the folder-only apps and the active mode
 /// applied. Every difference is a deep clone of `Settings`, so `mode_cfg` caches the answer.
-fn derive_cfg(base: &Arc<Settings>, layout: bool, mode: Option<modes::Mode>) -> Arc<Settings> {
+fn derive_cfg(base: &Arc<Settings>, layout: bool, display: &str, mode: Option<modes::Mode>) -> Arc<Settings> {
     let mut cfg = Arc::clone(base);
     if let Some(snapshot) = cfg.layouts.selected(layout).cloned() {
         snapshot.apply(Arc::make_mut(&mut cfg));
+    }
+    // Per-display items (#265) win over a layout snapshot: the display you are on is the specific
+    // rule. Cloned out first, since `Arc::make_mut` needs `cfg` mutably.
+    let per_display = (!display.is_empty() && !cfg.bar_displays.is_empty()).then(|| bar::display_bar(&cfg, display).to_vec());
+    if let Some(bar) = per_display {
+        Arc::make_mut(&mut cfg).bar = bar;
     }
     if cfg.hide.enabled && cfg.layouts.folders.iter().any(|folder| !folder.apps.is_empty()) {
         let cfg = Arc::make_mut(&mut cfg);
@@ -2146,11 +2157,16 @@ fn derive_cfg(base: &Arc<Settings>, layout: bool, mode: Option<modes::Mode>) -> 
 /// clone of `Settings` even when nothing about it could have changed since last tick.
 fn mode_cfg(st: &AppState, cfg: Arc<Settings>) -> Arc<Settings> {
     let (layout, mode) = (st.external_layout.load(Relaxed), active_mode(st));
-    if let Some(hit) = lock(&st.derived_cfg).as_ref().filter(|d| d.layout == layout && d.mode == mode && Arc::ptr_eq(&d.base, &cfg)) {
+    // Only a per-display rule needs the active display; otherwise reading it every tick is waste.
+    let display = if cfg.bar_displays.is_empty() { String::new() } else { lock(&st.display).clone() };
+    if let Some(hit) = lock(&st.derived_cfg)
+        .as_ref()
+        .filter(|d| d.layout == layout && d.mode == mode && d.display == display && Arc::ptr_eq(&d.base, &cfg))
+    {
         return Arc::clone(&hit.cfg);
     }
-    let out = derive_cfg(&cfg, layout, mode);
-    *lock(&st.derived_cfg) = Some(DerivedCfg { base: cfg, layout, mode, cfg: Arc::clone(&out) });
+    let out = derive_cfg(&cfg, layout, &display, mode);
+    *lock(&st.derived_cfg) = Some(DerivedCfg { base: cfg, layout, display, mode, cfg: Arc::clone(&out) });
     out
 }
 
@@ -2274,6 +2290,7 @@ fn spawn_sampler(app: AppHandle) {
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
             let (mut n, mut prev_captive, mut trimmed, mut watched) = (0u32, String::new(), Instant::now(), Instant::now());
             let mut apps_watched = Instant::now();
+            let mut displays_watched = Instant::now();
             loop {
                 n += 1;
                 if debug && n % 5 == 3 {
@@ -2618,6 +2635,16 @@ fn spawn_sampler(app: AppHandle) {
                 {
                     apps_watched = Instant::now();
                     watch_apps(&a);
+                }
+                // Per-display bars (#265): the menu-bar display can change while running. Independent
+                // of hiding, which `watch_apps` only reconciles while it is on.
+                if !cfg.bar_displays.is_empty()
+                    && !powerbank_on(&st)
+                    && cost != modes::Cost::Minimal
+                    && displays_watched.elapsed() >= Duration::from_secs(2)
+                {
+                    displays_watched = Instant::now();
+                    watch_display(&a);
                 }
                 // Long-running processes slowly collect freed-but-kept heap pages; hand them back.
                 if trimmed.elapsed() >= Duration::from_secs(300) {
@@ -3186,6 +3213,33 @@ fn hide_rules(st: &AppState, rules: &HideSettings) -> HideSettings {
     hide::with_folder_apps(rules, &folder_apps(st))
 }
 
+/// Per-display bars (#265): when the menu-bar display changes, rebuild the items for the new
+/// display's list. Nothing to do until a per-display list is set. Main thread, because AppKit
+/// names a screen only there.
+fn watch_display(app: &AppHandle) {
+    if lock(&app.state::<AppState>().cfg).bar_displays.is_empty() {
+        return;
+    }
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let st = a.state::<AppState>();
+        if lock(&st.cfg).bar_displays.is_empty() {
+            return;
+        }
+        let now = bar::active_display();
+        if now.is_empty() {
+            return;
+        }
+        // Swap under the lock, then rebuild after it is released: `rebuild_bar` locks `cfg`, not
+        // `display`, but holding a guard across the call would be needless.
+        if *lock(&st.display) == now {
+            return;
+        }
+        *lock(&st.display) = now;
+        rebuild_bar(&a);
+    });
+}
+
 /// Periodic reconcile of the hide state, every 2 s while hiding is on. Main thread.
 /// - After a sleep or a display change macOS drops the menu bar items: they are rebuilt, and hiding
 ///   is applied again once they are placed.
@@ -3645,6 +3699,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     if old.layouts != new.layouts
         || old.bar != new.bar
         || old.bar_mode != new.bar_mode
+        || old.bar_displays != new.bar_displays
         || old.hide.enabled != new.hide.enabled
         || old.hide.chevron != new.hide.chevron
     {
@@ -4839,6 +4894,26 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json("DNS cache flushed")
         }
         "hide_status" => to_json(hide::status()),
+        // Per-display bars (#265): each attached display with its item list, so the settings page
+        // can offer one bar per screen. `items` is the display's own list or the global `bar`.
+        "displays" => {
+            let cfg = lock(&st.cfg).clone();
+            let active = lock(&st.display).clone();
+            let names = on_main(app, bar::screen_names).await.unwrap_or_default();
+            to_json(
+                names
+                    .iter()
+                    .map(|name| {
+                        json!({
+                            "name": name,
+                            "active": name.as_str() == active.as_str(),
+                            "custom": cfg.bar_displays.contains_key(name),
+                            "items": bar::display_bar(&cfg, name),
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        }
         // Shows macOS's Input Monitoring prompt while it is undecided; the result is read back from
         // `hide_status.input_monitoring` (#114).
         "request_input_monitoring" => {
@@ -5172,6 +5247,8 @@ pub fn run() {
                 mode_effects: Mutex::default(),
                 derived_cfg: Mutex::new(None),
                 external_layout: AtomicBool::new(lid::external_displays() > 0),
+                // Read here, on the setup thread (main): AppKit will not name a screen elsewhere.
+                display: Mutex::new(bar::active_display()),
                 metered: AtomicBool::new(false),
                 folder_index: AtomicUsize::new(0),
                 mcp_audit: Mutex::default(),

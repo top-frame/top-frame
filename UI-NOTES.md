@@ -187,3 +187,71 @@ So the page renders under the mock server, add these to the same object that alr
 ---
 
 DONE: both edit sets applied to `ui/app.js` (smart-charging + calibration groups, `SECTION_FIELDS.battery`, merged return `[charge, adviceGroup, health, savings, ac, limit, smart, calibration]`) and the calibration mocks added to `ui/mock.js`. `node --check` passes on both files.
+
+---
+
+# UI notes — per-display bar (#265)
+
+The backend is done (`src-tauri`). `ui/app.js` is owned by another track, so the exact edit is
+below. No build step: `ui/` is served as-is, so save and reload.
+
+## What the backend gives the page
+
+One new top-level settings key:
+
+| key | type | meaning |
+|-----|------|---------|
+| `bar_displays` | object | Display name → item list. A display **not** named here follows the global `bar`. An empty list behaves like an empty `bar` (the combined fallback item). Empty object (default) = one bar everywhere. |
+
+One new RPC (in `src-tauri/src/app.rs`):
+
+- `displays` → `[{ name, active, custom, items }, …]`
+  - `name`: the display's AppKit name (the settings key)
+  - `active`: the display currently hosting the menu bar
+  - `custom`: whether `bar_displays[name]` is set (a checkbox's state)
+  - `items`: the display's item list, or the global `bar` when `custom` is false
+
+`bar_displays` is a plain settings field, so the existing `save()`/`settings_set` path already
+stores it.
+
+## Edit — one row per display on the Layouts/hide page
+
+Add this group next to the "Folders & layouts" group (`batteryGroups`-style: `out.push(...)`, once
+the page has read the displays). It lists every attached display with a toggle: on = this display
+gets the "minimal" bar, off = it follows the global `bar`. Adjust the minimal list to taste.
+
+```js
+    // Per-display bar (#265): AppKit has no per-screen status item, so Top Frame shows the item
+    // list of the display hosting the menu bar. Everything here is the global `bar` unless a
+    // display is named below.
+    const MINIMAL_BAR = ["cpu", "mem", "clock"]; // what "minimal" means; the global bar is the rest
+    const dispRows = el("div", "kv");
+    const displays = group("Bar per display",
+      dispRows,
+      note("macOS shows one menu bar item across displays, so Top Frame follows the display you are on. A display left off follows the full bar."));
+    (async () => {
+      const r = await call("displays");
+      if (!ok(r)) { say(dispRows, r); return; }
+      dispRows.replaceChildren(...r.map((d) => {
+        const box = el("input"); box.type = "checkbox"; box.checked = !!d.custom;
+        box.addEventListener("change", () => {
+          S.bar_displays ||= {};
+          if (box.checked) S.bar_displays[d.name] = [...MINIMAL_BAR];
+          else delete S.bar_displays[d.name];
+          save();
+          toast(box.checked ? "Minimal bar on " + d.name : d.name + " follows the full bar");
+        });
+        return row(d.name + (d.active ? " (this one)" : ""), null, box);
+      }));
+    })();
+```
+
+Add `displays` to the same settings section as the hide page, if the page filters by section, and
+add nothing to `SECTION_FIELDS`: `bar_displays` resets with the whole settings, like `bar`.
+
+## Honest copy the UI must keep
+
+There is **no per-screen status item** on macOS: an `NSStatusItem` lands on every menu bar. Top
+Frame therefore swaps the item list to match the display whose menu bar is active, so a switch can
+briefly re-lay out the items on the other screen. Do not claim two independent bars at once.
+
