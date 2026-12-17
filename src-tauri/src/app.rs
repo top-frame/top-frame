@@ -4627,6 +4627,9 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "settings" => ui::open(app, "settings", None),
         "pause" | "resume" => set_paused(app, action == "pause"),
         "stats" => return to_json(stats_text(&st)),
+        // System insight pack (F22-F29), the same JSON as the `system_insights` RPC. Boxed: dispatch
+        // reaches cli_action itself, so the future has to be indirect.
+        "insights" => return Box::pin(dispatch(app, "system_insights", Value::Null)).await,
         "bar_rects" => return to_json(bar::rects(&lock(&st.bar))),
         "plugin_rects" => return to_json(on_main(app, plugins::rects).await.unwrap_or_default()),
         "theme" => {
