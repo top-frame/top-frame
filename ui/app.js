@@ -2757,10 +2757,57 @@
     buildDvr(host); loadDvr(true);
     return [host];
   }
+  // Settings › Plugins: a searchable, checksum-verified gallery you can install from in one click.
+  // Each card names the plugin, what it does and the permission it asks for, so the choice is
+  // explicit before anything is written to disk (#292). Installing only copies files: the plugin
+  // stays switched off until it is enabled in the manager below.
+  function pluginStoreGroup() {
+    const rows = el("div", "set col"), msg = el("div", "msg"), search = el("input");
+    search.type = "search"; search.className = "find"; search.placeholder = "Search by name or what it does";
+    search.setAttribute("aria-label", "Search the plugin gallery");
+    let entries = null, installed = new Set();
+    // The permission line, as declared in the manifest, shown on the card before Install is pressed.
+    const perms = (m) => (m && m.permissions && m.permissions.network ? "asks for network access" : "no network access");
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const shown = (entries || []).filter((e) => !q || `${e.name || ""} ${e.id || ""} ${e.description || ""}`.toLowerCase().includes(q));
+      if (!shown.length) { rows.replaceChildren(el("div", "sub", entries && entries.length ? "No plugins match your search." : "The gallery is empty.")); return; }
+      rows.replaceChildren(...shown.map((entry) => {
+        const has = installed.has(entry.id), copy = el("div", "gallery-copy");
+        copy.append(el("strong", "", entry.name || entry.id), el("p", "", entry.description || "No description."),
+          el("small", "", `${entry.id} · ${perms(entry.manifest)} · license ${entry.license} · checksum verified`));
+        const install = btn(has ? "Reinstall" : "Install", async (b) => {
+          b.disabled = true; msg.className = "msg"; msg.textContent = `Installing ${entry.name || entry.id}…`;
+          const r = await call("plugin_install", { source: "gallery:" + entry.id });
+          b.disabled = false;
+          if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); return; }
+          installed.add(entry.id);
+          // The manager below keeps its own copy of the list: rebuild it so a new install shows at once.
+          if (window.TopFramePlugins) { tools.plugin.loaded = false; loadPlugins(); }
+          msg.className = "msg"; msg.textContent = `${r.name || entry.name} installed, switched off. Turn it on below.`;
+          draw();
+        }, "mini");
+        return wrapEl("gallery-item", copy, install);
+      }));
+    };
+    const load = async () => {
+      rows.replaceChildren(el("div", "sub", "Reading the checksum-verified gallery…"));
+      const [g, list] = await Promise.all([call("plugin_gallery"), pluginList(true)]);
+      if (!ok(g)) { rows.replaceChildren(el("div", "msg err", errText(g))); return; }
+      entries = Array.isArray(g.plugins) ? g.plugins : [];
+      installed = new Set((Array.isArray(list) ? list : []).map((p) => p.id));
+      draw();
+    };
+    search.addEventListener("input", () => { if (entries) draw(); });
+    load();
+    const head = el("div", "set col"); head.append(el("div", "t", "Search the gallery"), search);
+    return group("Plugin store", head, rows, msg,
+      note("Installing only copies the plugin to this Mac; nothing runs until you switch it on below."));
+  }
   function pluginGroups() {
     const host = el("div", "dvr-host");
     buildPlugins(host); loadPlugins();
-    return [host];
+    return [pluginStoreGroup(), host];
   }
 
   async function buildSettings() {
