@@ -16,6 +16,8 @@ mod app;
 mod bar;
 mod calibration;
 mod charge;
+mod clipboard;
+mod countdown;
 mod cycles;
 mod dns;
 #[cfg(target_os = "macos")]
@@ -66,6 +68,7 @@ mod profiles;
 mod rpc;
 mod rules;
 mod schedule;
+mod scratchpad;
 #[cfg(target_os = "macos")]
 mod sensors;
 mod settings;

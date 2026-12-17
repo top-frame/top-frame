@@ -9,9 +9,9 @@ use std::{
 };
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
-pub const MODULES: [&str; 19] = [
+pub const MODULES: [&str; 20] = [
     "cpu", "mem", "gpu", "disk", "net", "batt", "ping", "temp", "wifi", "clock", "timer", "awake", "power", "fan", "date", "today", "load",
-    "privacy", "vpn",
+    "privacy", "vpn", "countdown",
 ];
 /// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
@@ -547,6 +547,21 @@ pub struct Settings {
     /// Timeline replay (#288): record scrubbable gauge samples so the dashboard can look back at
     /// "what happened at 14:32". Off by default, and off records nothing at all.
     pub timeline_enabled: bool,
+    /// Clipboard history (F10). Off by default: nothing reads the pasteboard until it is on.
+    pub clipboard_enabled: bool,
+    /// Forget the whole clipboard history when Top Frame quits (on by default).
+    pub clipboard_clear_on_quit: bool,
+    /// Recent clipboard entries to keep; pinned ones are kept beyond this.
+    pub clipboard_remember_n: u32,
+    /// Countdowns (F12): labels and `YYYY-MM-DD` dates the bar counts down to.
+    pub countdowns: Vec<crate::countdown::Countdown>,
+    /// Per-module menu bar icon (F13): an SF Symbol name (`bolt.fill`) or one emoji.
+    pub bar_icons: BTreeMap<String, String>,
+    /// Move the highest-priority modules to the left where macOS is least likely to drop them,
+    /// and let the rest overflow (F14).
+    pub bar_overflow: bool,
+    /// Module priority for the overflow, highest first (F14).
+    pub bar_priority: Vec<String>,
 }
 
 impl Default for Settings {
@@ -611,6 +626,13 @@ impl Default for Settings {
             bar_displays: BTreeMap::new(),
             rules_allow_commands: false,
             timeline_enabled: false,
+            clipboard_enabled: false,
+            clipboard_clear_on_quit: true,
+            clipboard_remember_n: 100,
+            countdowns: Vec::new(),
+            bar_icons: BTreeMap::new(),
+            bar_overflow: false,
+            bar_priority: Vec::new(),
         }
     }
 }
@@ -720,6 +742,25 @@ pub fn valid_module(m: &str) -> bool {
 
 pub(crate) fn valid_bundle_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 255 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+/// A menu bar icon (F13): an SF Symbol name (`bolt.fill`) or one emoji/glyph. A symbol name may be
+/// long; a drawn glyph must be a single character, so a pasted paragraph cannot become an icon.
+pub fn valid_icon(s: &str) -> bool {
+    if s.is_empty() || s.chars().any(char::is_control) {
+        return false;
+    }
+    if icon_is_symbol(s) {
+        s.chars().count() <= 16
+    } else {
+        s.chars().count() == 1
+    }
+}
+
+/// Whether an icon string names an SF Symbol (an ASCII symbol name of two or more characters)
+/// rather than an emoji or glyph to draw as text.
+pub fn icon_is_symbol(s: &str) -> bool {
+    s.chars().count() >= 2 && s.is_ascii() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
 /// Resets `s` to `default` unless it is one of `allowed`.
@@ -863,6 +904,20 @@ impl Settings {
         // Settings from before 2.1: a curated Visible list means the Dimble way; an empty one hid
         // every app at start (the "everything disappears" report), so unsorted apps now stay.
         h.show_new.get_or_insert(h.visible.is_empty());
+
+        self.clipboard_remember_n = self.clipboard_remember_n.clamp(1, 1000);
+        self.countdowns.retain(|c| {
+            let label = c.label.trim();
+            !label.is_empty()
+                && label.chars().count() <= 24
+                && !label.chars().any(char::is_control)
+                && crate::countdown::parse_date(&c.date).is_some()
+        });
+        self.countdowns.truncate(20);
+        self.bar_icons.retain(|m, icon| MODULES.contains(&m.as_str()) && valid_icon(icon));
+        self.bar_priority.retain(|m| valid_module(m));
+        dedupe(&mut self.bar_priority);
+        self.bar_priority.truncate(64);
     }
 
     /// Missing or corrupt files fall back to defaults; a settings file must never block start-up.
@@ -1117,6 +1172,37 @@ mod tests {
         assert_eq!(s.alerts.cpu_pct, 100);
         assert_eq!(s.powerbank.min_battery, 90);
         assert_eq!(s.powerbank.max_temp_c, 110);
+    }
+
+    #[test]
+    fn countdown_icons_and_overflow_settings_are_sanitized() {
+        let mut s = Settings::default();
+        s.clipboard_remember_n = 0;
+        s.countdowns = vec![
+            crate::countdown::Countdown { label: "Trip".into(), date: "2027-03-01".into() },
+            crate::countdown::Countdown { label: "Bad".into(), date: "2027-02-29".into() }, // not a leap year
+            crate::countdown::Countdown { label: "  ".into(), date: "2027-01-01".into() },
+        ];
+        s.bar_icons.insert("cpu".into(), "bolt.fill".into());
+        s.bar_icons.insert("mem".into(), "🔥".into());
+        s.bar_icons.insert("notamodule".into(), "bolt.fill".into());
+        s.bar_icons.insert("disk".into(), String::new()); // empty icon is dropped
+        s.bar_priority = vec!["net".into(), "net".into(), "bogus".into(), "cpu".into()];
+        s.sanitize();
+        assert_eq!(s.clipboard_remember_n, 1, "remember-N has a floor");
+        assert_eq!(s.countdowns.len(), 1);
+        assert_eq!(s.countdowns[0].label, "Trip");
+        // Only real modules keep an icon, and an empty one is not an icon.
+        assert_eq!(s.bar_icons.get("cpu").map(String::as_str), Some("bolt.fill"));
+        assert_eq!(s.bar_icons.get("mem").map(String::as_str), Some("🔥"));
+        assert!(!s.bar_icons.contains_key("notamodule") && !s.bar_icons.contains_key("disk"));
+        assert_eq!(s.bar_priority, vec!["net", "cpu"], "deduped and unknown dropped");
+        // F13 icon classification.
+        assert!(crate::settings::icon_is_symbol("bolt.fill") && crate::settings::icon_is_symbol("rectangle.3.group"));
+        assert!(!crate::settings::icon_is_symbol("🔥") && !crate::settings::icon_is_symbol("") && !crate::settings::icon_is_symbol("a"));
+        assert!(crate::settings::valid_icon("🔥") && crate::settings::valid_icon("bolt.fill"));
+        assert!(!crate::settings::valid_icon("") && !crate::settings::valid_icon("🔥🔥"), "one glyph only");
+        assert!(!crate::settings::valid_icon(&"x".repeat(17)), "a symbol name has a cap");
     }
 
     #[test]
