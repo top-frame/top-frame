@@ -541,6 +541,9 @@ pub struct Settings {
     /// here (a new screen) follows `bar`. Top Frame shows the list of the display hosting the menu
     /// bar, since AppKit has no per-screen status item; an empty list behaves like an empty `bar`.
     pub bar_displays: BTreeMap<String, Vec<String>>,
+    /// Rules (#287): allow a rule to run a shell command or Shortcut. Off by default, and each
+    /// rule must also set its own `allow_command`, so command actions are always opt-in twice.
+    pub rules_allow_commands: bool,
 }
 
 impl Default for Settings {
@@ -603,6 +606,7 @@ impl Default for Settings {
             charge_hot_pause: true,
             profiles: crate::profiles::ProfileSettings::default(),
             bar_displays: BTreeMap::new(),
+            rules_allow_commands: false,
         }
     }
 }
