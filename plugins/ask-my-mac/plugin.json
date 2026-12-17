@@ -1,0 +1,21 @@
+{
+  "id": "ask-my-mac",
+  "name": "Ask My Mac",
+  "description": "Ask plain-language questions about your own recorded history (battery, DVR, disk), answered by a local model or your own API key.",
+  "entry": "ask-my-mac.sh",
+  "refreshSeconds": 900,
+  "timeoutSeconds": 30,
+  "environment": [
+    "ASK_QUESTION",
+    "ASK_PROVIDER",
+    "ASK_BASE_URL",
+    "ASK_MODEL",
+    "ASK_API_KEY",
+    "ASK_DATA_DIR",
+    "TOPFRAME_CONFIG_DIR"
+  ],
+  "permissions": { "network": true },
+  "render": "both",
+  "guide": "https://github.com/top-frame/top-frame/blob/main/ASK-MY-MAC.md",
+  "open": "https://github.com/top-frame/top-frame/blob/main/ASK-MY-MAC.md"
+}
