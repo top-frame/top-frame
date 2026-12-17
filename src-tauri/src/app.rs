@@ -9,7 +9,7 @@ use crate::{
     agents, alerts, audio, bar, btbatt, calibration, charge, clipboard, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes,
     mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
-    plugins, profiles, rpc, rules, schedule, scratchpad,
+    plugins, profiles, rpc, rules, schedule, scratchpad, webhook,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
     stats, system, timeline, timemachine, tools, ui, vpn, weather, wifi,
 };
@@ -2475,6 +2475,11 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
         return;
     }
     let previous = effects.active;
+    // F39: tell subscribed webhooks which mode became effective (manual or automatic).
+    {
+        let name = |m: Option<modes::Mode>| m.map(|m| format!("{m:?}").to_lowercase());
+        webhook::fire("mode", json!({"from": name(previous), "to": name(next)}));
+    }
     let suspended = matches!(next, Some(modes::Mode::BatterySaver | modes::Mode::Cooldown));
     let restore_awake = if suspended { None } else { effects.resume_awake.take() };
     effects.clear();
@@ -2936,6 +2941,7 @@ fn spawn_sampler(app: AppHandle) {
                                         _ => true,
                                     };
                                     if show {
+                                        webhook::fire(if al.key == "batt_low" { "battery_low" } else { "alert" }, json!({"key": al.key, "title": al.title, "body": al.body}));
                                         alerts::notify_named(&al.title, &al.body, cfg.alert_sounds.get(group).map_or("", String::as_str));
                                     } else {
                                         remaining.push(al);
@@ -4092,6 +4098,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         new.awake.agent_lid &= c.awake.agent_lid;
     }
     new.save(&st.cfg_path).map_err(|e| e.to_string())?;
+    webhook::set_hooks(&new.webhooks);
     let old = {
         let mut g = lock(&st.cfg);
         // Armed or disarmed meanwhile (menu, CLI): keep that, and save it if it changed.
@@ -4297,6 +4304,7 @@ fn charge_tick(st: &AppState, cfg: &Settings, snap: &stats::Snapshot) {
 fn run_rules(st: &AppState, snap: &stats::Snapshot, view: &ping::View, allow_commands: bool) {
     let fired = lock(&st.rules).check(history::unix_now(), snap, view, allow_commands);
     for f in fired {
+        webhook::fire("rule", json!({"id": f.id, "name": f.name, "action": f.action, "arg": f.arg, "body": f.body, "allowed": f.allowed}));
         if !f.allowed {
             alerts::notify(&format!("Rule: {}", f.name), &format!("{} — command actions are off, so this was not run.", f.body));
             continue;
@@ -5118,6 +5126,16 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let found = lock(&st.rules).set_enabled(str_arg(&args, "id")?, enabled).map_err(|e| e.to_string())?;
             to_json(json!({"found": found, "rules": lock(&st.rules).rules()}))
         }
+        // Outgoing webhooks (F39): the list never echoes a secret, only whether one is set.
+        "webhook_list" => to_json(webhook::list_json(&lock(&st.cfg).webhooks)),
+        "webhook_test" => {
+            let url = str_arg(&args, "url")?.trim().to_string();
+            if !webhook::valid_url(&url) {
+                return Err("a webhook URL must start with http:// or https:// and carry a host".into());
+            }
+            let hook = webhook::from_args(&url, args["secret"].as_str().unwrap_or(""), &args["events"], args["enabled"].as_bool().unwrap_or(true));
+            to_json(blocking(move || webhook::test(&hook)).await?)
+        }
         "rules_dry_run" => {
             let allow_commands = lock(&st.cfg).rules_allow_commands;
             let snap = st.snapshot();
@@ -5861,6 +5879,7 @@ pub fn run() {
             let usage_checkpoint = Arc::new(Mutex::new(history::Usage::load(&data_dir.join("usage.json"))));
             let first_run = !cfg_path.exists();
             let mut cfg = Settings::load(&cfg_path);
+            webhook::set_hooks(&cfg.webhooks);
             tools::BETA.store(cfg.update_beta, Relaxed);
             // Switched on before the helper existed (or its password dialog was cancelled): it
             // never worked, so show it as off; switching it on again installs the helper.

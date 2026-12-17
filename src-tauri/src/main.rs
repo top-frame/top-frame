@@ -88,6 +88,7 @@ mod tools;
 mod ui;
 mod vpn;
 mod weather;
+mod webhook;
 mod widget;
 mod wifi;
 
