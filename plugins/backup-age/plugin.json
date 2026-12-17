@@ -1,0 +1,11 @@
+{
+  "id": "backup-age",
+  "name": "Backup age",
+  "description": "How old the newest restic snapshot or rsync target is, with the repository string, never a password.",
+  "entry": "backup-age.sh",
+  "refreshSeconds": 3600,
+  "timeoutSeconds": 15,
+  "environment": ["BACKUP_TYPE", "RESTIC_REPOSITORY", "RESTIC_PASSWORD", "RSYNC_TARGET"],
+  "permissions": { "network": false },
+  "render": "both"
+}

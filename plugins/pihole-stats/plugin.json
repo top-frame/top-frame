@@ -1,0 +1,11 @@
+{
+  "id": "pihole-stats",
+  "name": "Pi-hole blocked queries",
+  "description": "Queries blocked today on a Pi-hole, with the blocked share and whether blocking is on.",
+  "entry": "pihole-stats.sh",
+  "refreshSeconds": 300,
+  "timeoutSeconds": 10,
+  "environment": ["PIHOLE_URL", "PIHOLE_TOKEN"],
+  "permissions": { "network": true },
+  "render": "both"
+}
