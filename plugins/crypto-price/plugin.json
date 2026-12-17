@@ -1,0 +1,11 @@
+{
+  "id": "crypto-price",
+  "name": "Crypto price",
+  "description": "BTC or ETH price with its 24-hour move in the bar, both coins and the reading time in the dropdown. CoinGecko, no key.",
+  "entry": "crypto-price.sh",
+  "refreshSeconds": 300,
+  "timeoutSeconds": 10,
+  "environment": ["CRYPTO_COIN"],
+  "permissions": { "network": true },
+  "render": "both"
+}
