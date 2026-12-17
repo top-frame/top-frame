@@ -49,6 +49,18 @@ pub struct Rule {
     pub arg: String,
     /// Per-rule opt-in for `command`. The global settings flag must also be on; both default off.
     pub allow_command: bool,
+    /// Local days of the week the rule may fire on: 0 = Sunday .. 6 = Saturday. Empty = every day.
+    pub days: Vec<u8>,
+    /// Local time window, minutes after midnight, `[from, to)`. `from == to` = all day; a window
+    /// that wraps midnight (`22:00`–`07:00`) is fine, the same convention as alert quiet hours.
+    pub from_min: u16,
+    pub to_min: u16,
+    /// Power: `None` = any, `Some(true)` = only on the charger, `Some(false)` = only on battery.
+    pub on_ac: Option<bool>,
+    /// Wi-Fi network name (SSID) that must be joined. Empty = any network.
+    pub ssid: String,
+    /// Display: `None` = any, `Some(true)` = an external display is connected, `Some(false)` = built-in only.
+    pub external_display: Option<bool>,
 }
 
 impl Default for Rule {
@@ -65,8 +77,21 @@ impl Default for Rule {
             action: "notify".into(),
             arg: String::new(),
             allow_command: false,
+            days: Vec::new(),
+            from_min: 0,
+            to_min: 0,
+            on_ac: None,
+            ssid: String::new(),
+            external_display: None,
         }
     }
+}
+
+/// What the conditions are checked against besides the sample itself.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Env {
+    /// External displays connected right now.
+    pub external_displays: u32,
 }
 
 impl Rule {
@@ -82,6 +107,12 @@ impl Rule {
             self.value = 0.0;
         }
         self.hold_s = self.hold_s.clamp(1, 86_400);
+        self.days.retain(|d| *d <= 6);
+        self.days.sort_unstable();
+        self.days.dedup();
+        self.from_min = self.from_min.min(1439);
+        self.to_min = self.to_min.min(1439);
+        self.ssid = self.ssid.trim().chars().take(64).collect();
         self.arg = self.arg.trim().chars().take(1024).collect();
         match self.action.as_str() {
             "dns" if !crate::dns::PRESETS.iter().any(|(p, _)| *p == self.arg) => self.arg = "cloudflare".into(),
@@ -94,7 +125,13 @@ impl Rule {
     /// The line a notification (and the UI) shows for the moment the rule fired.
     fn describe(&self, value: f64) -> String {
         let (label, unit) = label(&self.metric);
-        format!("{label} is {value:.0}{unit} ({}{:.0}{unit} for {}).", self.cmp, self.value, held_text(self.hold_s))
+        let cond = condition_text(self);
+        format!(
+            "{label} is {value:.0}{unit} ({}{:.0}{unit} for {}).{cond}",
+            self.cmp,
+            self.value,
+            held_text(self.hold_s)
+        )
     }
 }
 
@@ -185,14 +222,14 @@ impl Store {
     }
 
     /// Advances the hold timers against this sample and returns the actions to run.
-    pub fn check(&mut self, now: u64, snap: &Snapshot, view: &ping::View, allow_commands: bool) -> Vec<Fired> {
-        advance(now, &self.list, &mut self.watches, snap, view, allow_commands)
+    pub fn check(&mut self, now: u64, snap: &Snapshot, view: &ping::View, allow_commands: bool, env: Env) -> Vec<Fired> {
+        advance(now, &self.list, &mut self.watches, snap, view, allow_commands, env)
     }
 
     /// The same decision without touching the timers: "what WOULD have fired now".
-    pub fn dry_run(&self, now: u64, snap: &Snapshot, view: &ping::View, allow_commands: bool) -> Vec<Fired> {
+    pub fn dry_run(&self, now: u64, snap: &Snapshot, view: &ping::View, allow_commands: bool, env: Env) -> Vec<Fired> {
         let mut watches = self.watches.clone();
-        advance(now, &self.list, &mut watches, snap, view, allow_commands)
+        advance(now, &self.list, &mut watches, snap, view, allow_commands, env)
     }
 
     fn save(&self) -> io::Result<()> {
@@ -215,12 +252,18 @@ fn advance(
     snap: &Snapshot,
     view: &ping::View,
     allow_commands: bool,
+    env: Env,
 ) -> Vec<Fired> {
     let mut out = Vec::new();
     for rule in list {
         // A disabled rule is never evaluated; a rule whose reading is missing or whose condition
         // is false re-arms, so the next stretch is timed from zero.
         if !rule.enabled {
+            watches.remove(&rule.id);
+            continue;
+        }
+        // Conditions (F36) narrow when a rule may fire: outside them it re-arms like any false reading.
+        if !allowed_now(rule, now, snap, env.external_displays) {
             watches.remove(&rule.id);
             continue;
         }
@@ -268,6 +311,120 @@ fn reading(rule: &Rule, snap: &Snapshot, view: &ping::View) -> Option<f64> {
         "ping" => view.targets.iter().filter(|t| t.samples >= 5 && t.avg > 0.0).map(|t| f64::from(t.avg)).reduce(f64::min),
         _ => None,
     }
+}
+
+/// True when the rule's optional conditions all pass at `now` on this sample. Unset conditions
+/// always pass; time and days use the Mac's local clock.
+fn allowed_now(rule: &Rule, now: u64, snap: &Snapshot, external_displays: u32) -> bool {
+    if !rule.days.is_empty() || rule.from_min != rule.to_min {
+        use chrono::{Datelike, TimeZone, Timelike};
+        let Some(local) = chrono::Local.timestamp_opt(now as i64, 0).single() else {
+            return false;
+        };
+        if !rule.days.is_empty() && !rule.days.contains(&(local.weekday().num_days_from_sunday() as u8)) {
+            return false;
+        }
+        if rule.from_min != rule.to_min {
+            let minutes = (local.hour() * 60 + local.minute()) as u16;
+            let (from, to) = (rule.from_min, rule.to_min);
+            let inside = if from < to { minutes >= from && minutes < to } else { minutes >= from || minutes < to };
+            if !inside {
+                return false;
+            }
+        }
+    }
+    if let Some(want_ac) = rule.on_ac {
+        match snap.battery.as_ref() {
+            Some(b) if b.on_ac == want_ac => {}
+            _ => return false,
+        }
+    }
+    if !rule.ssid.is_empty() {
+        match snap.wifi.as_ref().and_then(|w| w.ssid.as_deref()) {
+            Some(ssid) if ssid == rule.ssid => {}
+            _ => return false,
+        }
+    }
+    if let Some(want_external) = rule.external_display {
+        if (external_displays > 0) != want_external {
+            return false;
+        }
+    }
+    true
+}
+
+const DAY_NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/// A short human line for the rule's conditions; empty when it has none.
+fn condition_text(rule: &Rule) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !rule.days.is_empty() {
+        // Seven days listed is the same as no day condition: say "Every day" instead of all names.
+        parts.push(if rule.days.len() == 7 {
+            "every day".into()
+        } else {
+            rule.days.iter().map(|d| DAY_NAMES[*d as usize]).collect::<Vec<_>>().join(", ")
+        });
+    }
+    if rule.from_min != rule.to_min {
+        let hm = |m: u16| format!("{:02}:{:02}", m / 60, m % 60);
+        parts.push(format!("{}–{}", hm(rule.from_min), hm(rule.to_min)));
+    }
+    if let Some(on_ac) = rule.on_ac {
+        parts.push(if on_ac { "on the charger".into() } else { "on battery".into() });
+    }
+    if !rule.ssid.is_empty() {
+        parts.push(format!("on Wi-Fi \"{}\"", rule.ssid));
+    }
+    if let Some(ext) = rule.external_display {
+        parts.push(if ext { "with an external display".into() } else { "without an external display".into() });
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" Only {}.", parts.join(", "))
+    }
+}
+
+/// Starter rules the UI offers (F36). Each is an ordinary rule: editable, switchable, deletable.
+pub fn templates() -> Vec<Rule> {
+    let t = |name: &str, metric: &str, cmp: &str, value: f64, hold_s: u64, action: &str, arg: &str| Rule {
+        name: name.into(),
+        metric: metric.into(),
+        cmp: cmp.into(),
+        value,
+        hold_s,
+        action: action.into(),
+        arg: arg.into(),
+        ..Default::default()
+    };
+    vec![
+        t("CPU maxed", "cpu", ">", 90.0, 60, "notify", ""),
+        t("Memory nearly full", "mem", ">", 90.0, 120, "notify", ""),
+        Rule {
+            on_ac: Some(false),
+            ..t("Battery low on battery", "battery", "<", 20.0, 60, "notify", "")
+        },
+        Rule {
+            from_min: 9 * 60,
+            to_min: 17 * 60 + 30,
+            days: vec![1, 2, 3, 4, 5],
+            ..t("Work hours: memory above 85%", "mem", ">", 85.0, 300, "notify", "")
+        },
+        Rule {
+            ssid: "Office".into(),
+            ..t("At the office: battery below 30%", "battery", "<", 30.0, 120, "notify", "")
+        },
+        Rule {
+            external_display: Some(true),
+            ..t("Docked: CPU above 85%", "cpu", ">", 85.0, 120, "notify", "")
+        },
+        Rule {
+            from_min: 23 * 60,
+            to_min: 6 * 60,
+            ..t("Overnight: disk below 15%", "disk", "<", 15.0, 300, "notify", "")
+        },
+    ]
 }
 
 fn compare(value: f64, cmp: &str, threshold: f64) -> bool {
@@ -323,8 +480,8 @@ mod tests {
 
     /// Sample once to arm the timer, then again past the hold.
     fn armed(store: &mut Store, snap: &Snapshot, view: &ping::View, allow: bool) -> Vec<Fired> {
-        let _ = store.check(0, snap, view, allow);
-        store.check(10, snap, view, allow)
+        let _ = store.check(0, snap, view, allow, Env::default());
+        store.check(10, snap, view, allow, Env::default())
     }
 
     fn cpu_rule() -> Rule {
@@ -338,17 +495,17 @@ mod tests {
         let mut snap = Snapshot::default();
         snap.cpu = 95.0;
         let view = ping::View::default();
-        assert!(s.check(1000, &snap, &view, false).is_empty(), "no fire before the hold");
-        assert!(s.check(1004, &snap, &view, false).is_empty());
-        let fired = s.check(1005, &snap, &view, false);
+        assert!(s.check(1000, &snap, &view, false, Env::default()).is_empty(), "no fire before the hold");
+        assert!(s.check(1004, &snap, &view, false, Env::default()).is_empty());
+        let fired = s.check(1005, &snap, &view, false, Env::default());
         assert_eq!(fired.len(), 1);
         assert_eq!((fired[0].id.as_str(), fired[0].action.as_str()), ("r1", "notify"));
-        assert!(s.check(1100, &snap, &view, false).is_empty(), "one fire per stretch");
+        assert!(s.check(1100, &snap, &view, false, Env::default()).is_empty(), "one fire per stretch");
         snap.cpu = 20.0;
-        assert!(s.check(1200, &snap, &view, false).is_empty());
+        assert!(s.check(1200, &snap, &view, false, Env::default()).is_empty());
         snap.cpu = 95.0;
-        assert!(s.check(1300, &snap, &view, false).is_empty(), "re-arms from scratch");
-        assert_eq!(s.check(1305, &snap, &view, false).len(), 1);
+        assert!(s.check(1300, &snap, &view, false, Env::default()).is_empty(), "re-arms from scratch");
+        assert_eq!(s.check(1305, &snap, &view, false, Env::default()).len(), 1);
     }
 
     #[test]
@@ -360,6 +517,140 @@ mod tests {
         let mut snap = Snapshot::default();
         snap.cpu = 99.0;
         assert!(armed(&mut s, &snap, &ping::View::default(), true).is_empty());
+    }
+
+    fn local_ts(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> u64 {
+        chrono::NaiveDate::from_ymd_opt(y, mo, d)
+            .unwrap()
+            .and_hms_opt(h, mi, 0)
+            .unwrap()
+            .and_local_timezone(chrono::Local)
+            .single()
+            .unwrap()
+            .timestamp() as u64
+    }
+
+    #[test]
+    fn time_window_and_days_narrow_a_rule() {
+        // 2027-01-06 is a Wednesday, 2027-01-07 a Thursday.
+        let mut s = store("window");
+        let rule = Rule {
+            id: "w1".into(),
+            metric: "cpu".into(),
+            value: 50.0,
+            hold_s: 5,
+            days: vec![3],
+            from_min: 9 * 60,
+            to_min: 10 * 60,
+            ..Default::default()
+        };
+        s.list.push(rule);
+        let mut snap = Snapshot::default();
+        snap.cpu = 90.0;
+        let view = ping::View::default();
+        let env = Env::default();
+        // Wednesday 09:30: inside both the day and the window.
+        let inside = local_ts(2027, 1, 6, 9, 30);
+        assert!(s.check(inside, &snap, &view, false, env).is_empty(), "first sample only arms");
+        assert_eq!(s.check(inside + 5, &snap, &view, false, env).len(), 1, "fires inside its window");
+        // Past the window: re-arms and never fires.
+        let after = local_ts(2027, 1, 6, 10, 30);
+        assert!(s.check(after, &snap, &view, false, env).is_empty());
+        assert!(s.check(after + 60, &snap, &view, false, env).is_empty());
+        // Right day, right time, wrong weekday (Thursday).
+        let other_day = local_ts(2027, 1, 7, 9, 30);
+        assert!(s.check(other_day, &snap, &view, false, env).is_empty());
+        assert!(s.check(other_day + 5, &snap, &view, false, env).is_empty());
+    }
+
+    #[test]
+    fn a_window_may_wrap_midnight() {
+        let mut s = store("wrap");
+        s.list.push(Rule {
+            id: "n1".into(),
+            metric: "cpu".into(),
+            value: 50.0,
+            hold_s: 5,
+            from_min: 23 * 60,
+            to_min: 6 * 60,
+            ..Default::default()
+        });
+        let mut snap = Snapshot::default();
+        snap.cpu = 90.0;
+        let view = ping::View::default();
+        let env = Env::default();
+        let at_2330 = local_ts(2027, 1, 6, 23, 30);
+        let _ = s.check(at_2330, &snap, &view, false, env);
+        assert_eq!(s.check(at_2330 + 5, &snap, &view, false, env).len(), 1, "23:30 is inside 23:00-06:00");
+        let at_noon = local_ts(2027, 1, 6, 12, 0);
+        let _ = s.check(at_noon, &snap, &view, false, env);
+        assert!(s.check(at_noon + 5, &snap, &view, false, env).is_empty(), "noon is outside");
+    }
+
+    #[test]
+    fn power_wifi_and_display_conditions() {
+        let mut s = store("env");
+        let rule = |id: &str, edit: &dyn Fn(&mut Rule)| {
+            let mut r = Rule { id: id.into(), metric: "cpu".into(), value: 50.0, hold_s: 5, ..Default::default() };
+            edit(&mut r);
+            r
+        };
+        s.list.push(rule("ac", &|r| r.on_ac = Some(true)));
+        s.list.push(rule("ssid", &|r| r.ssid = "Office".into()));
+        s.list.push(rule("ext", &|r| r.external_display = Some(true)));
+        let mut snap = Snapshot::default();
+        snap.cpu = 90.0;
+        snap.battery = Some(crate::iokit::Battery { on_ac: true, ..Default::default() });
+        snap.wifi = Some(crate::wifi::Wifi { ssid: Some("Office".into()), ..Default::default() });
+        let view = ping::View::default();
+        let with_ext = Env { external_displays: 1 };
+        let t = 1_000_000;
+        let _ = s.check(t, &snap, &view, false, with_ext);
+        let fired = s.check(t + 5, &snap, &view, false, with_ext);
+        assert_eq!(fired.len(), 3, "all three conditions met: {fired:?}");
+        // Battery, network and display each flip off one rule; the rest still fire after re-arming.
+        snap.battery = Some(crate::iokit::Battery { on_ac: false, ..Default::default() });
+        snap.wifi = Some(crate::wifi::Wifi { ssid: Some("Cafe".into()), ..Default::default() });
+        let _ = s.check(t + 20, &snap, &view, false, Env { external_displays: 0 });
+        assert!(s.check(t + 25, &snap, &view, false, Env { external_displays: 0 }).is_empty());
+        // No Wi-Fi at all fails an ssid condition, and no battery fails the power one.
+        snap.wifi = None;
+        snap.battery = None;
+        let _ = s.check(t + 40, &snap, &view, false, with_ext);
+        assert_eq!(s.check(t + 45, &snap, &view, false, with_ext).len(), 1, "only the display rule passes");
+    }
+
+    #[test]
+    fn conditions_are_sanitized_and_described() {
+        let mut r = Rule {
+            days: vec![9, 3, 3, 1].into_iter().collect(),
+            from_min: 5000,
+            to_min: 600,
+            ssid: "  Office  ".into(),
+            on_ac: Some(false),
+            external_display: Some(true),
+            ..Default::default()
+        };
+        r.sanitize();
+        assert_eq!(r.days, vec![1, 3]);
+        assert_eq!((r.from_min, r.to_min), (1439, 600));
+        assert_eq!(r.ssid, "Office");
+        let text = condition_text(&r);
+        assert!(text.contains("Mon, Wed") && text.contains("23:59–10:00") && text.contains("on battery"), "{text}");
+        assert!(text.contains("Wi-Fi \"Office\"") && text.contains("with an external display"), "{text}");
+    }
+
+    #[test]
+    fn every_template_is_a_valid_rule() {
+        let list = templates();
+        assert!(list.len() >= 6);
+        let mut names = HashSet::new();
+        for mut t in list {
+            t.sanitize();
+            assert!(names.insert(t.name.clone()), "duplicate template {}", t.name);
+            assert!(METRICS.contains(&t.metric.as_str()) && ACTIONS.contains(&t.action.as_str()));
+            assert!(t.hold_s >= 1);
+        }
     }
 
     #[test]
@@ -402,9 +693,9 @@ mod tests {
         let mut snap = Snapshot::default();
         snap.cpu = 99.0;
         let view = ping::View::default();
-        let _ = s.check(0, &snap, &view, false);
-        assert_eq!(s.dry_run(10, &snap, &view, false).len(), 1, "would fire");
-        assert_eq!(s.check(10, &snap, &view, false).len(), 1, "the dry run did not consume the fire");
+        let _ = s.check(0, &snap, &view, false, Env::default());
+        assert_eq!(s.dry_run(10, &snap, &view, false, Env::default()).len(), 1, "would fire");
+        assert_eq!(s.check(10, &snap, &view, false, Env::default()).len(), 1, "the dry run did not consume the fire");
     }
 
     #[test]

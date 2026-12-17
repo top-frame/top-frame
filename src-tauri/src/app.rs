@@ -4354,7 +4354,8 @@ fn charge_tick(st: &AppState, cfg: &Settings, snap: &stats::Snapshot) {
 /// fire-and-forget: a slow shell command or a DNS authorization dialog must not stall sampling.
 /// A blocked command rule still notifies, so a silent non-action is impossible.
 fn run_rules(st: &AppState, snap: &stats::Snapshot, view: &ping::View, allow_commands: bool) {
-    let fired = lock(&st.rules).check(history::unix_now(), snap, view, allow_commands);
+    let env = rules::Env { external_displays: lid::external_displays() as u32 };
+    let fired = lock(&st.rules).check(history::unix_now(), snap, view, allow_commands, env);
     for f in fired {
         webhook::fire("rule", json!({"id": f.id, "name": f.name, "action": f.action, "arg": f.arg, "body": f.body, "allowed": f.allowed}));
         if !f.allowed {
@@ -4916,6 +4917,9 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             }
             apply_settings(app, &st, new)?;
         }
+        // F38: read-only views a script or a `topframe://` link can ask for.
+        "rules" => return Box::pin(dispatch(app, "rules", Value::Null)).await,
+        "webhooks" => return Box::pin(dispatch(app, "webhook_list", Value::Null)).await,
         other => return Err(format!("unknown action `{other}`")),
     }
     to_json(json!({
@@ -5207,6 +5211,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 "allow_commands": allow_commands,
                 "metrics": rules::METRICS,
                 "actions": rules::ACTIONS,
+                "templates": rules::templates(),
             }))
         }
         "rules_add" => {
@@ -5237,7 +5242,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let allow_commands = lock(&st.cfg).rules_allow_commands;
             let snap = st.snapshot();
             let view = lock(&st.ping).view();
-            let would_fire = lock(&st.rules).dry_run(history::unix_now(), &snap, &view, allow_commands);
+            let env = rules::Env { external_displays: lid::external_displays() as u32 };
+            let would_fire = lock(&st.rules).dry_run(history::unix_now(), &snap, &view, allow_commands, env);
             to_json(json!({"would_fire": would_fire, "allow_commands": allow_commands}))
         }
         "disk_history" => {

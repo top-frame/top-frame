@@ -54,8 +54,12 @@
   // Rules engine (#287): a couple of seeded rules so the page renders, with real toggle/delete/add.
   let ruleSeq = 2;
   const mockRules = [
-    { id: "r1", name: "CPU maxed", enabled: true, metric: "cpu", cmp: ">", value: 90, hold_s: 60, action: "notify", arg: "", allow_command: false },
-    { id: "r2", name: "Back up at 20%", enabled: false, metric: "battery", cmp: "<", value: 20, hold_s: 0, action: "command", arg: "shortcuts run backup", allow_command: false },
+    { id: "r1", name: "CPU maxed", enabled: true, metric: "cpu", cmp: ">", value: 90, hold_s: 60, action: "notify", arg: "", allow_command: false, days: [], from_min: 0, to_min: 0, on_ac: null, ssid: "", external_display: null },
+    { id: "r2", name: "Back up at 20%", enabled: false, metric: "battery", cmp: "<", value: 20, hold_s: 0, action: "command", arg: "shortcuts run backup", allow_command: false, days: [], from_min: 0, to_min: 0, on_ac: false, ssid: "Office", external_display: null },
+  ];
+  const mockTemplates = [
+    { name: "At the office: battery below 30%", metric: "battery", cmp: "<", value: 30, hold_s: 120, action: "notify", arg: "", allow_command: false, days: [], from_min: 0, to_min: 0, on_ac: null, ssid: "Office", external_display: null },
+    { name: "Work hours: memory above 85%", metric: "mem", cmp: ">", value: 85, hold_s: 300, action: "notify", arg: "", allow_command: false, days: [1, 2, 3, 4, 5], from_min: 540, to_min: 1050, on_ac: null, ssid: "", external_display: null },
   ];
   const ruleList = () => mockRules.map((r) => ({ ...r }));
   const api = {
@@ -101,7 +105,7 @@
     profile_set: ({ name }) => { const off = name === "restore" || name === "off" || name === "none"; return { outcome: { profile: off ? null : name, failed: [] }, status: { manual: off ? null : name, active: off ? null : name, applied: [], auto: !!settings.profiles.auto, available: ["performance", "silent", "battery"] } }; },
     profile_restore: () => ({ outcome: { profile: null, failed: [] }, status: { manual: null, active: null, applied: [], auto: !!settings.profiles.auto, available: ["performance", "silent", "battery"] } }),
     // Rules engine (#287).
-    rules: () => ({ rules: ruleList(), allow_commands: !!settings.rules_allow_commands, metrics: ["cpu", "mem", "temp", "disk", "battery", "ping"], actions: ["notify", "command", "charge_limit", "dns"] }),
+    rules: () => ({ rules: ruleList(), allow_commands: !!settings.rules_allow_commands, metrics: ["cpu", "mem", "temp", "disk", "battery", "ping"], actions: ["notify", "command", "charge_limit", "dns"], templates: mockTemplates.map((t) => ({ ...t })) }),
     rules_add: ({ rule }) => { const r = { id: "r" + (++ruleSeq), enabled: true, allow_command: false, ...rule }; mockRules.push(r); return { rule: { ...r }, rules: ruleList() }; },
     rules_delete: ({ id }) => { const i = mockRules.findIndex((r) => r.id === id); const removed = i >= 0; if (removed) mockRules.splice(i, 1); return { removed, rules: ruleList() }; },
     rules_toggle: ({ id, enabled }) => { const r = mockRules.find((x) => x.id === id); if (r) r.enabled = !!enabled; return { found: !!r, rules: ruleList() }; },

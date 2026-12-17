@@ -517,6 +517,18 @@ test("every visible dashboard control has an accessible name", async ({ page }) 
   expect(unnamed).toEqual([]);
 });
 
+test("rule conditions show on a rule and a template adds one", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await expect(page.getByText(/only on battery, on Wi-Fi "Office"/)).toBeVisible();
+  await page.getByRole("combobox", { name: "Rule template" }).selectOption({ label: "Work hours: memory above 85%" });
+  await page.getByRole("button", { name: "Add template" }).click();
+  await expect(page.getByText(/only Mon, Tue, Wed, Thu, Fri, 09:00–17:30/)).toBeVisible();
+  await page.getByRole("textbox", { name: "Rule Wi-Fi network name" }).fill("Office");
+  await page.getByRole("button", { name: "Add rule" }).click();
+  await expect(page.getByText(/cpu > 90 for 60s → notify · only on Wi-Fi "Office"/)).toBeVisible();
+});
+
 test("webhooks can be added, tested and removed from Alerts", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();

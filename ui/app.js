@@ -2687,12 +2687,24 @@
   // permission and the per-rule opt-in must both be on before a rule may run a shell command or
   // Shortcut; a blocked rule still notifies, and every list call returns the fresh rules.
   function rulesGroup() {
-    const rulesMsg = el("div", "msg"), ruleList = el("div");
+    const rulesMsg = el("div", "msg"), ruleList = el("div"), DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const hhmmOf = (m) => String(Math.floor((m || 0) / 60)).padStart(2, "0") + ":" + String((m || 0) % 60).padStart(2, "0");
+    const minsOf = (v) => { const [h, m] = String(v || "").split(":").map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : 0; };
+    // F36/F41: the same condition summary the tray writes in the notification.
+    const condDesc = (r) => {
+      const parts = [], days = Array.isArray(r.days) ? r.days : [];
+      if (days.length) parts.push(days.length === 7 ? "every day" : days.map((d) => DAYS[d]).join(", "));
+      if ((r.from_min || 0) !== (r.to_min || 0)) parts.push(hhmmOf(r.from_min) + "–" + hhmmOf(r.to_min));
+      if (r.on_ac === true) parts.push("on the charger"); else if (r.on_ac === false) parts.push("on battery");
+      if (r.ssid) parts.push('on Wi-Fi "' + r.ssid + '"');
+      if (r.external_display === true) parts.push("with an external display"); else if (r.external_display === false) parts.push("without an external display");
+      return parts.length ? " · only " + parts.join(", ") : "";
+    };
 
     // One row per rule: name + condition, an on/off switch, and a delete button.
     const ruleRow = (r) => {
       const label = r.name || (r.metric + " " + r.cmp + " " + r.value);
-      const desc = `${r.metric} ${r.cmp} ${r.value} for ${r.hold_s}s → ${r.action}` +
+      const desc = `${r.metric} ${r.cmp} ${r.value} for ${r.hold_s}s → ${r.action}${condDesc(r)}` +
         (r.action === "command" && !r.allow_command ? " (blocked: rule opt-in off)" : "");
       const on = checkbox("sw", r.enabled);
       on.setAttribute("aria-label", "Rule enabled");
@@ -2720,18 +2732,34 @@
       const name = el("input"); name.placeholder = "Name (optional)"; name.setAttribute("aria-label", "Rule name");
       const arg = el("input"); arg.placeholder = "Arg (command, limit 80–100, or DNS preset)"; arg.setAttribute("aria-label", "Rule argument");
       const allow = checkbox("sw", false); allow.setAttribute("aria-label", "Allow this rule to run a command");
+      // F36/F41 conditions: any of them may be left unset; the rule then applies always.
+      const pickedDays = new Set();
+      const daysBox = wrapEl("mods", ...DAYS.map((d, i) => checkLabel(d, false, (ticked) => (ticked ? pickedDays.add(i) : pickedDays.delete(i)))));
+      const from = el("input"), to = el("input"); from.type = "time"; to.type = "time";
+      from.setAttribute("aria-label", "Rule starts at (local time)"); to.setAttribute("aria-label", "Rule ends at (local time)");
+      const power = el("select"); power.replaceChildren(new Option("Any power", ""), new Option("On the charger", "ac"), new Option("On battery", "battery"));
+      power.setAttribute("aria-label", "Rule power condition");
+      const ssid = el("input"); ssid.placeholder = "Wi-Fi name (optional)"; ssid.setAttribute("aria-label", "Rule Wi-Fi network name");
+      const disp = el("select"); disp.replaceChildren(new Option("Any display", ""), new Option("External display connected", "ext"), new Option("No external display", "builtin"));
+      disp.setAttribute("aria-label", "Rule display condition");
       const add = btn("Add rule", async (b) => {
         b.disabled = true;
         const q = await call("rules_add", { rule: {
           name: name.value, metric: metric.value, cmp: cmp.value,
           value: Number(value.value), hold_s: Number(hold.value),
           action: action.value, arg: arg.value, allow_command: allow.checked,
+          days: [...pickedDays].sort(), from_min: minsOf(from.value), to_min: minsOf(to.value),
+          on_ac: power.value === "ac" ? true : power.value === "battery" ? false : null,
+          ssid: ssid.value.trim(),
+          external_display: disp.value === "ext" ? true : disp.value === "builtin" ? false : null,
         } });
         b.disabled = false;
         if (ok(q)) { toast("Rule added"); void drawRules(); } else say(rulesMsg, q);
       });
-      return wrapEl("pill", metric, cmp, value, hold, el("span", "mut small", "seconds"), action, arg, name,
-        wrapEl("label", allow, document.createTextNode("Allow command")), add);
+      return wrapEl("div",
+        wrapEl("pill", metric, cmp, value, hold, el("span", "mut small", "seconds"), action, arg, name),
+        wrapEl("pill", daysBox, el("span", "mut small", "from"), from, el("span", "mut small", "to"), to, power, ssid, disp),
+        wrapEl("pill", wrapEl("label", allow, document.createTextNode("Allow command")), add));
     };
 
     const checkNow = btn("Check now", async (b) => {
@@ -2742,9 +2770,23 @@
         : "No rule would fire right now.";
     });
 
+    // F36 templates: tested starter rules from the tray; adding one makes an ordinary editable rule.
+    let templates = [];
+    const tplSel = el("select"); tplSel.setAttribute("aria-label", "Rule template");
+    const addTpl = btn("Add template", async (b) => {
+      const t = templates[Number(tplSel.value)];
+      if (!t) { say(rulesMsg, "Choose a template first."); return; }
+      b.disabled = true;
+      const q = await call("rules_add", { rule: { ...t, id: "", name: t.name, enabled: true, allow_command: false } });
+      b.disabled = false;
+      if (ok(q)) { toast("Template added"); tplSel.value = ""; void drawRules(); } else say(rulesMsg, q);
+    });
+
     const drawRules = async () => {
       const q = await call("rules");
       if (!ok(q)) return say(rulesMsg, q);
+      templates = q.templates || [];
+      tplSel.replaceChildren(new Option("Choose a template…", ""), ...templates.map((t, i) => new Option(t.name, String(i))));
       ruleList.replaceChildren(...(q.rules || []).map(ruleRow));
       if (!(q.rules || []).length) ruleList.textContent = "No rules yet.";
     };
@@ -2752,8 +2794,9 @@
     call("rules").then(drawRules);
     return group("Rules",
       row("Allow commands", "Lets an opted-in rule run a shell command or Shortcut. Off by default; a blocked rule still notifies", onoff(S, "rules_allow_commands")),
-      ruleList, newRule(), row("Test", "Show what would fire against the latest sample — nothing is run", checkNow), rulesMsg,
-      note("Metrics: CPU %, memory %, CPU temperature, free disk %, battery %, or the best target's ping in ms. A rule fires once per sustained stretch."));
+      ruleList, row("Templates", "Start from a tested rule, then edit or delete it like any other", wrapEl("pill", tplSel, addTpl)), newRule(),
+      row("Test", "Show what would fire against the latest sample — nothing is run", checkNow), rulesMsg,
+      note("Metrics: CPU %, memory %, CPU temperature, free disk %, battery %, or the best target's ping in ms. A rule fires once per sustained stretch. Conditions narrow when it may fire: weekdays, a local time window, on battery or on the charger, the joined Wi-Fi network (an \"at the office\" rule), and an external display. Time and days use this Mac's local clock."));
   }
 
   // Outgoing webhooks (F39). The list lives in S.webhooks and is saved with the rest of the settings;

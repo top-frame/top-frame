@@ -146,6 +146,8 @@ Usage: topframe [COMMAND]
   status              print the current state as JSON
   mode [name|off|status|list]
                       inspect or select a runtime mode
+  rules               print the automation rules (with their conditions) as JSON
+  webhooks            print the configured outgoing webhooks as JSON (never the secrets)
   dvr [minutes]       read local DVR samples
   mcp [token | --socket PATH]
                       serve local MCP over stdio or a private socket
@@ -196,6 +198,8 @@ const COMMANDS: &[&str] = &[
     "snapshot",
     "doctor",
     "mode",
+    "rules",
+    "webhooks",
     "dvr",
     "stats",
     "insights",
