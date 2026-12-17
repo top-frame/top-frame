@@ -57,6 +57,7 @@ mod netapps;
 #[cfg(not(target_os = "macos"))]
 #[path = "platform/stubs/netapps.rs"]
 mod netapps;
+mod nethist;
 mod netmon;
 mod network_tools;
 mod ping;

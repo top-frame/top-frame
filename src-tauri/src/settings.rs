@@ -490,6 +490,9 @@ pub struct Settings {
     pub update_check: bool,
     /// Count each app's network traffic per day (a cheap `nettop` reading every 5 s while traffic flows, else once a minute).
     pub net_apps: bool,
+    /// Keep a rolling 7-day history of per-app network bandwidth (#F32): at most one sample a
+    /// minute while the Network monitor reports. Off by default; off writes nothing at all.
+    pub net_apps_history: bool,
     pub awake: AwakeSettings,
     pub powerbank: PowerbankSettings,
     pub lid: LidSettings,
@@ -577,6 +580,7 @@ impl Default for Settings {
             ui_keep_s: 5,
             update_check: true,
             net_apps: true,
+            net_apps_history: false,
             awake: AwakeSettings::default(),
             powerbank: PowerbankSettings::default(),
             lid: LidSettings::default(),
@@ -1172,6 +1176,11 @@ mod tests {
     #[test]
     fn timeline_replay_is_off_by_default() {
         assert!(!Settings::default().timeline_enabled, "nobody pays storage or RAM for a feature they did not switch on (#288)");
+    }
+
+    #[test]
+    fn per_app_bandwidth_history_is_off_by_default() {
+        assert!(!Settings::default().net_apps_history, "history is opt-in: nothing is recorded until it is switched on (#F32)");
     }
 
     #[test]
