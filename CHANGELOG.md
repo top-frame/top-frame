@@ -1,9 +1,119 @@
 # Changelog
 
-Every release, newest first. **3.x is the current line.** 2.x held the first Windows and Linux builds; 1.x
+Every release, newest first. **4.0 is the current line.** 2.x held the first Windows and Linux builds; 1.x
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), and everything before it is one
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
+
+## 4.0.0
+
+**The biggest update yet: new menu bar modules, two insight packs (battery and system), automation with
+conditions and outgoing webhooks, 33 bundled plugins with a plugin store, and a long list of bug fixes and
+hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
+switch it on.
+
+### Added — the menu bar and its popover
+
+- **Weather and air quality** in the bar and popover (Open-Meteo, no key): temperature, condition, hourly
+  forecast, and PM2.5 / AQI when air quality is on.
+- **Time Machine** in the bar and popover: last backup, live progress, and a "stale" warning.
+- **VPN session detail**: interface, address, exit location, MTU, connected time and session bytes, with
+  the services list.
+- **Wi-Fi detail**: signal, noise, link speed, channel, band and PHY, plus a roaming log (joined / roamed).
+- **Bluetooth battery levels** for AirPods, mice and keyboards, and an **audio output** module with the
+  current device and volume.
+- **Next meeting, Reminders and Focus** modules — opt-in, each asking for its own macOS permission.
+- **Clipboard history** (opt-in, with pin, search and clear on quit), **scratchpad** (a local note file),
+  and **custom countdowns** ("days until" items).
+- **Icon designer**: pick an SF Symbol or an emoji and a width per menu bar module.
+- **Overflow**: low-priority modules can collapse behind a chevron.
+- **Per-app bandwidth history** (7 days, opt-in) and the **App bandwidth history** dashboard card, on top
+  of the per-app network monitor.
+- **Per-display menu bar layouts** (#265): choose which modules each display shows.
+- **Dashboard panels wired for everything above** and for the panels added below.
+
+### Added — automation
+
+- **Rules engine** (#287): if a metric (CPU, memory, temperature, disk, battery, ping) crosses a threshold
+  for a sustained stretch, notify, run a shell command or Shortcut (double opt-in), set a charge limit or
+  switch DNS.
+- **Rules v2 conditions**: weekdays, a local time window (wraps midnight), on battery or on the charger,
+  the joined Wi-Fi network (SSID — "at the office" rules), and an external display. **Eight starter
+  templates** are included.
+- **Outgoing webhooks**: POST JSON for alerts, rule fires, low battery and mode changes to up to eight
+  URLs, with an event filter, optional HMAC-SHA256 signing, three attempts with backoff, a bounded queue
+  and a Test button. Nothing is ever sent until you add a URL.
+- **CLI and `topframe://` verbs** for the new pieces (`topframe insights`, `topframe battery-insights`,
+  `topframe rules`, `topframe webhooks`, `topframe bar-rects`, `topframe plugin … clear-cache`), and the
+  documented CLI commands that were missing are now registered (#281).
+
+### Added — battery
+
+- **Battery insights card and pack**: charger wattage and a slow-charger warning, a live charge-rate
+  graph (W in/out, kWh per session), sleep/wake diagnostics (why it woke, top wake reasons), an overnight
+  drain report, and an aging forecast (projected health at 12/24 months).
+- **Smart charging** (#273): hold at the charge limit and add one top-up so the pack is full by a time you
+  set; pauses a hot pack above 35 °C.
+- **Calibration log and reminder** (#274): a calibration entry with dates and capacity, and a quiet
+  reminder on the cadence you choose.
+- **"Let it drain" nudge and battery advice** (#279, #277): a plain recommendation from time-at-high-charge
+  and heat, tailored to whether this Mac can hold a charge limit.
+- **Battery health history keeps accruing** without the full DVR (#266).
+- Settings › Battery grows a full account of the pack: charge rate, watt-hours to fill, cycles left,
+  measured AC time, and the savings estimate opened out.
+
+### Added — system insight
+
+- **System insights card and pack**: disk fill forecast ("full in N days") and the biggest growers, a
+  plain-words SMART verdict, thermal history (throttle events), a memory leak hunter (monotonic RSS
+  growth), a crash digest from DiagnosticReports, and a listening-ports list with "new port opened" events.
+- **Energy attribution** (#289): which apps are draining the battery, with estimated watts and GPU use.
+- **Per-app network monitor** (#290): live bytes per app and per-connection "Other".
+- **Focus / energy profiles** (#293): one-click Performance / Silent / Battery profiles that change
+  Spotlight, Time Machine and other knobs and put back what they changed (also on quit).
+- **Timeline replay** (#288), opt-in and off by default: scrub recorded history back and forth.
+- **Power helper via `SMAppService`**, with the LaunchDaemon fallback (#263); the dashboard now shows its
+  backend and whether it is current.
+
+### Added — plugins
+
+- **33 bundled plugins**, all local and sandboxed, all listed in the new **plugin store in Settings**
+  (#292) with search, install, enable, run, remove and clear-cache: system and hardware monitors (battery,
+  battery-plus, disk-free, fan-speed, thermal, uptime-load, cpu-arch, gpu-load, memory-pressure,
+  swap-used, iostat-disk, macos-version), security (sip-status, firewall-state), network (public-ip,
+  tls-expiry, docker-ps, port-check, tailscale-status, pihole-stats, network-interfaces), developer
+  (github-ci, github-notifications, hackernews, rss-unread, brew-outdated, json-api, crypto-price,
+  stocks-watch, daylight, moon-phase, backup-age), and **ask-my-mac** (your history in plain language).
+- A declared, read-only **`data` permission** for the app data directory, refused for pasted blobs and the
+  gallery (#291).
+- **Plugin authoring kit**: an authoring prompt, a starter template and `scripts/plugin-lint.sh` to check
+  a plugin folder before sharing it.
+
+### Changed
+
+- VoiceOver and keyboard pass across the dashboard (#264), including the full WAI-ARIA tabs pattern
+  (#282), and accessible names on every control.
+- Resetting a settings section now says what it reset and redraws the section at once; the dashboard
+  also says when the power helper is installed but not the current backend, and when the network monitor
+  is monitor-only.
+- The plugin sandbox now reads the timezone database when the app runs it, so dates are local rather than
+  UTC.
+- Documentation: a plugin authoring kit, launch kit, outreach runbook, and an updated roadmap.
+
+### Fixed
+
+- Quitting restores whatever focus profiles changed (#B1).
+- The network monitor never blocks the sampler, and the dashboard says when it is monitor-only (#B3).
+- Energy figures say when they are estimated, and include GPU load (#B4).
+- The power helper reports its status in the dashboard and in `topframe doctor` (#B5).
+- The DVR keeps a configurable number of days (1–30, default 2), shows its disk use, and prunes by
+  recording day (#B6).
+- Plugin caches are capped at 16 MiB per plugin and can be cleared from Settings, the CLI or an RPC (#B7).
+- A settings file that had to be reset leaves a note in the dashboard and in Settings, with one button to
+  clear it (#B9).
+- The menu bar reports how many modules did not fit and why; `topframe doctor` lists them (#B13).
+- Broken plugin folders show up as their own card with the error and can be removed by folder name (#B17).
+- Copying a plugin folder refuses symlinks (#B10, #B11).
 
 ## 3.0.1
 

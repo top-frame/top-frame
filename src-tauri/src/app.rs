@@ -4671,8 +4671,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         // Battery insights (F15-F19), the same JSON as the `battery_insights` RPC. Boxed: dispatch
         // reaches cli_action itself, so the future has to be indirect.
         "battery-insights" => return Box::pin(dispatch(app, "battery_insights", Value::Null)).await,
-        "bar_rects" => return to_json(bar::rects(&lock(&st.bar))),
-        "plugin_rects" => return to_json(on_main(app, plugins::rects).await.unwrap_or_default()),
+        "bar-rects" | "bar_rects" => return to_json(bar::rects(&lock(&st.bar))),
+        "plugin-rects" | "plugin_rects" => return to_json(on_main(app, plugins::rects).await.unwrap_or_default()),
         "theme" => {
             let source = arg.strip_prefix("install ").ok_or("use: topframe theme install ID|URL")?;
             return theme_install(app, &st, source).await;

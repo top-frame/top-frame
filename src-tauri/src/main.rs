@@ -148,6 +148,8 @@ Usage: topframe [COMMAND]
                       inspect or select a runtime mode
   rules               print the automation rules (with their conditions) as JSON
   webhooks            print the configured outgoing webhooks as JSON (never the secrets)
+  bar-rects           print where each menu bar item is placed
+  plugin-rects        print where each plugin's menu bar item is placed
   dvr [minutes]       read local DVR samples
   mcp [token | --socket PATH]
                       serve local MCP over stdio or a private socket
@@ -200,6 +202,8 @@ const COMMANDS: &[&str] = &[
     "mode",
     "rules",
     "webhooks",
+    "bar-rects",
+    "plugin-rects",
     "dvr",
     "stats",
     "insights",
