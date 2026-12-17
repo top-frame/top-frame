@@ -406,6 +406,9 @@ pub struct AlertSettings {
     /// A break reminder after this many minutes at the Mac; 0 is off.
     pub break_min: u32,
     pub bluetooth_low: bool,
+    /// Suggest a stretch on battery after this many days parked at 95%+ on the charger (#279);
+    /// 0 is off, and the suggestion re-arms only after the SoC drops below ~90%.
+    pub battery_high_days: u32,
 }
 
 impl Default for AlertSettings {
@@ -435,6 +438,7 @@ impl Default for AlertSettings {
             thermal: true,
             break_min: 0,
             bluetooth_low: false,
+            battery_high_days: 0,
         }
     }
 }

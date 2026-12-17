@@ -2032,7 +2032,7 @@
         rule("Swap used above", "0 = off", "swap_gb", "GB", 0, 512),
         row("Thermal throttling", "macOS slows the Mac down to cool it", onoff(A, "thermal")),
         row("Take a break", "After this long at the Mac; five minutes away resets it", choose([[0, "Off"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "90 min"], [120, "2 h"]], A, "break_min"))),
-      group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), rule("Charged to", "On the charger, e.g. 80 with a charge limit. 0 = off", "battery_charged", "%", 0, 100)),
+      group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), rule("Charged to", "On the charger, e.g. 80 with a charge limit. 0 = off", "battery_charged", "%", 0, 100), rule("Suggest a stretch on battery", "Days parked at 95%+ on the charger: one quiet suggestion, then nothing until the charge dips below ~90% and climbs again. 0 = off", "battery_high_days", "days", 0, 60)),
       group("Network", rule("Average ping above", "0 = off", "ping_ms", "ms", 0, 5000), rule("Packet loss above", "0 = off", "loss_pct", "%", 0, 100),
         row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive")),
         rule("Data used today above", "Download and upload together, once a day. 0 = off", "data_gb", "GB", 0, 10000),
@@ -2533,7 +2533,9 @@
   function batteryGroups() {
     const pctEl = el("div", "battpct"), bar = el("div", "battbar"), fill = el("i"), state = el("div", "battstate"), flow = el("div", "kv");
     bar.append(fill);
-    const panel = el("div", "battb"); panel.append(pctEl, bar, state, flow);
+    // #279: one subdued line, no red and no badge, shown only while the pack is parked high.
+    const nudge = el("div", "sub"); nudge.style.marginTop = "10px"; nudge.hidden = true;
+    const panel = el("div", "battb"); panel.append(pctEl, bar, state, flow, nudge);
     const charge = group("Charge", panel);
     const healthRows = el("div", "kv"), healthNote = el("div", "sub"); healthNote.style.marginTop = "10px";
     const lifeFill = el("i"), lifeBar = el("div", "battbar small"); lifeBar.append(lifeFill); lifeBar.hidden = true;
@@ -2545,11 +2547,36 @@
     const acRows = el("div", "kv"), acNote = el("div", "sub"); acNote.style.marginTop = "10px";
     const ac = group("Time on AC", acRows, acNote);
 
+    // #277: a plain recommendation from data already collected (time at high charge × heat), tailored
+    // to whether this Mac can hold a charge limit. Advice only: the app cannot discharge the pack.
+    const advice = el("div", "sub");
+    const adviceGroup = group("Battery advice", advice); adviceGroup.hidden = true;
+    let lastB = null, lastC = null, limitInfo = null;
+    const spanDays = (secs) => {
+      const days = secs / 86400;
+      if (days < 1) { const h = Math.max(1, Math.round(secs / 3600)); return h + (h === 1 ? " hour" : " hours"); }
+      const n = Math.floor(days);
+      if (Math.abs(days - n - 0.5) < 0.25) return n + "½ days";
+      const r = Math.round(days); return r + " " + (r === 1 ? "day" : "days");
+    };
+    const adviceText = (l) => {
+      if (!l || !l.supported) return "This pack spends real time at a high charge on the adapter. Unplug once it is full, and don't park it at 100%: if it will sit plugged in, let it fall to about 50-60% first. Top Frame cannot discharge the pack itself, so this is a habit, not a button.";
+      if (l.limit >= 100) return "This Mac can hold a charge limit, and it is off: set 80% in the Charge limit card above. A limit is the simplest way to stop the pack sitting at full, and a stretch on battery helps too. Top Frame cannot discharge the pack itself.";
+      return `A charge limit is already set to ${l.limit}%: keep it there. That is the best lever for a pack that stays plugged in (80% suits most). Top Frame cannot discharge the pack itself, so the limit, plus the odd stretch on battery, is what helps.`;
+    };
+    const drawAdvice = () => {
+      const worth = (lastC && lastC.calendar_cycles >= 0.5) || (lastB && lastB.plugged && lastB.percent >= 95);
+      if (!worth) { adviceGroup.hidden = true; return; }
+      advice.textContent = adviceText(limitInfo);
+      adviceGroup.hidden = false;
+    };
+
     // The same charge-limit RPC as the Tools card: macOS holds the limit after Top Frame quits.
     const limRow = el("div", "pill"), limMsg = el("div", "msg");
     const limNote = el("div", "sub", "Stops charging at the level you pick, and macOS keeps it after Top Frame quits. 80% suits a Mac that stays plugged in.");
     const limit = group("Charge limit", limRow, limMsg, limNote);
     const drawLimit = (r) => {
+      limitInfo = ok(r) ? r : null; drawAdvice();
       limMsg.className = "msg";
       if (!ok(r)) { say(limMsg, r); return; }
       if (!r.supported) { limMsg.textContent = "This Mac has no charge limit (a Mac laptop with macOS 26.4 or later has one)."; limRow.replaceChildren(); return; }
@@ -2571,6 +2598,7 @@
         pctEl.textContent = "—"; state.textContent = "No battery on this Mac."; fill.style.width = "0%";
         flow.replaceChildren(); healthRows.replaceChildren(); healthNote.textContent = "";
         saveRows.replaceChildren(); acRows.replaceChildren(); saveNote.textContent = ""; acNote.textContent = "";
+        nudge.hidden = true; lastB = lastC = null; drawAdvice();
         return;
       }
       const band = (lo, hi) => (lo != null && hi != null ? `${cyc(lo)} to ${cyc(hi)}` : null);
@@ -2640,6 +2668,12 @@
       acNote.textContent = c
         ? "Measured while Top Frame was running, so time with the app closed is not counted; the daily average divides by the days that logged samples. Counters that reset are skipped rather than guessed."
         : "";
+
+      const days = Number((S.alerts && S.alerts.battery_high_days) || 0);
+      const stretch = c && c.high_ac_s ? c.high_ac_s : 0;
+      nudge.hidden = !(days > 0 && stretch >= days * 86400);
+      nudge.textContent = nudge.hidden ? "" : `Plugged in at ${pct(b.percent)} for the last ${spanDays(stretch)}. A stretch on battery helps the pack more than sitting at full.`;
+      lastB = b; lastC = c; drawAdvice();
     };
     // Live while the page is open, and quiet again once it is gone.
     const timer = setInterval(async () => {
@@ -2647,7 +2681,7 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, health, savings, ac, limit];
+    return [charge, adviceGroup, health, savings, ac, limit];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.

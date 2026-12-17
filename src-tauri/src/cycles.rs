@@ -45,6 +45,10 @@ const MIN_INTERVAL_S: u64 = 20;
 const SAVE_EVERY: Duration = Duration::from_secs(120);
 /// Days of per-day history kept in the file (about 40 KB at the cap).
 pub const KEEP_DAYS: usize = 400;
+/// A pack parked at or above this percentage on AC accrues "let it drain" time (#279).
+pub const HIGH_SOC_ON: f32 = 95.0;
+/// Falling below this ends the stretch: the nudge re-arms only after a real dip, so it cannot nag (#279).
+pub const HIGH_SOC_RESET: f32 = 90.0;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
@@ -81,6 +85,9 @@ pub struct State {
     /// Σ over AC time of `2^((T−25)/9) × share of SoC above 50 %` × seconds: the calendar-wear
     /// stress the pack took beyond what a 50 % reference would have. Streamed; O(1) memory.
     pub high_soc_s: f64,
+    /// Seconds of the current stretch the pack has spent at or above `HIGH_SOC_ON` on AC (#279).
+    /// Reset to zero once the SoC falls below `HIGH_SOC_RESET`, so only a real stretch counts.
+    pub high_ac_s: f64,
     pub days: BTreeMap<String, Day>,
 }
 
@@ -110,6 +117,8 @@ pub struct Report {
     pub voltage_source: String,
     pub energy_wh: f64,
     pub ac_hours: f64,
+    /// Seconds in the current stretch at or above `HIGH_SOC_ON` on AC (#279); 0 when not parked.
+    pub high_ac_s: f64,
     /// Average hours per tracked day spent on AC, measured; no 8 h/day assumption.
     pub ac_hours_per_day: f64,
     pub avg_ac_w: f64,
@@ -199,6 +208,12 @@ impl Tracker {
         let on_ac = b.on_ac;
         let day = crate::history::local_date(now);
 
+        // A real dip below the reset level ends the "let it drain" stretch (#279). Done even on a
+        // fresh baseline, so a restart cannot keep a stretch the pack has already left.
+        if b.percent < HIGH_SOC_RESET {
+            self.state.high_ac_s = 0.0;
+        }
+
         if self.state.last_seen == 0 || self.fresh {
             self.fresh = false;
             self.baseline(b, now, day, on_ac);
@@ -232,6 +247,9 @@ impl Tracker {
                 self.state.ac_s += dt;
                 bucket.ac_s += dt;
                 self.state.high_soc_s += calendar_stress(b.percent, b.temp_c, dt);
+                if b.percent >= HIGH_SOC_ON {
+                    self.state.high_ac_s += dt;
+                }
             } else {
                 self.state.batt_s += dt;
                 bucket.batt_s += dt;
@@ -377,6 +395,7 @@ impl Tracker {
             voltage_source: if voltage.is_some() { "pack" } else { "fallback" }.into(),
             energy_wh: self.state.energy_wh,
             ac_hours,
+            high_ac_s: self.state.high_ac_s,
             ac_hours_per_day,
             avg_ac_w,
             per_30d,
@@ -594,5 +613,36 @@ mod tests {
         let r = t.report(T0 + 5).unwrap();
         assert_eq!(r.samples, 1);
         assert_eq!(r.energy_wh, 0.0);
+    }
+
+    #[test]
+    fn high_soc_stretch_persists_and_ends_below_the_reset_level() {
+        let mut t = tracker("highac");
+        let mut hi = batt(Some(10_000_000), Some(150_000_000), Some(1000), true);
+        hi.percent = 98.0;
+        t.observe(&hi, T0); // baseline: no time counted yet
+        let mut hi2 = batt(Some(11_250_000), Some(154_500_000), Some(1300), true);
+        hi2.percent = 98.0;
+        t.observe(&hi2, T0 + 300);
+        assert!((t.report(T0 + 300).unwrap().high_ac_s - 300.0).abs() < 1e-9);
+        // On AC but below 95%: it is not a "parked at full" stretch.
+        let mut mid = batt(Some(12_500_000), Some(159_000_000), Some(1600), true);
+        mid.percent = 92.0;
+        t.observe(&mid, T0 + 600);
+        assert!((t.report(T0 + 600).unwrap().high_ac_s - 300.0).abs() < 1e-9);
+        // The count is persisted, so a restart cannot hide an existing stretch.
+        t.save().unwrap();
+        let dir = t.path().parent().unwrap().to_path_buf();
+        drop(t);
+        let mut again = Tracker::new(&dir);
+        let mut hi3 = batt(Some(13_750_000), Some(163_500_000), Some(1900), true);
+        hi3.percent = 97.0;
+        again.observe(&hi3, T0 + 3600);
+        assert!((again.report(T0 + 3600).unwrap().high_ac_s - 300.0).abs() < 1e-9);
+        // Only a real dip below ~90% clears it.
+        let mut low = batt(Some(14_000_000), Some(164_000_000), Some(1950), true);
+        low.percent = 88.0;
+        again.observe(&low, T0 + 3900);
+        assert_eq!(again.report(T0 + 3900).unwrap().high_ac_s, 0.0);
     }
 }

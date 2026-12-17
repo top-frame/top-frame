@@ -25,6 +25,9 @@ pub struct Engine {
     data_was_over: bool,
     full_sent: bool,
     charged_sent: bool,
+    /// The "let it drain" nudge was shown for the current stretch at 95%+ on AC (#279): stays
+    /// quiet until the pack actually dips (`cycles::HIGH_SOC_RESET`) and the stretch ends.
+    drain_sent: bool,
     last_ssid: Option<String>,
     /// VPN up at the last look; `None` before the first.
     vpn_was: Option<bool>,
@@ -45,6 +48,22 @@ pub fn quiet(hour: u32, from: u32, to: u32) -> bool {
         std::cmp::Ordering::Equal => false,
         std::cmp::Ordering::Less => (from..to).contains(&hour),
         std::cmp::Ordering::Greater => hour >= from || hour < to,
+    }
+}
+
+/// "3½ days", "1 day", "20 hours": how long a stretch at high charge has lasted, in the roundest
+/// unit that reads naturally in one line of advice (#279).
+fn stretch_span(secs: f64) -> String {
+    let days = secs / 86_400.0;
+    if days < 1.0 {
+        let h = (secs / 3600.0).round().max(1.0) as u64;
+        return format!("{h} hour{}", if h == 1 { "" } else { "s" });
+    }
+    let (n, half) = if (days.fract() - 0.5).abs() < 0.25 { (days.floor() as u64, true) } else { (days.round() as u64, false) };
+    if half {
+        format!("{n}½ days")
+    } else {
+        format!("{n} day{}", if n == 1 { "" } else { "s" })
     }
 }
 
@@ -194,6 +213,25 @@ impl Engine {
                 } else if !b.plugged || b.percent + 5.0 < cfg.battery_charged as f32 {
                     self.charged_sent = false;
                 }
+            }
+        }
+        // #279: a pack parked at 95%+ on AC for days. One quiet suggestion, and only a dip
+        // below the reset level re-arms it. Advice, not a badge or a sound.
+        if let Some(c) = &s.cycles {
+            if c.high_ac_s <= 0.0 {
+                self.drain_sent = false;
+            } else if cfg.battery_high_days > 0 && !self.drain_sent && c.high_ac_s >= f64::from(cfg.battery_high_days) * 86_400.0 {
+                self.drain_sent = true;
+                let percent = s.battery.as_ref().map_or(0.0, |b| b.percent);
+                push(
+                    self,
+                    "drain",
+                    "Let the battery drain a little",
+                    format!(
+                        "Plugged in at {percent:.0}% for the last {}. A stretch on battery helps the pack more than sitting at full.",
+                        stretch_span(c.high_ac_s)
+                    ),
+                );
             }
         }
         if let Some(ssid) = s.wifi.as_ref().and_then(|w| w.ssid.clone()) {
@@ -460,5 +498,44 @@ mod tests {
         let portal = ping::View { captive: ping::Captive { state: "portal".into(), url: None }, ..Default::default() };
         assert_eq!(e.evaluate(30, &cfg, &s, &portal, None)[0].key, "captive");
         assert!(e.evaluate(31, &cfg, &s, &portal, None).is_empty()); // edge-triggered
+    }
+
+    /// A Snapshot with a battery parked on AC at `percent` and a cycles report showing a stretch.
+    fn parked(high_ac_s: f64, percent: f32) -> Snapshot {
+        Snapshot {
+            battery: Some(Battery { percent, plugged: true, on_ac: true, ..Default::default() }),
+            cycles: Some(crate::cycles::Report { high_ac_s, ..Default::default() }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn stretch_span_reads_naturally() {
+        assert_eq!(stretch_span(3600.0), "1 hour");
+        assert_eq!(stretch_span(20.0 * 3600.0), "20 hours");
+        assert_eq!(stretch_span(86_400.0), "1 day");
+        assert_eq!(stretch_span(2.5 * 86_400.0), "2½ days");
+        assert_eq!(stretch_span(2.8 * 86_400.0), "3 days");
+        assert_eq!(stretch_span(3.5 * 86_400.0), "3½ days");
+    }
+
+    #[test]
+    fn drain_nudge_waits_for_the_threshold_and_never_nags() {
+        let v = ping::View::default();
+        // Off by default (0): even a very long stretch says nothing.
+        assert!(e_keys(&mut Engine::default(), 1, &on(), &parked(10.0 * 86_400.0, 97.0), &v).is_empty());
+        // Below the threshold (2.9 of 3 days): silent.
+        let mut cfg = on();
+        cfg.battery_high_days = 3;
+        let mut e = Engine::default();
+        assert!(e_keys(&mut e, 1, &cfg, &parked(2.9 * 86_400.0, 97.0), &v).is_empty());
+        // At the threshold: one nudge.
+        assert_eq!(e_keys(&mut e, 2, &cfg, &parked(3.0 * 86_400.0, 97.0), &v), ["drain"]);
+        // Still parked, and longer still: quiet, however far the clock runs.
+        assert!(e_keys(&mut e, 3, &cfg, &parked(5.0 * 86_400.0, 97.0), &v).is_empty());
+        assert!(e_keys(&mut e, 100_000, &cfg, &parked(6.0 * 86_400.0, 98.0), &v).is_empty());
+        // The pack dips below ~90% (the tracker zeroes the stretch), then climbs back: one nudge.
+        assert!(e_keys(&mut e, 100_001, &cfg, &parked(0.0, 88.0), &v).is_empty());
+        assert_eq!(e_keys(&mut e, 200_000, &cfg, &parked(3.5 * 86_400.0, 97.0), &v), ["drain"]);
     }
 }
