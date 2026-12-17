@@ -11,7 +11,7 @@ use crate::{
     ping::lock,
     plugins, rpc, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
-    stats, system, tools, ui, wifi,
+    stats, system, timeline, tools, ui, wifi,
 };
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
@@ -2313,7 +2313,10 @@ fn spawn_sampler(app: AppHandle) {
                     let powerbank = powerbank_on(&st);
                     let quiet = powerbank || cost == modes::Cost::Minimal;
                     let now = history::unix_now();
-                    let dvr_due = cfg.dvr_enabled && !quiet && recorder.due(now);
+                    // Timeline replay rides on the DVR's own recording (same files, same retention);
+                    // either setting switched on is enough to keep gauge samples (#288).
+                    let recording = cfg.dvr_enabled || cfg.timeline_enabled;
+                    let dvr_due = recording && !quiet && recorder.due(now);
                     // The once-a-day battery-health row is independent of the full DVR (#266).
                     let battery_day_due = recorder.battery_day_due(now);
                     let bluetooth_due = !quiet
@@ -2329,6 +2332,7 @@ fn spawn_sampler(app: AppHandle) {
                         gpu: has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
                         battery: quiet
                             || cfg.dvr_enabled
+                            || cfg.timeline_enabled
                             || cfg.mode_auto.battery
                             || cfg.alerts.enabled && cfg.alerts.battery_low > 0
                             || has("batt")
@@ -2466,6 +2470,11 @@ fn spawn_sampler(app: AppHandle) {
                                 charge_at = Some(Instant::now());
                                 recorder.charge_limit = charge::run(&["get"]).ok().filter(|info| info.supported).map(|info| info.limit);
                             }
+                            let outage = matches!(event, Some(history::Event::Started));
+                            let _ = recorder.record(&st.data_dir, now, &snap, outage);
+                        } else if cfg.timeline_enabled && !quiet {
+                            // Timeline without the full DVR: write the gauge sample only. No disk
+                            // SMART probe and no hourly charge-limit read, so the cost stays light.
                             let outage = matches!(event, Some(history::Event::Started));
                             let _ = recorder.record(&st.data_dir, now, &snap, outage);
                         }
@@ -4342,7 +4351,7 @@ fn quit_target(pid: i64) -> Option<i32> {
 fn url_allowed(action: &str, arg: &str) -> bool {
     match action {
         // Not from a web page: an install-and-restart, or a layout read from a file path.
-        "charge" | "update" | "quit" | "dvr" | "mcp" | "plugin" | "theme" | "snapshot" | "schedule" => false,
+        "charge" | "update" | "quit" | "dvr" | "timeline" | "mcp" | "plugin" | "theme" | "snapshot" | "schedule" => false,
         "mode" => matches!(arg, "work" | "off" | "status" | "list"),
         "layout" => arg.trim_start_matches("set ").trim_start().starts_with('{') || matches!(arg, "" | "get"),
         "lid" => matches!(arg, "off" | "skip" | "cancel"),
@@ -4486,6 +4495,14 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "agent_sessions" => mcp_call(app, &st, "agent_sessions", &Value::Null).await,
         "settings_defaults" => to_json(Settings::default()),
         "dvr" => dvr_json(st.data_dir.clone(), args["minutes"].as_u64().unwrap_or(1440)).await,
+        // Timeline replay (#288): a scrubbable window over the recorded gauges. Disabled means an
+        // empty, explicitly-off reply and no disk read at all.
+        "timeline" => {
+            let path = st.data_dir.clone();
+            let enabled = lock(&st.cfg).timeline_enabled;
+            let (from, to) = timeline::range(args["from"].as_u64(), args["to"].as_u64(), args["minutes"].as_u64(), history::unix_now());
+            to_json(blocking(move || timeline::window(&path, from, to, enabled)).await?.map_err(|e| e.to_string())?)
+        }
         "battery_history" => {
             let path = st.data_dir.clone();
             to_json(blocking(move || dvr::battery(&path)).await?.map_err(|e| e.to_string())?)
@@ -5380,6 +5397,7 @@ mod tests {
             ("charge", ""),
             ("update", ""),
             ("quit", ""),
+            ("timeline", ""),
             ("layout", "set /dev/zero"),
             ("layout", "/etc/hosts"),
         ] {

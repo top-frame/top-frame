@@ -533,6 +533,9 @@ pub struct Settings {
     pub charge_full_by: u32,
     /// Pause a running top-up above ~35 °C and resume once it cools.
     pub charge_hot_pause: bool,
+    /// Timeline replay (#288): record scrubbable gauge samples so the dashboard can look back at
+    /// "what happened at 14:32". Off by default, and off records nothing at all.
+    pub timeline_enabled: bool,
 }
 
 impl Default for Settings {
@@ -593,6 +596,7 @@ impl Default for Settings {
             charge_smart: false,
             charge_full_by: 7 * 60,
             charge_hot_pause: true,
+            timeline_enabled: false,
         }
     }
 }
@@ -1130,6 +1134,11 @@ mod tests {
         assert_eq!((s.awake.schedule_days.clone(), s.awake.schedule_to), (vec![0, 2], 1440));
         assert_eq!((s.alerts.break_min, s.alerts.quiet_from), (10, 23));
         assert!(valid_module("date") && valid_module("privacy") && STYLES.contains(&"status") && CHEVRON_STYLES.len() == 9);
+    }
+
+    #[test]
+    fn timeline_replay_is_off_by_default() {
+        assert!(!Settings::default().timeline_enabled, "nobody pays storage or RAM for a feature they did not switch on (#288)");
     }
 
     #[test]

@@ -183,3 +183,123 @@ So the page renders under the mock server, add these to the same object that alr
     calibration_export: () => ({ format: "json", data: "[]" }),
     calibration_full: () => ({ charge: { supported: true, limit: 100, limits: [80, 85, 90, 95, 100] } }),
 ```
+---
+
+# UI notes — timeline replay (#288)
+
+The tray side is done (setting + query RPC). `ui/app.js` is owned by another track, so the exact
+edits are below. No build step: `ui/` is served as-is, so save and reload.
+
+## What the backend gives the page
+
+One settings key `S.timeline_enabled` (`bool`, **default `false`**). It is a plain setting, so the
+existing `save()`/`settings_set` path already stores it. While it is off the sampler records
+nothing extra and the query below reads nothing from disk.
+
+One RPC command `timeline`:
+
+| Arg | Type | Meaning |
+| --- | --- | --- |
+| `from` | number | Unix seconds; start of the window (optional) |
+| `to` | number | Unix seconds; end of the window (optional, defaults to now) |
+| `minutes` | number | Lookback in minutes used when `from` is not given (default `60`) |
+
+Returns `{ enabled, from, to, samples, battery }`:
+
+- `enabled: false` and both arrays empty when the setting is off — i.e. the caller asked for a
+  feature it has not switched on.
+- `samples`: the recorded `dvr` buckets, oldest first. Each is
+  `{ ts, cpu, gpu, mem, read, write, down, up, battery, temp, system_watts, charger_watts, marks }`.
+  `gpu`, `battery` and `temp` are `null` on a Mac that does not report them; `marks` lists any
+  recorded anomaly ("High CPU", "Thermal pressure", …).
+- `battery`: the battery-health series inside the window, `{ date, health, cycles, avoided_cycles,
+  charge_limit }`, one row per **day** (not per sample).
+
+The window is only as deep as the recorder already keeps (~two daily files), so scrubbing further
+back shows nothing — retention is deliberately unchanged.
+
+## Edit 1 — the setting, in the History group (`dashboardGroups()`, ~line 1926)
+
+The History group already holds the DVR toggle. Add the timeline toggle right after it:
+
+```js
+    row("Timeline replay", "Keep scrubbable gauge samples so the dashboard can look back at any moment. Off by default; shares the DVR's two-day window.", onoff(S, "timeline_enabled")),
+```
+
+## Edit 2 — a Timeline card (`buildOverview()`, ~line 738)
+
+Build the card once with the other cards, then let `drawTimeline` fill it. It re-reads only when the
+slider moves or every 5 s while the card is on screen, so it never polls per frame.
+
+```js
+    // Timeline replay (#288): scrub back over the recorded gauges. The slider is the whole window;
+    // dragging it re-reads the sample at that moment. Nothing is recorded or shown until the
+    // "Timeline replay" setting is on.
+    ov.timeline = (() => {
+      const cardEl = card("Timeline", "clock", "--misc-a", "--misc-b", "");
+      const range = el("input"); range.type = "range"; range.min = "0"; range.max = "100"; range.value = "100";
+      range.setAttribute("aria-label", "Scrub through recorded history");
+      const when = el("div", "sub", "—");
+      const readout = el("div");
+      let lastAt = 0;
+      range.addEventListener("input", () => drawTimeline(true));
+      cardEl.append(range, when, readout);
+      cardEl.draw = drawTimeline;
+      return cardEl;
+
+      async function drawTimeline(force) {
+        if (!S.timeline_enabled) { when.textContent = "Off — turn on Timeline replay in Dashboard settings."; readout.replaceChildren(); return; }
+        const at = Date.now();
+        if (!force && at - lastAt < 5000) return;      // the slider still gets an instant redraw
+        lastAt = at;
+        const to = Math.floor(at / 1000), from = to - 6 * 3600;
+        const r = await call("timeline", { from, to });
+        if (!ok(r)) { say(when, r); readout.replaceChildren(); return; }
+        if (!r.samples.length) { when.textContent = "No samples recorded in this window yet."; readout.replaceChildren(); return; }
+        const s = r.samples[Math.round((r.samples.length - 1) * (Number(range.value) / 100))];
+        when.textContent = new Date(s.ts * 1000).toLocaleString() + (s.marks?.length ? " · " + s.marks.join(", ") : "");
+        readout.replaceChildren(...kvEl([
+          ["CPU", pct(s.cpu)],
+          ["Memory", gb(s.mem)],
+          ...(s.gpu != null ? [["GPU", pct(s.gpu)]] : []),
+          ...(s.temp != null ? [["Temp", tmp(s.temp)]] : []),
+          ["Down", rate(s.down)],
+          ["Up", rate(s.up)],
+          ...(s.battery != null ? [["Battery", pct(s.battery)]] : []),
+        ]).childNodes);
+      }
+    })();
+```
+
+Then put the card on the Overview page — add `ov.timeline` to the append at the end of
+`buildOverview()` (~line 756):
+
+```js
+    p.append(ov.view, ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk, ov.plugins);
+```
+
+And refresh it with the rest of the page — in `render(d)` (~line 1723) add one line:
+
+```js
+    ov.timeline?.draw();
+```
+
+## Helpers used
+
+All already in scope: `card`, `el`, `call`, `ok`, `say`, `kvEl`, `pct`, `gb`, `tmp`, `rate`,
+`onoff`, `row`, `group`, `S`, `lastDash`. Nothing new to define.
+
+## Edit 3 — mock for the UI dev server (`ui/mock.js`, optional)
+
+Add beside the other mocks so the page renders under the dev server:
+
+```js
+    timeline: () => ({ enabled: true, from: 0, to: 1, samples: [{ ts: 1793520000, cpu: 14, gpu: null, mem: 8589934592, read: 0, write: 0, down: 262144, up: 65536, battery: 72, temp: 41.5, marks: [] }], battery: [] }),
+```
+
+## Honest copy the UI must keep
+
+- Off by default, and off means **nothing** is recorded — the setting says so.
+- The window is only the recorder's own few days; do not promise unlimited history.
+- `battery` is a per-**day** health series, not a per-sample battery gauge; the per-sample gauge is
+  `samples[].battery`.
