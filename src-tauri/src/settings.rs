@@ -544,6 +544,9 @@ pub struct Settings {
     /// Rules (#287): allow a rule to run a shell command or Shortcut. Off by default, and each
     /// rule must also set its own `allow_command`, so command actions are always opt-in twice.
     pub rules_allow_commands: bool,
+    /// Timeline replay (#288): record scrubbable gauge samples so the dashboard can look back at
+    /// "what happened at 14:32". Off by default, and off records nothing at all.
+    pub timeline_enabled: bool,
 }
 
 impl Default for Settings {
@@ -607,6 +610,7 @@ impl Default for Settings {
             profiles: crate::profiles::ProfileSettings::default(),
             bar_displays: BTreeMap::new(),
             rules_allow_commands: false,
+            timeline_enabled: false,
         }
     }
 }
@@ -1163,6 +1167,11 @@ mod tests {
         s.sanitize();
         assert_eq!(s.bar_displays.len(), 1, "blank and control-character names are dropped");
         assert_eq!(s.bar_displays["Built-in Retina Display"], vec!["cpu"], "unknown modules and repeats are dropped");
+    }
+
+    #[test]
+    fn timeline_replay_is_off_by_default() {
+        assert!(!Settings::default().timeline_enabled, "nobody pays storage or RAM for a feature they did not switch on (#288)");
     }
 
     #[test]

@@ -73,6 +73,7 @@ mod system;
 #[cfg(not(target_os = "macos"))]
 #[path = "platform/stubs/system.rs"]
 mod system;
+mod timeline;
 mod tools;
 mod ui;
 mod widget;
