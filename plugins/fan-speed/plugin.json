@@ -1,0 +1,11 @@
+{
+  "id": "fan-speed",
+  "name": "Fan speed",
+  "description": "Fan RPM when this Mac exposes it without root, and an honest row when it does not.",
+  "entry": "fan-speed.sh",
+  "refreshSeconds": 60,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": { "network": false },
+  "render": "both"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "thermal",
+  "name": "Thermal",
+  "description": "Thermal pressure and CPU temperature from what macOS exposes without root, printing not reported when a sensor is absent.",
+  "entry": "thermal.sh",
+  "refreshSeconds": 60,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": { "network": false },
+  "render": "both"
+}
