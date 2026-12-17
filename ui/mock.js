@@ -37,12 +37,19 @@
     powerbank: { min_battery: 15, max_temp_c: 85, screen_off: true, slow_updates: true, low_power: true, notify: true },
     schedule: { enabled: false, at: 1380, action: "poweroff", repeat: "daily", warn_s: 60, notify: true, dry_run: false },
     hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], hidden: ["com.getdropbox.dropbox"], show_new: true, always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron", middle_click_all: false },
-    dvr_enabled: false, agent_history: false, leak_hours: 6, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null };
+    dvr_enabled: false, agent_history: false, leak_hours: 6, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null, profiles: { auto: false }, rules_allow_commands: false, timeline_enabled: false, bar_displays: {} };
   const defaultSettings = structuredClone(settings);
   let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";
   const toggles = { dark_mode: false, desktop_icons: true, hidden_files: false };
   const charge = { supported: true, limit: 80, limits: [80, 85, 90, 95, 100] };
   const lid = { supported: true, helper: false, armed: false, armed_left: null, pending_left: null, skip_next: false, action: "power off", log: ["14:02:11  armed: closing the lid will power off", "14:05:40  lid closed: ignored, an external display is connected"] };
+  // Rules engine (#287): a couple of seeded rules so the page renders, with real toggle/delete/add.
+  let ruleSeq = 2;
+  const mockRules = [
+    { id: "r1", name: "CPU maxed", enabled: true, metric: "cpu", cmp: ">", value: 90, hold_s: 60, action: "notify", arg: "", allow_command: false },
+    { id: "r2", name: "Back up at 20%", enabled: false, metric: "battery", cmp: "<", value: 20, hold_s: 0, action: "command", arg: "shortcuts run backup", allow_command: false },
+  ];
+  const ruleList = () => mockRules.map((r) => ({ ...r }));
   const api = {
     dash: () => ({ version: "2.6.0", ping_warn_ms: settings.ping_warn_ms, loss_warn_pct: settings.loss_warn_pct, loss_bad_pct: settings.loss_bad_pct, battery_low_pct: settings.alerts.battery_low, pomodoro, paused: false, net_up: [99.88, 99.97], vpn_geo: "New York City, US", vpn_ip: "203.0.113.42", vpn_up_s: 11520, vpn_mtu: 1420, lid, awake, awake_left: awake ? 1500 : null, awake_trigger: awake, awake_why: "Claude Code is working", agents: [{ name: "Claude Code", pid: 4211, working: true }, { name: "OpenCode", pid: 5120, working: false }], awake_stats: [2, 5400], timer: timer ? [Math.max(1, timer - Math.floor(Date.now() / 1000)), 300] : null, hide: hideMode, powerbank,
       outages: [{ start: Math.floor(Date.now() / 1000) - 7200, end: Math.floor(Date.now() / 1000) - 7100 }, { start: Math.floor(Date.now() / 1000) - 86400, end: Math.floor(Date.now() / 1000) - 86400 + 45 }],
@@ -64,6 +71,25 @@
       ping: { targets: [sum("1.1.1.1", H.p1), sum("8.8.8.8", H.p2)],
         dns: [{ server: "192.168.1.1", ms: 6.2, system: true }, { server: "1.1.1.1", ms: 11.4, system: false }, { server: "8.8.8.8", ms: 14.9, system: false }, { server: "9.9.9.9", ms: null, system: false }],
         captive: { state: "ok", url: null }, public_ip: null } }),
+    // Timeline replay (#288): one recorded sample, so the Overview scrubber shows a readout.
+    timeline: () => ({ enabled: !!settings.timeline_enabled, from: 0, to: 1, samples: [{ ts: 1793520000, cpu: 14, gpu: null, mem: 8589934592, read: 0, write: 0, down: 262144, up: 65536, battery: 72, temp: 41.5, marks: [] }], battery: [] }),
+    // Focus / energy profiles (#293).
+    profiles: () => ({ manual: "performance", active: "performance", applied: [{ knob: "spotlight", was: true }, { knob: "time_machine", was: true }], auto: !!settings.profiles.auto, available: ["performance", "silent", "battery"] }),
+    profile_set: ({ name }) => { const off = name === "restore" || name === "off" || name === "none"; return { outcome: { profile: off ? null : name, failed: [] }, status: { manual: off ? null : name, active: off ? null : name, applied: [], auto: !!settings.profiles.auto, available: ["performance", "silent", "battery"] } }; },
+    profile_restore: () => ({ outcome: { profile: null, failed: [] }, status: { manual: null, active: null, applied: [], auto: !!settings.profiles.auto, available: ["performance", "silent", "battery"] } }),
+    // Rules engine (#287).
+    rules: () => ({ rules: ruleList(), allow_commands: !!settings.rules_allow_commands, metrics: ["cpu", "mem", "temp", "disk", "battery", "ping"], actions: ["notify", "command", "charge_limit", "dns"] }),
+    rules_add: ({ rule }) => { const r = { id: "r" + (++ruleSeq), enabled: true, allow_command: false, ...rule }; mockRules.push(r); return { rule: { ...r }, rules: ruleList() }; },
+    rules_delete: ({ id }) => { const i = mockRules.findIndex((r) => r.id === id); const removed = i >= 0; if (removed) mockRules.splice(i, 1); return { removed, rules: ruleList() }; },
+    rules_toggle: ({ id, enabled }) => { const r = mockRules.find((x) => x.id === id); if (r) r.enabled = !!enabled; return { found: !!r, rules: ruleList() }; },
+    rules_dry_run: () => ({ would_fire: mockRules.filter((r) => r.enabled && r.metric === "cpu").map((r) => ({ id: r.id, name: r.name, action: r.action, arg: r.arg, body: "", allowed: r.action !== "command" || (r.allow_command && !!settings.rules_allow_commands) })), allow_commands: !!settings.rules_allow_commands }),
+    // Per-app network monitor (#290) and energy attribution (#289).
+    net_mon: () => ({ span_s: 4, apps: [{ name: "Google Chrome", pid: 812, rx: 302000, tx: 18000, rx_bps: 75500, tx_bps: 4500, bps: 80000 }, { name: "Dropbox", pid: 915, rx: 40000, tx: 60000, rx_bps: 10000, tx_bps: 15000, bps: 25000 }], top: { name: "Google Chrome", pid: 812, rx: 302000, tx: 18000, rx_bps: 75500, tx_bps: 4500, bps: 80000 } }),
+    energy: () => ({ on_battery: true, session_start: 1793520000, session_end: 1793530000, elapsed_secs: 3600, drain_pct: 12.4, apps: 3, top: [
+      { name: "Safari", share_pct: 41.2, pct: 5.1, cpu_secs: 148.0 }, { name: "WindowServer", share_pct: 22.5, pct: 2.8, cpu_secs: 81.0 }, { name: "kernel_task", share_pct: 12.0, pct: 1.5, cpu_secs: 43.2 },
+    ] }),
+    // Per-display bar (#265).
+    displays: () => [{ name: "Built-in Retina Display", active: true, custom: !!settings.bar_displays["Built-in Retina Display"], items: settings.bar_displays["Built-in Retina Display"] || settings.bar }, { name: "DELL U2723QE", active: false, custom: !!settings.bar_displays["DELL U2723QE"], items: settings.bar_displays["DELL U2723QE"] || settings.bar }],
     settings_get: () => settings, settings_defaults: () => structuredClone(defaultSettings), settings_set: ({ settings: s }) => (settings = s),
     mode: ({ name } = {}) => { if (name === "undo") name = ""; if (name === "off") name = ""; if (name != null) modeName = name; return { requested: modeName, effective: modeName || "normal", cost: modeName ? "reduced" : "normal", pending: false, available: ["gaming", "work", "meeting", "battery-saver", "cooldown"] }; },
     dvr: ({ minutes }) => Array.from({ length: Math.min(144, Math.max(12, Math.floor(minutes / 10))) }, (_, i) => ({ ts: Math.floor(Date.now() / 1000) - (143 - i) * 600, cpu: H.cpu[i % H.cpu.length], gpu: H.gpu[i % H.gpu.length], mem: 45 * GB, read: 5e5 + i * 900, write: 4e5 + i * 500, down: H.down[i % H.down.length], up: H.up[i % H.up.length], battery: 83, temp: 65 + (i % 7), system_watts: 18 + i % 11, charger_watts: 52, top: { cpu: "Xcode", mem: "Chrome", disk: "mds_stores" }, marks: i % 29 === 0 ? ["CPU spike"] : [] })),
@@ -77,7 +103,10 @@
     dvr_export: () => "/Downloads/topframe-incident.md",
     running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
     launch_app: () => "Opening app", bluetooth_set: ({ on }) => on ? "Bluetooth is on" : "Bluetooth is off",
-    plugin_list: () => [...pluginList], plugin_gallery: () => ({ plugins: [], themes: [{ id: "nord-light", name: "Nord Light" }, { id: "matcha", name: "Matcha" }] }), theme_install: ({ source }) => { const r = { id: source, installed_at: Date.now() }; settings.theme_install = r; return r; },
+    plugin_list: () => [...pluginList], plugin_gallery: () => ({ plugins: [
+      { id: "kiosk", name: "Kiosk", description: "Shows the kiosk's state without opening it.", license: "MIT", manifest: { permissions: { network: true, data: true } } },
+      { id: "humanizer", name: "Humanizer", description: "Rewrites a draft so it sounds like you.", license: "MIT", manifest: { permissions: { network: true, data: false } } },
+    ], themes: [{ id: "nord-light", name: "Nord Light" }, { id: "matcha", name: "Matcha" }] }), theme_install: ({ source }) => { const r = { id: source, installed_at: Date.now() }; settings.theme_install = r; return r; },
     plugin_install: ({ source }) => {
       const s = String(source).trim(), title = (w) => w ? w[0].toUpperCase() + w.slice(1) : "";
       let plugin;
