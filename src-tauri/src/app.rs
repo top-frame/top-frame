@@ -6,7 +6,7 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, audio, bar, btbatt, calibration, charge, clipboard, dns, dvr, energy, fmt, hide, history, iokit, insights, layouts, lid, mcp, modes,
+    agents, alerts, audio, bar, battins, btbatt, calibration, charge, clipboard, dns, dvr, energy, fmt, hide, history, iokit, insights, layouts, lid, mcp, modes,
     mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
     plugins, profiles, rpc, rules, schedule, scratchpad,
@@ -4630,6 +4630,9 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         // System insight pack (F22-F29), the same JSON as the `system_insights` RPC. Boxed: dispatch
         // reaches cli_action itself, so the future has to be indirect.
         "insights" => return Box::pin(dispatch(app, "system_insights", Value::Null)).await,
+        // Battery insights (F15-F19), the same JSON as the `battery_insights` RPC. Boxed: dispatch
+        // reaches cli_action itself, so the future has to be indirect.
+        "battery-insights" => return Box::pin(dispatch(app, "battery_insights", Value::Null)).await,
         "bar_rects" => return to_json(bar::rects(&lock(&st.bar))),
         "plugin_rects" => return to_json(on_main(app, plugins::rects).await.unwrap_or_default()),
         "theme" => {
@@ -5092,6 +5095,19 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "battery_history" => {
             let path = st.data_dir.clone();
             to_json(blocking(move || dvr::battery(&path)).await?.map_err(|e| e.to_string())?)
+        }
+        // Battery insights (F15-F19): the charger, the charge-rate graph, sleep/wake diagnostics, the
+        // overnight drain and the aging forecast. File reads plus one cached `pmset -g log`, off-thread.
+        "battery_insights" => {
+            let path = st.data_dir.clone();
+            let (recording, power_log, minutes, eol_pct) = {
+                let c = lock(&st.cfg);
+                (c.dvr_enabled || c.timeline_enabled, c.battery.power_log, c.battery.graph_minutes, c.battery.eol_pct)
+            };
+            let minutes = args["minutes"].as_u64().map_or(minutes as u64, |m| m.clamp(60, 1440)) as u32;
+            let now = history::unix_now();
+            let batt = iokit::battery();
+            to_json(blocking(move || battins::report(&path, batt, recording, power_log, minutes, eol_pct, now)).await?)
         }
         // Clipboard history (F10). The file is private and holds copied text: never echoed to logs.
         "clipboard_list" => to_json(clipboard::load(&st.data_dir)),

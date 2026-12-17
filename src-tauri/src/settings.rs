@@ -557,6 +557,32 @@ impl InsightSettings {
     }
 }
 
+/// Battery insights (F15-F19): the read-only battery pack. `power_log` is the only costly switch.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct BatterySettings {
+    /// Read `pmset -g log` for sleep/wake diagnostics. It is a ~13 s process, cached five minutes,
+    /// so it stays off by default: without it, the sleep card says so rather than stalling.
+    pub power_log: bool,
+    /// Battery health (%) that counts as end of life for the aging forecast (50-95).
+    pub eol_pct: u8,
+    /// Window of the charge-rate graph, in minutes (60-1440).
+    pub graph_minutes: u32,
+}
+
+impl Default for BatterySettings {
+    fn default() -> Self {
+        Self { power_log: false, eol_pct: 80, graph_minutes: 720 }
+    }
+}
+
+impl BatterySettings {
+    pub fn sanitize(&mut self) {
+        self.eol_pct = self.eol_pct.clamp(50, 95);
+        self.graph_minutes = self.graph_minutes.clamp(60, 1440);
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -689,6 +715,8 @@ pub struct Settings {
     pub bar_priority: Vec<String>,
     /// The 4.0 system insight pack: disk forecast, SMART, thermal, leaks, crashes, ports.
     pub insights: InsightSettings,
+    /// Battery insights (F15-F19): the charger, charge-rate graph, sleep/wake and the aging forecast.
+    pub battery: BatterySettings,
 }
 
 impl Default for Settings {
@@ -767,6 +795,7 @@ impl Default for Settings {
             bar_overflow: false,
             bar_priority: Vec::new(),
             insights: InsightSettings::default(),
+            battery: BatterySettings::default(),
         }
     }
 }
@@ -944,6 +973,7 @@ impl Settings {
         one_of(&mut self.material, &MATERIALS, "solid");
         self.weather.sanitize();
         self.timemachine.sanitize();
+        self.battery.sanitize();
         self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
         self.bar_interval_s = self.bar_interval_s.clamp(1, 60);
         self.ui_keep_s = self.ui_keep_s.min(120);
