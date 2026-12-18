@@ -3919,7 +3919,7 @@
       openEntry = null;
       detailView.hidden = true; detailView.replaceChildren();
       listView.hidden = false;
-      drawList();
+      if (grid) applyFilter(); else drawList();
     };
     search.addEventListener("input", () => { if (openEntry) closeDetail(); else applyFilter(); });
     const load = async () => {
@@ -3953,9 +3953,10 @@
     S.battery = S.battery || { power_log: false, eol_pct: 80, graph_minutes: 720 };
     S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : []; S.bar_icons = S.bar_icons || {}; S.bar_priority = Array.isArray(S.bar_priority) ? S.bar_priority : [];
     S.insights = S.insights || { enabled: false, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 };
-    const [defs, auto, hide, dash, hotkeys] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default")]);
+    // running_apps is the slow one (~60 ms): ask for it alongside the rest instead of after them.
+    const [defs, auto, hide, dash, hotkeys, appsR] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default"), call("running_apps")]);
     DEFAULTS = ok(defs) ? defs : null;
-    const appsR = ok(hide) && hide.supported ? await call("running_apps") : null, apps = ok(appsR) ? appsR : null;
+    const apps = ok(hide) && hide.supported && ok(appsR) ? appsR : null;
     ctxData = { auto, hide, apps, hotkeys: ok(hotkeys) ? hotkeys : [], version: ok(dash) ? dash.version : "", badNote: ok(dash) && dash.settings_bad ? dash.settings_bad : null, helper: ok(dash) ? dash.power_helper : null };
 
     const shell = tpl(`<div class="shell"><aside class="side"><div class="brand">${brandLogo}<div><b>Top Frame</b><span data-r="ver"></span></div></div><div data-r="nav" style="display:contents"></div></aside><div class="content" data-r="content"></div></div>`);

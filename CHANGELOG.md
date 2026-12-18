@@ -114,6 +114,11 @@ switch it on.
 - The menu bar reports how many modules did not fit and why; `topframe doctor` lists them (#B13).
 - Broken plugin folders show up as their own card with the error and can be removed by folder name (#B17).
 - Copying a plugin folder refuses symlinks (#B10, #B11).
+- Settings no longer stutters on the plugin store: the store list is built once and typing or picking
+  a category only hides cards, the bundled store data and the gallery lookup are cached instead of
+  rebuilt per call, the Christmas lights twinkle on the compositor (opacity only, no per-frame
+  brightness filter), and the Settings window starts with the running-apps scan in parallel with its
+  other boot calls.
 
 ## 3.0.1
 
