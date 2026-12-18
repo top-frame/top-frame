@@ -747,10 +747,31 @@ fn store_entry(m: &Manifest) -> Value {
     })
 }
 
+/// The store's entries are built once per bundled folder (33 manifests + READMEs + 33 SVG
+/// previews takes tens of milliseconds with debug assertions on, and every Plugins open asked for
+/// them again). The folder only changes when the app is updated, so a path-keyed cache is enough.
+static STORE_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, Value)>>> = std::sync::OnceLock::new();
+
 /// The plugin store: every plugin that ships with Top Frame. No network is touched here: each
 /// entry comes from the bundled copy's manifest, its README and a preview drawn from the README's
 /// sample output. Legacy checksum-pinned gallery entries stay available through `gallery()`.
 pub fn store_entries() -> Value {
+    let key = bundled_dir().unwrap_or_default();
+    let cache = STORE_CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((dir, value)) = guard.as_ref() {
+            if *dir == key {
+                return value.clone();
+            }
+        }
+    }
+    let value = build_store_entries();
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, value.clone()));
+    value
+}
+
+fn build_store_entries() -> Value {
     let out: Vec<Value> = bundled_manifests()
         .into_iter()
         .map(|(dir, m)| {
@@ -853,13 +874,38 @@ pub fn preview_svg(m: &Manifest, sample: &[String]) -> String {
 }
 
 /// Installs a bundled plugin by id from the copy that ships with the app; `None` when the id is not
-/// one of them, so the caller can fall through to the pinned gallery index.
+/// one of them, so the caller can fall through to the pinned gallery index. Installing over an
+/// existing copy is a reinstall: the files are replaced by the app's, but the user's saved env
+/// values and run state are carried across, so a reinstall does not forget their settings.
 fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
     if id.is_empty() || id.contains('/') || id.contains('\\') || id == "." || id == ".." {
         return None;
     }
     let (path, _) = bundled_manifests().into_iter().find(|(_, m)| m.id == id)?;
-    Some(install_dir(base, &path))
+    let dst = base.join(id);
+    if !dst.is_dir() {
+        return Some(install_dir(base, &path));
+    }
+    let keep: Vec<(String, Vec<u8>)> = [".env.json", ".topframe-state.json"]
+        .iter()
+        .filter_map(|name| fs::read(dst.join(name)).ok().map(|bytes| ((*name).to_string(), bytes)))
+        .collect();
+    if let Err(e) = fs::remove_dir_all(&dst) {
+        return Some(Err(e.to_string()));
+    }
+    let result = install_dir(base, &path);
+    if result.is_ok() {
+        for (name, bytes) in keep {
+            let _ = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create(true).truncate(true), 0o600)
+                .open(dst.join(name))
+                .and_then(|mut f| f.write_all(&bytes));
+        }
+    }
+    // Re-read the record after restoring the files, so the reply already shows the kept state.
+    Some(match result {
+        Ok(_) => checked_manifest(&dst).map(|m| record(&dst, &m)),
+        Err(e) => Err(e),
+    })
 }
 
 pub fn list(base: &Path) -> Result<Value, String> {
@@ -2148,6 +2194,69 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         assert!(!bad.exists());
         // ...and remove still refuses anything that could leave the store.
         assert!(remove(&store, "../store").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_store_lists_every_bundled_plugin_with_a_preview_icon_category_and_readme() {
+        let entries = store_entries();
+        let arr = entries.as_array().unwrap();
+        assert!(arr.len() >= 30, "the repo's plugins/ folder is the store: {}", arr.len());
+        for e in arr {
+            let id = e["id"].as_str().unwrap();
+            assert_eq!(e["bundled"], true, "{id}");
+            assert!(e["icon"].as_str().is_some_and(|i| !i.is_empty()), "{id} has an icon");
+            assert!(e["category"].as_str().is_some(), "{id} has a category");
+            assert!(e["quality"].as_u64().is_some_and(|q| (1..=5).contains(&q)), "{id} has a quality 1-5");
+            assert!(e["ramMb"].as_u64().is_some(), "{id} has a measured RAM figure");
+            assert!(e["preview"].as_str().is_some_and(|p| p.starts_with("<svg") && p.ends_with("</svg>")), "{id} has an SVG preview");
+        }
+        // The detail page reads the plugin's own README; path-like or unknown ids are refused.
+        let text = readme("thermal").unwrap();
+        assert!(text["text"].as_str().is_some_and(|t| t.starts_with("# ")), "README text: {text}");
+        assert!(readme("../etc").is_err());
+        assert!(readme("no-such-plugin").is_err());
+    }
+
+    #[test]
+    fn a_preview_truncates_long_lines_and_escapes_xml() {
+        let mut m = Manifest {
+            id: "x".into(), name: "A & B <tag>".into(), entry: "x.sh".into(), refresh_seconds: 60, timeout_seconds: 5,
+            environment: vec![], permissions: Permissions::default(), render: "menu-bar".into(), url_scheme: None,
+            description: None, guide: None, open: None, quality: Some(3), ram_mb: Some(4), icon: Some("🧩".into()), category: Some("system".into()),
+        };
+        let sample = sample_output("# X\n\n## Sample output\n\n```text\nfirst\n---\nsecond & <third>\n```\n\n## After\n\nnot in the sample\n");
+        assert_eq!(sample, vec!["first", "---", "second & <third>"]);
+        let svg = preview_svg(&m, &sample);
+        assert!(svg.contains("second &amp; &lt;third&gt;"), "the sample is escaped: {svg}");
+        assert!(!svg.contains("not in the sample"));
+        assert!(svg.contains("A &amp; B &lt;tag&gt;"));
+        // Long lines are clipped with an ellipsis instead of running out of the card.
+        assert!(preview_svg(&m, &["x".repeat(200)]).contains('…'));
+        // A manifest without store metadata still draws: fallback icon, no stars or RAM.
+        m.icon = None; m.quality = None; m.ram_mb = None;
+        let bare = preview_svg(&m, &[]);
+        assert!(bare.contains("🧩") && bare.ends_with("</svg>"));
+    }
+
+    #[test]
+    fn reinstalling_a_bundled_plugin_keeps_its_state_and_saved_env_values() {
+        let root = std::env::temp_dir().join(format!("topframe-reinstall-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let base = root.join("store");
+        fs::create_dir_all(&base).unwrap();
+        let first = install_bundled(&base, "thermal").expect("thermal is a bundled plugin").unwrap();
+        assert_eq!(first["id"], "thermal");
+        set_enabled(&base, "thermal", true).unwrap();
+        let dir = base.join("thermal");
+        fs::write(dir.join(".env.json"), "{\"X\":\"1\"}").unwrap();
+        // A plain install refuses a second copy...
+        assert!(install_dir(&base, &dir).is_err());
+        // ...but the store's reinstall replaces the files and keeps the user's state.
+        let again = install_bundled(&base, "thermal").unwrap().unwrap();
+        assert_eq!(again["enabled"], true, "it stays enabled after a reinstall");
+        assert_eq!(fs::read_to_string(dir.join(".env.json")).unwrap(), "{\"X\":\"1\"}");
+        assert!(install_bundled(&base, "no-such-plugin").is_none());
         let _ = fs::remove_dir_all(&root);
     }
 }

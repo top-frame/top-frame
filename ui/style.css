@@ -755,6 +755,10 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .store-meta .chip-ram { padding: 1px 7px; border-radius: 99px; background: rgba(127, 127, 127, .14); }
 .store-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 6px; }
 .store-detail { display: flex; flex-direction: column; gap: 12px; }
+/* A class that sets display would otherwise beat the hidden attribute, leaving a "hidden" view on screen. */
+.store-list[hidden], .store-detail[hidden], .store-card[hidden], .store-chips[hidden] { display: none !important; }
+/* Cheap shadow on the cards: 33 cards with the 30px-blur lift shadow repaint slowly while scrolling. */
+.store-card { box-shadow: var(--rim, 0 0 0 .5px rgba(127, 127, 127, .3)), 0 1px 2px rgba(0, 0, 0, .12); }
 .store-dhead { display: flex; align-items: flex-start; gap: 14px; }
 .store-dcopy { flex: 1; min-width: 0; }
 .store-dname { margin: 0; font-size: 20px; letter-spacing: -.02em; }

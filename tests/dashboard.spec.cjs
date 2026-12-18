@@ -34,12 +34,13 @@ test("the plugin store lists bundled plugins with quality and RAM", async ({ pag
   await expect(page.getByText("~3 MB per run")).toBeVisible();
   // Category chips filter the grid.
   await page.getByRole("button", { name: /^AI 1$/ }).click();
-  await expect(page.locator(".store-card")).toHaveCount(1);
+  await expect(page.locator(".store-card:visible")).toHaveCount(1);
+  await expect(page.getByText("1 plugin", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^All 2$/ }).click();
   await page.getByRole("searchbox", { name: "Search the plugin gallery" }).fill("humanizer");
-  await expect(page.locator(".store-card")).toHaveCount(1);
+  await expect(page.locator(".store-card:visible")).toHaveCount(1);
   await page.getByRole("searchbox", { name: "Search the plugin gallery" }).fill("");
-  await expect(page.locator(".store-card")).toHaveCount(2);
+  await expect(page.locator(".store-card:visible")).toHaveCount(2);
 });
 
 test("clicking a store card opens a detail page with preview and README", async ({ page }) => {
@@ -58,6 +59,7 @@ test("clicking a store card opens a detail page with preview and README", async 
   // Back returns to the grid, with the filters still intact.
   await page.getByRole("button", { name: "Back to the plugin store" }).click();
   await expect(page.locator(".store-list")).toBeVisible();
+  await expect(page.locator(".store-detail")).toBeHidden();
   await expect(page.locator(".store-card")).toHaveCount(2);
   // Installing from the detail page copies the plugin and says it is off until switched on.
   await page.locator(".store-card", { hasText: "Humanizer" }).getByRole("button", { name: "Install plugin: Humanizer" }).click();

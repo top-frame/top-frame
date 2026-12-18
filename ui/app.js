@@ -3822,27 +3822,43 @@
       c.addEventListener("click", (ev) => { if (!ev.target.closest("button")) openDetail(entry); });
       return c;
     };
+    // The grid is built once per data change; typing or picking a category only toggles `hidden`
+    // on the existing cards, so a keystroke never rebuilds 33 cards.
+    let grid = null, count = null, emptyMsg = null, chipBtns = [];
+    const applyFilter = () => {
+      const q = search.value.trim().toLowerCase();
+      let n = 0;
+      if (grid) for (const c of grid.children) {
+        const e = c._entry;
+        const hit = (cat === "all" || catOf(e) === cat) && (!q || `${nameOf(e)} ${e.id} ${e.description || ""} ${catOf(e)}`.toLowerCase().includes(q));
+        c.hidden = !hit; if (hit) n++;
+      }
+      if (count) count.textContent = n === 1 ? "1 plugin" : `${n} plugins`;
+      if (emptyMsg) emptyMsg.hidden = n > 0 || !(entries && entries.length);
+      for (const [value, b] of chipBtns) { const on = value === cat; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    };
     const drawList = () => {
+      grid = null; count = null; emptyMsg = null; chipBtns = [];
       listView.replaceChildren();
       if (!entries) { listView.append(el("div", "sub", "Reading the plugin store…")); return; }
-      const q = search.value.trim().toLowerCase();
-      const shown = entries.filter((e) => (cat === "all" || catOf(e) === cat) && (!q || `${nameOf(e)} ${e.id} ${e.description || ""} ${catOf(e)}`.toLowerCase().includes(q)));
       const chips = el("div", "store-chips");
       chips.setAttribute("role", "group"); chips.setAttribute("aria-label", "Plugin categories");
       const pick = (value, label, n) => {
-        const b = el("button", "chip" + (cat === value ? " on" : ""), `${label} ${n}`);
-        b.type = "button"; b.setAttribute("aria-pressed", String(cat === value));
-        b.addEventListener("click", () => { cat = value; drawList(); });
-        return b;
+        const b = el("button", "chip", `${label} ${n}`);
+        b.type = "button";
+        b.addEventListener("click", () => { cat = value; applyFilter(); });
+        chipBtns.push([value, b]);
+        chips.append(b);
       };
-      chips.append(pick("all", "All", entries.length));
+      pick("all", "All", entries.length);
       // Only categories that have plugins here: an empty chip would be a dead end.
-      for (const c of CATS) { const n = entries.filter((e) => catOf(e) === c).length; if (n) chips.append(pick(c, CAT_LABEL[c], n)); }
-      listView.append(chips, el("div", "store-count sub", shown.length === 1 ? "1 plugin" : `${shown.length} plugins`));
-      if (!shown.length) { listView.append(el("div", "sub", "No plugins match your search.")); return; }
-      const grid = el("div", "store-grid");
-      shown.forEach((entry) => grid.append(card(entry)));
-      listView.append(grid);
+      for (const c of CATS) { const n = entries.filter((e) => catOf(e) === c).length; if (n) pick(c, CAT_LABEL[c], n); }
+      count = el("div", "store-count sub");
+      emptyMsg = el("div", "sub", "No plugins match your search."); emptyMsg.hidden = true;
+      grid = el("div", "store-grid");
+      for (const entry of entries) { const c = card(entry); c._entry = entry; grid.append(c); }
+      listView.append(chips, count, emptyMsg, grid);
+      applyFilter();
     };
     const drawDetail = (entry) => {
       detailView.replaceChildren();
@@ -3905,7 +3921,7 @@
       listView.hidden = false;
       drawList();
     };
-    search.addEventListener("input", () => { if (openEntry) closeDetail(); else if (entries) drawList(); });
+    search.addEventListener("input", () => { if (openEntry) closeDetail(); else applyFilter(); });
     const load = async () => {
       drawList();
       const [g, list] = await Promise.all([call("plugin_store"), pluginList(true)]);
