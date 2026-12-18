@@ -806,3 +806,27 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .md table { border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
 .md th, .md td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--edge, rgba(127, 127, 127, .25)); }
 @media (max-width: 640px) { .store-dhead { flex-wrap: wrap; } .store-dside { align-items: flex-start; text-align: left; } }
+
+/* Overview pop-out: clicking a tile or double-clicking a card header opens more stats in a sheet
+   that springs up over the Overview. Escape, the backdrop or Close puts it away. */
+.app > .ov-pop { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 26px 14px 18px; background: rgba(0, 0, 0, .34); animation: fadeIn .18s ease-out; }
+.ov-pop[hidden] { display: none !important; }
+.ov-pop-p { width: min(460px, 100%); max-height: 100%; overflow: auto; padding: 16px 16px 14px; border-radius: 22px; background: var(--panel); color: var(--fg); box-shadow: var(--rim), 0 26px 64px rgba(0, 0, 0, .42); }
+.ov-pop.in .ov-pop-p { animation: popIn .28s cubic-bezier(.2, 1.1, .3, 1); }
+.ov-pop-p .rowhead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ov-pop-p .rowhead b { font-size: 14.5px; letter-spacing: -.01em; }
+.ov-pop-big { font-size: 40px; font-weight: 760; letter-spacing: -.035em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.ov-pop-p .sub { margin-top: 2px; }
+.ov-pop-p .kv { margin-top: 12px; }
+.ov-pop-p .list { margin-top: 4px; }
+@keyframes popIn { from { opacity: 0; transform: scale(.86) translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .app > .ov-pop, .ov-pop.in .ov-pop-p { animation: none !important; } }
+
+/* Command palette pin buttons, Overview layout presets, and the What's new panel. */
+.cmdk-i .cmdk-pin { flex: none; border: 0; background: none; padding: 2px 5px; border-radius: 7px; font-size: 14px; line-height: 1; color: var(--fg3); cursor: pointer; }
+.cmdk-i .cmdk-pin:hover, .cmdk-i .cmdk-pin:focus-visible { color: var(--warn, #f5a623); background: var(--well); }
+.ov-presets { display: flex; flex-direction: column; gap: 6px; }
+.ov-presets .pill { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ov-preset { display: inline-flex; align-items: center; gap: 2px; }
+.md-whatsnew { max-height: 360px; overflow: auto; margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: var(--well); }
+.md-whatsnew[hidden] { display: none !important; }

@@ -114,12 +114,30 @@ switch it on.
   bar: every tile and card as a chip (changes apply at once), a line on how arranging works, and
   **Reset layout**. **Open Dashboard settings** is still one click away.
 - The **Calendar & Focus** card joins the reorderable cards.
+- **More stats on a click.** Click a tile, or double-click a card's header, and its figures spring
+  out in a sheet over the Overview — CPU user / system / idle, load, cores, temperature and uptime for
+  CPU; used / app / wired / compressed / cached / free and swap for memory; every volume for disk;
+  each ping target's average, min, max, jitter and loss; link rate, noise, channel and roaming for
+  Wi-Fi; the battery's health, cycles, temperature, adapter and power flow; weather hourly, air
+  quality and more. Escape, a click outside or **Close** puts it away, and the focus returns to
+  where it was.
+- **Find a card** (⌘F on the Overview, or the palette): type a name, press Enter, and that card's
+  stats open straight away. **Layout presets** in the Customize panel save the view, tiles, cards and
+  both orders under a name (Travel, Desk…) and bring the arrangement back in one click, or remove it.
+- **Pin palette commands** — the star on any command keeps it at the top of an empty palette and
+  ranks it higher in a search. Pins are kept on this Mac.
+- **What's new** in Settings › About: the bundled changelog opens right in the window.
 
 ### Added — themes and snow
 
 - **Five more themes**, 38 built in (40 with the two winter ones below): **Bubbly** (candy-bright light), **Sunrise** (warm morning light),
   **Sakura** (blossom pink), **Aurora** (northern-lights dark) and **Cocoa** (warm winter dark). Each
   has its own `Theme: …` command in the palette and a row in `docs/THEMES.md`.
+- **Theme during a Focus**: pick a theme in Settings › Appearance and the whole window switches to it
+  while any Focus (Work, Sleep…) is running on the Mac, then returns to your own theme when it ends.
+- **Appearance on a schedule**: besides Follow the Mac, Light and Dark, Appearance can flip by itself —
+  dark from 20:00 until 07:00 by default, with two time fields to pick both times. It is re-checked
+  every 20 seconds, so an open window switches over on its own.
 - **Snow**: a switch in Settings › Appearance (and the palette) that drifts a few dozen flakes down the
   window using transform and opacity only, so the compositor does the work. Off by default and hidden
   under Reduce Motion.

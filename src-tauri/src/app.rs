@@ -5251,6 +5251,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(blocking(move || dvr::disk_history(&path)).await?.map_err(|e| e.to_string())?)
         }
         "bar_fit" => to_json(bar_fit(app, &st).await),
+        // The bundled changelog, for Settings › About › What's new. At most 24 KiB of text.
+        "changelog" => {
+            let text = include_str!("../../CHANGELOG.md");
+            let cut =
+                text.char_indices().take_while(|(i, _)| *i <= 24_000).last().map_or(text.len().min(24_000), |(i, c)| i + c.len_utf8());
+            to_json(&text[..cut])
+        }
         // Dismiss the "settings were reset" notice (#B9). The .bad copy of the file is kept.
         "settings_clear_bad" => {
             crate::settings::Settings::clear_bad_note(&st.cfg_path);

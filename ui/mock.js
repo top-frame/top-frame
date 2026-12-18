@@ -219,7 +219,7 @@
     pomodoro_start: ({ work, rest, rounds }) => { pomodoro = { work: work * 60, rest: rest * 60, round: 1, rounds, on_break: false }; timer = Math.floor(Date.now() / 1000) + work * 60; return null; },
     export_file: ({ name }) => "/Users/you/Downloads/" + name,
     hotkeys_default: () => [{ id: "toggle", default: "Alt+Cmd+Comma", what: "Reveal or hide menu bar icons" }, { id: "reveal_all", default: "Ctrl+Alt+Cmd+Comma", what: "Reveal every icon" }, { id: "dashboard", default: "Alt+Cmd+Period", what: "Open the dashboard" }, { id: "find", default: "Alt+Cmd+KeyK", what: "Find a menu bar app" }, { id: "awake", default: "Alt+Cmd+KeyA", what: "Keep awake on or off" }, { id: "pause", default: "Alt+Cmd+KeyP", what: "Pause or resume monitoring" }, { id: "timer", default: "", what: "Start or stop the timer" }],
-    autostart_get: () => false, autostart_set: () => null, open_url: () => null, open_settings: () => null, quit: () => null, open_menubar_settings: () => null, open_activity_monitor: () => null, power_action: () => null, proc_quit: () => "asked to quit",
+    changelog: () => "# Top Frame 5.0.0\n\n**The biggest update yet** — mock changelog for tests.\n", autostart_get: () => false, autostart_set: () => null, open_url: () => null, open_settings: () => null, quit: () => null, open_menubar_settings: () => null, open_activity_monitor: () => null, power_action: () => null, proc_quit: () => "asked to quit",
   };
   window.__TAURI__ = { core: { invoke: async (name, a) => { const { cmd, args } = a || {}; return api[cmd || name] ? api[cmd || name](args || {}) : null; } } };
 })();

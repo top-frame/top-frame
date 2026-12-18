@@ -491,6 +491,101 @@ test("Overview Customize toggles cards and tiles in place, and cards drag by the
   await expect.poll(async () => (await order()).indexOf("cpu")).toBe(2);
 });
 
+test("tiles pop out more stats on click and cards on double-click", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 2200 });
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "simple"); });
+  await page.goto("/index.html#mock");
+  await page.locator('#p-ov .tile[data-id="cpu"]').click();
+  const pop = page.locator(".ov-pop");
+  await expect(pop).toBeVisible();
+  await expect(page.locator("#ov-pop-t")).toHaveText("CPU");
+  await expect(page.locator(".ov-pop-p .kv")).toContainText("CPU temperature");
+  await page.keyboard.press("Escape");
+  await expect(pop).toBeHidden();
+  // Detailed view: double-click the Memory card's header.
+  await page.locator("#p-ov .vseg button", { hasText: "Detailed" }).click();
+  await expect(page.locator('#p-ov > .card[data-order-id="mem"]')).toBeVisible();
+  await page.locator('#p-ov > .card[data-order-id="mem"] .ct').dblclick();
+  await expect(page.locator("#ov-pop-t")).toHaveText("Memory");
+  await page.locator(".ov-pop-p").getByRole("button", { name: "Close details" }).click();
+  await expect(pop).toBeHidden();
+});
+
+test("Find a card (⌘F) opens that card's stats pop-out", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await page.keyboard.press("Meta+f");
+  const finder = page.locator(".cmdk-find");
+  await expect(finder).toBeVisible();
+  await finder.locator("input").fill("memory");
+  await finder.locator("input").press("Enter");
+  await expect(page.locator(".ov-pop")).toBeVisible();
+  await expect(page.locator("#ov-pop-t")).toHaveText("Memory");
+});
+
+test("layout presets save, apply and remove an Overview arrangement", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 2200 });
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "detailed"); localStorage.removeItem("bw-layout-presets"); });
+  await page.goto("/index.html#mock");
+  await page.getByRole("button", { name: "Customize" }).click();
+  const panel = page.locator("#ov-custom");
+  const cpu = panel.locator(".mods").nth(1).locator("label", { hasText: /^CPU$/ }).locator("input");
+  await cpu.uncheck();
+  await expect(page.locator('#p-ov > .card[data-order-id="cpu"]')).toHaveClass(/off/);
+  await panel.getByLabel("Layout preset name").fill("Travel");
+  await panel.getByRole("button", { name: "Save layout" }).click();
+  await expect(panel.locator(".ov-preset")).toHaveCount(1);
+  await cpu.check();
+  await expect(page.locator('#p-ov > .card[data-order-id="cpu"]')).not.toHaveClass(/off/);
+  await panel.locator(".ov-preset").getByRole("button", { name: "Travel", exact: true }).click();
+  await expect(page.locator('#p-ov > .card[data-order-id="cpu"]')).toHaveClass(/off/);
+  await panel.getByRole("button", { name: "Remove preset Travel" }).click();
+  await expect(panel.locator(".ov-preset")).toHaveCount(0);
+});
+
+test("palette commands can be pinned to the top", async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem("bw-cmd-pins"));
+  await page.goto("/index.html#mock");
+  await page.keyboard.press("Meta+k");
+  await page.locator(".cmdk-i", { hasText: "Timer: 5 minutes" }).getByRole("button", { name: "Pin Timer: 5 minutes" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".cmdk")).toHaveCount(0);
+  await page.keyboard.press("Meta+k");
+  await expect(page.locator(".cmdk-i").first()).toContainText("Timer: 5 minutes");
+  await expect(page.locator(".cmdk-i").first().locator(".cmdk-pin")).toHaveText("★");
+});
+
+test("scheduled appearance flips light/dark by the two times", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("bw-theme", "graphite"); localStorage.setItem("bw-appearance", "schedule"); localStorage.setItem("bw-schedule-dark", "00:00"); localStorage.setItem("bw-schedule-light", "23:59"); });
+  await page.goto("/index.html#mock-settings");
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.colorScheme)).toBe("dark");
+  await page.getByRole("button", { name: "Appearance" }).click();
+  const from = page.getByLabel("Dark from"), until = page.getByLabel("Light from");
+  await expect(from).toHaveValue("00:00");
+  await from.fill("23:58");
+  await until.fill("23:59");
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.colorScheme)).toBe("light");
+});
+
+test("Focus theme switches to the chosen theme while a Focus is on", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("bw-theme", "system"); localStorage.setItem("bw-appearance", "light"); localStorage.setItem("bw-focus-theme", "graphite"); });
+  await page.goto("/index.html#mock");
+  // The mock reports Focus "Work" as active, so the rule replaces the light System theme with Graphite.
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("graphite");
+  await page.goto("/index.html?focus2#mock-settings");
+  await page.getByRole("button", { name: "Appearance" }).click();
+  await expect(page.getByLabel("Theme during a Focus")).toHaveValue("graphite");
+  await page.getByLabel("Theme during a Focus").selectOption("");
+  await expect(page.getByLabel("Theme during a Focus")).toHaveValue("");
+});
+
+test("About has a What's new changelog viewer", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "About" }).click();
+  await page.getByRole("button", { name: "What's new" }).click();
+  await expect(page.locator(".md-whatsnew")).toBeVisible();
+  await expect(page.locator(".md-whatsnew")).toContainText("mock changelog for tests");
+});
+
 test("command palette announces the highlighted command with arrow keys", async ({ page }) => {
   await page.goto("/index.html#mock");
   await page.keyboard.press("Meta+k");
