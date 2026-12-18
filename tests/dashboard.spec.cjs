@@ -232,6 +232,29 @@ test("new themes and the snow switch apply from Appearance", async ({ page }) =>
   await expect.poll(() => page.getByRole("button", { name: /Aurora/ }).count()).toBe(1);
 });
 
+test("winter themes and Festive mode work from Appearance and the command palette", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Appearance" }).click();
+  await page.getByRole("button", { name: /Gingerbread/ }).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("gingerbread");
+  await page.getByRole("button", { name: /Frosted/ }).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("frosted");
+  // Festive mode turns snow and the Christmas lights on together, and off together.
+  await page.goto("/index.html?festive=1#mock");
+  await page.keyboard.press("Meta+k");
+  const input = page.getByRole("combobox", { name: "Search commands" });
+  await input.fill("festive");
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => [localStorage.getItem("bw-snow"), localStorage.getItem("bw-lights")])).toEqual(["on", "on"]);
+  await expect.poll(() => page.locator(".snow i").count()).toBeGreaterThan(10);
+  await expect.poll(() => page.locator(".lights i").count()).toBeGreaterThan(5);
+  await page.keyboard.press("Meta+k");
+  await page.getByRole("combobox", { name: "Search commands" }).fill("festive");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => [localStorage.getItem("bw-snow"), localStorage.getItem("bw-lights")])).toEqual(["", ""]);
+  await expect.poll(() => page.locator(".snow i").count()).toBe(0);
+});
+
 test("resetting Appearance turns Snow off too", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Appearance" }).click();

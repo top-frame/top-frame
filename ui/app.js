@@ -89,7 +89,9 @@
     { id: "sunrise", name: "Sunrise", scheme: "light", c: ["#fff2e3", "#ffffff", "#ff7a1a", "#2e9e5b", "#9b5de5", "#f97316"] },
     { id: "sakura", name: "Sakura", scheme: "light", c: ["#fff4f8", "#ffe9f1", "#e8618c", "#58a96b", "#8f7ae6", "#e88a4c"] },
     { id: "aurora", name: "Aurora", scheme: "dark", c: ["#0a1526", "#10203a", "#2ee8b5", "#5df08b", "#a78bfa", "#4d9fff"] },
-    { id: "cocoa", name: "Cocoa", scheme: "dark", c: ["#241a14", "#30231b", "#f2a65a", "#9bc97a", "#c09ad6", "#e76f51"] }];
+    { id: "cocoa", name: "Cocoa", scheme: "dark", c: ["#241a14", "#30231b", "#f2a65a", "#9bc97a", "#c09ad6", "#e76f51"] },
+    { id: "gingerbread", name: "Gingerbread", scheme: "light", c: ["#fffaf3", "#f7e3cc", "#c0562b", "#3f8f4d", "#8b5ca8", "#d2691e"] },
+    { id: "frosted", name: "Frosted", scheme: "light", c: ["#ffffff", "#dfeefb", "#2e86c8", "#2f9e7e", "#7a6fd0", "#dd7a3a"] }];
   /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
   const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--fg3", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal", "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray"];
   const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
@@ -590,6 +592,7 @@
       ...(THEMES.map((t) => ["palette", "--gpu-b", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); if (t.id === "string-lights") setPref("lights", "on"); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"])),
         ["gift", "--temp-a", pref("lights", "") === "on" ? "Christmas lights: on" : "Christmas lights: off", "", () => { const on = pref("lights", "") !== "on"; setPref("lights", on ? "on" : ""); applyTheme(); toast(on ? "Christmas lights on" : "Christmas lights off"); }, "twinkle festive holiday xmas string lights"],
         ["snow", "--temp-a", pref("snow", "") === "on" ? "Snow: on" : "Snow: off", "", () => { const on = pref("snow", "") !== "on"; setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Snow on" : "Snow off"); }, "snowfall flakes winter festive holiday xmas"],
+        ["gift", "--temp-a", pref("lights", "") === "on" && pref("snow", "") === "on" ? "Festive mode: off" : "Festive mode: on — snow and Christmas lights", "", () => { const on = !(pref("lights", "") === "on" && pref("snow", "") === "on"); setPref("lights", on ? "on" : ""); setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Festive mode on — snow and Christmas lights" : "Festive mode off"); }, "christmas xmas festive holiday snow lights winter"],
       sec("appearance", "Appearance", "palette", "--gpu-b"), sec("keys", "Shortcuts", "keyboard", "--misc-a"),
       sec("general", "General", "sliders", "--misc-a"), sec("dashboard", "Dashboard", "gauge", "--net-a"), sec("menubar", "Menu bar", "menubar", "--cpu-a"),
       sec("awake", "Keep awake", "power", "--temp-b"), sec("battery", "Battery", "batt", "--batt-a"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),

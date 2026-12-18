@@ -104,12 +104,16 @@ switch it on.
 
 ### Added — themes and snow
 
-- **Five more themes**, 38 built in: **Bubbly** (candy-bright light), **Sunrise** (warm morning light),
+- **Five more themes**, 38 built in (40 with the two winter ones below): **Bubbly** (candy-bright light), **Sunrise** (warm morning light),
   **Sakura** (blossom pink), **Aurora** (northern-lights dark) and **Cocoa** (warm winter dark). Each
   has its own `Theme: …` command in the palette and a row in `docs/THEMES.md`.
 - **Snow**: a switch in Settings › Appearance (and the palette) that drifts a few dozen flakes down the
   window using transform and opacity only, so the compositor does the work. Off by default and hidden
   under Reduce Motion.
+- **Two winter themes, 40 built in**: **Gingerbread** (warm cookie-light) and **Frosted** (icy
+  light blue) — each with its own `Theme: …` command and a row in `docs/THEMES.md`.
+- **Festive mode** in the command palette: one command turns Snow and the Christmas lights on together
+  (and the same command turns both off).
 
 ### Changed
 

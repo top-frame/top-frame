@@ -1,8 +1,8 @@
 # Themes
 
-Top Frame ships 38 built-in themes. Pick one in **Settings › Appearance**, or from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window — cards, rings, graphs, chips and the accent — and each is a plain set of CSS custom properties, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
+Top Frame ships 40 built-in themes. Pick one in **Settings › Appearance**, or from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window — cards, rings, graphs, chips and the accent — and each is a plain set of CSS custom properties, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
 
-Three themes — **System**, **Graphite** and **High Contrast** — have no palette of their own: they follow the Mac (or the forced Light/Dark choice) and use the app's default variables. The other 35 are light or dark by design.
+Three themes — **System**, **Graphite** and **High Contrast** — have no palette of their own: they follow the Mac (or the forced Light/Dark choice) and use the app's default variables. The other 37 are light or dark by design.
 
 ## Christmas themes
 
@@ -260,6 +260,8 @@ html[data-theme="string-lights"] { color-scheme: dark;
 | Sakura | light | `sakura` | `#fff4f8` | `#ffffff` | `#e8618c` | `#3a1f2e` |
 | Aurora | dark | `aurora` | `#050c19` | `#0a1526` | `#2ee8b5` | `#e4f5ff` |
 | Cocoa | dark | `cocoa` | `#1b130f` | `#241a14` | `#f2a65a` | `#f6ecdf` |
+| Gingerbread | light | `gingerbread` | `#fdf3e7` | `#fffaf3` | `#c0562b` | `#3e2416` |
+| Frosted | light | `frosted` | `#eef6fd` | `#ffffff` | `#2e86c8` | `#16324a` |
 
 ## Custom themes
 
