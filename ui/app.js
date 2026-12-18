@@ -781,7 +781,8 @@
     // Personal glanceables (F3/F4/F5): the next meeting, reminders and Focus. Opt-in bar modules;
     // when macOS has not granted access the card says which pane to open instead of guessing a value.
     ov.personal = bodyCard("Calendar & Focus", "clock", "--misc-a", "--temp-a", "");
-    ov.personal.dataset.m = "meeting reminders focus";
+    ov.personal.dataset.m = "meeting reminders focus"; ov.personal.dataset.orderId = "personal"; ov.personal.tabIndex = 0; ov.personal.setAttribute("aria-labelledby", ov.personal._ctId);
+    { const grip = el("span", "drag-grip"); $(".ch", ov.personal)?.append(grip); }
     ov.personal.draw = (p) => {
       const rows = [], m = p && p.meeting, r = p && p.reminders, f = p && p.focus, now = (m && m.now) || Math.floor(Date.now() / 1000);
       if (m && m.enabled) rows.push(["Next meeting", m.next ? `${clean(m.next.title)} · ${m.next.start <= now ? "now" : "in " + hm(Math.round((m.next.start - now) / 60))}` : m.message || "No more events today"]);
@@ -864,14 +865,67 @@
     ov.view = el("div", "viewbar");
     const vbtn = (v, label) => { const b = el("button", "", label); b.dataset.v = v; b.addEventListener("click", () => { setPref("view", v); if (lastDash) render(lastDash); }); return b; };
     ov.vseg = wrapEl("vseg", vbtn("simple", "Simple"), vbtn("detailed", "Detailed"));
-    const cust = el("button", "link", "Customize"); cust.addEventListener("click", () => call("open_settings", { section: "dashboard" }));
+    // Customize opens the panel right below the bar: cards, tiles, reset, and how dragging works.
+    const cust = el("button", "link", "Customize"); cust.type = "button"; cust.setAttribute("aria-expanded", "false"); cust.setAttribute("aria-controls", "ov-custom");
     // Copy the numbers as one line, e.g. for a chat or a bug report.
     const copy = el("button", "link", "Copy"); copy.title = "Copy these numbers as text";
     copy.addEventListener("click", async () => { if (!lastDash) return; toast((await copyText(tileText(lastDash))) ? "Copied" : "Could not copy"); });
     ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
     ov.tiles = el("section", "tiles");
     ov.plugins = overviewPluginsCard();
-    p.append(ov.view, ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.battin, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.personal, ov.plugins);
+    p.append(ov.view, ov.customPanel = (() => {
+      const box = el("section", "ov-custom"); box.id = "ov-custom"; box.hidden = true;
+      const head = el("div", "rowhead"), title = el("b", "", "Customize Overview");
+      title.id = "ov-custom-title"; box.setAttribute("aria-labelledby", "ov-custom-title");
+      const done = el("button", "link", "Done"); done.type = "button"; done.addEventListener("click", () => ov.toggleCustom(false));
+      head.append(title, el("span", "grow"), done);
+      // A chip row bound to a comma list pref; `hiddenList` is true for "cards", where the pref
+      // names the hidden cards rather than the shown ones.
+      const rowOf = (label, prefKey, def, items, hiddenList) => {
+        const chips = el("div", "mods"), cur = () => pref(prefKey, def).split(",").filter(Boolean);
+        const sync = () => { const list = cur(); [...chips.children].forEach((lab, i) => { const cb = lab.querySelector("input"); if (cb) cb.checked = list.includes(items[i][0]) !== hiddenList; }); };
+        items.forEach(([id, name]) => chips.append(checkLabel(name, cur().includes(id) !== hiddenList, (on) => {
+          const list = cur().filter((x) => x !== id);
+          if (on !== hiddenList) list.push(id);
+          setPref(prefKey, list.join(",") || ",");
+          // Apply at once: the cards/tiles change on screen without waiting for the next tick.
+          applyView(); if (lastDash) { if (prefKey === "tiles") updateTiles(lastDash); updateOverview(lastDash); }
+          sync();
+        })));
+        return wrapEl("div", null, el("div", "t", label), chips);
+      };
+      const tilesRow = rowOf("Numbers (Simple view)", "tiles", TILE_DEFAULT, TILES, false);
+      const cardsRow = rowOf("Cards (Detailed view)", "cards", "", CARDS, true);
+      const hint = el("div", "hint", "To arrange: drag a card by its header or grip, and drag tiles left, right, up or down. With a grip or a tile focused, the arrow keys move it too. The order is saved on this Mac.");
+      const reset = btn("Reset layout", () => {
+        setPref("card-order", ""); setPref("tile-order", "");
+        if (p._reorderApply) p._reorderApply();
+        if (ov.tiles._reorderApply) ov.tiles._reorderApply();
+        if (lastDash) { updateTiles(lastDash); }
+        toast("Layout reset");
+      }, "mini");
+      box.append(head, tilesRow, cardsRow, hint, wrapEl("pill", reset, btn("Open Dashboard settings", () => call("open_settings", { section: "dashboard" }), "link")));
+      return box;
+    })(), ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.battin, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.personal, ov.plugins);
+    {
+      // Open/close the Customize panel; its chips are rebuilt from the stored list when it opens,
+      // so a change made in Settings while it was closed shows up ticked.
+      const panel = ov.customPanel, chips = () => panel.querySelectorAll(".mods");
+      const rebuild = () => {
+        const defs = [[TILE_DEFAULT, "tiles", false], ["", "cards", true]], items = [TILES, CARDS];
+        chips().forEach((box, n) => {
+          const list = pref(defs[n][1], defs[n][0]).split(",").filter(Boolean);
+          [...box.children].forEach((lab, i) => { const cb = lab.querySelector("input"); if (cb) cb.checked = list.includes(items[n][i][0]) !== defs[n][2]; });
+        });
+      };
+      ov.toggleCustom = (open) => {
+        panel.hidden = open == null ? !panel.hidden : !open;
+        const shown = !panel.hidden;
+        cust.setAttribute("aria-expanded", String(shown));
+        if (shown) rebuild();
+      };
+      cust.addEventListener("click", () => ov.toggleCustom());
+    }
     setupDragOrder(p, ".card[data-order-id]", "card-order");
   }
 
@@ -1006,30 +1060,114 @@
     });
   }
 
+  /** Drag-and-drop (and arrow-key) reordering for one container of cards or tiles.
+   *  Pointer events rather than HTML5 drag: they behave the same inside WKWebView, work in two
+   *  dimensions (tiles sit in a wrapping grid, so left/right matters as much as up/down) and move
+   *  the item live while dragging. A press only becomes a drag after 6 px of travel, so a click on
+   *  a tile still clicks. Cards drag by their header (.ch) or grip; tiles by anywhere on the tile. */
   function setupDragOrder(container, selector, key) {
     const children = () => $$(selector, container);
+    const ids = () => children().map((n) => n.dataset.orderId);
+    // The order the page was built with, so an empty pref or a reset can put it back.
+    if (!container.dataset.orderDefault) container.dataset.orderDefault = ids().join(",");
     // The new order is already on screen: update swap()'s key too, or the next tick rebuilds every node.
-    const saveOrder = () => { const ids = children().map((n) => n.dataset.orderId); setPref(key, ids.join(",")); if (container.dataset.k != null) container.dataset.k = ids.join(); };
-    const applySaved = () => { const order = pref(key, "").split(",").filter(Boolean); for (const id of order) { const n = children().find((x) => x.dataset.orderId === id); if (n) container.append(n); } };
+    const saveOrder = () => { const list = ids().join(","); setPref(key, list); if (container.dataset.k != null) container.dataset.k = list; };
+    const applySaved = () => {
+      const byId = (id) => children().find((x) => x.dataset.orderId === id);
+      const order = pref(key, "").split(",").filter(Boolean), def = container.dataset.orderDefault.split(",").filter(Boolean), seen = new Set();
+      for (const id of [...order, ...def]) {
+        if (seen.has(id)) continue;
+        const n = byId(id);
+        if (n) { container.append(n); seen.add(id); }
+      }
+      for (const n of children()) if (!seen.has(n.dataset.orderId)) container.append(n);
+    };
+    const labelOf = (n) => {
+      const ct = $(".ct", n);
+      if (ct && ct.textContent.trim()) return ct.textContent.trim();
+      const small = n.querySelector("small");
+      return ((small && small.textContent) || n.dataset.orderId || "item").trim();
+    };
     children().forEach((n) => {
-      if (n.dataset.orderReady) return; n.dataset.orderReady = "1";
-      n.draggable = true; n.dataset.dragId = n.dataset.orderId;
-      n.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", n.dataset.orderId); e.dataTransfer.effectAllowed = "move"; n.classList.add("dragging"); });
-      n.addEventListener("dragend", () => n.classList.remove("dragging"));
+      if (n.dataset.orderReady) return;
+      n.dataset.orderReady = "1";
+      n.draggable = false; n.removeAttribute("draggable"); // pointer events drag; native drag would only fight them
+      // One visible grip per item. A card's grip is a real button for the keyboard (the tile is
+      // already a focusable button, so its grip stays decorative inside it).
+      let grip = $(".drag-grip", n);
+      if (!grip) { grip = el("span", "drag-grip"); ($(".ch", n) || n).append(grip); }
+      if (!n.classList.contains("tile") && !grip.dataset.gripReady) {
+        grip.dataset.gripReady = "1";
+        grip.tabIndex = 0; grip.setAttribute("role", "button"); grip.removeAttribute("aria-hidden");
+        grip.setAttribute("aria-label", "Move " + labelOf(n) + " — use the arrow keys");
+      }
+      grip.title = "Drag to move, or focus and use the arrow keys";
     });
-    if (container.dataset.dragOrderReady) return;
+    if (container.dataset.dragOrderReady) { container._reorderApply = applySaved; applySaved(); return; }
     container.dataset.dragOrderReady = "1";
-    container.addEventListener("dragover", (e) => { if (e.target.closest(selector)) e.preventDefault(); });
-    container.addEventListener("drop", (e) => {
-      const target = e.target.closest(selector), id = e.dataTransfer.getData("text/plain"), source = children().find((n) => n.dataset.orderId === id);
-      if (!target || !source || target === source) return; e.preventDefault();
-      const r = target.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2; container.insertBefore(source, after ? target.nextSibling : target); saveOrder();
+    let drag = null;
+    const canStart = (n, t) => {
+      if (n.classList.contains("tile")) return true;
+      if (t.closest("button, a, input, select, textarea, [role=button]")) return false;
+      return !!t.closest(".drag-grip, .ch");
+    };
+    container.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const n = e.target.closest(selector); if (!n || !container.contains(n)) return;
+      if (!canStart(n, e.target)) return;
+      drag = { n, id: e.pointerId, x: e.clientX, y: e.clientY, active: false, base: null };
     });
+    // While dragging, the pointer is matched against the rects captured when the drag started, not
+    // the live ones: moving the item changes the layout under the pointer, and live rects made the
+    // drop jump one place further on every reflow (dragging a tile right landed it two across).
+    const place = (e) => {
+      const n = drag.n, base = drag.base;
+      let best = null, bestD = Infinity;
+      for (const g of base) {
+        if (g.n === n) continue;
+        const cx = g.r.left + g.r.width / 2, cy = g.r.top + g.r.height / 2;
+        const d = (cx - e.clientX) ** 2 + (cy - e.clientY) ** 2;
+        if (d < bestD) { bestD = d; best = g; }
+      }
+      if (!best) return;
+      const r = best.r;
+      // Siblings that shared this row at drag start (a grid, or the tiles) are ordered left/right;
+      // a single column of cards is ordered up/down.
+      const rowMates = base.filter((g) => g.n !== n && g.r.top < r.bottom - 8 && g.r.bottom > r.top + 8).length;
+      const sideways = rowMates > 0; // a row of one item is a single column: compare up/down
+      const after = sideways ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+      const next = after ? best.n.nextSibling : best.n;
+      if (next !== n) container.insertBefore(n, next);
+    };
+    addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.active) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+        drag.active = true; drag.base = children().map((x) => ({ n: x, r: x.getBoundingClientRect() }));
+        drag.n.classList.add("dragging"); container.classList.add("reordering");
+        document.body.classList.add("reordering");
+        try { drag.n.setPointerCapture(e.pointerId); } catch (_) { /* the window listeners still see it */ }
+      }
+      e.preventDefault();
+      place(e);
+    }, { passive: false });
+    const finish = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const was = drag.active, n = drag.n;
+      drag = null;
+      n.classList.remove("dragging"); container.classList.remove("reordering"); document.body.classList.remove("reordering");
+      try { n.releasePointerCapture(e.pointerId); } catch (_) { /* not captured */ }
+      if (was) saveOrder();
+    };
+    addEventListener("pointerup", finish);
+    addEventListener("pointercancel", finish);
     container.addEventListener("keydown", (e) => {
-      const n = e.target.closest(selector); if (!n || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
-      const a = children(), i = a.indexOf(n), dest = i + (e.key === "ArrowUp" ? -1 : 1); if (dest < 0 || dest >= a.length) return;
-      e.preventDefault(); container.insertBefore(n, dest > i ? a[dest].nextSibling : a[dest]); saveOrder(); n.focus();
+      const n = e.target.closest(selector); if (!n) return;
+      const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]; if (!step) return;
+      const a = children(), i = a.indexOf(n), dest = i + step; if (dest < 0 || dest >= a.length) return;
+      e.preventDefault(); container.insertBefore(n, step > 0 ? a[dest].nextSibling : a[dest]); saveOrder(); n.focus();
     });
+    container._reorderApply = applySaved;
     applySaved();
   }
 
@@ -1063,7 +1201,7 @@
     ov.tiles.classList.toggle("compact", pref("tilesize", "") === "compact");
     swap(ov.tiles, rows.map((r) => r[0]).join() || "-", () => rows.length
       ? rows.map(([id, label]) => {
-        const t = tpl(`<button class="tile" draggable="true"><small></small><b></b><span></span><i class="drag-grip" aria-hidden="true"></i></button>`); t.dataset.id = id; t.dataset.orderId = id; t.tabIndex = 0; t.firstChild.textContent = label; t.title = (id === "ping" ? "Open the Network tab" : "Show the details") + " · drag to reorder"; t.addEventListener("click", () => openTile(id)); return t;
+        const t = tpl(`<button class="tile" type="button"><small></small><b></b><span></span><i class="drag-grip" aria-hidden="true"></i></button>`); t.dataset.id = id; t.dataset.orderId = id; t.tabIndex = 0; t.firstChild.textContent = label; t.title = (id === "ping" ? "Open the Network tab" : "Show the details") + " · drag to reorder"; t.addEventListener("click", () => openTile(id)); return t;
       })
       : [el("div", "sub", "No tiles picked. Use Customize to choose them.")]);
     // Only after a rebuild: re-ordering every tick moved focus away and could put a new tile first.

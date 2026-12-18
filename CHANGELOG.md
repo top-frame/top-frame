@@ -102,6 +102,19 @@ switch it on.
 - **Remove from the store detail page** (with the same in-app confirmation as the manager), so a
   plugin can be installed, reinstalled and removed in one click each from where you found it.
 
+### Added — Overview arrange and customize
+
+- **Rearrange the Overview by dragging.** Drag a card by its header (or its grip) and drag any tile
+  left, right, up or down — tiles sit in a wrapping grid, so they can cross columns as well as rows.
+  The item moves live under the pointer, the drop is matched against the layout captured when the
+  drag started (so it no longer jumps a place as the grid reflows), and the order is saved on this
+  Mac. With a card's grip or a tile focused, the **arrow keys** move it too. Pointer events replace
+  HTML5 drag, so it behaves the same inside the app's web view.
+- **Customize without leaving the Overview.** The **Customize** button opens a panel under the view
+  bar: every tile and card as a chip (changes apply at once), a line on how arranging works, and
+  **Reset layout**. **Open Dashboard settings** is still one click away.
+- The **Calendar & Focus** card joins the reorderable cards.
+
 ### Added — themes and snow
 
 - **Five more themes**, 38 built in (40 with the two winter ones below): **Bubbly** (candy-bright light), **Sunrise** (warm morning light),
@@ -133,6 +146,10 @@ switch it on.
   entry — the search filter runs over the full list so Pin and Copy keep their index into it.
 - The crate passes `cargo fmt --check` again (18 files; formatting only), which CI requires before a
   release can be built.
+- Overview drag-and-drop: tiles in the two-column layout could not be moved left or right (the drop
+  compared Y only), tile grips were zero-size inline spans, and the wide-window grid did not give
+  the Customize panel a full row. Cards in the wide grid now order left/right when they share a row
+  and up/down in a single column.
 - The countdown popover lists upcoming countdowns first (today, then soonest) and past ones after,
   most recent first — an old past date no longer sits above the next one.
 - The webhook URL check now matches the tray's rule exactly (ASCII, at most 300 characters) and a

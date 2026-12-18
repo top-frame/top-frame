@@ -427,6 +427,70 @@ test("hide icons keeps unsorted apps visible and hides only the picked ones", as
   await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
 });
 
+test("Overview tiles drag left/right and reorder with the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 2200 });
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "simple"); localStorage.removeItem("bw-tile-order"); localStorage.removeItem("bw-card-order"); });
+  await page.goto("/index.html#mock");
+  const tiles = page.locator("#p-ov .tiles .tile");
+  await expect(tiles.first()).toBeVisible();
+  const order = () => tiles.evaluateAll((els) => els.map((e) => e.dataset.id));
+  expect((await order())[0]).toBe("cpu");
+  const a = await tiles.nth(0).boundingBox(), c = await tiles.nth(2).boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 20, a.y + a.height / 2, { steps: 3 });
+  await page.mouse.move(c.x + c.width * 0.85, c.y + c.height / 2, { steps: 10 });
+  await page.mouse.up();
+  // Dropped on the right half of the third tile: cpu lands directly after it (index 2), not a
+  // place further, and the order is saved.
+  await expect.poll(async () => (await order()).indexOf("cpu")).toBe(2);
+  expect(await page.evaluate(() => localStorage.getItem("bw-tile-order"))).toBe((await order()).join(","));
+  // With a tile focused, the arrow keys move it: left one place.
+  const second = (await order())[1];
+  await page.locator(`#p-ov .tile[data-id="${second}"]`).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await order()).indexOf(second)).toBe(0);
+});
+
+test("Overview Customize toggles cards and tiles in place, and cards drag by their header", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 2400 });
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "detailed"); localStorage.removeItem("bw-card-order"); localStorage.removeItem("bw-tile-order"); });
+  await page.goto("/index.html#mock");
+  await page.getByRole("button", { name: "Customize" }).click();
+  const panel = page.locator("#ov-custom");
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole("button", { name: "Customize" })).toHaveAttribute("aria-expanded", "true");
+  const cpuChip = panel.locator(".mods").nth(1).locator("label", { hasText: /^CPU$/ }).locator("input");
+  await cpuChip.uncheck();
+  await expect(page.locator('#p-ov > .card[data-order-id="cpu"]')).toHaveClass(/off/);
+  await cpuChip.check();
+  await expect(page.locator('#p-ov > .card[data-order-id="cpu"]')).not.toHaveClass(/off/);
+  await panel.getByRole("button", { name: "Done" }).click();
+  await expect(panel).toBeHidden();
+  const order = () => page.locator("#p-ov > .card[data-order-id]").evaluateAll((els) => els.map((e) => e.dataset.orderId));
+  const head = await page.locator('#p-ov > .card[data-order-id="cpu"] .ch').boundingBox();
+  const target = await page.locator('#p-ov > .card[data-order-id="mem"] .ch').boundingBox();
+  await page.mouse.move(head.x + 40, head.y + head.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(head.x + 40, head.y + head.height / 2 + 18, { steps: 3 });
+  // Drop past the Memory card's centre on the right-hand side: in the side-by-side grid that is
+  // "after Memory", the same as dropping below it in a single column.
+  await page.mouse.move(target.x + target.width - 24, target.y + target.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(async () => { const o = await order(); return o.indexOf("cpu") > o.indexOf("mem"); }).toBe(true);
+  expect((await page.evaluate(() => localStorage.getItem("bw-card-order"))).split(",")).toContain("cpu");
+  const grip = page.locator('#p-ov > .card[data-order-id="cpu"] .drag-grip');
+  await expect(grip).toHaveAttribute("role", "button");
+  const i0 = (await order()).indexOf("cpu");
+  await grip.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => (await order()).indexOf("cpu")).toBe(i0 - 1);
+  // Reset layout puts the built-in order back.
+  await page.getByRole("button", { name: "Customize" }).click();
+  await panel.getByRole("button", { name: "Reset layout" }).click();
+  await expect.poll(async () => (await order()).indexOf("cpu")).toBe(2);
+});
+
 test("command palette announces the highlighted command with arrow keys", async ({ page }) => {
   await page.goto("/index.html#mock");
   await page.keyboard.press("Meta+k");

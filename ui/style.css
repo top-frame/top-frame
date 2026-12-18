@@ -129,9 +129,22 @@ main { flex: 1; min-height: 0; position: relative; }
 /* Never starts fully transparent: if animations are paused (hidden or occluded window) the page is still readable. */
 @keyframes paneIn { from { opacity: .55; transform: translate(var(--dx, 0px), 6px); } to { opacity: 1; transform: none; } }
 .card { scroll-margin-top: 4px; }
-.card[draggable="true"] { cursor: grab; }
-.card.dragging, .tile.dragging { opacity: .45; }
-.card[draggable="true"] .drag-grip { position: static; display: block; flex: none; margin-left: 7px; }
+/* Rearranging the Overview: cards drag by their header (or grip), tiles by anywhere on the tile.
+   Live repositioning comes from pointer events in app.js; these are the looks of it. */
+.card .ch { cursor: grab; -webkit-user-select: none; user-select: none; }
+.tile { -webkit-user-select: none; user-select: none; }
+.card.dragging, .tile.dragging { opacity: .6; position: relative; z-index: 4; transform: scale(1.015); box-shadow: 0 16px 36px rgba(0, 0, 0, .3), var(--rim); cursor: grabbing; }
+.card .drag-grip { position: static; display: block; flex: none; margin-left: 7px; }
+body.reordering { -webkit-user-select: none; user-select: none; }
+body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
+/* The Customize panel under the Overview view bar. */
+.ov-custom { display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border-radius: 18px; background: var(--glass); box-shadow: var(--rim), var(--lift); }
+.ov-custom[hidden] { display: none !important; }
+.ov-custom .rowhead { display: flex; align-items: center; gap: 8px; }
+.ov-custom .rowhead b { font-size: 13px; }
+.ov-custom .t { font-size: 12px; font-weight: 650; margin-bottom: 4px; }
+.ov-custom .mods { display: flex; flex-wrap: wrap; gap: 3px 12px; }
+.ov-custom .hint { font-size: 11.5px; color: var(--fg2); line-height: 1.4; }
 .card.flash, .tile.flash { animation: flash 1.2s ease-out; }
 @keyframes flash {
   from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent), var(--rim), var(--lift); }
@@ -395,7 +408,10 @@ input.find { width: 100%; margin-top: 10px; }
 .tile b { display: block; margin-top: 2px; font-size: 27px; font-weight: 700; letter-spacing: -.03em; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile span { display: block; min-height: 15px; font-size: 11.5px; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tiles .tile { position: relative; }
-.drag-grip { width: 10px; height: 14px; opacity: .45; cursor: grab; background: radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0/5px 5px; }
+.drag-grip { display: block; width: 10px; height: 14px; opacity: .45; cursor: grab; background: radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0/5px 5px; }
+.tile .drag-grip { position: absolute; top: 9px; right: 9px; }
+.card:hover .drag-grip, .tile:hover .drag-grip, .drag-grip:focus-visible { opacity: .85; }
+.drag-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-heading h1 { margin: 0; }
 .modified-mark { display: inline-block; margin-left: 7px; color: var(--accent); font-size: 10px; font-weight: 650; }
@@ -596,7 +612,7 @@ html[data-m=glass] main::before, html[data-m=frosted] main::before { background:
 /* A dashboard resized wide lays its cards out in columns. */
 @media (min-width: 720px) {
   .pane.on { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-content: start; align-items: start; }
-  .pane > .viewbar, .pane > .tiles, .pane > .banner, .pane > .tsec, .pane > :empty, .pane > .empty { grid-column: 1 / -1; }
+  .pane > .viewbar, .pane > .tiles, .pane > .banner, .pane > .tsec, .pane > .ov-custom, .pane > :empty, .pane > .empty { grid-column: 1 / -1; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
   .tiles.compact { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
   .seg { max-width: 640px; width: calc(100% - 28px); margin-inline: auto; }
