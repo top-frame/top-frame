@@ -2675,7 +2675,30 @@
         priWrap,
         note("macOS decides what fits; Top Frame cannot count the room. Ranked highest = created rightmost, which is the end macOS trims last. A chevron listing the trimmed modules is not built yet.")),
       group("Weather & Time Machine",
-        row("Weather location", "A city (Berlin) or literal lat,lon (52.52,13.41). Empty makes no request", text(() => S.weather.location || "", (v) => (S.weather.location = v.trim()), "Berlin or 52.52,13.41")),
+        row("Weather location", "A city (Berlin) or literal lat,lon (52.52,13.41). Empty makes no request", (() => {
+          // Mirrors weather::valid_location: empty, or valid lat,lon, or a name of letters, digits
+          // and , . - ' ’ (at most 64). A value the tray would silently clear is refused here,
+          // with the last good one put back and a line saying why.
+          const locOk = (v) => {
+            if (v === "") return true;
+            if (v.length > 64) return false;
+            const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(v);
+            if (m) { const lat = Number(m[1]), lon = Number(m[2]); return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180; }
+            return /^[\p{L}\p{N} .,'-’]+$/u.test(v);
+          };
+          const wrapLive = el("span", "col"), i = el("input"), m = el("small", "mut");
+          i.type = "text"; i.value = S.weather.location || ""; i.placeholder = "Berlin or 52.52,13.41"; i.setAttribute("aria-label", "Weather location");
+          i.addEventListener("change", () => {
+            const v = i.value.trim();
+            if (!locOk(v)) {
+              m.textContent = v.length > 64 ? "At most 64 characters." : "Use a city name (letters, spaces, . , - '), or coordinates like 52.52,13.41 (latitude -90 to 90, longitude -180 to 180).";
+              i.value = S.weather.location || "";
+              return;
+            }
+            m.textContent = ""; S.weather.location = v; save();
+          });
+          wrapLive.append(i, m); return wrapLive;
+        })()),
         row("Temperature unit", null, choose([["C", "Celsius (°C)"], ["F", "Fahrenheit (°F)"]], S.weather, "unit", "C")),
         row("Refresh weather every", null, amount(S.weather, "refresh_min", 5, 120, "min")),
         row("Air quality (U.S. AQI)", "Show the U.S. EPA Air Quality Index with the weather. A second Open-Meteo request; off by default", onoff(S.weather, "air_quality")),

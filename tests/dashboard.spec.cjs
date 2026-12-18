@@ -69,6 +69,24 @@ test("clicking a store card opens a detail page with preview and README", async 
   await expect(page.getByText("Humanizer installed, switched off")).toBeVisible();
 });
 
+test("weather location refuses values the tray would silently clear", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Menu bar" }).click();
+  const loc = page.getByRole("textbox", { name: "Weather location" });
+  await loc.fill("New York!");
+  await loc.blur();
+  // The bad text is refused and the last good value (the mock's "Berlin") is put back.
+  await expect(loc).toHaveValue("Berlin");
+  await expect(page.getByText(/Use a city name/)).toBeVisible();
+  await loc.fill("Vienna");
+  await loc.blur();
+  await expect(loc).toHaveValue("Vienna");
+  await expect(page.getByText(/Use a city name/)).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }).then((s) => s.weather.location)))
+    .toBe("Vienna");
+});
+
 test("a store plugin can be removed from its detail page with in-app confirmation", async ({ page }) => {
   await page.addInitScript(() => {
     window.prompt = () => { throw new Error("prompt is unavailable in WKWebView"); };
