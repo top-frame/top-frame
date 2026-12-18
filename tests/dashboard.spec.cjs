@@ -29,11 +29,39 @@ test("settings points at the developer guide", async ({ page }) => {
 test("the plugin store lists bundled plugins with quality and RAM", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Plugins" }).click();
+  await expect(page.locator(".store-card")).toHaveCount(2);
   await expect(page.getByText(/★★★★★ quality/).first()).toBeVisible();
-  await expect(page.getByText(/no idle RAM, ~3 MB while a run lasts \(every 60 s\)/)).toBeVisible();
-  await expect(page.getByText(/built in · license GPL-3.0-or-later/).first()).toBeVisible();
+  await expect(page.getByText("~3 MB per run")).toBeVisible();
+  // Category chips filter the grid.
+  await page.getByRole("button", { name: /^AI 1$/ }).click();
+  await expect(page.locator(".store-card")).toHaveCount(1);
+  await page.getByRole("button", { name: /^All 2$/ }).click();
   await page.getByRole("searchbox", { name: "Search the plugin gallery" }).fill("humanizer");
-  await expect(page.locator(".gallery-item")).toHaveCount(1);
+  await expect(page.locator(".store-card")).toHaveCount(1);
+  await page.getByRole("searchbox", { name: "Search the plugin gallery" }).fill("");
+  await expect(page.locator(".store-card")).toHaveCount(2);
+});
+
+test("clicking a store card opens a detail page with preview and README", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins" }).click();
+  await page.locator(".store-card", { hasText: "Humanizer" }).click();
+  await expect(page.locator(".store-detail")).toBeVisible();
+  await expect(page.locator(".store-list")).toBeHidden();
+  await expect(page.locator(".store-dname")).toHaveText("Humanizer");
+  await expect(page.getByRole("img", { name: /Humanizer preview/ })).toBeVisible();
+  await expect(page.getByText(/no idle RAM, ~4 MB while a run lasts \(every 30 s\)/)).toBeVisible();
+  await expect(page.getByText(/built in · license GPL-3.0-or-later/)).toBeVisible();
+  await expect(page.locator(".store-readme h3").first()).toHaveText("Humanizer");
+  await expect(page.locator(".store-readme pre code")).toContainText("Humanizer: on");
+  await expect(page.locator(".store-readme strong", { hasText: "Notes" })).toHaveCount(0);
+  // Back returns to the grid, with the filters still intact.
+  await page.getByRole("button", { name: "Back to the plugin store" }).click();
+  await expect(page.locator(".store-list")).toBeVisible();
+  await expect(page.locator(".store-card")).toHaveCount(2);
+  // Installing from the detail page copies the plugin and says it is off until switched on.
+  await page.locator(".store-card", { hasText: "Humanizer" }).getByRole("button", { name: "Install plugin: Humanizer" }).click();
+  await expect(page.getByText("Humanizer installed, switched off")).toBeVisible();
 });
 
 test("a plugin can be pasted as JSON", async ({ page }) => {

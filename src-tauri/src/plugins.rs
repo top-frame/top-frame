@@ -70,7 +70,16 @@ pub struct Manifest {
     /// is a short script that exits; it keeps no process alive, so it adds no RAM between runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ram_mb: Option<u32>,
+    /// Store metadata: a short emoji or symbol drawn as the store tile (at most 8 characters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Store metadata: one of `CATEGORIES`, used for the store's category chips.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
 }
+
+/// Store categories, in the order the store shows them.
+pub const CATEGORIES: [&str; 7] = ["system", "battery", "network", "developer", "security", "data", "ai"];
 fn default_refresh() -> u32 {
     60
 }
@@ -139,6 +148,14 @@ fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
     }
     m.quality = m.quality.map(|q| q.clamp(1, 5));
     m.ram_mb = m.ram_mb.map(|mb| mb.min(2048));
+    if let Some(icon) = m.icon.take() {
+        let trimmed = icon.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 8 || trimmed.chars().any(char::is_control) {
+            return Err("icon must be 1-8 characters and a single line".into());
+        }
+        m.icon = Some(trimmed.to_string());
+    }
+    m.category = m.category.take().map(|c| c.trim().to_ascii_lowercase()).filter(|c| CATEGORIES.contains(&c.as_str()));
     if m.environment.len() > 32 || m.environment.iter().any(|k| !valid_env_key(k)) {
         return Err("environment must list at most 32 safe variable names".into());
     }
@@ -375,8 +392,32 @@ fn embedded_gallery() -> Result<Value, String> {
     validate_gallery(EMBEDDED_GALLERY)
 }
 
-/// Fetches the pinned index on demand; remote bytes must equal the embedded, SHA-pinned index.
+/// How long a failed gallery fetch is remembered before the next attempt. A good answer is kept
+/// for the life of the process (the index is byte-pinned); a failure is retried after this.
+const GALLERY_RETRY: std::time::Duration = std::time::Duration::from_secs(300);
+static GALLERY_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(std::time::Instant, Result<Value, String>)>>> =
+    std::sync::OnceLock::new();
+
+/// The pinned index. The fetch is a network round trip (and used to run on every call, which made
+/// opening Settings lag for as long as curl took), so the result is cached: a success forever, a
+/// failure for `GALLERY_RETRY`. Remote bytes must equal the embedded, SHA-pinned index.
 pub fn gallery() -> Result<Value, String> {
+    let cache = GALLERY_CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    let now = std::time::Instant::now();
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, result)) = guard.as_ref() {
+            if result.is_ok() || now.duration_since(*at) < GALLERY_RETRY {
+                return result.clone();
+            }
+        }
+    }
+    let fresh = fetch_gallery();
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((now, fresh.clone()));
+    fresh
+}
+
+fn fetch_gallery() -> Result<Value, String> {
     let local_hash = sha256_bytes(EMBEDDED_GALLERY)?;
     if local_hash != GALLERY_INDEX_SHA256 {
         return Err("embedded gallery SHA-256 mismatch".into());
@@ -547,6 +588,8 @@ pub fn install_code(base: &Path, code: &str) -> Result<Value, String> {
         open: None,
         quality: None,
         ram_mb: None,
+        icon: None,
+        category: None,
     };
     validate_manifest(&mut manifest)?;
     let script = bridge_script(&code, &name);
@@ -700,38 +743,113 @@ fn store_entry(m: &Manifest) -> Value {
         "refreshSeconds": m.refresh_seconds, "timeoutSeconds": m.timeout_seconds,
         "permissions": {"network": m.permissions.network, "data": m.permissions.data},
         "envKeys": m.environment, "guide": m.guide, "open": m.open,
-        "quality": m.quality, "ramMb": m.ram_mb,
+        "quality": m.quality, "ramMb": m.ram_mb, "icon": m.icon, "category": m.category,
     })
 }
 
-/// The plugin store: every plugin that ships with Top Frame (bundled, installs with no download),
-/// then any entries from the pinned checksum-verified gallery index.
+/// The plugin store: every plugin that ships with Top Frame. No network is touched here: each
+/// entry comes from the bundled copy's manifest, its README and a preview drawn from the README's
+/// sample output. Legacy checksum-pinned gallery entries stay available through `gallery()`.
 pub fn store_entries() -> Value {
-    let mut out: Vec<Value> = bundled_manifests().iter().map(|(_, m)| {
-        let mut e = store_entry(m);
-        e["bundled"] = json!(true);
-        e["license"] = json!("GPL-3.0-or-later");
-        e
-    }).collect();
-    if let Ok(index) = gallery() {
-        for p in index["plugins"].as_array().cloned().unwrap_or_default() {
-            let manifest: Option<Manifest> = serde_json::from_value(p["manifest"].clone()).ok();
-            let mut e = match &manifest {
-                Some(m) => store_entry(m),
-                None => json!({"id": p["id"], "name": p["name"], "description": p["description"]}),
-            };
-            // Legacy gallery entries carry no store metadata (quality / RAM); the store lists only
-            // plugins that do, so every card can say how good it is and what a run costs.
-            if e["quality"].is_null() {
-                continue;
+    let out: Vec<Value> = bundled_manifests()
+        .into_iter()
+        .map(|(dir, m)| {
+            let readme = read_readme(&dir);
+            let mut e = store_entry(&m);
+            e["bundled"] = json!(true);
+            e["license"] = json!("GPL-3.0-or-later");
+            e["preview"] = json!(preview_svg(&m, &sample_output(&readme)));
+            e
+        })
+        .collect();
+    Value::Array(out)
+}
+
+/// The README of a bundled plugin (for the store's detail page). At most 48 KiB of text; missing
+/// files answer an empty string rather than an error, so a plugin without a README still opens.
+pub fn readme(id: &str) -> Result<Value, String> {
+    if id.is_empty() || id.contains('/') || id.contains('\\') {
+        return Err("invalid plugin id".into());
+    }
+    let (dir, _) = bundled_manifests()
+        .into_iter()
+        .find(|(_, m)| m.id == id)
+        .ok_or("no bundled plugin with that id")?;
+    Ok(json!({"id": id, "text": read_readme(&dir)}))
+}
+
+fn read_readme(dir: &Path) -> String {
+    let Ok(bytes) = fs::read(dir.join("README.md")) else { return String::new() };
+    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(48 * 1024)]).to_string();
+    text.replace("\r\n", "\n")
+}
+
+/// The first fenced block under a `## Sample output` heading in a README. Empty when there is one.
+pub fn sample_output(readme: &str) -> Vec<String> {
+    let mut after_heading = false;
+    let mut in_block = false;
+    let mut lines = Vec::new();
+    for line in readme.lines() {
+        let t = line.trim_start();
+        if !in_block {
+            if t.starts_with("## Sample output") {
+                after_heading = true;
+            } else if after_heading && t.starts_with("```") {
+                in_block = true;
+            } else if after_heading && t.starts_with("## ") {
+                break;
             }
-            e["bundled"] = json!(false);
-            e["license"] = p["license"].clone();
-            e["checksum"] = json!(true);
-            out.push(e);
+        } else if t.starts_with("```") {
+            break;
+        } else {
+            lines.push(line.trim_end().to_string());
         }
     }
-    Value::Array(out)
+    lines.truncate(8);
+    lines
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+}
+
+/// A small preview image for the store, as SVG: the first sample line as the menu bar chip and the
+/// next rows as dashboard rows. Purely illustrative of what the plugin prints, from its own README.
+pub fn preview_svg(m: &Manifest, sample: &[String]) -> String {
+    let bar_raw = sample.first().map(String::as_str).unwrap_or(&m.name);
+    let bar: String = if bar_raw.chars().count() > 24 { bar_raw.chars().take(23).collect::<String>() + "\u{2026}" } else { bar_raw.to_string() };
+    let chip_w = 26 + bar.chars().count() as i32 * 7;
+    let chip_x = 616 - chip_w;
+    let mut rows = String::new();
+    for (i, line) in sample.iter().skip(1).filter(|l| l.trim() != "---" && !l.trim().is_empty()).take(5).enumerate() {
+        let text: String = if line.chars().count() > 64 { line.chars().take(63).collect::<String>() + "\u{2026}" } else { line.clone() };
+        let y = 132 + i as i32 * 30;
+        rows.push_str(&format!(
+            r##"<circle cx="48" cy="{ry}" r="3" fill="#5aa8ff"/><text x="62" y="{y}" font-family="ui-monospace,Menlo,monospace" font-size="14" fill="#e7e9ee">{t}</text>"##,
+            ry = y - 4,
+            y = y,
+            t = xml_escape(&text)
+        ));
+    }
+    let icon = xml_escape(m.icon.as_deref().unwrap_or("🧩"));
+    let stars = "★".repeat(m.quality.unwrap_or(0) as usize);
+    let foot = [if stars.is_empty() { None } else { Some(stars) }, m.category.clone(), m.ram_mb.map(|mb| format!("~{mb} MB per run"))]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+    let name = xml_escape(&m.name);
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380" role="img" aria-label="{name} preview"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f232b"/><stop offset="1" stop-color="#111318"/></linearGradient><linearGradient id="ac" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5aa8ff"/><stop offset="1" stop-color="#7c6cff"/></linearGradient></defs><rect width="640" height="380" rx="20" fill="url(#bg)"/><rect x="1" y="1" width="638" height="378" rx="19" fill="none" stroke="#ffffff22"/><rect x="20" y="18" width="600" height="34" rx="12" fill="#ffffff0d"/><text x="38" y="40" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="12" fill="#aab1bd">{icon}  Top Frame</text><rect x="{chip_x}" y="24" width="{chip_w}" height="22" rx="7" fill="url(#ac)"/><text x="{chip_tx}" y="39" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#0b1220">{bar}</text><rect x="20" y="66" width="600" height="252" rx="14" fill="#ffffff08" stroke="#ffffff14"/><text x="40" y="96" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" letter-spacing="1.5" fill="#8b93a1">DASHBOARD ROWS</text>{rows}<text x="24" y="348" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#e7e9ee">{name}</text><text x="24" y="366" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" fill="#8b93a1">{foot}</text><text x="616" y="348" text-anchor="end" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" fill="#8b93a1">topframe plugin</text></svg>"##,
+        name = name,
+        icon = icon,
+        chip_x = chip_x,
+        chip_w = chip_w,
+        chip_tx = chip_x + 13,
+        bar = xml_escape(&bar),
+        rows = rows,
+        foot = xml_escape(&foot),
+    )
 }
 
 /// Installs a bundled plugin by id from the copy that ships with the app; `None` when the id is not
@@ -1703,6 +1821,8 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
             open: None,
             quality: None,
             ram_mb: None,
+            icon: None,
+            category: None,
         };
         validate_manifest(&mut good).unwrap();
         assert_eq!(good.url_scheme.as_deref(), Some("kiosk"), "scheme is lowercased");
@@ -1740,6 +1860,8 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
             open: Some("kiosk://open".into()),
             quality: None,
             ram_mb: None,
+            icon: None,
+            category: None,
         };
         validate_manifest(&mut m).unwrap();
         assert_eq!(m.description.as_deref(), Some("Kiosk launcher"), "description is trimmed");

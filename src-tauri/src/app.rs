@@ -4697,6 +4697,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "" | "list" => "plugin_list",
                 "gallery" => "plugin_gallery",
                 "store" => "plugin_store",
+                "readme" => "plugin_readme",
                 "install" => "plugin_install",
                 "enable" | "disable" => "plugin_set_enabled",
                 "run" => "plugin_run",
@@ -5044,6 +5045,7 @@ async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, S
         "plugin_list" => plugins::list(&root),
         "plugin_gallery" => plugins::gallery(),
         "plugin_store" => Ok(plugins::store_entries()),
+        "plugin_readme" => plugins::readme(str_arg(&args, "id")?),
         "plugin_install" => plugins::install(&root, str_arg(&args, "source")?),
         "plugin_set_enabled" => plugins::set_enabled(&root, str_arg(&args, "id")?, bool_arg(&args, "enabled")?),
         "plugin_run" => plugins::run(&root, str_arg(&args, "id")?),
@@ -5069,7 +5071,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let dash = Box::pin(dispatch(app, "dash", Value::Null)).await?;
             to_json(json!({"dash":dash,"settings":settings}))
         }
-        "plugin_list" | "plugin_gallery" | "plugin_store" | "plugin_install" | "plugin_set_enabled" | "plugin_run" | "plugin_remove" | "plugin_set_env"
+        "plugin_list" | "plugin_gallery" | "plugin_store" | "plugin_readme" | "plugin_install" | "plugin_set_enabled" | "plugin_run" | "plugin_remove" | "plugin_set_env"
         | "plugin_open" | "plugin_clear_cache" => plugin_action(st.data_dir.clone(), cmd, args).await,
         "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
         "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),

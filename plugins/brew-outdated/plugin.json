@@ -11,5 +11,7 @@
   },
   "render": "both",
   "quality": 4,
-  "ramMb": 297
+  "ramMb": 297,
+  "icon": "📦",
+  "category": "developer"
 }

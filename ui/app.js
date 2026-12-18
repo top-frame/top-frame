@@ -3686,61 +3686,240 @@
   // Each card names the plugin, what it does and the permission it asks for, so the choice is
   // explicit before anything is written to disk (#292). Installing only copies files: the plugin
   // stays switched off until it is enabled in the manager below.
+  // Renders a plugin README as DOM: headings, paragraphs, lists, tables, fenced code, **bold**
+  // and `inline code`. Everything goes in through textContent, so a README can never inject HTML.
+  function mdEl(text) {
+    const out = el("div", "md");
+    const inline = (node, s) => {
+      const re = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\))/g;
+      let last = 0, m;
+      while ((m = re.exec(s))) {
+        if (m.index > last) node.append(s.slice(last, m.index));
+        const t = m[0];
+        if (t.startsWith("**")) node.append(el("strong", "", t.slice(2, -2)));
+        else if (t.startsWith("`")) node.append(el("code", "", t.slice(1, -1)));
+        else node.append(t.replace(/\[([^\]\n]+)\]\([^)\n]+\)/, "$1"));
+        last = m.index + t.length;
+      }
+      if (last < s.length) node.append(s.slice(last));
+    };
+    const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+    let para = null, list = null, listTag = "", table = null;
+    const reset = () => { para = null; list = null; listTag = ""; table = null; };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (line.startsWith("```")) {
+        reset();
+        const code = [];
+        for (i++; i < lines.length && !lines[i].trim().startsWith("```"); i++) code.push(lines[i]);
+        const pre = el("pre");
+        pre.append(el("code", "", code.join("\n")));
+        out.append(pre);
+        continue;
+      }
+      if (!line) { reset(); continue; }
+      const h = /^(#{1,4})\s+(.*)$/.exec(line);
+      if (h) {
+        reset();
+        const node = el(h[1].length <= 2 ? "h3" : "h4");
+        inline(node, h[2]);
+        out.append(node);
+        continue;
+      }
+      // A markdown table: consecutive | rows. The |---| separator row is dropped.
+      if (line.startsWith("|") && line.endsWith("|")) {
+        if (!table) { para = null; list = null; table = el("table", "md-table"); out.append(table); }
+        if (/^\|[\s:|-]+\|$/.test(line)) continue;
+        const tr = el("tr");
+        line.slice(1, -1).split("|").forEach((cell) => { const td = el(table.children.length ? "td" : "th"); inline(td, cell.trim()); tr.append(td); });
+        table.append(tr);
+        continue;
+      }
+      const li = /^([-*]|\d+\.)\s+(.*)$/.exec(line);
+      if (li) {
+        para = null; table = null;
+        const tag = /\d/.test(li[1]) ? "ol" : "ul";
+        if (!list || listTag !== tag) { list = el(tag); listTag = tag; out.append(list); }
+        const item = el("li");
+        inline(item, li[2]);
+        list.append(item);
+        continue;
+      }
+      if (/^([-*_]\s*){3,}$/.test(line)) { reset(); continue; }
+      table = null; list = null;
+      if (!para) { para = el("p"); out.append(para); } else para.append(" ");
+      inline(para, line);
+    }
+    return out;
+  }
+
+  // Settings › Plugins: the store, laid out like an app store. A grid of cards (icon, name, one
+  // line, stars, RAM chip, category) and a detail page on click with a preview image drawn from
+  // the plugin's own README sample output, the full README and the facts a choice needs (#292).
+  // Installing only copies files: the plugin stays switched off until enabled in the manager below.
   function pluginStoreGroup() {
-    const rows = el("div", "set col"), msg = el("div", "msg"), search = el("input");
-    search.type = "search"; search.className = "find"; search.placeholder = "Search by name or what it does";
-    search.setAttribute("aria-label", "Search the plugin gallery");
-    let entries = null, installed = new Set();
+    const rows = el("div", "set col store"), msg = el("div", "msg");
+    const CATS = ["system", "battery", "network", "developer", "security", "data", "ai"];
+    const CAT_LABEL = { system: "System", battery: "Battery", network: "Network", developer: "Developer", security: "Security", data: "Data", ai: "AI" };
     // The permission line, as declared in the manifest. `data` is read-only, so say "read your
     // recordings" and never claim a plugin can change anything.
     const perms = (m) => { const p = (m && (m.permissions || (m.manifest && m.manifest.permissions))) || {}, bits = []; if (p.network) bits.push("network"); if (p.data) bits.push("read your recordings"); return bits.length ? `asks for ${bits.join(" and ")}` : "no permissions"; };
-    // Store facts from the manifest: how well it works out of the box (1-5 stars) and what one run
-    // costs in memory. A plugin is a short script that exits: it keeps no RAM between runs.
+    // Store facts: how well it works out of the box (1-5 stars) and what one run costs in memory.
+    // A plugin is a short script that exits: it keeps no RAM between runs.
     const stars = (q) => (typeof q === "number" ? "★".repeat(q) + "☆".repeat(5 - q) : "");
     const every = (s) => (s >= 3600 ? Math.round(s / 3600) + " h" : s >= 120 ? Math.round(s / 60) + " min" : s + " s");
-    const storeMeta = (e) => [
-      e.id,
-      perms(e),
-      e.quality ? stars(e.quality) + " quality" : null,
-      e.ramMb != null ? `no idle RAM, ~${e.ramMb} MB while a run lasts (every ${every(e.refreshSeconds || 60)})` : "no idle RAM",
-      e.bundled ? "built in · license " + (e.license || "GPL-3.0-or-later") : `license ${e.license || "unknown"} · checksum verified`,
-    ].filter(Boolean).join(" · ");
-    const draw = () => {
-      const q = search.value.trim().toLowerCase();
-      const shown = (entries || []).filter((e) => !q || `${e.name || ""} ${e.id || ""} ${e.description || ""}`.toLowerCase().includes(q));
-      if (!shown.length) { rows.replaceChildren(el("div", "sub", entries && entries.length ? "No plugins match your search." : "The gallery is empty.")); return; }
-      rows.replaceChildren(...shown.map((entry) => {
-        const has = installed.has(entry.id), copy = el("div", "gallery-copy");
-        copy.append(el("strong", "", entry.name || entry.id), el("p", "", entry.description || "No description."),
-          el("small", "", storeMeta(entry)));
-        const install = btn(has ? "Reinstall plugin" : "Install plugin", async (b) => {
-          b.disabled = true; msg.className = "msg"; msg.textContent = `Installing ${entry.name || entry.id}…`;
-          const r = await call("plugin_install", { source: "gallery:" + entry.id });
-          b.disabled = false;
-          if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); return; }
-          installed.add(entry.id);
-          // The manager below keeps its own copy of the list: rebuild it so a new install shows at once.
-          if (window.TopFramePlugins) { tools.plugin.loaded = false; loadPlugins(); }
-          msg.className = "msg"; msg.textContent = `${r.name || entry.name} installed, switched off. Turn it on below.`;
-          draw();
-        }, "mini");
-        return wrapEl("gallery-item", copy, install);
-      }));
+    const ramLine = (e) => (e.ramMb != null ? `no idle RAM, ~${e.ramMb} MB while a run lasts (every ${every(e.refreshSeconds || 60)})` : "no idle RAM");
+    const iconOf = (e) => e.icon || "🧩";
+    const nameOf = (e) => e.name || e.id;
+    const catOf = (e) => String(e.category || "").toLowerCase();
+
+    const search = el("input");
+    search.type = "search"; search.className = "find"; search.placeholder = "Search by name or what it does";
+    search.setAttribute("aria-label", "Search the plugin gallery");
+    const listView = el("div", "store-list"), detailView = el("div", "store-detail");
+    detailView.hidden = true;
+    rows.append(listView, detailView);
+    let entries = null, installed = new Set(), cat = "all", openEntry = null;
+    const readmes = new Map();
+
+    const install = async (entry, b) => {
+      b.disabled = true; msg.className = "msg"; msg.textContent = `Installing ${nameOf(entry)}…`;
+      const r = await call("plugin_install", { source: "gallery:" + entry.id });
+      b.disabled = false;
+      if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); return; }
+      installed.add(entry.id);
+      // The manager below keeps its own copy of the list: rebuild it so a new install shows at once.
+      if (window.TopFramePlugins) { tools.plugin.loaded = false; loadPlugins(); }
+      msg.className = "msg"; msg.textContent = `${r.name || nameOf(entry)} installed, switched off. Turn it on below.`;
+      drawList();
+      if (openEntry && openEntry.id === entry.id) drawDetail(entry);
     };
+    const installBtn = (entry, cls) => {
+      const has = installed.has(entry.id);
+      const b = btn(has ? "Reinstall plugin" : "Install plugin", (x) => install(entry, x), cls);
+      // The visible words stay in the accessible name; the plugin name tells the buttons apart.
+      b.setAttribute("aria-label", `${has ? "Reinstall" : "Install"} plugin: ${nameOf(entry)}`);
+      return b;
+    };
+    const metaOf = (entry) => {
+      const m = el("div", "store-meta");
+      if (entry.quality) m.append(el("span", "store-stars", `${stars(entry.quality)} quality`));
+      m.append(el("span", "chip-ram", entry.ramMb != null ? `~${entry.ramMb} MB per run` : "no idle RAM"));
+      return m;
+    };
+    const card = (entry) => {
+      const c = el("article", "store-card");
+      const tile = el("span", "store-icon", iconOf(entry));
+      tile.setAttribute("aria-hidden", "true");
+      const open = el("button", "store-open", nameOf(entry));
+      open.type = "button";
+      open.addEventListener("click", (ev) => { ev.stopPropagation(); openDetail(entry); });
+      const foot = el("div", "store-foot");
+      if (catOf(entry)) foot.append(el("span", "tag", CAT_LABEL[catOf(entry)] || catOf(entry)));
+      foot.append(installBtn(entry, "mini"));
+      c.append(tile, open, el("p", "store-desc", entry.description || "No description."), metaOf(entry), foot);
+      // Clicking anywhere else on the card opens it too; buttons keep their own click.
+      c.addEventListener("click", (ev) => { if (!ev.target.closest("button")) openDetail(entry); });
+      return c;
+    };
+    const drawList = () => {
+      listView.replaceChildren();
+      if (!entries) { listView.append(el("div", "sub", "Reading the plugin store…")); return; }
+      const q = search.value.trim().toLowerCase();
+      const shown = entries.filter((e) => (cat === "all" || catOf(e) === cat) && (!q || `${nameOf(e)} ${e.id} ${e.description || ""} ${catOf(e)}`.toLowerCase().includes(q)));
+      const chips = el("div", "store-chips");
+      chips.setAttribute("role", "group"); chips.setAttribute("aria-label", "Plugin categories");
+      const pick = (value, label, n) => {
+        const b = el("button", "chip" + (cat === value ? " on" : ""), `${label} ${n}`);
+        b.type = "button"; b.setAttribute("aria-pressed", String(cat === value));
+        b.addEventListener("click", () => { cat = value; drawList(); });
+        return b;
+      };
+      chips.append(pick("all", "All", entries.length));
+      // Only categories that have plugins here: an empty chip would be a dead end.
+      for (const c of CATS) { const n = entries.filter((e) => catOf(e) === c).length; if (n) chips.append(pick(c, CAT_LABEL[c], n)); }
+      listView.append(chips, el("div", "store-count sub", shown.length === 1 ? "1 plugin" : `${shown.length} plugins`));
+      if (!shown.length) { listView.append(el("div", "sub", "No plugins match your search.")); return; }
+      const grid = el("div", "store-grid");
+      shown.forEach((entry) => grid.append(card(entry)));
+      listView.append(grid);
+    };
+    const drawDetail = (entry) => {
+      detailView.replaceChildren();
+      const back = btn("‹ Store", closeDetail, "link store-back");
+      back.setAttribute("aria-label", "Back to the plugin store");
+      const head = el("div", "store-dhead");
+      const tile = el("span", "store-icon big", iconOf(entry));
+      tile.setAttribute("aria-hidden", "true");
+      const copy = el("div", "store-dcopy");
+      copy.append(el("h3", "store-dname", nameOf(entry)), el("p", "store-ddesc", entry.description || "No description."));
+      const sub = metaOf(entry);
+      if (catOf(entry)) sub.append(el("span", "tag", CAT_LABEL[catOf(entry)] || catOf(entry)));
+      if (entry.bundled) sub.append(el("span", "tag", "built in"));
+      copy.append(sub);
+      const side = el("div", "store-dside");
+      side.append(installBtn(entry, ""));
+      side.append(el("small", "sub", installed.has(entry.id) ? "Installed · switch it on below." : "Copies it to this Mac. Nothing runs until you switch it on below."));
+      head.append(tile, copy, side);
+      detailView.append(back, head);
+      if (typeof entry.preview === "string" && entry.preview) {
+        const img = el("img", "store-shot");
+        img.alt = `${nameOf(entry)} preview: what it shows in the menu bar and dashboard`;
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(entry.preview);
+        detailView.append(img);
+      }
+      detailView.append(el("h4", "store-h", "Facts"), kvEl([
+        entry.quality ? ["Quality", `${stars(entry.quality)} ${entry.quality}/5 — how well it works out of the box`] : null,
+        ["RAM", ramLine(entry)],
+        entry.refreshSeconds ? ["Refreshes", `every ${every(entry.refreshSeconds)}`] : null,
+        ["Permissions", perms(entry)],
+        catOf(entry) ? ["Category", CAT_LABEL[catOf(entry)] || catOf(entry)] : null,
+        ["License", entry.license || "unknown"],
+        ["Source", entry.bundled ? "built in · license " + (entry.license || "GPL-3.0-or-later") : `license ${entry.license || "unknown"} · checksum verified`],
+        ["Status", installed.has(entry.id) ? "installed" : "not installed"],
+      ]));
+      const body = el("div", "store-readme");
+      detailView.append(el("h4", "store-h", "About this plugin"), body);
+      const show = (text) => { if (body.isConnected && openEntry && openEntry.id === entry.id) body.replaceChildren(text.trim() ? mdEl(text) : el("div", "sub", "This plugin ships without a README.")); };
+      if (readmes.has(entry.id)) { show(readmes.get(entry.id)); return; }
+      body.append(el("div", "sub", "Reading the README…"));
+      call("plugin_readme", { id: entry.id }).then((r) => {
+        if (!ok(r)) { if (body.isConnected && openEntry && openEntry.id === entry.id) body.replaceChildren(el("div", "msg err", errText(r))); return; }
+        const text = typeof r === "string" ? r : (r && r.text) || "";
+        readmes.set(entry.id, text);
+        show(text);
+      });
+    };
+    const openDetail = (entry) => {
+      openEntry = entry;
+      msg.className = "msg"; msg.textContent = "";
+      listView.hidden = true; detailView.hidden = false;
+      drawDetail(entry);
+      const back = detailView.querySelector(".store-back");
+      if (back) back.focus({ preventScroll: true });
+      if (rows.scrollIntoView) rows.scrollIntoView({ block: "start" });
+    };
+    const closeDetail = () => {
+      openEntry = null;
+      detailView.hidden = true; detailView.replaceChildren();
+      listView.hidden = false;
+      drawList();
+    };
+    search.addEventListener("input", () => { if (openEntry) closeDetail(); else if (entries) drawList(); });
     const load = async () => {
-      rows.replaceChildren(el("div", "sub", "Reading the checksum-verified gallery…"));
+      drawList();
       const [g, list] = await Promise.all([call("plugin_store"), pluginList(true)]);
-      if (!ok(g)) { rows.replaceChildren(el("div", "msg err", errText(g))); return; }
+      if (!ok(g)) { entries = null; listView.replaceChildren(el("div", "msg err", errText(g))); return; }
       entries = Array.isArray(g) ? g : Array.isArray(g.plugins) ? g.plugins : [];
       installed = new Set((Array.isArray(list) ? list : []).map((p) => p.id));
-      draw();
+      drawList();
     };
-    search.addEventListener("input", () => { if (entries) draw(); });
     load();
-    const head = el("div", "set col"); head.append(el("div", "t", "Search the gallery"), search);
+    const head = el("div", "set col"); head.append(el("div", "t", "Search the store"), search);
     return group("Plugin store", head, rows, msg,
-      note("Every plugin that ships with Top Frame is here: install copies it to this Mac and nothing runs until you switch it on below. Plugins are short scripts that run and exit, so they add no RAM between runs. Stars say how well it works out of the box (5 = a local read with nothing to set up); the RAM figure is the peak one run measured."));
+      note("Every plugin that ships with Top Frame is here. Install copies it to this Mac and nothing runs until you switch it on below. Plugins are short scripts that run and exit, so they add no RAM between runs: the RAM figure is the peak one measured run used, and the stars say how well it works out of the box (5 = a local read with nothing to set up)."));
   }
+
   function pluginGroups() {
     const host = el("div", "dvr-host");
     buildPlugins(host); loadPlugins();

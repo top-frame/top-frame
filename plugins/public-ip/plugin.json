@@ -11,5 +11,7 @@
   },
   "render": "both",
   "quality": 5,
-  "ramMb": 6
+  "ramMb": 6,
+  "icon": "🌐",
+  "category": "network"
 }

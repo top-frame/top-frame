@@ -731,3 +731,46 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .modrow .iconin { width: 60px; flex: none; padding: 3px 6px; font-size: 12px; }
 .card > textarea { width: 100%; box-sizing: border-box; min-height: 96px; resize: vertical; margin: 6px 0; }
 #clip-list .li { align-items: center; flex-wrap: wrap; }
+
+/* 5.0: Settings › Plugins is a store, laid out like an app store: category chips, a grid of cards
+   with an icon tile, and a detail page with a preview image drawn from the plugin's own README. */
+.store-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.chip { border: 0; border-radius: 99px; padding: 5px 13px; font-size: 12.5px; font-weight: 600; color: var(--fg2); background: var(--fill, rgba(127, 127, 127, .14)); cursor: pointer; }
+.chip:hover { color: var(--fg); }
+.chip.on { color: #fff; background: var(--accent); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.store-count { margin: 0 0 8px; }
+.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(212px, 1fr)); gap: 12px; }
+.store-card { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 14px 14px 12px; border-radius: 18px; background: var(--glass, rgba(127, 127, 127, .08)); box-shadow: var(--rim, 0 0 0 .5px rgba(127, 127, 127, .3)), var(--lift, 0 1px 3px rgba(0, 0, 0, .08)); cursor: pointer; transition: transform .12s cubic-bezier(.3, 1.4, .4, 1), background .15s; }
+.store-card:hover { background: var(--lens, rgba(127, 127, 127, .14)); }
+.store-card:active { transform: scale(.98); }
+.store-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; font-size: 24px; line-height: 1; background: linear-gradient(135deg, #5aa8ff, #7c6cff); color: #fff; flex: none; }
+.store-icon.big { width: 68px; height: 68px; border-radius: 18px; font-size: 36px; }
+.store-open { border: 0; padding: 0; background: none; font: inherit; font-size: 14px; font-weight: 650; color: var(--fg); text-align: left; cursor: pointer; }
+.store-open:hover { text-decoration: underline; }
+.store-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.store-desc { margin: 0; font-size: 12.5px; color: var(--fg2); }
+.store-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--fg2); }
+.store-stars { color: var(--warn, #f5a623); letter-spacing: .5px; }
+.store-meta .chip-ram { padding: 1px 7px; border-radius: 99px; background: rgba(127, 127, 127, .14); }
+.store-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 6px; }
+.store-detail { display: flex; flex-direction: column; gap: 12px; }
+.store-dhead { display: flex; align-items: flex-start; gap: 14px; }
+.store-dcopy { flex: 1; min-width: 0; }
+.store-dname { margin: 0; font-size: 20px; letter-spacing: -.02em; }
+.store-ddesc { margin: 3px 0 6px; color: var(--fg2); }
+.store-dside { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 190px; text-align: right; }
+.store-shot { display: block; width: 100%; max-width: 640px; height: auto; border-radius: 18px; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
+.store-h { margin: 6px 0 -4px; font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
+.store-back { align-self: flex-start; }
+.md { font-size: 13.5px; line-height: 1.5; color: var(--fg); }
+.md h3, .md h4 { margin: 14px 0 4px; font-size: 14.5px; }
+.md h3:first-child, .md h4:first-child { margin-top: 0; }
+.md p { margin: 6px 0; }
+.md ul, .md ol { margin: 6px 0; padding-left: 20px; }
+.md code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; padding: 1px 5px; border-radius: 5px; background: rgba(127, 127, 127, .16); }
+.md pre { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: rgba(127, 127, 127, .14); overflow-x: auto; }
+.md pre code { padding: 0; background: none; white-space: pre; }
+.md table { border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
+.md th, .md td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--edge, rgba(127, 127, 127, .25)); }
+@media (max-width: 640px) { .store-dhead { flex-wrap: wrap; } .store-dside { align-items: flex-start; text-align: left; } }

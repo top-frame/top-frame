@@ -16,5 +16,7 @@
   },
   "render": "both",
   "quality": 3,
-  "ramMb": 3
+  "ramMb": 3,
+  "icon": "💾",
+  "category": "data"
 }

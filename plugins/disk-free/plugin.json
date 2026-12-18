@@ -11,5 +11,7 @@
   },
   "render": "both",
   "quality": 5,
-  "ramMb": 8
+  "ramMb": 8,
+  "icon": "💾",
+  "category": "system"
 }

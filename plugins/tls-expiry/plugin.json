@@ -13,5 +13,7 @@
   },
   "render": "both",
   "quality": 4,
-  "ramMb": 8
+  "ramMb": 8,
+  "icon": "🔐",
+  "category": "security"
 }

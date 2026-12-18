@@ -62,6 +62,13 @@
     { name: "Work hours: memory above 85%", metric: "mem", cmp: ">", value: 85, hold_s: 300, action: "notify", arg: "", allow_command: false, days: [1, 2, 3, 4, 5], from_min: 540, to_min: 1050, on_ac: null, ssid: "", external_display: null },
   ];
   const ruleList = () => mockRules.map((r) => ({ ...r }));
+  // Store demo data: preview images come from the backend as SVG (drawn from the plugin's README);
+  // here a tiny stand-in with the same shape, plus two READMEs for the detail page.
+  const previewSvg = (name, chip, rows) => `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380"><rect width="640" height="380" rx="20" fill="#1f232b"/><rect x="20" y="18" width="600" height="34" rx="12" fill="#ffffff0d"/><rect x="520" y="24" width="90" height="22" rx="7" fill="#5aa8ff"/><text x="536" y="39" font-size="12" font-weight="600" fill="#0b1220">${chip}</text><text x="40" y="96" font-size="11" fill="#8b93a1">DASHBOARD ROWS</text>${rows.map((r, i) => `<text x="62" y="${132 + i * 30}" font-size="14" fill="#e7e9ee">${r.replace(/</g, "&lt;")}</text>`).join("")}<text x="24" y="348" font-size="15" font-weight="700" fill="#e7e9ee">${name}</text></svg>`;
+  const mockReadmes = {
+    kiosk: "# Kiosk\n\nShows the kiosk's state without opening it.\n\n## Sample output\n\n```text\nKiosk: locked\n---\nState: locked\nLast change: 2 h ago\n```\n\n## Why it is useful\n\n- **At a glance**: the menu bar says `locked` or `open`.\n- Read-only: sees `CGSessionCopyCurrentDictionary`.\n\n## What it reads\n\n- `/usr/bin/python3` — the session state.\n",
+    humanizer: "# Humanizer\n\nRewrites a draft so it sounds like you.\n\n## Sample output\n\n```text\nHumanizer: on\n---\nLast rewrite: 12 words\nTone: plain\n```\n\n## Notes\n\n- Needs a draft in the scratchpad.\n- See [the guide](https://example.com/guide).\n",
+  };
   const api = {
     dash: () => ({ version: "2.6.0", ping_warn_ms: settings.ping_warn_ms, loss_warn_pct: settings.loss_warn_pct, loss_bad_pct: settings.loss_bad_pct, battery_low_pct: settings.alerts.battery_low, pomodoro, paused: false, net_up: [99.88, 99.97], vpn_geo: "New York City, US", vpn_ip: "203.0.113.42", vpn_up_s: 11520, vpn_mtu: 1420, lid, awake, awake_left: awake ? 1500 : null, awake_trigger: awake, awake_why: "Claude Code is working", agents: [{ name: "Claude Code", pid: 4211, working: true }, { name: "OpenCode", pid: 5120, working: false }], awake_stats: [2, 5400], timer: timer ? [Math.max(1, timer - Math.floor(Date.now() / 1000)), 300] : null, hide: hideMode, powerbank,
       personal: { meeting: { enabled: true, access: "granted", message: "", settings_url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars", error: null, now: Math.floor(Date.now() / 1000), next: { title: "Standup", calendar: "Work", start: Math.floor(Date.now() / 1000) + 720, end: Math.floor(Date.now() / 1000) + 1800 }, today: [] },
@@ -138,10 +145,10 @@
     running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
     launch_app: () => "Opening app", bluetooth_set: ({ on }) => on ? "Bluetooth is on" : "Bluetooth is off",
     plugin_store: () => [
-      { id: "kiosk", name: "Kiosk", description: "Shows the kiosk's state without opening it.", license: "GPL-3.0-or-later", bundled: true, quality: 4, ramMb: 3, refreshSeconds: 60, permissions: { network: false, data: false } },
-      { id: "humanizer", name: "Humanizer", description: "Rewrites a draft so it sounds like you.", license: "GPL-3.0-or-later", bundled: true, quality: 5, ramMb: 4, refreshSeconds: 30, permissions: { network: false, data: false } },
-      { id: "gallery-demo", name: "Gallery demo", description: "An old checksum-verified gallery entry.", license: "MIT", bundled: false, refreshSeconds: 60, permissions: { network: true, data: false } },
+      { id: "kiosk", name: "Kiosk", description: "Shows the kiosk's state without opening it.", icon: "🔒", category: "security", license: "GPL-3.0-or-later", bundled: true, quality: 4, ramMb: 3, refreshSeconds: 60, permissions: { network: false, data: false }, preview: previewSvg("Kiosk", "locked", ["State: locked", "Last change: 2 h ago"]) },
+      { id: "humanizer", name: "Humanizer", description: "Rewrites a draft so it sounds like you.", icon: "✍", category: "ai", license: "GPL-3.0-or-later", bundled: true, quality: 5, ramMb: 4, refreshSeconds: 30, permissions: { network: false, data: false }, preview: previewSvg("Humanizer", "on", ["Last rewrite: 12 words", "Tone: plain"]) },
     ],
+    plugin_readme: ({ id }) => ({ id, text: mockReadmes[id] || "" }),
     plugin_list: () => [...pluginList], plugin_gallery: () => ({ plugins: [
       { id: "kiosk", name: "Kiosk", description: "Shows the kiosk's state without opening it.", license: "MIT", manifest: { permissions: { network: true, data: true } } },
       { id: "humanizer", name: "Humanizer", description: "Rewrites a draft so it sounds like you.", license: "MIT", manifest: { permissions: { network: true, data: false } } },
