@@ -82,7 +82,10 @@ pub fn valid_url(url: &str) -> bool {
     u.len() <= 300
         && !rest.is_empty()
         && !rest.starts_with('/')
-        && u.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '\'' | '\\' | '<' | '>' | '`' | '{' | '}' | '|' | '^' | '$' | '(' | ')' | ';' | '&' | '!' | '*'))
+        && u.chars().all(|c| {
+            c.is_ascii_graphic()
+                && !matches!(c, '"' | '\'' | '\\' | '<' | '>' | '`' | '{' | '}' | '|' | '^' | '$' | '(' | ')' | ';' | '&' | '!' | '*')
+        })
 }
 
 /// What one delivery attempt (or the final delivery) ended as.
@@ -102,13 +105,12 @@ pub struct Delivery {
 // ------------------------------------------------------------------ HMAC-SHA256 (std only)
 
 const SHA_K: [u32; 64] = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
-    0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
-    0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
-    0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
+    0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
+    0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85,
+    0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+    0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+    0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
 fn sha256(data: &[u8]) -> [u8; 32] {
@@ -224,11 +226,7 @@ fn last_map() -> &'static Mutex<HashMap<String, Delivery>> {
 fn sender() -> &'static SyncSender<Job> {
     TX.get_or_init(|| {
         let (tx, rx) = mpsc::sync_channel::<Job>(QUEUE);
-        thread::Builder::new()
-            .name("bw-webhook".into())
-            .stack_size(256 << 10)
-            .spawn(move || worker(rx))
-            .expect("spawn webhook worker");
+        thread::Builder::new().name("bw-webhook".into()).stack_size(256 << 10).spawn(move || worker(rx)).expect("spawn webhook worker");
         tx
     })
 }
@@ -337,20 +335,7 @@ fn curl_config(url: &str, secret: &str, body: &str, ts: u64) -> String {
 
 fn attempt_once(url: &str, secret: &str, body: &str, ts: u64) -> Delivery {
     let out = Command::new(curl_bin())
-        .args([
-            "-q",
-            "-sS",
-            "-m",
-            &TIMEOUT_S.to_string(),
-            "--connect-timeout",
-            "5",
-            "-o",
-            "/dev/null",
-            "-w",
-            "%{http_code}",
-            "-K",
-            "-",
-        ])
+        .args(["-q", "-sS", "-m", &TIMEOUT_S.to_string(), "--connect-timeout", "5", "-o", "/dev/null", "-w", "%{http_code}", "-K", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -366,7 +351,12 @@ fn attempt_once(url: &str, secret: &str, body: &str, ts: u64) -> Delivery {
         Ok(o) if o.status.success() => {
             let status = String::from_utf8_lossy(&o.stdout).trim().parse::<u16>().ok();
             let ok = status.is_some_and(|s| (200..300).contains(&s));
-            Delivery { ok, status, error: (!ok).then(|| status.map_or_else(|| "no HTTP status".into(), |s| format!("HTTP {s}"))), ..Delivery::default() }
+            Delivery {
+                ok,
+                status,
+                error: (!ok).then(|| status.map_or_else(|| "no HTTP status".into(), |s| format!("HTTP {s}"))),
+                ..Delivery::default()
+            }
         }
         Ok(o) => {
             let err = String::from_utf8_lossy(&o.stderr).trim().chars().take(200).collect::<String>();
@@ -421,7 +411,10 @@ mod tests {
         // Test case 1.
         assert_eq!(bin(&hmac_sha256(&[0x0b; 20], b"Hi There")), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
         // Test case 2.
-        assert_eq!(bin(&hmac_sha256(b"Jefe", b"what do ya want for nothing?")), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+        assert_eq!(
+            bin(&hmac_sha256(b"Jefe", b"what do ya want for nothing?")),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
         // Test case 3.
         assert_eq!(bin(&hmac_sha256(&[0xaa; 20], &[0xdd; 50])), "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe");
         // Test case 6: a key longer than the block size.

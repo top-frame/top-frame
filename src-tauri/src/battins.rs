@@ -45,7 +45,14 @@ pub struct Charger {
 
 pub fn charger(b: Option<&iokit::Battery>) -> Charger {
     let Some(b) = b else {
-        return Charger { state: "unknown", rated_watts: None, pack_watts: None, system_in_watts: None, percent: None, note: Some("no battery on this Mac".into()) };
+        return Charger {
+            state: "unknown",
+            rated_watts: None,
+            pack_watts: None,
+            system_in_watts: None,
+            percent: None,
+            note: Some("no battery on this Mac".into()),
+        };
     };
     let state = if b.charging {
         "charging"
@@ -57,11 +64,7 @@ pub fn charger(b: Option<&iokit::Battery>) -> Charger {
         "on-battery"
     };
     let note = if state == "on-battery" {
-        Some(if b.plugged {
-            "plugged in, but drawing from the battery (charge limit)".into()
-        } else {
-            "no adapter connected".into()
-        })
+        Some(if b.plugged { "plugged in, but drawing from the battery (charge limit)".into() } else { "no adapter connected".into() })
     } else if b.adapter_watts.is_none() {
         Some("this adapter reports no rated wattage".into())
     } else {
@@ -170,7 +173,17 @@ pub struct Sleep {
 
 impl Sleep {
     fn unavailable(reason: impl Into<String>) -> Self {
-        Self { available: false, reason: Some(reason.into()), events: vec![], sleeps_24h: 0, darkwakes_24h: 0, asleep_24h_s: 0, last_sleep: None, last_wake: None, top_wake_reason: None }
+        Self {
+            available: false,
+            reason: Some(reason.into()),
+            events: vec![],
+            sleeps_24h: 0,
+            darkwakes_24h: 0,
+            asleep_24h_s: 0,
+            last_sleep: None,
+            last_wake: None,
+            top_wake_reason: None,
+        }
     }
 }
 
@@ -289,7 +302,17 @@ pub struct Overnight {
 
 impl Overnight {
     fn unavailable(reason: impl Into<String>) -> Self {
-        Self { available: false, reason: Some(reason.into()), kind: None, from: None, to: None, drop_pct: None, hours: None, rate_pct_per_h: None, top_drainer: None }
+        Self {
+            available: false,
+            reason: Some(reason.into()),
+            kind: None,
+            from: None,
+            to: None,
+            drop_pct: None,
+            hours: None,
+            rate_pct_per_h: None,
+            top_drainer: None,
+        }
     }
 }
 
@@ -316,10 +339,7 @@ fn night_bounds(now: u64) -> (u64, u64) {
 
 /// `(ts, percent)` samples with numeric values, oldest first.
 fn charge_samples(samples: &[Value]) -> Vec<(u64, f32)> {
-    let mut out: Vec<(u64, f32)> = samples
-        .iter()
-        .filter_map(|v| Some((v["ts"].as_u64()?, v["battery"].as_f64()? as f32)))
-        .collect();
+    let mut out: Vec<(u64, f32)> = samples.iter().filter_map(|v| Some((v["ts"].as_u64()?, v["battery"].as_f64()? as f32))).collect();
     out.sort_by_key(|(ts, _)| *ts);
     out
 }
@@ -430,7 +450,17 @@ pub fn forecast(days: &[Value], now: u64, eol_pct: u8) -> Forecast {
             Some(HealthPoint { date, health: v["health"].as_f64().map(|h| h as f32), cycles: v["cycles"].as_u64().map(|c| c as u32) })
         })
         .collect();
-    let mut out = Forecast { available: false, reason: None, eol_pct, health_now: None, cycles_now: None, health_per_30d: None, months_to_eol: None, eol_at: None, points };
+    let mut out = Forecast {
+        available: false,
+        reason: None,
+        eol_pct,
+        health_now: None,
+        cycles_now: None,
+        health_per_30d: None,
+        months_to_eol: None,
+        eol_at: None,
+        points,
+    };
     let dated: Vec<(f64, f32)> = out
         .points
         .iter()
@@ -499,7 +529,15 @@ pub struct Report {
 
 /// Builds the whole pack. `recording` is the DVR/Timeline switch, `power_log` the opt-in power
 /// probe; `battery` is the sampler's last reading. Disk reads are the two tiny history files.
-pub fn report(dir: &Path, battery: Option<iokit::Battery>, recording: bool, power_log: bool, minutes: u32, eol_pct: u8, now: u64) -> Report {
+pub fn report(
+    dir: &Path,
+    battery: Option<iokit::Battery>,
+    recording: bool,
+    power_log: bool,
+    minutes: u32,
+    eol_pct: u8,
+    now: u64,
+) -> Report {
     let samples = if recording { dvr::timeline(dir, now, MAX_WINDOW_MIN).unwrap_or_default() } else { vec![] };
     let days = dvr::battery(dir).unwrap_or_default();
     let days: Vec<Value> = days.into_iter().filter_map(|d| serde_json::to_value(d).ok()).collect();
@@ -519,7 +557,17 @@ mod tests {
     use serde_json::json;
 
     fn batt(charging: bool, plugged: bool, full: bool, on_ac: bool) -> Battery {
-        Battery { percent: 72.0, charging, plugged, full, on_ac, watts: Some(30.2), sys_mw: Some(9_500), adapter_watts: Some(96), ..Battery::default() }
+        Battery {
+            percent: 72.0,
+            charging,
+            plugged,
+            full,
+            on_ac,
+            watts: Some(30.2),
+            sys_mw: Some(9_500),
+            adapter_watts: Some(96),
+            ..Battery::default()
+        }
     }
 
     // F15 -------------------------------------------------------------
@@ -571,7 +619,8 @@ mod tests {
     #[test]
     fn the_charge_graph_measures_the_rising_stretch() {
         // 40 % → 52 % over one hour, then a discharge: the rate is the charging hour.
-        let samples = vec![sample(0, 40.0, Some(30.0)), sample(1800, 46.0, Some(31.0)), sample(3600, 52.0, Some(29.0)), sample(5400, 48.0, None)];
+        let samples =
+            vec![sample(0, 40.0, Some(30.0)), sample(1800, 46.0, Some(31.0)), sample(3600, 52.0, Some(29.0)), sample(5400, 48.0, None)];
         let g = charge_graph(&samples, 5400, 720, true);
         assert!(g.available);
         assert_eq!(g.points.len(), 4);
@@ -642,13 +691,19 @@ mod tests {
         let (start, end) = night_bounds_at(now, -5 * 3600);
         assert_eq!(end - start, 8 * 3600);
         assert!(end <= now);
-        let fmt = |ts: u64| chrono::DateTime::from_timestamp(ts as i64, 0).unwrap().with_timezone(&chrono::FixedOffset::west_opt(5 * 3600).unwrap()).format("%Y-%m-%d %H:%M").to_string();
+        let fmt = |ts: u64| {
+            chrono::DateTime::from_timestamp(ts as i64, 0)
+                .unwrap()
+                .with_timezone(&chrono::FixedOffset::west_opt(5 * 3600).unwrap())
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        };
         assert_eq!(fmt(start), "2026-12-16 23:00");
         assert_eq!(fmt(end), "2026-12-17 07:00");
 
         // Before 07:00 the last completed night is the one before.
-        let early = chrono::DateTime::parse_from_str("2026-12-17 10:00:00 +0000", "%Y-%m-%d %H:%M:%S %z").unwrap().timestamp() as u64
-            - 6 * 3600;
+        let early =
+            chrono::DateTime::parse_from_str("2026-12-17 10:00:00 +0000", "%Y-%m-%d %H:%M:%S %z").unwrap().timestamp() as u64 - 6 * 3600;
         let (start, end) = night_bounds_at(early, -5 * 3600);
         assert_eq!(fmt(start), "2026-12-15 23:00");
         assert_eq!(fmt(end), "2026-12-16 07:00");
@@ -750,7 +805,11 @@ mod tests {
     #[test]
     fn forecast_eol_date_is_a_local_date() {
         let days = vec![day("2026-11-01", 95.0, 1), day("2026-11-10", 93.0, 2), day("2026-11-20", 91.0, 3)];
-        let f = forecast(&days, chrono::DateTime::parse_from_str("2026-11-21 12:00:00 +0000", "%Y-%m-%d %H:%M:%S %z").unwrap().timestamp() as u64, 80);
+        let f = forecast(
+            &days,
+            chrono::DateTime::parse_from_str("2026-11-21 12:00:00 +0000", "%Y-%m-%d %H:%M:%S %z").unwrap().timestamp() as u64,
+            80,
+        );
         assert_eq!(f.eol_at.as_deref().map(|s| s.len()), Some(10));
     }
 

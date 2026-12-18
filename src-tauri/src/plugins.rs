@@ -792,10 +792,7 @@ pub fn readme(id: &str) -> Result<Value, String> {
     if id.is_empty() || id.contains('/') || id.contains('\\') {
         return Err("invalid plugin id".into());
     }
-    let (dir, _) = bundled_manifests()
-        .into_iter()
-        .find(|(_, m)| m.id == id)
-        .ok_or("no bundled plugin with that id")?;
+    let (dir, _) = bundled_manifests().into_iter().find(|(_, m)| m.id == id).ok_or("no bundled plugin with that id")?;
     Ok(json!({"id": id, "text": read_readme(&dir)}))
 }
 
@@ -838,7 +835,8 @@ fn xml_escape(s: &str) -> String {
 /// next rows as dashboard rows. Purely illustrative of what the plugin prints, from its own README.
 pub fn preview_svg(m: &Manifest, sample: &[String]) -> String {
     let bar_raw = sample.first().map(String::as_str).unwrap_or(&m.name);
-    let bar: String = if bar_raw.chars().count() > 24 { bar_raw.chars().take(23).collect::<String>() + "\u{2026}" } else { bar_raw.to_string() };
+    let bar: String =
+        if bar_raw.chars().count() > 24 { bar_raw.chars().take(23).collect::<String>() + "\u{2026}" } else { bar_raw.to_string() };
     let chip_w = 26 + bar.chars().count() as i32 * 7;
     let chip_x = 616 - chip_w;
     let mut rows = String::new();
@@ -1219,10 +1217,7 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
         let parent = base.parent().unwrap_or(base);
         fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
     });
-    let read_data = data_dir
-        .as_ref()
-        .map(|d| format!("(allow file-read* (subpath \"{}\"))", quote_path(d)))
-        .unwrap_or_default();
+    let read_data = data_dir.as_ref().map(|d| format!("(allow file-read* (subpath \"{}\"))", quote_path(d))).unwrap_or_default();
     let profile = format!(
         "(version 1)(deny default)\
         (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/private/var/db/timezone\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (subpath \"/private/etc/ssl\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\") (literal \"/private/etc/localtime\"))\
@@ -1811,11 +1806,7 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         let output = output["output"].as_str().unwrap().to_owned();
         assert!(output.contains("DATA_READ_OK"), "the granted data permission did not open the recordings: {output}");
         assert!(output.contains("DATA_WRITE_BLOCKED"), "a plugin rewrote the recordings: {output}");
-        assert_eq!(
-            fs::read_to_string(&history).unwrap(),
-            "{\"day\":\"2026-12-17\"}\n",
-            "the recordings changed"
-        );
+        assert_eq!(fs::read_to_string(&history).unwrap(), "{\"day\":\"2026-12-17\"}\n", "the recordings changed");
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2221,11 +2212,25 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
     #[test]
     fn a_preview_truncates_long_lines_and_escapes_xml() {
         let mut m = Manifest {
-            id: "x".into(), name: "A & B <tag>".into(), entry: "x.sh".into(), refresh_seconds: 60, timeout_seconds: 5,
-            environment: vec![], permissions: Permissions::default(), render: "menu-bar".into(), url_scheme: None,
-            description: None, guide: None, open: None, quality: Some(3), ram_mb: Some(4), icon: Some("🧩".into()), category: Some("system".into()),
+            id: "x".into(),
+            name: "A & B <tag>".into(),
+            entry: "x.sh".into(),
+            refresh_seconds: 60,
+            timeout_seconds: 5,
+            environment: vec![],
+            permissions: Permissions::default(),
+            render: "menu-bar".into(),
+            url_scheme: None,
+            description: None,
+            guide: None,
+            open: None,
+            quality: Some(3),
+            ram_mb: Some(4),
+            icon: Some("🧩".into()),
+            category: Some("system".into()),
         };
-        let sample = sample_output("# X\n\n## Sample output\n\n```text\nfirst\n---\nsecond & <third>\n```\n\n## After\n\nnot in the sample\n");
+        let sample =
+            sample_output("# X\n\n## Sample output\n\n```text\nfirst\n---\nsecond & <third>\n```\n\n## After\n\nnot in the sample\n");
         assert_eq!(sample, vec!["first", "---", "second & <third>"]);
         let svg = preview_svg(&m, &sample);
         assert!(svg.contains("second &amp; &lt;third&gt;"), "the sample is escaped: {svg}");
@@ -2234,7 +2239,9 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         // Long lines are clipped with an ellipsis instead of running out of the card.
         assert!(preview_svg(&m, &["x".repeat(200)]).contains('…'));
         // A manifest without store metadata still draws: fallback icon, no stars or RAM.
-        m.icon = None; m.quality = None; m.ram_mb = None;
+        m.icon = None;
+        m.quality = None;
+        m.ram_mb = None;
         let bare = preview_svg(&m, &[]);
         assert!(bare.contains("🧩") && bare.ends_with("</svg>"));
     }

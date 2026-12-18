@@ -6,12 +6,12 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, audio, bar, battins, btbatt, calibration, charge, clipboard, dns, dvr, energy, fmt, hide, history, iokit, insights, layouts, lid, mcp, modes,
-    mouse, nethist, netmon, network_tools, personal, ping,
+    agents, alerts, audio, bar, battins, btbatt, calibration, charge, clipboard, dns, dvr, energy, fmt, hide, history, insights, iokit,
+    layouts, lid, mcp, modes, mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
-    plugins, profiles, rpc, rules, schedule, scratchpad, webhook,
+    plugins, profiles, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
-    stats, system, timeline, timemachine, tools, ui, vpn, weather, wifi,
+    stats, system, timeline, timemachine, tools, ui, vpn, weather, webhook, wifi,
 };
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
@@ -2112,10 +2112,9 @@ fn weather_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
         let st = a.state::<AppState>();
         let spot = weather::resolve(&location);
         let (forecast, air) = match &spot {
-            Ok(spot) => (
-                due.then(|| weather::forecast(spot, now)).transpose(),
-                air_due.then(|| weather::air_quality(spot, now)).transpose(),
-            ),
+            Ok(spot) => {
+                (due.then(|| weather::forecast(spot, now)).transpose(), air_due.then(|| weather::air_quality(spot, now)).transpose())
+            }
             Err(e) => (Err(e.clone()), Err(e.clone())),
         };
         {
@@ -2799,11 +2798,7 @@ fn spawn_sampler(app: AppHandle) {
 
                     // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
                     if !powerbank {
-                        if !quiet
-                            && (cfg.dvr_enabled
-                                || cfg.leak_hours > 0
-                                || cfg.insights.enabled && cfg.insights.memory_leaks)
-                        {
+                        if !quiet && (cfg.dvr_enabled || cfg.leak_hours > 0 || cfg.insights.enabled && cfg.insights.memory_leaks) {
                             let period = if cfg.leak_hours > 0 { 60 } else { 30 };
                             if processes_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(period)) {
                                 processes_at = Some(Instant::now());
@@ -2986,7 +2981,10 @@ fn spawn_sampler(app: AppHandle) {
                                         _ => true,
                                     };
                                     if show {
-                                        webhook::fire(if al.key == "batt_low" { "battery_low" } else { "alert" }, json!({"key": al.key, "title": al.title, "body": al.body}));
+                                        webhook::fire(
+                                            if al.key == "batt_low" { "battery_low" } else { "alert" },
+                                            json!({"key": al.key, "title": al.title, "body": al.body}),
+                                        );
                                         alerts::notify_named(&al.title, &al.body, cfg.alert_sounds.get(group).map_or("", String::as_str));
                                     } else {
                                         remaining.push(al);
@@ -3019,11 +3017,7 @@ fn spawn_sampler(app: AppHandle) {
                     let personal = lock(&st.personal).view.clone();
                     // Never wait for these: the tick threads hold them only briefly, but a frozen
                     // sampler is worse than a bar one tick out of date.
-                    let (weather, air) = st
-                        .weather
-                        .try_lock()
-                        .ok()
-                        .map_or((None, None), |rt| (rt.reading.clone(), rt.air.clone()));
+                    let (weather, air) = st.weather.try_lock().ok().map_or((None, None), |rt| (rt.reading.clone(), rt.air.clone()));
                     let tm = st.tm.try_lock().ok().and_then(|rt| rt.reading.clone());
                     let (vpn_name, vpn_up) = {
                         let session = st.vpn_detail.try_lock().ok().and_then(|d| d.session.clone());
@@ -4403,7 +4397,8 @@ fn charge_status(st: &AppState) -> Value {
     };
     // The label of the next top-up, reusing the schedule module's day wording.
     let start_min = (cfg.charge_full_by + 1440 - charge::TOPUP_LEAD_MIN) % 1440;
-    let next = schedule::next(now, start_min, "daily").map(|t| format!("{} at {}", schedule::day_label(now, t), schedule::clock(start_min)));
+    let next =
+        schedule::next(now, start_min, "daily").map(|t| format!("{} at {}", schedule::day_label(now, t), schedule::clock(start_min)));
     json!({
         "smart": cfg.charge_smart,
         "full_by": schedule::clock(cfg.charge_full_by),
@@ -5071,8 +5066,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let dash = Box::pin(dispatch(app, "dash", Value::Null)).await?;
             to_json(json!({"dash":dash,"settings":settings}))
         }
-        "plugin_list" | "plugin_gallery" | "plugin_store" | "plugin_readme" | "plugin_install" | "plugin_set_enabled" | "plugin_run" | "plugin_remove" | "plugin_set_env"
-        | "plugin_open" | "plugin_clear_cache" => plugin_action(st.data_dir.clone(), cmd, args).await,
+        "plugin_list" | "plugin_gallery" | "plugin_store" | "plugin_readme" | "plugin_install" | "plugin_set_enabled" | "plugin_run"
+        | "plugin_remove" | "plugin_set_env" | "plugin_open" | "plugin_clear_cache" => plugin_action(st.data_dir.clone(), cmd, args).await,
         "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
         "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),
         // Focus / energy profiles (#293): list the state, apply one by name, or restore.
@@ -5239,7 +5234,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if !webhook::valid_url(&url) {
                 return Err("a webhook URL must start with http:// or https:// and carry a host".into());
             }
-            let hook = webhook::from_args(&url, args["secret"].as_str().unwrap_or(""), &args["events"], args["enabled"].as_bool().unwrap_or(true));
+            let hook =
+                webhook::from_args(&url, args["secret"].as_str().unwrap_or(""), &args["events"], args["enabled"].as_bool().unwrap_or(true));
             to_json(blocking(move || webhook::test(&hook)).await?)
         }
         "rules_dry_run" => {
@@ -5302,10 +5298,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             };
             // Weather / air quality / Time Machine / VPN detail, and the Wi-Fi roaming log. Each
             // lock is one statement, cloned out, so no guard outlives this literal.
-            let (weather, air, weather_error, air_error) = st.weather.try_lock().ok().map_or(
-                (None, None, None, None),
-                |rt| (rt.reading.clone(), rt.air.clone(), rt.error.clone(), rt.air_error.clone()),
-            );
+            let (weather, air, weather_error, air_error) = st
+                .weather
+                .try_lock()
+                .ok()
+                .map_or((None, None, None, None), |rt| (rt.reading.clone(), rt.air.clone(), rt.error.clone(), rt.air_error.clone()));
             let tm = st.tm.try_lock().ok().and_then(|rt| rt.reading.clone());
             let vpn_detail = st.vpn_detail.try_lock().ok().map_or_else(VpnDash::default, |d| VpnDash {
                 services: d.list.clone(),

@@ -72,18 +72,13 @@ pub fn days_left(today: (i32, u32, u32), date: &str) -> Option<i64> {
 
 /// The nearest countdown that has not passed, with its day count. Ties break toward the list order.
 pub fn nearest(list: &[Countdown], today: (i32, u32, u32)) -> Option<(&Countdown, i64)> {
-    list.iter()
-        .filter_map(|c| days_left(today, &c.date).filter(|d| *d >= 0).map(|d| (c, d)))
-        .min_by_key(|(_, d)| *d)
+    list.iter().filter_map(|c| days_left(today, &c.date).filter(|d| *d >= 0).map(|d| (c, d))).min_by_key(|(_, d)| *d)
 }
 
 /// Every countdown with its day count, nearest first (past ones have a negative count), for the
 /// popover list. A countdown with an unparseable date is skipped.
 pub fn list_with_days(list: &[Countdown], today: (i32, u32, u32)) -> Vec<(Countdown, i64)> {
-    let mut out: Vec<(Countdown, i64)> = list
-        .iter()
-        .filter_map(|c| days_left(today, &c.date).map(|d| (c.clone(), d)))
-        .collect();
+    let mut out: Vec<(Countdown, i64)> = list.iter().filter_map(|c| days_left(today, &c.date).map(|d| (c.clone(), d))).collect();
     out.sort_by_key(|(_, d)| *d);
     out
 }

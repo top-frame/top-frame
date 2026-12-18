@@ -232,7 +232,9 @@ mod ca {
 
     fn muted(id: u32) -> Option<bool> {
         let mut v = 0u32;
-        prop_get(id, MUTE, SCOPE_OUTPUT, 0, &mut v).then_some(v != 0).or_else(|| prop_get(id, MUTE, SCOPE_OUTPUT, 1, &mut v).then_some(v != 0))
+        prop_get(id, MUTE, SCOPE_OUTPUT, 0, &mut v)
+            .then_some(v != 0)
+            .or_else(|| prop_get(id, MUTE, SCOPE_OUTPUT, 1, &mut v).then_some(v != 0))
     }
 
     fn osascript_volume() -> Option<(Option<u32>, bool)> {
@@ -282,9 +284,13 @@ mod ca {
         if prop_set(id, MUTE, SCOPE_OUTPUT, 0, &flag) || prop_set(id, MUTE, SCOPE_OUTPUT, 1, &flag) {
             return Ok(());
         }
-        crate::tools::run_ok("/usr/bin/osascript", &["-e", &format!("set volume output muted {}", if muted_flag { "true" } else { "false" })], 6)
-            .map(|_| ())
-            .ok_or_else(|| "macOS refused to change the output mute".into())
+        crate::tools::run_ok(
+            "/usr/bin/osascript",
+            &["-e", &format!("set volume output muted {}", if muted_flag { "true" } else { "false" })],
+            6,
+        )
+        .map(|_| ())
+        .ok_or_else(|| "macOS refused to change the output mute".into())
     }
 }
 

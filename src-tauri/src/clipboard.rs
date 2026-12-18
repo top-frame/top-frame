@@ -207,10 +207,8 @@ mod tests {
 
     #[test]
     fn search_is_case_insensitive_over_the_text() {
-        let e = vec![
-            Entry { text: "Hello World".into(), at: 2, pinned: false },
-            Entry { text: "another line".into(), at: 1, pinned: false },
-        ];
+        let e =
+            vec![Entry { text: "Hello World".into(), at: 2, pinned: false }, Entry { text: "another line".into(), at: 1, pinned: false }];
         assert_eq!(search(&e, "world").len(), 1);
         assert_eq!(search(&e, "HELLO")[0].text, "Hello World");
         assert_eq!(search(&e, "  ").len(), 2, "a blank query lists everything");
@@ -220,10 +218,7 @@ mod tests {
     #[test]
     fn a_round_trip_survives_and_the_file_is_private() {
         let d = dir("store");
-        let entries = vec![
-            Entry { text: "first".into(), at: 10, pinned: false },
-            Entry { text: "pinned".into(), at: 9, pinned: true },
-        ];
+        let entries = vec![Entry { text: "first".into(), at: 10, pinned: false }, Entry { text: "pinned".into(), at: 9, pinned: true }];
         save(&d, &entries).unwrap();
         assert_eq!(load(&d), entries);
         #[cfg(unix)]

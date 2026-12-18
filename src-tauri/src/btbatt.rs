@@ -62,7 +62,13 @@ fn list(entry: &serde_json::Value, key: &str, connected: bool, out: &mut Vec<Dev
     for item in arr {
         let Some(props) = item.as_object().and_then(|o| o.iter().next()) else { continue };
         let (name, p) = props;
-        let percent = p.as_object().into_iter().flatten().filter(|(k, _)| k.starts_with("device_batteryLevel")).filter_map(|(_, v)| battery_pct(v)).min();
+        let percent = p
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| k.starts_with("device_batteryLevel"))
+            .filter_map(|(_, v)| battery_pct(v))
+            .min();
         out.push(Device { name: name.clone(), percent, connected });
     }
 }
@@ -76,7 +82,11 @@ pub fn parse(json: &str) -> Report {
     let mut on = false;
     for e in entries {
         // `controller_state` is `attrib_on` / `attrib_off` (missing when the Mac has no radio).
-        on |= e.get("controller_properties").and_then(|c| c.get("controller_state")).and_then(|s| s.as_str()).is_some_and(|s| s.ends_with("on"));
+        on |= e
+            .get("controller_properties")
+            .and_then(|c| c.get("controller_state"))
+            .and_then(|s| s.as_str())
+            .is_some_and(|s| s.ends_with("on"));
     }
     for e in entries {
         list(e, "device_connected", true, &mut devices);

@@ -150,14 +150,28 @@ impl PortWatch {
                 for p in ports {
                     let key = p.key();
                     if !self.live.contains_key(&key) {
-                        self.push(PortEvent { ts: now, proto: p.proto.clone(), port: p.port, command: p.command.clone(), pid: p.pid, opened: true });
+                        self.push(PortEvent {
+                            ts: now,
+                            proto: p.proto.clone(),
+                            port: p.port,
+                            command: p.command.clone(),
+                            pid: p.pid,
+                            opened: true,
+                        });
                         self.live.insert(key, (now, p.clone()));
                     }
                 }
                 let gone: Vec<String> = self.live.keys().filter(|k| !current.contains(k.as_str())).cloned().collect();
                 for key in gone {
                     if let Some((_, p)) = self.live.remove(&key) {
-                        self.push(PortEvent { ts: now, proto: p.proto.clone(), port: p.port, command: p.command, pid: p.pid, opened: false });
+                        self.push(PortEvent {
+                            ts: now,
+                            proto: p.proto.clone(),
+                            port: p.port,
+                            command: p.command,
+                            pid: p.pid,
+                            opened: false,
+                        });
                     }
                 }
             }
@@ -165,7 +179,14 @@ impl PortWatch {
         let listening = self
             .live
             .values()
-            .map(|(since, p)| PortRow { proto: p.proto.clone(), command: p.command.clone(), pid: p.pid, addr: p.addr.clone(), port: p.port, since: *since })
+            .map(|(since, p)| PortRow {
+                proto: p.proto.clone(),
+                command: p.command.clone(),
+                pid: p.pid,
+                addr: p.addr.clone(),
+                port: p.port,
+                since: *since,
+            })
             .collect::<Vec<_>>();
         let mut listening = listening;
         listening.sort_by_key(|r| (r.port, r.pid));
@@ -293,8 +314,7 @@ pub fn parse_smart(plist: &str) -> Option<Smart> {
 /// Read the SMART data for the boot disk.
 pub fn read_smart() -> Result<Smart, String> {
     let bin = if cfg!(target_os = "macos") { "/usr/sbin/diskutil" } else { "diskutil" };
-    let plist = tools::run_timeout(bin, &["info", "-plist", "/"], 10)
-        .ok_or_else(|| format!("{bin} did not answer for the boot disk"))?;
+    let plist = tools::run_timeout(bin, &["info", "-plist", "/"], 10).ok_or_else(|| format!("{bin} did not answer for the boot disk"))?;
     parse_smart(&plist).ok_or_else(|| "macOS does not expose SMART data for this disk".into())
 }
 
@@ -332,7 +352,8 @@ impl ThermalLog {
     /// Record a reading. A state change is always kept; otherwise one point every 30 s, so two
     /// hours fit in the ring.
     pub fn observe(&mut self, now: u64, state: u8, low_power: bool) {
-        let due = self.points.back().is_none_or(|p| p.state != state || p.low_power != low_power || now.saturating_sub(p.ts) >= THERMAL_EVERY);
+        let due =
+            self.points.back().is_none_or(|p| p.state != state || p.low_power != low_power || now.saturating_sub(p.ts) >= THERMAL_EVERY);
         if !due {
             return;
         }
@@ -559,7 +580,12 @@ pub fn crash_digest(dir: &Path, now: u64, days: u32) -> Digest {
         }
         digest.scanned += 1;
         digest.total += 1;
-        let g = groups.entry(h.app.clone()).or_insert_with(|| CrashGroup { app: h.app.clone(), count: 0, last: String::new(), bug_types: Vec::new() });
+        let g = groups.entry(h.app.clone()).or_insert_with(|| CrashGroup {
+            app: h.app.clone(),
+            count: 0,
+            last: String::new(),
+            bug_types: Vec::new(),
+        });
         g.count += 1;
         if h.timestamp > g.last {
             g.last = h.timestamp.clone();
@@ -609,7 +635,16 @@ pub struct Forecast {
 pub fn forecast(points: &[DiskPoint], days: u32, now: u64) -> Forecast {
     let window: Vec<&DiskPoint> = points.iter().rev().take(days.max(2) as usize).collect();
     let (Some(last), Some(first)) = (window.first(), window.last()) else {
-        return Forecast { free: 0, total: 0, used_pct: 0.0, per_day: None, days_left: None, full_by: None, samples: 0, note: Some("not enough history yet — the forecast starts after a day of use".into()) };
+        return Forecast {
+            free: 0,
+            total: 0,
+            used_pct: 0.0,
+            per_day: None,
+            days_left: None,
+            full_by: None,
+            samples: 0,
+            note: Some("not enough history yet — the forecast starts after a day of use".into()),
+        };
     };
     let free = last.free;
     let total = last.total;

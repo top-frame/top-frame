@@ -504,10 +504,12 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
         // F3: minutes to the next event above its short title; `—` when Calendar access is missing.
         "meeting" => match crate::personal::meeting_bar(&ctx.personal.meeting, crate::history::unix_now() as i64) {
             Some((title, value)) => {
-                let tip = ctx.personal.meeting.next.as_ref().map_or_else(
-                    || "Next meeting".to_string(),
-                    |e| format!("{} · {} · {}", e.title, value, e.calendar),
-                );
+                let tip = ctx
+                    .personal
+                    .meeting
+                    .next
+                    .as_ref()
+                    .map_or_else(|| "Next meeting".to_string(), |e| format!("{} · {} · {}", e.title, value, e.calendar));
                 Face { parts: vec![block(cfg, &title, value, "99m")], tip }
             }
             None => {
@@ -540,7 +542,11 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 let tip = until.map_or_else(|| format!("{} is on", f.name), |t| format!("{} until {t}", f.name));
                 Face { parts: vec![block(cfg, label, f.name.clone(), "Focus")], tip }
             } else {
-                let tip = if f.state == crate::personal::FocusState::Off { "No Focus mode is on".to_string() } else { crate::personal::focus_message(f.state) };
+                let tip = if f.state == crate::personal::FocusState::Off {
+                    "No Focus mode is on".to_string()
+                } else {
+                    crate::personal::focus_message(f.state)
+                };
                 Face { parts: vec![Part::Value { text: "☾".into(), reserve: "☾" }], tip }
             }
         }
@@ -552,7 +558,10 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 Some(d) if d.connected && d.percent.is_some() => {
                     let pct = d.percent.unwrap_or(0);
                     Face {
-                        parts: vec![Part::Battery { frac: pct as f32 / 100.0, charging: false }, block(cfg, label, format!("{pct}%"), "99%")],
+                        parts: vec![
+                            Part::Battery { frac: pct as f32 / 100.0, charging: false },
+                            block(cfg, label, format!("{pct}%"), "99%"),
+                        ],
                         tip: format!("{}: {pct}%", d.name),
                     }
                 }
@@ -615,10 +624,9 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
         "timemachine" => {
             let now = crate::history::unix_now();
             match &ctx.tm {
-                Some(r) if r.off => Face {
-                    parts: vec![block(cfg, label, "Off".into(), "")],
-                    tip: "Time Machine: no destinations configured".into(),
-                },
+                Some(r) if r.off => {
+                    Face { parts: vec![block(cfg, label, "Off".into(), "")], tip: "Time Machine: no destinations configured".into() }
+                }
                 Some(r) if r.running => {
                     let value = r.percent.map_or_else(|| "…".to_string(), |p| format!("{p:.0}%"));
                     let tip = match r.phase.is_empty() {
@@ -1164,7 +1172,9 @@ pub fn debug_rects(bar: &Bar) -> String {
 /// Items that show measurements, so they read `paused` while sampling is paused. Chevron, extras
 /// and the time-only items keep working.
 fn paused_item(module: &str) -> bool {
-    module != CHEVRON && !is_extra(module) && !matches!(module, "clock" | "date" | "timer" | "awake" | "privacy" | "meeting" | "reminders" | "focus")
+    module != CHEVRON
+        && !is_extra(module)
+        && !matches!(module, "clock" | "date" | "timer" | "awake" | "privacy" | "meeting" | "reminders" | "focus")
 }
 
 /// Shows `paused` on every measurement item while sampling is paused, so no live number is

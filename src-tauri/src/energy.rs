@@ -322,7 +322,8 @@ mod tests {
         for i in 0..TOP_N {
             cpu.insert(format!("app{i}"), 10.0 + f64::from(i as u32));
         }
-        let t = Tracker { last: Some(Session { start: 0, end: Some(60), start_pct: Some(80.0), pct: Some(70.0), cpu }), ..Default::default() };
+        let t =
+            Tracker { last: Some(Session { start: 0, end: Some(60), start_pct: Some(80.0), pct: Some(70.0), cpu }), ..Default::default() };
         let r = t.report();
         assert_eq!(r.top.len(), TOP_N);
         assert_eq!(r.apps, TOP_N + 2);
@@ -364,7 +365,10 @@ mod tests {
         coalesce(&mut session, &[Sample { pid: 1, cpu_pct: 100.0, name: "Safari".into() }], 100_000.0);
         assert_eq!(session.cpu["Safari"], MAX_INTERVAL_S);
         // Battery percent went UP (plugged into a limited charger on battery): no negative drain.
-        let t = Tracker { current: Some(Session { start: 0, end: Some(10), start_pct: Some(50.0), pct: Some(52.0), cpu: session.cpu }), ..Default::default() };
+        let t = Tracker {
+            current: Some(Session { start: 0, end: Some(10), start_pct: Some(50.0), pct: Some(52.0), cpu: session.cpu }),
+            ..Default::default()
+        };
         let r = t.report();
         assert_eq!(r.drain_pct, 0.0);
         assert_eq!(r.top[0].pct, 0.0);

@@ -126,12 +126,7 @@ impl Rule {
     fn describe(&self, value: f64) -> String {
         let (label, unit) = label(&self.metric);
         let cond = condition_text(self);
-        format!(
-            "{label} is {value:.0}{unit} ({}{:.0}{unit} for {}).{cond}",
-            self.cmp,
-            self.value,
-            held_text(self.hold_s)
-        )
+        format!("{label} is {value:.0}{unit} ({}{:.0}{unit} for {}).{cond}", self.cmp, self.value, held_text(self.hold_s))
     }
 }
 
@@ -304,9 +299,7 @@ fn reading(rule: &Rule, snap: &Snapshot, view: &ping::View) -> Option<f64> {
         "cpu" => Some(f64::from(snap.cpu)),
         "mem" => (snap.mem_total > 0).then(|| 100.0 * snap.mem_used as f64 / snap.mem_total as f64),
         "temp" => snap.cpu_temp.map(f64::from),
-        "disk" => {
-            (snap.disk_total > 0).then(|| 100.0 * snap.disk_total.saturating_sub(snap.disk_used) as f64 / snap.disk_total as f64)
-        }
+        "disk" => (snap.disk_total > 0).then(|| 100.0 * snap.disk_total.saturating_sub(snap.disk_used) as f64 / snap.disk_total as f64),
         "battery" => snap.battery.as_ref().map(|b| f64::from(b.percent)),
         "ping" => view.targets.iter().filter(|t| t.samples >= 5 && t.avg > 0.0).map(|t| f64::from(t.avg)).reduce(f64::min),
         _ => None,
@@ -401,29 +394,16 @@ pub fn templates() -> Vec<Rule> {
     vec![
         t("CPU maxed", "cpu", ">", 90.0, 60, "notify", ""),
         t("Memory nearly full", "mem", ">", 90.0, 120, "notify", ""),
-        Rule {
-            on_ac: Some(false),
-            ..t("Battery low on battery", "battery", "<", 20.0, 60, "notify", "")
-        },
+        Rule { on_ac: Some(false), ..t("Battery low on battery", "battery", "<", 20.0, 60, "notify", "") },
         Rule {
             from_min: 9 * 60,
             to_min: 17 * 60 + 30,
             days: vec![1, 2, 3, 4, 5],
             ..t("Work hours: memory above 85%", "mem", ">", 85.0, 300, "notify", "")
         },
-        Rule {
-            ssid: "Office".into(),
-            ..t("At the office: battery below 30%", "battery", "<", 30.0, 120, "notify", "")
-        },
-        Rule {
-            external_display: Some(true),
-            ..t("Docked: CPU above 85%", "cpu", ">", 85.0, 120, "notify", "")
-        },
-        Rule {
-            from_min: 23 * 60,
-            to_min: 6 * 60,
-            ..t("Overnight: disk below 15%", "disk", "<", 15.0, 300, "notify", "")
-        },
+        Rule { ssid: "Office".into(), ..t("At the office: battery below 30%", "battery", "<", 30.0, 120, "notify", "") },
+        Rule { external_display: Some(true), ..t("Docked: CPU above 85%", "cpu", ">", 85.0, 120, "notify", "") },
+        Rule { from_min: 23 * 60, to_min: 6 * 60, ..t("Overnight: disk below 15%", "disk", "<", 15.0, 300, "notify", "") },
     ]
 }
 
@@ -715,7 +695,9 @@ mod tests {
         let path = dir.join("rules.json");
         let _ = fs::remove_dir_all(&dir);
         let mut s = Store::load(&path);
-        let added = s.add(Rule { name: "Disk low".into(), metric: "disk".into(), cmp: "<".into(), value: 10.0, hold_s: 60, ..Default::default() }).unwrap();
+        let added = s
+            .add(Rule { name: "Disk low".into(), metric: "disk".into(), cmp: "<".into(), value: 10.0, hold_s: 60, ..Default::default() })
+            .unwrap();
         assert!(!added.id.is_empty());
         let again = Store::load(&path);
         assert_eq!(again.rules().len(), 1);

@@ -148,7 +148,11 @@ pub fn read() -> Reading {
 
 #[cfg(not(target_os = "macos"))]
 pub fn read() -> Reading {
-    Reading { error: Some("Time Machine is not available on this platform".into()), checked: crate::history::unix_now(), ..Reading::default() }
+    Reading {
+        error: Some("Time Machine is not available on this platform".into()),
+        checked: crate::history::unix_now(),
+        ..Reading::default()
+    }
 }
 
 /// How long to wait between reads: often while a backup runs so the bar shows live progress.
@@ -161,7 +165,8 @@ mod tests {
     use super::*;
 
     /// Real `tmutil status` on this Mac (not backing up).
-    const STATUS_IDLE: &str = "Backup session status:\n{\n    ClientID = \"com.apple.backupd\";\n    Percent = \"-1\";\n    Running = 0;\n}";
+    const STATUS_IDLE: &str =
+        "Backup session status:\n{\n    ClientID = \"com.apple.backupd\";\n    Percent = \"-1\";\n    Running = 0;\n}";
     /// A running session (canned: the same shape with a fraction).
     const STATUS_RUNNING: &str = "Backup session status:\n{\n    BackupPhase = Copying;\n    Percent = \"0.42\";\n    Running = 1;\n}";
     /// Real `tmutil destinationinfo` on this Mac.

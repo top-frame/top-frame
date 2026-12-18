@@ -10,8 +10,33 @@ use std::{
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
 pub const MODULES: [&str; 27] = [
-    "cpu", "mem", "gpu", "disk", "net", "batt", "ping", "temp", "wifi", "clock", "timer", "awake", "power", "fan", "date", "today", "load",
-    "privacy", "vpn", "meeting", "reminders", "focus", "btbatt", "audio", "weather", "timemachine", "countdown",
+    "cpu",
+    "mem",
+    "gpu",
+    "disk",
+    "net",
+    "batt",
+    "ping",
+    "temp",
+    "wifi",
+    "clock",
+    "timer",
+    "awake",
+    "power",
+    "fan",
+    "date",
+    "today",
+    "load",
+    "privacy",
+    "vpn",
+    "meeting",
+    "reminders",
+    "focus",
+    "btbatt",
+    "audio",
+    "weather",
+    "timemachine",
+    "countdown",
 ];
 /// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
@@ -969,7 +994,8 @@ impl Settings {
         self.webhooks.retain(|h| crate::webhook::valid_url(&h.url));
         for h in &mut self.webhooks {
             h.sanitize();
-        }        self.bar.retain(|m| valid_module(m));
+        }
+        self.bar.retain(|m| valid_module(m));
         dedupe(&mut self.bar);
         // Per-display lists (#265): unknown displays and modules are dropped, so a settings file
         // with a renamed or unplugged screen still loads. 24 matches a layout snapshot's bar.
@@ -1124,7 +1150,13 @@ impl Settings {
                         // Keep the original: the next save writes defaults for the reset keys.
                         eprintln!("settings: {} has bad values for {bad:?}; those reset, kept as .bad", path.display());
                         let _ = fs::copy(path, path.with_extension("json.bad"));
-                        write_bad_note(path, &format!("Some settings had invalid values and were reset: {}. The original file is kept as settings.json.bad.", bad.join(", ")));
+                        write_bad_note(
+                            path,
+                            &format!(
+                                "Some settings had invalid values and were reset: {}. The original file is kept as settings.json.bad.",
+                                bad.join(", ")
+                            ),
+                        );
                     }
                     s
                 }

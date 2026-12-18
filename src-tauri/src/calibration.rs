@@ -50,8 +50,7 @@ fn append(dir: &Path, entry: &Entry) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let mut bytes = serde_json::to_vec(entry).map_err(io::Error::other)?;
     bytes.push(b'\n');
-    let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().append(true).create(true), 0o600)
-        .open(dir.join(FILE))?;
+    let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().append(true).create(true), 0o600).open(dir.join(FILE))?;
     f.write_all(&bytes)
 }
 
@@ -247,7 +246,15 @@ mod tests {
         assert!(last(&d).unwrap().is_none(), "missing file reads as empty");
         let manual = stamp(&d, T0).unwrap();
         assert!(manual.manual && manual.date.len() == 10 && manual.end_pct == 100);
-        let auto = Entry { date: "2026-01-02".into(), ts: T0 + 100, start_pct: 3, end_pct: 100, cycles: Some(64), secs: 3600, ..Default::default() };
+        let auto = Entry {
+            date: "2026-01-02".into(),
+            ts: T0 + 100,
+            start_pct: 3,
+            end_pct: 100,
+            cycles: Some(64),
+            secs: 3600,
+            ..Default::default()
+        };
         append(&d, &auto).unwrap();
         let all = history(&d).unwrap();
         assert_eq!(all, vec![manual.clone(), auto.clone()]);
@@ -293,7 +300,16 @@ mod tests {
 
     #[test]
     fn export_writes_csv_and_json() {
-        let e = Entry { date: "2026-01-02".into(), ts: T0, start_pct: 3, end_pct: 100, cycles: None, secs: 3600, manual: false, interrupted: true };
+        let e = Entry {
+            date: "2026-01-02".into(),
+            ts: T0,
+            start_pct: 3,
+            end_pct: 100,
+            cycles: None,
+            secs: 3600,
+            manual: false,
+            interrupted: true,
+        };
         let csv = export(std::slice::from_ref(&e), "csv").unwrap();
         assert_eq!(csv.lines().count(), 2);
         assert_eq!(csv.lines().nth(1).unwrap(), "2026-01-02,1800000000,3,100,,3600,false,true");

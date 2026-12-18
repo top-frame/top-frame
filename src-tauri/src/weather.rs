@@ -141,8 +141,7 @@ pub fn parse_coords(s: &str) -> Option<(f64, f64)> {
     let (lat, lon) = s.trim().split_once(',')?;
     let lat: f64 = lat.trim().parse().ok()?;
     let lon: f64 = lon.trim().parse().ok()?;
-    (lat.is_finite() && lon.is_finite() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon))
-        .then_some((lat, lon))
+    (lat.is_finite() && lon.is_finite() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))
 }
 
 /// A settable location: a valid `lat,lon`, or a non-empty city name (letters, spaces, commas,
@@ -152,8 +151,7 @@ pub fn valid_location(s: &str) -> bool {
     if s.is_empty() || s.chars().count() > 64 || s.chars().any(char::is_control) {
         return false;
     }
-    parse_coords(s).is_some()
-        || s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | ',' | '.' | '-' | '\'' | '’'))
+    parse_coords(s).is_some() || s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | ',' | '.' | '-' | '\'' | '’'))
 }
 
 /// `(lat, lon, "City, CC")` from a geocoding reply.
@@ -202,10 +200,7 @@ pub fn parse_forecast(text: &str, place: &str, now: u64) -> Option<Reading> {
     let (high_c, low_c) = if all.is_empty() {
         (temp_c, temp_c)
     } else {
-        (
-            all.iter().map(|h| h.temp_c).fold(f64::MIN, f64::max),
-            all.iter().map(|h| h.temp_c).fold(f64::MAX, f64::min),
-        )
+        (all.iter().map(|h| h.temp_c).fold(f64::MIN, f64::max), all.iter().map(|h| h.temp_c).fold(f64::MAX, f64::min))
     };
 
     // "Next hours": the current hour on, up to twelve, by local time string comparison (both are
@@ -231,8 +226,7 @@ pub fn parse_forecast(text: &str, place: &str, now: u64) -> Option<Reading> {
 fn curl(url: &str, secs: u64) -> Option<String> {
     let bin = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
     let m = secs.to_string();
-    tools::run_timeout(bin, &["-q", "-fsS", "-m", &m, "-H", "User-Agent: TopFrame", url], secs + 1)
-        .filter(|b| !b.trim().is_empty())
+    tools::run_timeout(bin, &["-q", "-fsS", "-m", &m, "-H", "User-Agent: TopFrame", url], secs + 1).filter(|b| !b.trim().is_empty())
 }
 
 /// Resolve the configured location (a city name or `lat,lon`) to coordinates. No coordinates and
@@ -265,10 +259,7 @@ pub fn forecast(spot: &Spot, now: u64) -> Result<Reading, String> {
 
 /// Air quality for a resolved spot. Its own request, only made when the setting is on.
 pub fn air_quality(spot: &Spot, now: u64) -> Result<AirQuality, String> {
-    let url = format!(
-        "{AIR}?latitude={:.4}&longitude={:.4}&current=us_aqi,pm2_5,pm10&timezone=auto",
-        spot.lat, spot.lon
-    );
+    let url = format!("{AIR}?latitude={:.4}&longitude={:.4}&current=us_aqi,pm2_5,pm10&timezone=auto", spot.lat, spot.lon);
     let body = curl(&url, 5).ok_or("air quality: could not reach the service")?;
     parse_air_quality(&body, now).ok_or_else(|| "air quality: the reply was not understandable".into())
 }
@@ -294,7 +285,6 @@ pub fn parse_air_quality(text: &str, now: u64) -> Option<AirQuality> {
         fetched: now,
     })
 }
-
 
 /// Minimal query escaping for a place name (letters, digits, spaces and a few safe marks pass
 /// through; everything else becomes `%XX`).

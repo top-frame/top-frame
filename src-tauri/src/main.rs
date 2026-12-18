@@ -15,6 +15,7 @@ mod alerts;
 mod app;
 mod audio;
 mod bar;
+mod battins;
 mod btbatt;
 mod calibration;
 mod charge;
@@ -37,13 +38,12 @@ mod extras;
 mod fmt;
 mod hide;
 mod history;
-mod battins;
+mod insights;
 #[cfg(target_os = "macos")]
 mod iokit;
 #[cfg(not(target_os = "macos"))]
 #[path = "platform/stubs/iokit.rs"]
 mod iokit;
-mod insights;
 mod layouts;
 #[cfg(target_os = "macos")]
 mod lid;

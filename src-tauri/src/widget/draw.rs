@@ -449,9 +449,8 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
             let size = 14.0 * S;
             let origin = NSPoint::new(x + (18.0 * S - size) / 2.0, mid - size / 2.0);
             // AppKit looks the symbol up by name; nil for a name it does not know.
-            let image = symbol
-                .then(|| NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(text), None))
-                .flatten();
+            let image =
+                symbol.then(|| NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(text), None)).flatten();
             if let Some(img) = image {
                 img.setSize(NSSize::new(size, size));
                 let to = NSRect::new(origin, NSSize::new(size, size));
