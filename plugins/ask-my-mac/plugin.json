@@ -13,8 +13,13 @@
     "ASK_API_KEY",
     "ASK_DATA_DIR"
   ],
-  "permissions": { "network": true, "data": true },
+  "permissions": {
+    "network": true,
+    "data": true
+  },
   "render": "both",
   "guide": "https://github.com/top-frame/top-frame/blob/main/ASK-MY-MAC.md",
-  "open": "https://github.com/top-frame/top-frame/blob/main/ASK-MY-MAC.md"
+  "open": "https://github.com/top-frame/top-frame/blob/main/ASK-MY-MAC.md",
+  "quality": 3,
+  "ramMb": 3
 }

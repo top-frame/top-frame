@@ -1,4 +1,4 @@
-# UI notes — the 4.0 battery insight pack (#F15 F16 F17 F18 F19)
+# UI notes — the 5.0 battery insight pack (#F15 F16 F17 F18 F19)
 
 Backend only, in `src-tauri` (module `battins`). Five read-outs about the battery, all through **one**
 RPC, `battery_insights`. Nothing is a bar module; the dashboard payload does not change.

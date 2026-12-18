@@ -1944,7 +1944,7 @@
     tools.clipboard = buildClipboardCard(); tools.scratchpad = buildScratchpadCard();
     notesSec.append(tools.clipboard, tools.scratchpad);
     tools.refreshNotes = () => { tools.clipboard?.refresh?.(); tools.scratchpad?.refresh?.(); };
-    // 4.0 system insight pack: one card of its own, hidden until the master switch is on (dash.insights).
+    // 5.0 system insight pack: one card of its own, hidden until the master switch is on (dash.insights).
     const insightSec = sec("System insights", true);
     tools.insights = buildInsightsCard(); tools.insights.hidden = true;
     insightSec.append(tools.insights);
@@ -2099,7 +2099,7 @@
     return c;
   }
 
-  // 4.0 system insight pack (F22 disk forecast, F23 SMART, F24 thermal history, F25 memory leaks,
+  // 5.0 system insight pack (F22 disk forecast, F23 SMART, F24 thermal history, F25 memory leaks,
   // F27 crash digest, F29 listening ports). One RPC, fetched while the card is shown and the pack
   // is on (dash.insights); when it is off the card is hidden and nothing is called.
   function buildInsightsCard() {
@@ -3693,7 +3693,18 @@
     let entries = null, installed = new Set();
     // The permission line, as declared in the manifest. `data` is read-only, so say "read your
     // recordings" and never claim a plugin can change anything.
-    const perms = (m) => { const p = (m && m.permissions) || {}, bits = []; if (p.network) bits.push("network"); if (p.data) bits.push("read your recordings"); return bits.length ? `asks for ${bits.join(" and ")}` : "no permissions"; };
+    const perms = (m) => { const p = (m && (m.permissions || (m.manifest && m.manifest.permissions))) || {}, bits = []; if (p.network) bits.push("network"); if (p.data) bits.push("read your recordings"); return bits.length ? `asks for ${bits.join(" and ")}` : "no permissions"; };
+    // Store facts from the manifest: how well it works out of the box (1-5 stars) and what one run
+    // costs in memory. A plugin is a short script that exits: it keeps no RAM between runs.
+    const stars = (q) => (typeof q === "number" ? "★".repeat(q) + "☆".repeat(5 - q) : "");
+    const every = (s) => (s >= 3600 ? Math.round(s / 3600) + " h" : s >= 120 ? Math.round(s / 60) + " min" : s + " s");
+    const storeMeta = (e) => [
+      e.id,
+      perms(e),
+      e.quality ? stars(e.quality) + " quality" : null,
+      e.ramMb != null ? `no idle RAM, ~${e.ramMb} MB while a run lasts (every ${every(e.refreshSeconds || 60)})` : "no idle RAM",
+      e.bundled ? "built in · license " + (e.license || "GPL-3.0-or-later") : `license ${e.license || "unknown"} · checksum verified`,
+    ].filter(Boolean).join(" · ");
     const draw = () => {
       const q = search.value.trim().toLowerCase();
       const shown = (entries || []).filter((e) => !q || `${e.name || ""} ${e.id || ""} ${e.description || ""}`.toLowerCase().includes(q));
@@ -3701,7 +3712,7 @@
       rows.replaceChildren(...shown.map((entry) => {
         const has = installed.has(entry.id), copy = el("div", "gallery-copy");
         copy.append(el("strong", "", entry.name || entry.id), el("p", "", entry.description || "No description."),
-          el("small", "", `${entry.id} · ${perms(entry.manifest)} · license ${entry.license} · checksum verified`));
+          el("small", "", storeMeta(entry)));
         const install = btn(has ? "Reinstall" : "Install", async (b) => {
           b.disabled = true; msg.className = "msg"; msg.textContent = `Installing ${entry.name || entry.id}…`;
           const r = await call("plugin_install", { source: "gallery:" + entry.id });
@@ -3718,9 +3729,9 @@
     };
     const load = async () => {
       rows.replaceChildren(el("div", "sub", "Reading the checksum-verified gallery…"));
-      const [g, list] = await Promise.all([call("plugin_gallery"), pluginList(true)]);
+      const [g, list] = await Promise.all([call("plugin_store"), pluginList(true)]);
       if (!ok(g)) { rows.replaceChildren(el("div", "msg err", errText(g))); return; }
-      entries = Array.isArray(g.plugins) ? g.plugins : [];
+      entries = Array.isArray(g) ? g : Array.isArray(g.plugins) ? g.plugins : [];
       installed = new Set((Array.isArray(list) ? list : []).map((p) => p.id));
       draw();
     };
@@ -3728,7 +3739,7 @@
     load();
     const head = el("div", "set col"); head.append(el("div", "t", "Search the gallery"), search);
     return group("Plugin store", head, rows, msg,
-      note("Installing only copies the plugin to this Mac; nothing runs until you switch it on below."));
+      note("Every plugin that ships with Top Frame is here: install copies it to this Mac and nothing runs until you switch it on below. Plugins are short scripts that run and exit, so they add no RAM between runs. Stars say how well it works out of the box (5 = a local read with nothing to set up); the RAM figure is the peak one run measured."));
   }
   function pluginGroups() {
     const host = el("div", "dvr-host");

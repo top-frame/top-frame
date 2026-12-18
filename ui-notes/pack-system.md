@@ -1,4 +1,4 @@
-# UI notes — the 4.0 system insight pack (#F22 F23 F24 F25 F27 F29)
+# UI notes — the 5.0 system insight pack (#F22 F23 F24 F25 F27 F29)
 
 Backend only, in `src-tauri`. Six read-outs about the Mac itself, all behind **one** master switch:
 

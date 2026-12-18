@@ -5,7 +5,16 @@
   "entry": "backup-age.sh",
   "refreshSeconds": 3600,
   "timeoutSeconds": 15,
-  "environment": ["BACKUP_TYPE", "RESTIC_REPOSITORY", "RESTIC_PASSWORD", "RSYNC_TARGET"],
-  "permissions": { "network": false },
-  "render": "both"
+  "environment": [
+    "BACKUP_TYPE",
+    "RESTIC_REPOSITORY",
+    "RESTIC_PASSWORD",
+    "RSYNC_TARGET"
+  ],
+  "permissions": {
+    "network": false
+  },
+  "render": "both",
+  "quality": 3,
+  "ramMb": 3
 }

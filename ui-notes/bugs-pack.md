@@ -1,4 +1,4 @@
-# UI notes — the 4.0 bug-fix and hardening pack (B1 B3 B4 B5 B6 B7 B9 B10 B11 B13 B17)
+# UI notes — the 5.0 bug-fix and hardening pack (B1 B3 B4 B5 B6 B7 B9 B10 B11 B13 B17)
 
 Backend mostly. What each fix adds to the contract the UI already reads:
 

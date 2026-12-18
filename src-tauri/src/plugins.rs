@@ -62,6 +62,14 @@ pub struct Manifest {
     /// `href` is used. http(s), or the one scheme this plugin declared in `urlScheme`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<String>,
+    /// Store metadata: how well the plugin works out of the box, 1–5 (5 = a local read with
+    /// nothing to set up). Shown in Settings › Plugins so a choice is informed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<u8>,
+    /// Store metadata: peak memory one run adds, in MB, measured from `/usr/bin/time -l`. A plugin
+    /// is a short script that exits; it keeps no process alive, so it adds no RAM between runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ram_mb: Option<u32>,
 }
 fn default_refresh() -> u32 {
     60
@@ -129,6 +137,8 @@ fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
     if !matches!(m.render.as_str(), "menu-bar" | "dashboard" | "both") {
         return Err("render must be menu-bar, dashboard, or both".into());
     }
+    m.quality = m.quality.map(|q| q.clamp(1, 5));
+    m.ram_mb = m.ram_mb.map(|mb| mb.min(2048));
     if m.environment.len() > 32 || m.environment.iter().any(|k| !valid_env_key(k)) {
         return Err("environment must list at most 32 safe variable names".into());
     }
@@ -427,7 +437,11 @@ pub fn resolve_theme(source: &str) -> Result<Value, String> {
 }
 
 /// Install by gallery id or exact allowlisted HTTPS asset URL. Verify bytes before staging; never run.
+/// A bundled plugin id installs from the copy that ships with the app: no download at all.
 pub fn install_gallery(base: &Path, source: &str) -> Result<Value, String> {
+    if let Some(result) = install_bundled(base, source) {
+        return result;
+    }
     let index = gallery()?;
     let entries = index["plugins"].as_array().ok_or("gallery plugins unavailable")?;
     let entry = entries
@@ -531,6 +545,8 @@ pub fn install_code(base: &Path, code: &str) -> Result<Value, String> {
         description: None,
         guide: None,
         open: None,
+        quality: None,
+        ram_mb: None,
     };
     validate_manifest(&mut manifest)?;
     let script = bridge_script(&code, &name);
@@ -642,6 +658,87 @@ fn record(p: &Path, m: &Manifest) -> Value {
     let s = state(p);
     json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"cacheBytes":cache_bytes(&p.join("cache"))})
 }
+/// Where the plugins that ship with Top Frame are read from. `TOPFRAME_PLUGINS_DIR` overrides it
+/// (the sandbox and tests use that); a bundled app keeps them in Contents/Resources/plugins, and a
+/// development build reads the repo's own `plugins/` folder.
+pub fn bundled_dir() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("TOPFRAME_PLUGINS_DIR") {
+        let p = PathBuf::from(p);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        // Top Frame.app/Contents/MacOS/barwatch -> Contents/Resources/plugins
+        if let Some(contents) = exe.parent().and_then(|p| p.parent()) {
+            let p = contents.join("Resources").join("plugins");
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+    }
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+    repo.is_dir().then_some(repo)
+}
+
+fn bundled_manifests() -> Vec<(PathBuf, Manifest)> {
+    let Some(dir) = bundled_dir() else { return vec![] };
+    let Ok(rd) = fs::read_dir(&dir) else { return vec![] };
+    let mut out: Vec<(PathBuf, Manifest)> = rd
+        .flatten()
+        .map(|ent| ent.path())
+        .filter(|p| p.is_dir() && !p.is_symlink())
+        .filter_map(|p| checked_manifest(&p).ok().map(|m| (p, m)))
+        .collect();
+    out.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()));
+    out
+}
+
+fn store_entry(m: &Manifest) -> Value {
+    json!({
+        "id": m.id, "name": m.name, "description": m.description, "render": m.render,
+        "refreshSeconds": m.refresh_seconds, "timeoutSeconds": m.timeout_seconds,
+        "permissions": {"network": m.permissions.network, "data": m.permissions.data},
+        "envKeys": m.environment, "guide": m.guide, "open": m.open,
+        "quality": m.quality, "ramMb": m.ram_mb,
+    })
+}
+
+/// The plugin store: every plugin that ships with Top Frame (bundled, installs with no download),
+/// then any entries from the pinned checksum-verified gallery index.
+pub fn store_entries() -> Value {
+    let mut out: Vec<Value> = bundled_manifests().iter().map(|(_, m)| {
+        let mut e = store_entry(m);
+        e["bundled"] = json!(true);
+        e["license"] = json!("GPL-3.0-or-later");
+        e
+    }).collect();
+    if let Ok(index) = gallery() {
+        for p in index["plugins"].as_array().cloned().unwrap_or_default() {
+            let manifest: Option<Manifest> = serde_json::from_value(p["manifest"].clone()).ok();
+            let mut e = match &manifest {
+                Some(m) => store_entry(m),
+                None => json!({"id": p["id"], "name": p["name"], "description": p["description"]}),
+            };
+            e["bundled"] = json!(false);
+            e["license"] = p["license"].clone();
+            e["checksum"] = json!(true);
+            out.push(e);
+        }
+    }
+    Value::Array(out)
+}
+
+/// Installs a bundled plugin by id from the copy that ships with the app; `None` when the id is not
+/// one of them, so the caller can fall through to the pinned gallery index.
+fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
+    if id.is_empty() || id.contains('/') || id.contains('\\') || id == "." || id == ".." {
+        return None;
+    }
+    let (path, _) = bundled_manifests().into_iter().find(|(_, m)| m.id == id)?;
+    Some(install_dir(base, &path))
+}
+
 pub fn list(base: &Path) -> Result<Value, String> {
     let mut out: Vec<Value> = dirs(base)?.iter().map(|(p, m)| record(p, m)).collect();
     out.extend(broken_entries(base));
@@ -1599,6 +1696,8 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
             description: None,
             guide: None,
             open: None,
+            quality: None,
+            ram_mb: None,
         };
         validate_manifest(&mut good).unwrap();
         assert_eq!(good.url_scheme.as_deref(), Some("kiosk"), "scheme is lowercased");
@@ -1634,6 +1733,8 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
             description: Some("  Kiosk launcher  ".into()),
             guide: Some("https://example.com/guide".into()),
             open: Some("kiosk://open".into()),
+            quality: None,
+            ram_mb: None,
         };
         validate_manifest(&mut m).unwrap();
         assert_eq!(m.description.as_deref(), Some("Kiosk launcher"), "description is trimmed");

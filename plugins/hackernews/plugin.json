@@ -6,7 +6,11 @@
   "refreshSeconds": 600,
   "timeoutSeconds": 10,
   "environment": [],
-  "permissions": { "network": true },
+  "permissions": {
+    "network": true
+  },
   "render": "both",
-  "open": "https://news.ycombinator.com/"
+  "open": "https://news.ycombinator.com/",
+  "quality": 5,
+  "ramMb": 6
 }

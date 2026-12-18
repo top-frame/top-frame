@@ -5,7 +5,13 @@
   "entry": "tls-expiry.sh",
   "refreshSeconds": 21600,
   "timeoutSeconds": 10,
-  "environment": ["TLS_HOST"],
-  "permissions": { "network": true },
-  "render": "both"
+  "environment": [
+    "TLS_HOST"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 4,
+  "ramMb": 8
 }

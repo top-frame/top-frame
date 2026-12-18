@@ -5,7 +5,13 @@
   "entry": "stocks-watch.sh",
   "refreshSeconds": 300,
   "timeoutSeconds": 10,
-  "environment": ["STOCKS_TICKERS"],
-  "permissions": { "network": true },
-  "render": "both"
+  "environment": [
+    "STOCKS_TICKERS"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 4,
+  "ramMb": 6
 }

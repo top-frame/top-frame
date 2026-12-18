@@ -26,6 +26,16 @@ test("settings points at the developer guide", async ({ page }) => {
   await expect(page.getByRole("button", { name: "App guide" })).toBeVisible();
 });
 
+test("the plugin store lists bundled plugins with quality and RAM", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins" }).click();
+  await expect(page.getByText(/★★★★★ quality/).first()).toBeVisible();
+  await expect(page.getByText(/no idle RAM, ~3 MB while a run lasts \(every 60 s\)/)).toBeVisible();
+  await expect(page.getByText(/built in · license GPL-3.0-or-later/).first()).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search the plugin gallery" }).fill("humanizer");
+  await expect(page.locator(".gallery-item")).toHaveCount(1);
+});
+
 test("a plugin can be pasted as JSON", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Plugins" }).click();

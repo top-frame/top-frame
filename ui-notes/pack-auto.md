@@ -1,4 +1,4 @@
-# UI notes — the 4.0 automation pack (F39 webhooks)
+# UI notes — the 5.0 automation pack (F39 webhooks)
 
 Backend: `src-tauri/src/webhook.rs`. Outgoing webhooks: Top Frame POSTs a small JSON body to URLs
 the user adds, signed with HMAC-SHA256 when a secret is set. Nothing is sent until a URL is added,

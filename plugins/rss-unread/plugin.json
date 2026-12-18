@@ -5,7 +5,14 @@
   "entry": "rss-unread.sh",
   "refreshSeconds": 900,
   "timeoutSeconds": 10,
-  "environment": ["RSS_URL", "RSS_COUNT_REGEX"],
-  "permissions": { "network": true },
-  "render": "both"
+  "environment": [
+    "RSS_URL",
+    "RSS_COUNT_REGEX"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 3,
+  "ramMb": 3
 }

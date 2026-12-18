@@ -6,6 +6,10 @@
   "refreshSeconds": 300,
   "timeoutSeconds": 10,
   "environment": [],
-  "permissions": { "network": true },
-  "render": "both"
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 5,
+  "ramMb": 6
 }

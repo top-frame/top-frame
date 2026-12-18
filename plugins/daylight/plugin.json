@@ -5,7 +5,13 @@
   "entry": "daylight.sh",
   "refreshSeconds": 3600,
   "timeoutSeconds": 10,
-  "environment": ["DAYLIGHT_LOCATION"],
-  "permissions": { "network": true },
-  "render": "both"
+  "environment": [
+    "DAYLIGHT_LOCATION"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 4,
+  "ramMb": 3
 }

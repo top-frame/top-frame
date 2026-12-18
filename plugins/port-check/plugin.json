@@ -5,7 +5,14 @@
   "entry": "port-check.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 8,
-  "environment": ["CHECK_HOST", "CHECK_PORT"],
-  "permissions": { "network": true },
-  "render": "both"
+  "environment": [
+    "CHECK_HOST",
+    "CHECK_PORT"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 3,
+  "ramMb": 5
 }

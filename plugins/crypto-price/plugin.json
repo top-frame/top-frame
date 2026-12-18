@@ -5,7 +5,13 @@
   "entry": "crypto-price.sh",
   "refreshSeconds": 300,
   "timeoutSeconds": 10,
-  "environment": ["CRYPTO_COIN"],
-  "permissions": { "network": true },
-  "render": "both"
+  "environment": [
+    "CRYPTO_COIN"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 4,
+  "ramMb": 6
 }

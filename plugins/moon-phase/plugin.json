@@ -6,6 +6,11 @@
   "refreshSeconds": 21600,
   "timeoutSeconds": 5,
   "environment": [],
-  "permissions": { "network": false, "data": false },
-  "render": "both"
+  "permissions": {
+    "network": false,
+    "data": false
+  },
+  "render": "both",
+  "quality": 5,
+  "ramMb": 3
 }

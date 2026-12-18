@@ -1,11 +1,11 @@
 # Changelog
 
-Every release, newest first. **4.0 is the current line.** 2.x held the first Windows and Linux builds; 1.x
+Every release, newest first. **5.0 is the current line** (4.0 was skipped on purpose). 2.x held the first Windows and Linux builds; 1.x
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), and everything before it is one
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
-## 4.0.0
+## 5.0.0
 
 **The biggest update yet: new menu bar modules, two insight packs (battery and system), automation with
 conditions and outgoing webhooks, 33 bundled plugins with a plugin store, and a long list of bug fixes and
