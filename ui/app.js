@@ -3713,7 +3713,7 @@
         const has = installed.has(entry.id), copy = el("div", "gallery-copy");
         copy.append(el("strong", "", entry.name || entry.id), el("p", "", entry.description || "No description."),
           el("small", "", storeMeta(entry)));
-        const install = btn(has ? "Reinstall" : "Install", async (b) => {
+        const install = btn(has ? "Reinstall plugin" : "Install plugin", async (b) => {
           b.disabled = true; msg.className = "msg"; msg.textContent = `Installing ${entry.name || entry.id}…`;
           const r = await call("plugin_install", { source: "gallery:" + entry.id });
           b.disabled = false;

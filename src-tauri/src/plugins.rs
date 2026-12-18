@@ -720,6 +720,11 @@ pub fn store_entries() -> Value {
                 Some(m) => store_entry(m),
                 None => json!({"id": p["id"], "name": p["name"], "description": p["description"]}),
             };
+            // Legacy gallery entries carry no store metadata (quality / RAM); the store lists only
+            // plugins that do, so every card can say how good it is and what a run costs.
+            if e["quality"].is_null() {
+                continue;
+            }
             e["bundled"] = json!(false);
             e["license"] = p["license"].clone();
             e["checksum"] = json!(true);
