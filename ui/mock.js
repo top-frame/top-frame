@@ -205,7 +205,7 @@
     clipboard_copy: ({ index }) => { const [x] = mockClip.splice(index, 1); if (x) mockClip.unshift({ ...x, at: Math.floor(Date.now() / 1000) }); return [...mockClip]; },
     clipboard_pin: ({ index, pinned }) => { if (mockClip[index]) mockClip[index].pinned = !!pinned; return [...mockClip]; },
     clipboard_clear: () => { mockClip = []; return []; },
-    scratchpad_get: () => mockNote, scratchpad_set: ({ text }) => { mockNote = String(text || "").trim(); return { bytes: new TextEncoder().encode(mockNote).length }; },
+    scratchpad_get: () => mockNote, scratchpad_set: ({ text }) => { mockNote = String(text || "").trimEnd(); return { bytes: new TextEncoder().encode(mockNote).length }; },
     bt_batteries: () => ({ available: true, on: true, devices: [{ name: "Magic Keyboard", percent: 72, connected: true }, { name: "Magic Trackpad", percent: null, connected: true }] }),
     battery_insights: () => ({
       charger: { state: "charging", rated_watts: 96, pack_watts: 38.6, system_in_watts: 12.4, percent: 83, note: null },

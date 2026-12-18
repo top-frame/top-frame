@@ -2065,29 +2065,38 @@
   function buildClipboardCard() {
     const c = card("Clipboard history", "archive", "--misc-a", "--temp-a"), ctl = el("div"), listHost = el("div", "list"), msg = el("div", "msg");
     c.append(ctl, listHost, msg);
-    let state = { enabled: false, remember: 100, clearOnQuit: true }, list = [], q = "", qT = null;
+    let state = { enabled: false, remember: 100, clearOnQuit: true }, full = [], list = [], q = "", qT = null;
+    // Reload from the saved settings after a change: the UI's state names (enabled) differ from the
+    // setting keys (clipboard_enabled), so merging the fields into state left the switch dead.
     const patch = async (fields) => {
       const s = await call("settings_get"); if (!ok(s)) return say(msg, s);
       const r = await call("settings_set", { settings: { ...s, ...fields } });
       if (!ok(r)) return say(msg, r);
-      Object.assign(state, fields); controls(); if (state.enabled) refresh(); else drawList();
+      await c.refresh();
+    };
+    // Pin and Copy take an index into the full history, so the search filter runs here over the
+    // complete list: a narrowed list's positions are not the store's indices.
+    const setAll = (all) => {
+      const needle = q.toLowerCase();
+      list = needle ? all.filter((x) => String(x.text || "").toLowerCase().includes(needle)) : all;
     };
     const drawList = () => {
-      set(c.cv, state.enabled ? (list.length ? String(list.length) : "0") : "Off");
+      set(c.cv, state.enabled ? (full.length ? String(full.length) : "0") : "Off");
       if (!state.enabled) { listHost.replaceChildren(el("div", "sub", "Off. Turn it on above, then copy something.")); return; }
-      listHost.replaceChildren(...(list.length ? list.map((x, i) => {
+      listHost.replaceChildren(...(list.length ? list.map((x) => {
         const li = el("div", "li"), txt = String(x.text || "").replace(/\s+/g, " ");
         li.append(el("span", "", txt.slice(0, 80) || "(empty)"), el("span", "mut small", (x.pinned ? "pinned · " : "") + agoText(x.at)));
-        li.append(btn(x.pinned ? "Unpin" : "Pin", async () => { const r = await call("clipboard_pin", { index: i, pinned: !x.pinned }); if (ok(r) && Array.isArray(r)) { list = r; drawList(); } else say(msg, r); }, "mini"));
-        li.append(btn("Copy", async () => { const r = await call("clipboard_copy", { index: i }); if (ok(r) && Array.isArray(r)) { list = r; drawList(); toast("Copied"); } else say(msg, r); }, "mini"));
+        const at = full.indexOf(x);
+        li.append(btn(x.pinned ? "Unpin" : "Pin", async () => { const r = await call("clipboard_pin", { index: at, pinned: !x.pinned }); if (ok(r) && Array.isArray(r)) { full = r; setAll(full); drawList(); } else say(msg, r); }, "mini"));
+        li.append(btn("Copy", async () => { const r = await call("clipboard_copy", { index: at }); if (ok(r) && Array.isArray(r)) { full = r; setAll(full); drawList(); toast("Copied"); } else say(msg, r); }, "mini"));
         return li;
-      }) : [el("div", "sub", "Nothing copied yet. Copy something and it shows here.")]));
+      }) : [el("div", "sub", q ? "Nothing matches that search." : "Nothing copied yet. Copy something and it shows here.")]));
     };
     const refresh = async () => {
       if (!state.enabled) return;
-      const r = q ? await call("clipboard_search", { q }) : await call("clipboard_list");
+      const r = await call("clipboard_list");
       if (!ok(r)) { say(msg, r); return; }
-      list = Array.isArray(r) ? r : []; drawList();
+      full = Array.isArray(r) ? r : []; setAll(full); drawList();
     };
     const controls = () => {
       c.hidden = false;
@@ -2102,7 +2111,7 @@
         const find = el("input"); find.type = "search"; find.className = "find"; find.placeholder = "Search the clipboard"; find.value = q; find.setAttribute("aria-label", "Search the clipboard history");
         find.addEventListener("input", () => { q = find.value.trim(); clearTimeout(qT); qT = setTimeout(refresh, 250); });
         rows.push(row("Forget when Top Frame quits", "Clears the whole history on quit", cq), row("Recent entries to keep", null, num),
-          wrapEl("pill", find, btn("Clear all", async () => { const r = await call("clipboard_clear"); if (ok(r)) { list = Array.isArray(r) ? r : []; drawList(); toast("Clipboard history cleared"); } else say(msg, r); }, "danger mini")));
+          wrapEl("pill", find, btn("Clear all", async () => { const r = await call("clipboard_clear"); if (ok(r)) { full = Array.isArray(r) ? r : []; setAll(full); drawList(); toast("Clipboard history cleared"); } else say(msg, r); }, "danger mini")));
       }
       ctl.replaceChildren(...rows);
     };

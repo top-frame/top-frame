@@ -137,6 +137,22 @@ test("the Tools switch shows plugin rows with Run now", async ({ page }) => {
   await expect(sec.getByText("Ran kiosk: ok")).toBeVisible();
 });
 
+test("clipboard search pins and copies the entry it shows, not the store index", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await page.getByRole("tab", { name: "Tools" }).click();
+  const clip = page.locator("#p-tools .card").filter({ has: page.locator(".ct", { hasText: "Clipboard history" }) });
+  await clip.getByRole("checkbox", { name: "Keep clipboard history" }).check();
+  await expect(clip.getByRole("button", { name: "Unpin" })).toHaveCount(1);
+  await clip.getByRole("searchbox", { name: "Search the clipboard history" }).fill("ssh");
+  await expect(clip.getByText("https://example.com/some/long/link")).toHaveCount(0);
+  await expect(clip.getByText("ssh deploy@example.com")).toBeVisible();
+  // The only row shown is the ssh entry (index 1 in the full list); Unpin must clear its pin.
+  await clip.getByRole("button", { name: "Unpin" }).click();
+  await expect(clip.getByRole("button", { name: "Unpin" })).toHaveCount(0);
+  await clip.getByRole("button", { name: "Copy" }).click();
+  await expect(clip.locator(".li").first()).toContainText("ssh deploy@example.com");
+});
+
 test("network tools rank DNS and show configured TLS target", async ({ page }) => {
   await page.goto("/index.html#mock-net");
   await page.getByRole("button", { name: "Benchmark DNS" }).click();
