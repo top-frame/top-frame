@@ -159,6 +159,17 @@ switch it on.
 
 ### Fixed
 
+- The Overview pop-out's **Close** button (and Customize's **Done**) now sit at the right edge of
+  their header instead of beside the title, and the Network card, Fans tile, Activity rings and
+  Calendar & Focus open real figures in the pop-out (Calendar & Focus is also listed in Find a card).
+- Find a card returns keyboard focus to where it was after its pop-out closes, and the palette's
+  **Find a card…** command opens the finder instead of doing nothing.
+- Pinning a palette command keeps the highlight on that command instead of jumping to another one
+  (so Enter no longer runs the wrong command).
+- The Focus theme rule now applies in the Settings window too, and clearing a schedule time field
+  puts the stored time back instead of showing an empty field that was never saved.
+- The bundled changelog RPC is covered by a Rust test, and its 24 KiB cut never splits a multibyte
+  character.
 - The clipboard history card's master switch now turns the card on at once (its state copy used the
   setting key, not the UI's `enabled`), and searching the history no longer pins or copies the wrong
   entry — the search filter runs over the full list so Pin and Copy keep their index into it.

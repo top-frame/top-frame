@@ -4237,6 +4237,17 @@ fn to_json<T: Serialize>(v: T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
 }
 
+/// The longest prefix of `text` that is at most `max` bytes and ends on a character boundary.
+fn cut_prefix_utf8(text: &str, max: usize) -> &str {
+    let end = text.char_indices().take_while(|(i, c)| i + c.len_utf8() <= max).last().map_or(0, |(i, c)| i + c.len_utf8());
+    &text[..end]
+}
+
+/// The bundled changelog for Settings › About › What's new, capped at 24 KiB of text.
+fn changelog_excerpt() -> &'static str {
+    cut_prefix_utf8(include_str!("../../CHANGELOG.md"), 24_000)
+}
+
 fn str_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing argument `{key}`"))
 }
@@ -5252,12 +5263,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "bar_fit" => to_json(bar_fit(app, &st).await),
         // The bundled changelog, for Settings › About › What's new. At most 24 KiB of text.
-        "changelog" => {
-            let text = include_str!("../../CHANGELOG.md");
-            let cut =
-                text.char_indices().take_while(|(i, _)| *i <= 24_000).last().map_or(text.len().min(24_000), |(i, c)| i + c.len_utf8());
-            to_json(&text[..cut])
-        }
+        "changelog" => to_json(changelog_excerpt()),
         // Dismiss the "settings were reset" notice (#B9). The .bad copy of the file is kept.
         "settings_clear_bad" => {
             crate::settings::Settings::clear_bad_note(&st.cfg_path);
@@ -6345,6 +6351,23 @@ mod tests {
         assert_eq!(temp_limit(true, 0, 0), 0);
         assert_eq!(temp_limit(true, 70, 85), 70);
         assert_eq!(temp_limit(true, 95, 85), 85);
+    }
+
+    #[test]
+    fn changelog_is_a_valid_utf8_prefix() {
+        let out = changelog_excerpt();
+        assert!(out.starts_with("# Changelog"));
+        assert!(out.len() <= 24_000);
+        assert!(out.is_char_boundary(out.len()));
+        assert!(to_json(out).unwrap().is_string(), "changelog returns a JSON string");
+        // A multibyte character straddling the limit is left out whole, never sliced.
+        assert_eq!(cut_prefix_utf8("ééé", 0), "");
+        assert_eq!(cut_prefix_utf8("ééé", 1), "");
+        assert_eq!(cut_prefix_utf8("ééé", 2), "é");
+        assert_eq!(cut_prefix_utf8("ééé", 4), "éé");
+        assert_eq!(cut_prefix_utf8("ééé", 6), "ééé");
+        assert_eq!(cut_prefix_utf8("abc", 1), "a");
+        assert_eq!(cut_prefix_utf8("", 10), "");
     }
 
     #[test]
