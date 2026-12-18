@@ -1,12 +1,12 @@
 # Themes
 
-Top Frame ships 33 built-in themes. Pick one in **Settings › Appearance**, or from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window — cards, rings, graphs, chips and the accent — and each is a plain set of CSS custom properties, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
+Top Frame ships 38 built-in themes. Pick one in **Settings › Appearance**, or from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window — cards, rings, graphs, chips and the accent — and each is a plain set of CSS custom properties, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
 
-Three themes — **System**, **Graphite** and **High Contrast** — have no palette of their own: they follow the Mac (or the forced Light/Dark choice) and use the app's default variables. The other 30 are light or dark by design.
+Three themes — **System**, **Graphite** and **High Contrast** — have no palette of their own: they follow the Mac (or the forced Light/Dark choice) and use the app's default variables. The other 35 are light or dark by design.
 
 ## Christmas themes
 
-These are written out in full below. They are ordinary themes — the same variables as every other — so nothing else has to know about them. The first four arrived in 0.17.0; **String Lights** (0.17.1) is the one that also draws the bulbs across the top of the window.
+These are written out in full below. They are ordinary themes — the same variables as every other — so nothing else has to know about them. The first four arrived in 0.17.0; **String Lights** (0.17.1) is the one that also draws the bulbs across the top of the window. Two switches in Settings › Appearance add motion on top of any theme: the **Christmas lights** (a string of twinkling bulbs across the top of the window) and **Snow** (flakes drifting down the window, transform and opacity only). Both are off by default and respect Reduce Motion.
 
 ### Candy Cane
 
@@ -255,6 +255,11 @@ html[data-theme="string-lights"] { color-scheme: dark;
 | OLED Pure Black | dark | `oled-pure-black` | `#000000` | `#050505` | `#0a84ff` | `#f5f5f7` |
 | Matcha | light | `matcha` | `#e8f0df` | `#f3f7eb` | `#4f8a5b` | `#253b2c` |
 | Blueprint | dark | `blueprint` | `#102a43` | `#173b5e` | `#53b1fd` | `#f0f7ff` |
+| Bubbly | light | `bubbly` | `#fdf1fb` | `#ffffff` | `#ff4fb3` | `#3d1747` |
+| Sunrise | light | `sunrise` | `#fff2e3` | `#fffaf2` | `#ff7a1a` | `#40210d` |
+| Sakura | light | `sakura` | `#fff4f8` | `#ffffff` | `#e8618c` | `#3a1f2e` |
+| Aurora | dark | `aurora` | `#050c19` | `#0a1526` | `#2ee8b5` | `#e4f5ff` |
+| Cocoa | dark | `cocoa` | `#1b130f` | `#241a14` | `#f2a65a` | `#f6ecdf` |
 
 ## Custom themes
 

@@ -89,6 +89,15 @@ switch it on.
 - **Plugin authoring kit**: an authoring prompt, a starter template and `scripts/plugin-lint.sh` to check
   a plugin folder before sharing it.
 
+### Added — themes and snow
+
+- **Five more themes**, 38 built in: **Bubbly** (candy-bright light), **Sunrise** (warm morning light),
+  **Sakura** (blossom pink), **Aurora** (northern-lights dark) and **Cocoa** (warm winter dark). Each
+  has its own `Theme: …` command in the palette and a row in `docs/THEMES.md`.
+- **Snow**: a switch in Settings › Appearance (and the palette) that drifts a few dozen flakes down the
+  window using transform and opacity only, so the compositor does the work. Off by default and hidden
+  under Reduce Motion.
+
 ### Changed
 
 - VoiceOver and keyboard pass across the dashboard (#264), including the full WAI-ARIA tabs pattern

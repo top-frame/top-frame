@@ -670,6 +670,15 @@ kbd { flex: none; padding: 2px 7px; border-radius: 6px; background: var(--well);
 @keyframes twinkle { 0%, 100% { opacity: 1; } 45% { opacity: .38; } }
 @media (prefers-reduced-motion: reduce) { .lights i { animation: none; } }
 body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
+
+/* ---------- Snow (Settings › Appearance ▸ Snow) ----------
+   Flakes fall and drift on transform + opacity only, so the compositor animates them; inert, and
+   hidden under Reduce Motion. */
+.snow { position: fixed; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.snow i { position: absolute; top: -2vh; left: 0; width: var(--s, 6px); height: var(--s, 6px); border-radius: 50%; background: #fff; box-shadow: 0 0 5px rgba(255, 255, 255, .6); opacity: .9;
+  animation: snowfall var(--t, 11s) linear var(--d, 0s) infinite; }
+@keyframes snowfall { 0% { transform: translate3d(0, -3vh, 0); opacity: 0; } 8% { opacity: .95; } 90% { opacity: .85; } 100% { transform: translate3d(var(--x, 0px), 105vh, 0); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .snow { display: none; } }
 :root[data-motion="snappy"] .pane.enter > * { animation-duration: .18s; }
 :root[data-motion="expressive"] .pane.enter > * { animation-duration: .34s; }
 .ring .prg, .rings .arp { transition-duration: .42s; }

@@ -330,11 +330,11 @@ Any web page can open a `topframe://` link, so links cannot arm the lid action o
 </details>
 
 <details>
-<summary><b>The 33 themes</b></summary>
+<summary><b>The 38 themes</b></summary>
 
-Settings › Appearance ships **33 themes**: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen, Midnight Gold, String Lights, Nord Light, Gruvbox Light, Synthwave ’84, Kanagawa, Everforest, Ayu Mirage, Solar Flare, OLED Pure Black, Matcha and Blueprint. Each recolours the dashboard and settings (cards, rings, graphs and chips), and each has a `Theme: …` command in the palette.
+Settings › Appearance ships **38 themes**: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen, Midnight Gold, String Lights, Nord Light, Gruvbox Light, Synthwave ’84, Kanagawa, Everforest, Ayu Mirage, Solar Flare, OLED Pure Black, Matcha, Blueprint, Bubbly, Sunrise, Sakura, Aurora and Cocoa. Each recolours the dashboard and settings (cards, rings, graphs and chips), and each has a `Theme: …` command in the palette.
 
-There is also an accent colour (nine swatches or any colour), text size (90–125%), a compact density, custom themes you export/edit/apply as JSON, and **Christmas lights** — a switchable string of twinkling bulbs across the top of the window, off by default.
+There is also an accent colour (nine swatches or any colour), text size (90–125%), a compact density, custom themes you export/edit/apply as JSON, **Christmas lights** — a switchable string of twinkling bulbs across the top of the window — and **Snow** — a switchable, compositor-only snowfall across the window; both off by default.
 
 Every theme, palette by palette: **[docs/THEMES.md](docs/THEMES.md)**.
 
@@ -431,7 +431,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The two-process design, sampling and status items |
 | [docs/RAM.md](docs/RAM.md) | Memory and CPU numbers, and how to reproduce them |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Feature-by-feature parity with the apps it replaces |
-| [docs/THEMES.md](docs/THEMES.md) | All 33 themes, palette by palette |
+| [docs/THEMES.md](docs/THEMES.md) | All 38 themes, palette by palette |
 | [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Privilege model, IPC socket and the root helper |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | macOS, Windows and Linux: what is portable, the boundary contract, and the state of the port |
 | [docs/PLUGINS.md](docs/PLUGINS.md) | The plugin format, and installing one by pasting JSON |

@@ -84,7 +84,12 @@
     { id: "solar-flare", name: "Solar Flare", scheme: "dark", c: ["#18262f", "#29434e", "#f5a623", "#91c36c", "#b39ddb", "#ef5350"] },
     { id: "oled-pure-black", name: "OLED Pure Black", scheme: "dark", c: ["#000000", "#090909", "#0a84ff", "#30d158", "#bf5af2", "#ff9f0a"] },
     { id: "matcha", name: "Matcha", scheme: "light", c: ["#e8f0df", "#fff", "#4f8a5b", "#4f8a5b", "#85679c", "#c7793c"] },
-    { id: "blueprint", name: "Blueprint", scheme: "dark", c: ["#102a43", "#1e4b73", "#53b1fd", "#8bd450", "#c792ea", "#ff9e64"] }];
+    { id: "blueprint", name: "Blueprint", scheme: "dark", c: ["#102a43", "#1e4b73", "#53b1fd", "#8bd450", "#c792ea", "#ff9e64"] },
+    { id: "bubbly", name: "Bubbly", scheme: "light", c: ["#fdf1fb", "#ffe6f6", "#ff4fb3", "#22c55e", "#a855f7", "#ff8a3d"] },
+    { id: "sunrise", name: "Sunrise", scheme: "light", c: ["#fff2e3", "#ffffff", "#ff7a1a", "#2e9e5b", "#9b5de5", "#f97316"] },
+    { id: "sakura", name: "Sakura", scheme: "light", c: ["#fff4f8", "#ffe9f1", "#e8618c", "#58a96b", "#8f7ae6", "#e88a4c"] },
+    { id: "aurora", name: "Aurora", scheme: "dark", c: ["#0a1526", "#10203a", "#2ee8b5", "#5df08b", "#a78bfa", "#4d9fff"] },
+    { id: "cocoa", name: "Cocoa", scheme: "dark", c: ["#241a14", "#30231b", "#f2a65a", "#9bc97a", "#c09ad6", "#e76f51"] }];
   /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
   const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--fg3", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal", "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray"];
   const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
@@ -132,6 +137,32 @@
     lightsEl = buildLights();
     document.body.append(lightsEl); // on body, not in .app: the dashboard and Settings both get them
   }
+  // ------------------------------------------------------------ Snow (Settings › Appearance)
+  // A few dozen flakes drifting down the window. Only transform and opacity animate, so the
+  // compositor does the whole thing. Off unless the "Snow" switch is on; hidden under Reduce Motion.
+  let snowEl = null;
+  function buildSnow() {
+    const n = Math.max(14, Math.min(30, Math.round(innerWidth / 48))), box = el("div", "snow");
+    for (let i = 0; i < n; i++) {
+      const rnd = (k) => { const v = Math.sin((i + 1) * k) * 43758.5453; return Math.abs(v - Math.floor(v)); };
+      const f = el("i");
+      f.style.left = ((i * 100) / n + rnd(7.3) * (60 / n)).toFixed(2) + "%";
+      f.style.setProperty("--s", (3 + Math.round(rnd(1.7) * 6)) + "px");
+      f.style.setProperty("--t", (7 + rnd(2.3) * 9).toFixed(2) + "s");
+      f.style.setProperty("--d", (-rnd(3.1) * 16).toFixed(2) + "s");
+      f.style.setProperty("--x", Math.round((rnd(4.4) - 0.5) * 70) + "px");
+      box.append(f);
+    }
+    return box;
+  }
+  /** Shows or hides the snow. Cheap and idempotent, like the lights. */
+  function syncSnow(on) {
+    if (snowEl && !snowEl.isConnected) snowEl = null;
+    if (!on) { if (snowEl) { snowEl.remove(); snowEl = null; } return; }
+    if (snowEl) return;
+    snowEl = buildSnow();
+    document.body.append(snowEl);
+  }
   let themeKey = "";
   /** Applies the theme prefs; cheap when nothing changed, so every tick can call it (the settings window may change them). */
   function applyTheme() {
@@ -140,6 +171,7 @@
     let id = pref("theme", "system");
     if (!THEMES.some((t) => t.id === id)) { id = "system"; setPref("theme", id); }
     syncLights(pref("lights", "") === "on");
+    syncSnow(pref("snow", "") === "on");
     const mode = pref("appearance", "auto"), acc = pref("accent", ""), zoom = pref("textsize", "100"), dense = pref("density", "") === "compact", custom = pref("customtheme", "");
     const key = [id, mode, acc, zoom, dense, custom].join("|");
     if (key === themeKey) return;
@@ -162,7 +194,7 @@
   function applyMotion() { document.documentElement.dataset.motion = pref("animation", "snappy"); }
   // Another window changed a preference: apply it here too, now (#120).
   addEventListener("storage", (e) => {
-    if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme|lights)$/.test(e.key)) applyTheme();
+    if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme|lights|snow)$/.test(e.key)) applyTheme();
     if (!e.key || e.key === "bw-animation") applyMotion();
     if (!e.key || /^bw-(view|cards|tiles|tile-order|tilesize|units|temp)$/.test(e.key)) { syncUnits(); if (typeof lastDash !== "undefined" && lastDash) scheduleRender(lastDash); }
   });
@@ -557,6 +589,7 @@
       ["keyboard", "--misc-a", "Keyboard shortcuts", "?", () => cheats(), "help keys hotkeys cheat sheet"],
       ...(THEMES.map((t) => ["palette", "--gpu-b", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); if (t.id === "string-lights") setPref("lights", "on"); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"])),
         ["gift", "--temp-a", pref("lights", "") === "on" ? "Christmas lights: on" : "Christmas lights: off", "", () => { const on = pref("lights", "") !== "on"; setPref("lights", on ? "on" : ""); applyTheme(); toast(on ? "Christmas lights on" : "Christmas lights off"); }, "twinkle festive holiday xmas string lights"],
+        ["snow", "--temp-a", pref("snow", "") === "on" ? "Snow: on" : "Snow: off", "", () => { const on = pref("snow", "") !== "on"; setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Snow on" : "Snow off"); }, "snowfall flakes winter festive holiday xmas"],
       sec("appearance", "Appearance", "palette", "--gpu-b"), sec("keys", "Shortcuts", "keyboard", "--misc-a"),
       sec("general", "General", "sliders", "--misc-a"), sec("dashboard", "Dashboard", "gauge", "--net-a"), sec("menubar", "Menu bar", "menubar", "--cpu-a"),
       sec("awake", "Keep awake", "power", "--temp-b"), sec("battery", "Battery", "batt", "--batt-a"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),
@@ -3348,6 +3381,7 @@
         (() => { const w = el("div", "set col"); w.append(el("div", "t", "Accent colour"), sw); return w; })(),
         row("Text size", null, look([["90", "Smaller"], ["100", "Default"], ["110", "Larger"], ["125", "125%"], ["150", "150%"], ["200", "200%"]], "textsize", "100")),
         row("Density", "Compact fits more cards on screen", look([["", "Comfortable"], ["compact", "Compact"]], "density", "")),
+                row("Snow", "Flakes drifting down the window — compositor-only transform and opacity", (() => { const i = checkbox("sw", pref("snow", "") === "on"); i.addEventListener("change", () => { setPref("snow", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Snow on" : "Snow off"); }); return i; })()),
         row("Christmas lights", "A string of twinkling bulbs across the top of the window. The String Lights theme is built for it", (() => { const i = checkbox("sw", pref("lights", "") === "on"); i.addEventListener("change", () => { setPref("lights", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Lights on" : "Lights off"); }); return i; })())),
       adv(group("Custom theme", note("Any of the theme's colour variables, as JSON. They apply on top of the theme you picked."), cw)),
     ];
