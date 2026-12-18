@@ -2276,4 +2276,36 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         assert!(install_bundled(&base, "no-such-plugin").is_none());
         let _ = fs::remove_dir_all(&root);
     }
+
+    /// The store's promise, checked in one test: every bundled plugin installs beside the rest
+    /// without colliding, is listed unbroken, and can be removed again leaving nothing behind.
+    #[test]
+    fn every_bundled_plugin_installs_side_by_side_and_removes_cleanly() {
+        let root = std::env::temp_dir().join(format!("topframe-store-all-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let base = root.join("store");
+        fs::create_dir_all(&base).unwrap();
+        let entries = store_entries();
+        let ids: Vec<String> = entries.as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap().to_string()).collect();
+        assert!(ids.len() >= 30, "the repo's plugins/ folder is the store: {}", ids.len());
+        for id in &ids {
+            let rec = install_bundled(&base, id)
+                .unwrap_or_else(|| panic!("{id} is in the store but has no bundled copy"))
+                .unwrap_or_else(|e| panic!("{id} failed to install: {e}"));
+            assert_eq!(rec["id"].as_str(), Some(id.as_str()), "{id} installed under its own id");
+            assert_eq!(rec["enabled"], false, "{id} installs switched off");
+        }
+        let listed = list(&base).unwrap();
+        let listed = listed.as_array().unwrap();
+        assert_eq!(listed.len(), ids.len(), "every plugin is listed once: ids do not collide");
+        for p in listed {
+            assert!(p["broken"].is_null(), "{} is broken right after install: {}", p["id"], p["error"]);
+        }
+        assert!(list(&base).unwrap().as_array().unwrap().iter().all(|p| p["id"].as_str().is_some()));
+        for id in &ids {
+            remove(&base, id).unwrap_or_else(|e| panic!("{id} could not be removed: {e}"));
+        }
+        assert!(list(&base).unwrap().as_array().unwrap().is_empty(), "removing every plugin leaves the store empty");
+        let _ = fs::remove_dir_all(&root);
+    }
 }

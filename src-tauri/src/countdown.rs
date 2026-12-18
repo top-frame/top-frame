@@ -75,11 +75,12 @@ pub fn nearest(list: &[Countdown], today: (i32, u32, u32)) -> Option<(&Countdown
     list.iter().filter_map(|c| days_left(today, &c.date).filter(|d| *d >= 0).map(|d| (c, d))).min_by_key(|(_, d)| *d)
 }
 
-/// Every countdown with its day count, nearest first (past ones have a negative count), for the
-/// popover list. A countdown with an unparseable date is skipped.
+/// Every countdown with its day count, for the popover list: upcoming ones first (today, then the
+/// soonest), and past ones after them, most recent first — so an old event never pushes the next
+/// one down the list. A countdown with an unparseable date is skipped.
 pub fn list_with_days(list: &[Countdown], today: (i32, u32, u32)) -> Vec<(Countdown, i64)> {
     let mut out: Vec<(Countdown, i64)> = list.iter().filter_map(|c| days_left(today, &c.date).map(|d| (c.clone(), d))).collect();
-    out.sort_by_key(|(_, d)| *d);
+    out.sort_by_key(|(_, d)| if *d >= 0 { (0u8, *d) } else { (1u8, -*d) });
     out
 }
 
@@ -183,10 +184,23 @@ mod tests {
             Countdown { label: "Bad".into(), date: "nope".into() },
         ];
         let l = list_with_days(&list, (2026, 12, 17));
-        assert_eq!(l.iter().map(|(c, _)| c.label.as_str()).collect::<Vec<_>>(), ["Gone", "Soon", "Later"]);
-        assert!(l[0].1 < 0, "a past countdown keeps a negative count for the popover");
-        assert_eq!(l[1].1, 3);
-        assert_eq!(bar_text(l[1].1), "3d");
+        assert_eq!(
+            l.iter().map(|(c, _)| c.label.as_str()).collect::<Vec<_>>(),
+            ["Soon", "Later", "Gone"],
+            "upcoming first, past after, bad dates skipped"
+        );
+        assert_eq!(l[0].1, 3);
+        assert_eq!(bar_text(l[0].1), "3d");
+        assert!(l[2].1 < 0, "a past countdown keeps a negative count for the popover");
+        // Two past events: the more recent one comes first.
+        let two_past = list_with_days(
+            &[
+                Countdown { label: "Old".into(), date: "2020-01-01".into() },
+                Countdown { label: "Yesterday".into(), date: "2026-12-16".into() },
+            ],
+            (2026, 12, 17),
+        );
+        assert_eq!(two_past.iter().map(|(c, _)| c.label.as_str()).collect::<Vec<_>>(), ["Yesterday", "Old"]);
     }
 
     #[test]

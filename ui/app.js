@@ -2848,17 +2848,26 @@
     if (!Array.isArray(S.webhooks)) S.webhooks = [];
     const list = el("div"), msg = el("div", "msg");
     const EVENTS = [["alert", "Alert"], ["rule", "Rule"], ["battery_low", "Battery low"], ["mode", "Mode"]];
-    // Mirrors webhook::valid_url: http(s) with a host, and none of the shell metacharacters.
-    const urlOk = (u) => /^https?:\/\/[^\/\s]+/i.test(u) && !/["'\\<>`{}|^$();&!*\s]/.test(u);
+    // Mirrors webhook::valid_url exactly: http(s) with a host, at most 300 characters, ASCII
+    // graphic characters only (no spaces or non-ASCII), and none of the shell metacharacters. A
+    // URL the page accepted and the tray then dropped would vanish on the next settings reload.
+    const urlOk = (u) => u.length <= 300 && /^https?:\/\/[^\/\s]+/i.test(u) && /^[\x21-\x7e]+$/.test(u) && !/["'\\<>`{}|^$();&!*]/.test(u);
 
     const draw = () => {
       list.replaceChildren(...S.webhooks.map((h, i) => {
         const n = i + 1;
         const url = el("input"); url.type = "text"; url.placeholder = "https://example.com/hook"; url.value = h.url || "";
         url.addEventListener("change", () => {
-          h.url = url.value.trim();
-          if (!urlOk(h.url)) { msg.className = "msg err"; msg.textContent = h.url ? "The URL must start with http:// or https:// and cannot contain spaces or \" ' \\ < > ` { } | ^ $ ( ) ; & ! *" : "A webhook needs a URL."; return; }
-          msg.className = "msg"; msg.textContent = ""; save();
+          const next = url.value.trim();
+          if (!urlOk(next)) {
+            // Put the last good value back: leaving the bad text in S would let the next save
+            // hand the tray a row it drops, losing the hook on the next reload.
+            msg.className = "msg err";
+            msg.textContent = next ? "The URL must start with http:// or https://, be at most 300 ASCII characters, and cannot contain spaces or \" ' \\ < > ` { } | ^ $ ( ) ; & ! *" : "A webhook needs a URL.";
+            url.value = h.url || "";
+            return;
+          }
+          h.url = next; msg.className = "msg"; msg.textContent = ""; save();
         });
         const on = checkbox("sw", h.enabled !== false);
         on.addEventListener("change", () => { h.enabled = on.checked; save(); });
