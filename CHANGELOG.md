@@ -129,6 +129,15 @@ switch it on.
   entry — the search filter runs over the full list so Pin and Copy keep their index into it.
 - The crate passes `cargo fmt --check` again (18 files; formatting only), which CI requires before a
   release can be built.
+- The countdown popover lists upcoming countdowns first (today, then soonest) and past ones after,
+  most recent first — an old past date no longer sits above the next one.
+- The webhook URL check now matches the tray's rule exactly (ASCII, at most 300 characters) and a
+  rejected URL reverts to the last good one instead of leaving a row the tray would drop on the
+  next reload.
+- The Weather location and custom icon fields validate against the tray's own rules and revert an
+  invalid entry with a plain message, instead of letting it be silently cleared.
+- **Reset section** on Appearance now turns Snow off too (it was missing from the preference list),
+  and the Dashboard and Hide icons resets include the DVR keep-days and per-display bar lists.
 - Quitting restores whatever focus profiles changed (#B1).
 - The network monitor never blocks the sampler, and the dashboard says when it is monitor-only (#B3).
 - Energy figures say when they are estimated, and include GPU load (#B4).
