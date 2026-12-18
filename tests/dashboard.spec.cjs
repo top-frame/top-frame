@@ -232,6 +232,17 @@ test("new themes and the snow switch apply from Appearance", async ({ page }) =>
   await expect.poll(() => page.getByRole("button", { name: /Aurora/ }).count()).toBe(1);
 });
 
+test("resetting Appearance turns Snow off too", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Appearance" }).click();
+  await page.getByRole("checkbox", { name: "Snow" }).check();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("bw-snow"))).toBe("on");
+  await expect.poll(() => page.locator(".snow i").count()).toBeGreaterThan(10);
+  await page.getByRole("button", { name: "Reset section" }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("bw-snow") || "")).toBe("");
+  await expect.poll(() => page.locator(".snow i").count()).toBe(0);
+});
+
 test("keyboard tabs remain reachable with large text and reduced motion", async ({ page }) => {
   await page.setViewportSize({ width: 440, height: 700 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce", contrast: "more" });
