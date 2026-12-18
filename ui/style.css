@@ -763,6 +763,8 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .store-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--fg2); }
 .store-stars { color: var(--warn, #f5a623); letter-spacing: .5px; }
 .store-meta .chip-ram { padding: 1px 7px; border-radius: 99px; background: rgba(127, 127, 127, .14); }
+.store-meta .chip-verified { padding: 1px 7px; border-radius: 99px; background: rgba(52, 199, 89, .16); color: var(--green, #34c759); font-weight: 600; }
+.store-meta .chip-verified.unverified { background: rgba(255, 159, 10, .16); color: var(--orange, #ff9f0a); }
 .store-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 6px; }
 .store-detail { display: flex; flex-direction: column; gap: 12px; }
 /* A class that sets display would otherwise beat the hidden attribute, leaving a "hidden" view on screen. */

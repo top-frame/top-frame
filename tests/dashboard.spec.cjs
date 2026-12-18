@@ -31,7 +31,9 @@ test("the plugin store lists bundled plugins with quality and RAM", async ({ pag
   await page.getByRole("button", { name: "Plugins" }).click();
   await expect(page.locator(".store-card")).toHaveCount(2);
   await expect(page.getByText(/★★★★★ quality/).first()).toBeVisible();
-  await expect(page.getByText("~3 MB per run")).toBeVisible();
+  await expect(page.getByText("+0 MB RAM").first()).toBeVisible();
+  await expect(page.locator(".store-card .chip-verified")).toHaveCount(2);
+  await expect(page.getByText(/verified by Top Frame/).first()).toBeVisible();
   // Category chips filter the grid.
   await page.getByRole("button", { name: /^AI 1$/ }).click();
   await expect(page.locator(".store-card:visible")).toHaveCount(1);
@@ -51,8 +53,9 @@ test("clicking a store card opens a detail page with preview and README", async 
   await expect(page.locator(".store-list")).toBeHidden();
   await expect(page.locator(".store-dname")).toHaveText("Humanizer");
   await expect(page.getByRole("img", { name: /Humanizer preview/ })).toBeVisible();
-  await expect(page.getByText(/no idle RAM, ~4 MB while a run lasts \(every 30 s\)/)).toBeVisible();
+  await expect(page.getByText(/adds 0 MB to Top Frame; a run is a short process peaking at ~4 MB, then it exits \(every 30 s\)/)).toBeVisible();
   await expect(page.getByText(/built in · license GPL-3.0-or-later/)).toBeVisible();
+  await expect(page.getByText(/✓ Verified by Top Frame/)).toBeVisible();
   await expect(page.locator(".store-readme h3").first()).toHaveText("Humanizer");
   await expect(page.locator(".store-readme pre code")).toContainText("Humanizer: on");
   await expect(page.locator(".store-readme strong", { hasText: "Notes" })).toHaveCount(0);
@@ -64,6 +67,26 @@ test("clicking a store card opens a detail page with preview and README", async 
   // Installing from the detail page copies the plugin and says it is off until switched on.
   await page.locator(".store-card", { hasText: "Humanizer" }).getByRole("button", { name: "Install plugin: Humanizer" }).click();
   await expect(page.getByText("Humanizer installed, switched off")).toBeVisible();
+});
+
+test("a store plugin can be removed from its detail page with in-app confirmation", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.prompt = () => { throw new Error("prompt is unavailable in WKWebView"); };
+    window.confirm = () => { throw new Error("confirm is unavailable in WKWebView"); };
+  });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins" }).click();
+  await page.locator(".store-card", { hasText: "Humanizer" }).click();
+  const side = page.locator(".store-dside");
+  await expect(side.getByRole("button", { name: "Install plugin: Humanizer" })).toBeVisible();
+  await side.getByRole("button", { name: "Install plugin: Humanizer" }).click();
+  await expect(side.getByRole("button", { name: "Remove plugin" })).toBeVisible();
+  await side.getByRole("button", { name: "Remove plugin" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove plugin?" });
+  await expect(dialog.getByText(/script, saved environment values and history/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText("Humanizer removed")).toBeVisible();
+  await expect(side.getByRole("button", { name: "Install plugin: Humanizer" })).toBeVisible();
 });
 
 test("a plugin can be pasted as JSON", async ({ page }) => {

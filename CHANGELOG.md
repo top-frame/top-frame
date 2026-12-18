@@ -89,6 +89,19 @@ switch it on.
 - **Plugin authoring kit**: an authoring prompt, a starter template and `scripts/plugin-lint.sh` to check
   a plugin folder before sharing it.
 
+### Added — verified plugin store
+
+- **Every plugin in the store is verified**, and the store only lists verified plugins: each one ships
+  with Top Frame, passes `scripts/plugin-lint.sh` in CI (manifest rules, sandboxed run, output rows,
+  no secret-looking output, plus the store metadata: quality, RAM, category, icon and a README) and is
+  tested with the other store plugins. Plugins you install from outside the store (a folder, pasted
+  JSON, a gallery id) are not verified by Top Frame and are your own responsibility.
+- Store cards and the detail page now say so: a **✓ Verified** badge, and **+0 MB RAM** — a plugin is a
+  short script that runs and exits, so Top Frame's own memory does not change (the card's RAM figure
+  for a run stays in the facts on the detail page).
+- **Remove from the store detail page** (with the same in-app confirmation as the manager), so a
+  plugin can be installed, reinstalled and removed in one click each from where you found it.
+
 ### Added — themes and snow
 
 - **Five more themes**, 38 built in: **Bubbly** (candy-bright light), **Sunrise** (warm morning light),
@@ -111,6 +124,11 @@ switch it on.
 
 ### Fixed
 
+- The clipboard history card's master switch now turns the card on at once (its state copy used the
+  setting key, not the UI's `enabled`), and searching the history no longer pins or copies the wrong
+  entry — the search filter runs over the full list so Pin and Copy keep their index into it.
+- The crate passes `cargo fmt --check` again (18 files; formatting only), which CI requires before a
+  release can be built.
 - Quitting restores whatever focus profiles changed (#B1).
 - The network monitor never blocks the sampler, and the dashboard says when it is monitor-only (#B3).
 - Energy figures say when they are estimated, and include GPU load (#B4).

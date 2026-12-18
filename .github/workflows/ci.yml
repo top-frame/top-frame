@@ -57,6 +57,27 @@ jobs:
           exit "$result"
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - name: Plugin lint (every bundled plugin is verified)
+        run: |
+          status=0
+          for dir in plugins/*/; do
+            if ! out=$(scripts/plugin-lint.sh "$dir" 2>&1); then
+              printf '%s\n' "$out"
+              echo "::error title=Plugin lint::${dir} failed"
+              status=1
+            fi
+            for field in quality ramMb category icon; do
+              if ! jq -e "has(\"$field\")" "${dir}plugin.json" >/dev/null; then
+                echo "::error title=Plugin store metadata::${dir}plugin.json is missing \"$field\" (the store lists only plugins that carry quality, ramMb, category and icon)"
+                status=1
+              fi
+            done
+            if [ ! -f "${dir}README.md" ]; then
+              echo "::error title=Plugin store metadata::${dir}README.md is missing"
+              status=1
+            fi
+          done
+          exit "$status"
       - uses: actions/setup-node@v7
         with:
           node-version: 22

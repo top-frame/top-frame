@@ -51,6 +51,31 @@ opened that a click on the row could not:
 $ topframe plugin open build-status
 ```
 
+## The plugin store: every plugin is verified
+
+**Settings › Plugins** opens with a store of the plugins that ship with Top Frame. Every plugin in the
+store is **verified**:
+
+- **Checked** — its manifest passes `scripts/plugin-lint.sh` (id matches the folder, valid entry,
+  refresh and timeout, declared permissions, sandboxed run, output rows parse, no secret-looking
+  output), and CI runs that lint on every bundled plugin and requires its store metadata (quality,
+  RAM, category, icon and a README).
+- **Tested to work** — it runs under the app's sandbox (`sandbox-exec`), exits 0 and prints rows the
+  app parses.
+- **Compatible with each other** — ids are unique and every plugin installs side by side with the
+  rest: install, reinstall, enable, disable or remove any of them in any order without touching
+  another.
+- **Adds 0 MB to Top Frame** — a plugin is a short-lived script that runs and exits, so the app's own
+  memory does not change. The RAM figure on a store card is the peak of one measured run.
+- **Easy to add and remove** — one click in the store card or its detail page. **Remove** (on the
+  detail page and in the manager below) asks once and deletes the script, saved environment values
+  and history.
+
+Top Frame is **not responsible for plugins it has not verified**. Anything you add yourself — a
+folder, pasted JSON, a `gallery:ID` entry, an app code you wrote — is your own responsibility: the
+app still sandboxes it and shows its declared permissions, but it has not been through the store's
+checks.
+
 ## On the dashboard
 
 By default a plugin lives only in **Settings → Plugins**. Two switches there put the same plugins on

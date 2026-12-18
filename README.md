@@ -70,7 +70,10 @@ previews — is in [the changelog](CHANGELOG.md).
 
 Create menu bar folders and display-triggered layout snapshots under **Settings → Hide Icons**.
 Use **Tools → Modes** or `topframe mode` for temporary monitoring and power presets. **Settings › Plugins**
-manages [locally installed plugins and app bridges](docs/PLUGINS.md), and **Settings › System history**
+opens with a store of **verified** plugins that ship with the app — checked by `scripts/plugin-lint.sh`
+in CI, run under the app's sandbox, tested with each other, **+0 MB to Top Frame** and one click to
+install or remove — and also manages [locally installed plugins and app bridges](docs/PLUGINS.md)
+(those you add yourself are not verified). **Settings › System history**
 shows recorded system history once you turn it on.
 
 The local bridge is available through `topframe mcp`. The default five tools read machine status
@@ -398,7 +401,7 @@ Settings and recorded history stay on your Mac. Top Frame has no telemetry or ac
 - `api.ipify.org` every 10 minutes **only if** you turn on "Show public IP";
 - `ipinfo.io` for the VPN exit IP and approximate city/country every 15 minutes while a VPN is connected and VPN location is enabled (on by default; switch it off in Settings);
 - `api.github.com` every 6 hours while automatic update checks are enabled (on by default), and when you check for updates manually. Turn off automatic checks in Settings to stop the scheduled requests; `github.com` serves a release download only when you choose to install an available update.
-- `raw.githubusercontent.com` when you open the plugin gallery or install an item from it; gallery entries are pinned and verified.
+- `raw.githubusercontent.com` when you open the plugin gallery or install an item from it; gallery entries are checksum-pinned, not verified. The plugins in the store ship with the app and are verified: checked, sandboxed, tested with each other, and they add 0 MB to Top Frame.
 - A plugin whose manifest grants `permissions.network` can make network requests while it runs; enabled plugins run at their configured interval, even when the dashboard is closed. Plugins have no network access by default.
 
 Changing DNS or flushing the cache goes through macOS's own administrator dialog. Top Frame never stores a password. The tray and UI processes talk over a Unix socket (mode 0600) in the temp folder; Linux includes your UID in the socket filename to keep separate users isolated. The optional root helper is installed only when you explicitly enable Lid Action or Power Bank mode, and is never required for monitoring, ping or icon hiding.

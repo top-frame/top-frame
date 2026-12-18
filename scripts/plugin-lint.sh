@@ -49,6 +49,29 @@ if [ -n "$desc" ]; then
   printf '%s' "$desc" | grep -q '[[:cntrl:]]' && fail "description contains a control character (must be one line)"
 fi
 
+# Store metadata (the plugin store shows it): checked when present, and noted when missing so a
+# third-party folder still passes, while the bundled set in CI is required to carry all of it.
+if jq -e 'has("quality")' "$dir/plugin.json" >/dev/null; then
+  jq -e '.quality | type == "number" and . == floor and . >= 1 and . <= 5' "$dir/plugin.json" >/dev/null \
+    || fail "quality must be a whole number from 1 to 5"
+fi
+if jq -e 'has("ramMb")' "$dir/plugin.json" >/dev/null; then
+  jq -e '.ramMb | type == "number" and . > 0 and . <= 2048' "$dir/plugin.json" >/dev/null \
+    || fail "ramMb must be a positive number of megabytes (at most 2048)"
+fi
+category=$(j '.category // empty')
+if [ -n "$category" ]; then
+  case "$category" in system|battery|network|developer|security|data|ai) ;; *) fail "category must be system, battery, network, developer, security, data or ai (got \"$category\")";; esac
+fi
+icon=$(j '.icon // empty')
+if [ -n "$icon" ]; then
+  [ "$(jq '.icon | length' "$dir/plugin.json")" -le 8 ] || fail "icon must be one short glyph or emoji (at most 8 characters)"
+fi
+[ -f "$dir/README.md" ] || note "no README.md (the store detail page would be empty)"
+for f in quality ramMb category icon; do
+  jq -e "has(\"$f\")" "$dir/plugin.json" >/dev/null || note "no \"$f\" in plugin.json (the store cards need it)"
+done
+
 render=$(j '.render // "both"')
 case "$render" in menu-bar|dashboard|both) ;; *) fail "render must be menu-bar, dashboard or both (got \"$render\")";; esac
 

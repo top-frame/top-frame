@@ -145,8 +145,8 @@
     running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
     launch_app: () => "Opening app", bluetooth_set: ({ on }) => on ? "Bluetooth is on" : "Bluetooth is off",
     plugin_store: () => [
-      { id: "kiosk", name: "Kiosk", description: "Shows the kiosk's state without opening it.", icon: "🔒", category: "security", license: "GPL-3.0-or-later", bundled: true, quality: 4, ramMb: 3, refreshSeconds: 60, permissions: { network: false, data: false }, preview: previewSvg("Kiosk", "locked", ["State: locked", "Last change: 2 h ago"]) },
-      { id: "humanizer", name: "Humanizer", description: "Rewrites a draft so it sounds like you.", icon: "✍", category: "ai", license: "GPL-3.0-or-later", bundled: true, quality: 5, ramMb: 4, refreshSeconds: 30, permissions: { network: false, data: false }, preview: previewSvg("Humanizer", "on", ["Last rewrite: 12 words", "Tone: plain"]) },
+      { id: "kiosk", name: "Kiosk", description: "Shows the kiosk's state without opening it.", icon: "🔒", category: "security", license: "GPL-3.0-or-later", bundled: true, verified: true, addsRamMb: 0, quality: 4, ramMb: 3, refreshSeconds: 60, permissions: { network: false, data: false }, preview: previewSvg("Kiosk", "locked", ["State: locked", "Last change: 2 h ago"]) },
+      { id: "humanizer", name: "Humanizer", description: "Rewrites a draft so it sounds like you.", icon: "✍", category: "ai", license: "GPL-3.0-or-later", bundled: true, verified: true, addsRamMb: 0, quality: 5, ramMb: 4, refreshSeconds: 30, permissions: { network: false, data: false }, preview: previewSvg("Humanizer", "on", ["Last rewrite: 12 words", "Tone: plain"]) },
     ],
     plugin_readme: ({ id }) => ({ id, text: mockReadmes[id] || "" }),
     plugin_list: () => [...pluginList], plugin_gallery: () => ({ plugins: [

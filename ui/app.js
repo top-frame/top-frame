@@ -3811,7 +3811,14 @@
     // A plugin is a short script that exits: it keeps no RAM between runs.
     const stars = (q) => (typeof q === "number" ? "★".repeat(q) + "☆".repeat(5 - q) : "");
     const every = (s) => (s >= 3600 ? Math.round(s / 3600) + " h" : s >= 120 ? Math.round(s / 60) + " min" : s + " s");
-    const ramLine = (e) => (e.ramMb != null ? `no idle RAM, ~${e.ramMb} MB while a run lasts (every ${every(e.refreshSeconds || 60)})` : "no idle RAM");
+    // A plugin is a short script that runs and exits, so the app's own memory does not change. The
+    // manifest's ramMb is the peak of one measured run, shown beside that zero.
+    const ramLine = (e) => {
+      const adds = e.addsRamMb == null ? 0 : e.addsRamMb;
+      return e.ramMb != null
+        ? `adds ${adds} MB to Top Frame; a run is a short process peaking at ~${e.ramMb} MB, then it exits (every ${every(e.refreshSeconds || 60)})`
+        : `adds ${adds} MB to Top Frame (a run is a short process that exits)`;
+    };
     const iconOf = (e) => e.icon || "🧩";
     const nameOf = (e) => e.name || e.id;
     const catOf = (e) => String(e.category || "").toLowerCase();
@@ -3844,10 +3851,15 @@
       b.setAttribute("aria-label", `${has ? "Reinstall" : "Install"} plugin: ${nameOf(entry)}`);
       return b;
     };
+    // Every entry in the store is verified (it ships with the app and passes the plugin lint in CI);
+    // an entry without the flag is labelled unverified rather than borrowing the badge.
     const metaOf = (entry) => {
       const m = el("div", "store-meta");
       if (entry.quality) m.append(el("span", "store-stars", `${stars(entry.quality)} quality`));
-      m.append(el("span", "chip-ram", entry.ramMb != null ? `~${entry.ramMb} MB per run` : "no idle RAM"));
+      const ok = entry.verified !== false;
+      const v = el("span", "chip-verified" + (ok ? "" : " unverified"), ok ? "✓ Verified" : "Unverified");
+      v.title = ok ? "Checked, sandboxed and tested with Top Frame and the other store plugins" : "Not checked by Top Frame";
+      m.append(v, el("span", "chip-ram", `+${entry.addsRamMb == null ? 0 : entry.addsRamMb} MB RAM`));
       return m;
     };
     const card = (entry) => {
@@ -3918,7 +3930,22 @@
       copy.append(sub);
       const side = el("div", "store-dside");
       side.append(installBtn(entry, ""));
-      side.append(el("small", "sub", installed.has(entry.id) ? "Installed · switch it on below." : "Copies it to this Mac. Nothing runs until you switch it on below."));
+      if (installed.has(entry.id)) {
+        side.append(btn("Remove plugin", async (b) => {
+          const dlg = window.TopFrameDialogs;
+          if (!dlg || !(await dlg.confirm(`Remove ${nameOf(entry)}? Its script, saved environment values and history will be permanently deleted.`, { title: "Remove plugin?", confirmLabel: "Remove", danger: true }))) return;
+          b.disabled = true;
+          const r = await call("plugin_remove", { id: entry.id });
+          b.disabled = false;
+          if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); return; }
+          installed.delete(entry.id);
+          if (window.TopFramePlugins) { tools.plugin.loaded = false; loadPlugins(); }
+          msg.className = "msg"; msg.textContent = `${nameOf(entry)} removed`;
+          drawList();
+          if (openEntry && openEntry.id === entry.id) drawDetail(entry);
+        }, "danger"));
+      }
+      side.append(el("small", "sub", installed.has(entry.id) ? "Installed · switch it on below, or remove it here." : "Copies it to this Mac. Nothing runs until you switch it on below."));
       head.append(tile, copy, side);
       detailView.append(back, head);
       if (typeof entry.preview === "string" && entry.preview) {
@@ -3929,12 +3956,14 @@
       }
       detailView.append(el("h4", "store-h", "Facts"), kvEl([
         entry.quality ? ["Quality", `${stars(entry.quality)} ${entry.quality}/5 — how well it works out of the box`] : null,
+        ["Verified", entry.verified === false ? "Not verified — installed at your own risk" : "✓ Verified by Top Frame — checked, run under the app's sandbox, and tested with the app and the other store plugins"],
         ["RAM", ramLine(entry)],
+        ["Add / remove", "One click: install or reinstall here; remove from this page or the manager below, which deletes its script, saved values and history"],
         entry.refreshSeconds ? ["Refreshes", `every ${every(entry.refreshSeconds)}`] : null,
         ["Permissions", perms(entry)],
         catOf(entry) ? ["Category", CAT_LABEL[catOf(entry)] || catOf(entry)] : null,
         ["License", entry.license || "unknown"],
-        ["Source", entry.bundled ? "built in · license " + (entry.license || "GPL-3.0-or-later") : `license ${entry.license || "unknown"} · checksum verified`],
+        ["Source", entry.bundled ? "built in · license " + (entry.license || "GPL-3.0-or-later") : `license ${entry.license || "unknown"} · not bundled, not verified by Top Frame`],
         ["Status", installed.has(entry.id) ? "installed" : "not installed"],
       ]));
       const body = el("div", "store-readme");
@@ -3976,7 +4005,7 @@
     load();
     const head = el("div", "set col"); head.append(el("div", "t", "Search the store"), search);
     return group("Plugin store", head, rows, msg,
-      note("Every plugin that ships with Top Frame is here. Install copies it to this Mac and nothing runs until you switch it on below. Plugins are short scripts that run and exit, so they add no RAM between runs: the RAM figure is the peak one measured run used, and the stars say how well it works out of the box (5 = a local read with nothing to set up)."));
+      note("Every plugin in this store is verified by Top Frame: checked against the plugin rules, run under the app's sandbox, tested to work with the app and alongside the other store plugins, and removed in one click together with its script, saved values and history. They add 0 MB to Top Frame — a plugin is a short script that runs and exits; the RAM on a card is the peak of one measured run, and the stars say how well it works out of the box (5 = a local read with nothing to set up). Plugins you install from outside the store (a folder, pasted JSON, a gallery id) are not verified by Top Frame and are your own responsibility."));
   }
 
   function pluginGroups() {

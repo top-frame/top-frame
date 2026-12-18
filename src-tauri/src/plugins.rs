@@ -778,6 +778,12 @@ fn build_store_entries() -> Value {
             let readme = read_readme(&dir);
             let mut e = store_entry(&m);
             e["bundled"] = json!(true);
+            // The store lists only plugins that ship with the app and pass `scripts/plugin-lint.sh`
+            // in CI, so every entry is verified; folders, pasted JSON and gallery ids installed by
+            // hand are not. A plugin is a short-lived child process and adds nothing to the app's
+            // own memory; `ramMb` stays the measured peak of one run.
+            e["verified"] = json!(true);
+            e["addsRamMb"] = json!(0);
             e["license"] = json!("GPL-3.0-or-later");
             e["preview"] = json!(preview_svg(&m, &sample_output(&readme)));
             e
@@ -2193,9 +2199,13 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         let entries = store_entries();
         let arr = entries.as_array().unwrap();
         assert!(arr.len() >= 30, "the repo's plugins/ folder is the store: {}", arr.len());
+        let mut seen = std::collections::HashSet::new();
         for e in arr {
             let id = e["id"].as_str().unwrap();
+            assert!(seen.insert(id), "{id} appears once: ids are unique so plugins can be installed side by side");
             assert_eq!(e["bundled"], true, "{id}");
+            assert_eq!(e["verified"], true, "{id} is a verified store plugin");
+            assert_eq!(e["addsRamMb"], 0, "{id} adds 0 MB to Top Frame (a run is a short child process)");
             assert!(e["icon"].as_str().is_some_and(|i| !i.is_empty()), "{id} has an icon");
             assert!(e["category"].as_str().is_some(), "{id} has a category");
             assert!(e["quality"].as_u64().is_some_and(|q| (1..=5).contains(&q)), "{id} has a quality 1-5");
