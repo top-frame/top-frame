@@ -71,7 +71,7 @@ pub fn days_left(today: (i32, u32, u32), date: &str) -> Option<i64> {
 }
 
 /// The nearest countdown that has not passed, with its day count. Ties break toward the list order.
-pub fn nearest<'a>(list: &'a [Countdown], today: (i32, u32, u32)) -> Option<(&'a Countdown, i64)> {
+pub fn nearest(list: &[Countdown], today: (i32, u32, u32)) -> Option<(&Countdown, i64)> {
     list.iter()
         .filter_map(|c| days_left(today, &c.date).filter(|d| *d >= 0).map(|d| (c, d)))
         .min_by_key(|(_, d)| *d)
@@ -189,7 +189,7 @@ mod tests {
         ];
         let l = list_with_days(&list, (2026, 12, 17));
         assert_eq!(l.iter().map(|(c, _)| c.label.as_str()).collect::<Vec<_>>(), ["Gone", "Soon", "Later"]);
-        assert_eq!(l[0].1 < 0, true, "a past countdown keeps a negative count for the popover");
+        assert!(l[0].1 < 0, "a past countdown keeps a negative count for the popover");
         assert_eq!(l[1].1, 3);
         assert_eq!(bar_text(l[1].1), "3d");
     }

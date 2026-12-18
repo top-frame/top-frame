@@ -541,7 +541,7 @@ pub fn crash_digest(dir: &Path, now: u64, days: u32) -> Digest {
         .filter(|p| p.extension().is_some_and(|x| x == "ips"))
         .filter_map(|p| fs::metadata(&p).ok().and_then(|m| m.modified().ok()).map(|t| (t, p)))
         .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|a| std::cmp::Reverse(a.0));
     files.truncate(CRASH_SCAN);
     let cutoff = history::local_date(now.saturating_sub(u64::from(days) * 86_400));
     let mut groups: HashMap<String, CrashGroup> = HashMap::new();
@@ -817,7 +817,7 @@ identityservicesd      708 samuelkaplan   11u  IPv4 0xb3eb8613ba3f925c      0t0 
         let a = Port { proto: "TCP".into(), command: "a".into(), pid: 1, addr: "*:80".into(), port: 80 };
         let b = Port { proto: "TCP".into(), command: "b".into(), pid: 2, addr: "*:443".into(), port: 443 };
         let mut w = PortWatch::default();
-        let first = w.observe(100, &[a.clone()], None);
+        let first = w.observe(100, std::slice::from_ref(&a), None);
         assert_eq!(first.listening.len(), 1);
         assert!(first.events.is_empty(), "the first look seeds the list");
         let second = w.observe(200, &[a.clone(), b.clone()], None);

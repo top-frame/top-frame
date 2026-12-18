@@ -60,7 +60,7 @@ fn battery_pct(v: &serde_json::Value) -> Option<u32> {
 fn list(entry: &serde_json::Value, key: &str, connected: bool, out: &mut Vec<Device>) {
     let Some(arr) = entry.get(key).and_then(|v| v.as_array()) else { return };
     for item in arr {
-        let Some(props) = item.as_object().and_then(|o| o.iter().next().map(|(name, p)| (name, p))) else { continue };
+        let Some(props) = item.as_object().and_then(|o| o.iter().next()) else { continue };
         let (name, p) = props;
         let percent = p.as_object().into_iter().flatten().filter(|(k, _)| k.starts_with("device_batteryLevel")).filter_map(|(_, v)| battery_pct(v)).min();
         out.push(Device { name: name.clone(), percent, connected });

@@ -164,7 +164,7 @@ mod ca {
     }
 
     fn device_name(id: u32) -> Option<String> {
-        let Some(get) = get_fn() else { return None };
+        let get = get_fn()?;
         let addr = Addr { selector: NAME, scope: SCOPE_GLOBAL, element: 0 };
         let mut s: CFStringRef = std::ptr::null();
         let mut size = std::mem::size_of::<CFStringRef>() as u32;

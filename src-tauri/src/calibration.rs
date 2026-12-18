@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn export_writes_csv_and_json() {
         let e = Entry { date: "2026-01-02".into(), ts: T0, start_pct: 3, end_pct: 100, cycles: None, secs: 3600, manual: false, interrupted: true };
-        let csv = export(&[e.clone()], "csv").unwrap();
+        let csv = export(std::slice::from_ref(&e), "csv").unwrap();
         assert_eq!(csv.lines().count(), 2);
         assert_eq!(csv.lines().nth(1).unwrap(), "2026-01-02,1800000000,3,100,,3600,false,true");
         assert!(export(&[e], "json").unwrap().contains("\"end_pct\": 100"));

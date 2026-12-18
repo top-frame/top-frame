@@ -457,12 +457,10 @@ mod tests {
     fn hooks_only_want_the_events_they_asked_for() {
         let all = Webhook::default();
         assert!(all.wants("alert") && all.wants("mode"), "an empty list means everything");
-        let mut some = Webhook::default();
-        some.events = vec!["alert".into()];
+        let some = Webhook { events: vec!["alert".into()], ..Default::default() };
         assert!(some.wants("alert") && !some.wants("mode"));
         // Unknown event names are dropped on sanitize.
-        let mut bad = Webhook::default();
-        bad.events = vec!["alert".into(), "alert".into(), "rm -rf".into()];
+        let mut bad = Webhook { events: vec!["alert".into(), "alert".into(), "rm -rf".into()], ..Default::default() };
         bad.sanitize();
         assert_eq!(bad.events, vec!["alert"]);
     }

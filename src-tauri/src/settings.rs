@@ -1412,13 +1412,15 @@ mod tests {
 
     #[test]
     fn countdown_icons_and_overflow_settings_are_sanitized() {
-        let mut s = Settings::default();
-        s.clipboard_remember_n = 0;
-        s.countdowns = vec![
-            crate::countdown::Countdown { label: "Trip".into(), date: "2027-03-01".into() },
-            crate::countdown::Countdown { label: "Bad".into(), date: "2027-02-29".into() }, // not a leap year
-            crate::countdown::Countdown { label: "  ".into(), date: "2027-01-01".into() },
-        ];
+        let mut s = Settings {
+            clipboard_remember_n: 0,
+            countdowns: vec![
+                crate::countdown::Countdown { label: "Trip".into(), date: "2027-03-01".into() },
+                crate::countdown::Countdown { label: "Bad".into(), date: "2027-02-29".into() }, // not a leap year
+                crate::countdown::Countdown { label: "  ".into(), date: "2027-01-01".into() },
+            ],
+            ..Default::default()
+        };
         s.bar_icons.insert("cpu".into(), "bolt.fill".into());
         s.bar_icons.insert("mem".into(), "🔥".into());
         s.bar_icons.insert("notamodule".into(), "bolt.fill".into());

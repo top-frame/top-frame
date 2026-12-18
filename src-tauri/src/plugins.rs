@@ -395,8 +395,8 @@ fn embedded_gallery() -> Result<Value, String> {
 /// How long a failed gallery fetch is remembered before the next attempt. A good answer is kept
 /// for the life of the process (the index is byte-pinned); a failure is retried after this.
 const GALLERY_RETRY: std::time::Duration = std::time::Duration::from_secs(300);
-static GALLERY_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(std::time::Instant, Result<Value, String>)>>> =
-    std::sync::OnceLock::new();
+type GalleryCache = std::sync::OnceLock<std::sync::Mutex<Option<(std::time::Instant, Result<Value, String>)>>>;
+static GALLERY_CACHE: GalleryCache = std::sync::OnceLock::new();
 
 /// The pinned index. The fetch is a network round trip (and used to run on every call, which made
 /// opening Settings lag for as long as curl took), so the result is cached: a success forever, a
@@ -733,7 +733,7 @@ fn bundled_manifests() -> Vec<(PathBuf, Manifest)> {
         .filter(|p| p.is_dir() && !p.is_symlink())
         .filter_map(|p| checked_manifest(&p).ok().map(|m| (p, m)))
         .collect();
-    out.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()));
+    out.sort_by_key(|a| a.1.name.to_lowercase());
     out
 }
 

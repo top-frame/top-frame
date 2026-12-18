@@ -492,8 +492,7 @@ mod tests {
     fn fires_only_after_the_hold_and_once_per_stretch() {
         let mut s = store("hold");
         s.list.push(cpu_rule());
-        let mut snap = Snapshot::default();
-        snap.cpu = 95.0;
+        let mut snap = Snapshot { cpu: 95.0, ..Default::default() };
         let view = ping::View::default();
         assert!(s.check(1000, &snap, &view, false, Env::default()).is_empty(), "no fire before the hold");
         assert!(s.check(1004, &snap, &view, false, Env::default()).is_empty());
@@ -514,8 +513,7 @@ mod tests {
         let mut rule = cpu_rule();
         rule.enabled = false;
         s.list.push(rule);
-        let mut snap = Snapshot::default();
-        snap.cpu = 99.0;
+        let snap = Snapshot { cpu: 99.0, ..Default::default() };
         assert!(armed(&mut s, &snap, &ping::View::default(), true).is_empty());
     }
 
@@ -545,8 +543,7 @@ mod tests {
             ..Default::default()
         };
         s.list.push(rule);
-        let mut snap = Snapshot::default();
-        snap.cpu = 90.0;
+        let snap = Snapshot { cpu: 90.0, ..Default::default() };
         let view = ping::View::default();
         let env = Env::default();
         // Wednesday 09:30: inside both the day and the window.
@@ -575,8 +572,7 @@ mod tests {
             to_min: 6 * 60,
             ..Default::default()
         });
-        let mut snap = Snapshot::default();
-        snap.cpu = 90.0;
+        let snap = Snapshot { cpu: 90.0, ..Default::default() };
         let view = ping::View::default();
         let env = Env::default();
         let at_2330 = local_ts(2027, 1, 6, 23, 30);
@@ -598,10 +594,12 @@ mod tests {
         s.list.push(rule("ac", &|r| r.on_ac = Some(true)));
         s.list.push(rule("ssid", &|r| r.ssid = "Office".into()));
         s.list.push(rule("ext", &|r| r.external_display = Some(true)));
-        let mut snap = Snapshot::default();
-        snap.cpu = 90.0;
-        snap.battery = Some(crate::iokit::Battery { on_ac: true, ..Default::default() });
-        snap.wifi = Some(crate::wifi::Wifi { ssid: Some("Office".into()), ..Default::default() });
+        let mut snap = Snapshot {
+            cpu: 90.0,
+            battery: Some(crate::iokit::Battery { on_ac: true, ..Default::default() }),
+            wifi: Some(crate::wifi::Wifi { ssid: Some("Office".into()), ..Default::default() }),
+            ..Default::default()
+        };
         let view = ping::View::default();
         let with_ext = Env { external_displays: 1 };
         let t = 1_000_000;
@@ -665,8 +663,7 @@ mod tests {
             allow_command: true,
             ..Default::default()
         };
-        let mut snap = Snapshot::default();
-        snap.cpu = 50.0;
+        let snap = Snapshot { cpu: 50.0, ..Default::default() };
         let view = ping::View::default();
 
         let mut global_off = store("cmd-global");
@@ -690,8 +687,7 @@ mod tests {
     fn dry_run_reports_without_arming_the_hold() {
         let mut s = store("dry");
         s.list.push(cpu_rule());
-        let mut snap = Snapshot::default();
-        snap.cpu = 99.0;
+        let snap = Snapshot { cpu: 99.0, ..Default::default() };
         let view = ping::View::default();
         let _ = s.check(0, &snap, &view, false, Env::default());
         assert_eq!(s.dry_run(10, &snap, &view, false, Env::default()).len(), 1, "would fire");
@@ -735,13 +731,15 @@ mod tests {
 
     #[test]
     fn readings_come_from_the_snapshot() {
-        let mut snap = Snapshot::default();
-        snap.cpu = 42.0;
-        snap.mem_used = 50;
-        snap.mem_total = 100;
-        snap.disk_total = 100;
-        snap.disk_used = 10;
-        snap.battery = Some(Battery { percent: 7.0, ..Default::default() });
+        let snap = Snapshot {
+            cpu: 42.0,
+            mem_used: 50,
+            mem_total: 100,
+            disk_total: 100,
+            disk_used: 10,
+            battery: Some(Battery { percent: 7.0, ..Default::default() }),
+            ..Default::default()
+        };
         let mut view = ping::View::default();
         view.targets.push(ping::Summary { avg: 200.0, samples: 10, ..Default::default() });
         view.targets.push(ping::Summary { avg: 120.0, samples: 10, ..Default::default() });
