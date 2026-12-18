@@ -660,10 +660,13 @@ test("webhooks can be added, tested and removed from Alerts", async ({ page }) =
   await url.fill("https://bad url/$(x)");
   await url.blur();
   await expect(page.getByText(/cannot contain spaces/)).toBeVisible();
+  // The rejected URL is put back to the last good one, so a later save cannot hand the tray a
+  // row it would silently drop, and Test still has a working endpoint.
+  await expect(url).toHaveValue("https://example.com/hook");
   await page.getByRole("button", { name: "Remove", exact: true }).last().click();
   await expect(page.getByRole("textbox", { name: "Webhook 2 URL" })).toHaveCount(0);
   await page.getByRole("button", { name: "Test", exact: true }).click();
-  await expect(page.getByText(/Enter a valid URL first/)).toBeVisible();
+  await expect(page.getByText("Test delivered — HTTP 200")).toBeVisible();
 });
 
 test("settings rows name their control from the visible title", async ({ page }) => {
