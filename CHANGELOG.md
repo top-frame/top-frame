@@ -143,6 +143,11 @@ switch it on.
   under Reduce Motion.
 - **Two winter themes, 40 built in**: **Gingerbread** (warm cookie-light) and **Frosted** (icy
   light blue) — each with its own `Theme: …` command and a row in `docs/THEMES.md`.
+- **A shorter theme grid**: Settings › Appearance now shows fifteen featured themes (System, Graphite,
+  High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte,
+  Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean) and a **More themes (25)** button
+  that opens a sheet with the other twenty-five — Escape, the backdrop or Close puts it away. The
+  theme in use always stays visible in the grid, and all forty keep their `Theme: …` palette commands.
 - **Festive mode** in the command palette: one command turns Snow and the Christmas lights on together
   (and the same command turns both off).
 

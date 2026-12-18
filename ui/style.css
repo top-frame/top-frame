@@ -807,6 +807,16 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .md th, .md td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--edge, rgba(127, 127, 127, .25)); }
 @media (max-width: 640px) { .store-dhead { flex-wrap: wrap; } .store-dside { align-items: flex-start; text-align: left; } }
 
+/* More themes: the sheet behind the "More themes" button in Settings › Appearance. */
+.themes-more { max-height: min(58vh, 560px); overflow: auto; margin-top: 14px; }
+.theme-dlg { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px 18px; background: rgba(0, 0, 0, .38); }
+.theme-dlg[hidden] { display: none !important; }
+.theme-dlg-p { width: min(760px, 100%); max-height: 100%; overflow: auto; padding: 16px 18px 14px; border-radius: 22px; background: var(--panel); color: var(--fg); box-shadow: var(--rim), 0 26px 64px rgba(0, 0, 0, .42); }
+.theme-dlg-p .rowhead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.theme-dlg-p .rowhead .grow { flex: 1; min-width: 0; }
+.theme-dlg-p .rowhead b { font-size: 15px; letter-spacing: -.01em; }
+.theme-dlg-p .themes { margin-top: 6px; }
+
 /* Overview pop-out: clicking a tile or double-clicking a card header opens more stats in a sheet
    that springs up over the Overview. Escape, the backdrop or Close puts it away. */
 .app > .ov-pop { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 26px 14px 18px; background: rgba(0, 0, 0, .34); animation: fadeIn .18s ease-out; }

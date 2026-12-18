@@ -221,24 +221,59 @@ test("theme gallery install selects installed theme", async ({ page }) => {
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("nord-light");
 });
 
+test("Appearance keeps 15 themes in the grid and puts the rest under More themes", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Appearance" }).click();
+  const grid = page.locator(".themes:not(.themes-more) .theme-card");
+  await expect(grid).toHaveCount(15);
+  await expect(page.getByRole("button", { name: /Bubbly/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "More themes (25)" }).click();
+  const dlg = page.locator(".theme-dlg");
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator(".theme-card")).toHaveCount(25);
+  // System is in the grid, not the sheet, and it is the one marked as in use.
+  await expect(grid.first()).toHaveClass(/on/);
+  await expect(dlg.locator(".theme-card.on")).toHaveCount(0);
+  // The sheet closes with Escape, its Close button, and clicking the backdrop.
+  await page.keyboard.press("Escape");
+  await expect(dlg).toBeHidden();
+  await expect(page.getByRole("button", { name: "More themes (25)" })).toBeFocused();
+  await page.getByRole("button", { name: "More themes (25)" }).click();
+  await page.getByRole("button", { name: "Close more themes" }).click();
+  await expect(dlg).toBeHidden();
+  await page.getByRole("button", { name: "More themes (25)" }).click();
+  await dlg.click({ position: { x: 4, y: 4 } });
+  await expect(dlg).toBeHidden();
+});
+
 test("new themes and the snow switch apply from Appearance", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Appearance" }).click();
-  await page.getByRole("button", { name: /Bubbly/ }).click();
+  // Bubbly is not one of the fifteen in the grid: it is in the More themes sheet.
+  await page.getByRole("button", { name: "More themes (25)" }).click();
+  const more = page.locator(".themes-more");
+  await more.getByRole("button", { name: /Bubbly/ }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("bubbly");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".theme-dlg")).toBeHidden();
+  // The theme in use is always in the grid, so the selection stays visible; Aurora is not.
+  await expect(page.getByRole("button", { name: /Bubbly/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /Aurora/ })).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Snow" }).check();
   await expect.poll(() => page.locator(".snow i").count()).toBeGreaterThan(10);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("bw-snow"))).toBe("on");
-  await expect.poll(() => page.getByRole("button", { name: /Aurora/ }).count()).toBe(1);
 });
 
 test("winter themes and Festive mode work from Appearance and the command palette", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Appearance" }).click();
-  await page.getByRole("button", { name: /Gingerbread/ }).click();
+  await page.getByRole("button", { name: "More themes (25)" }).click();
+  const more = page.locator(".themes-more");
+  await more.getByRole("button", { name: /Gingerbread/ }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("gingerbread");
-  await page.getByRole("button", { name: /Frosted/ }).click();
+  await more.getByRole("button", { name: /Frosted/ }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("frosted");
+  await page.keyboard.press("Escape");
   // Festive mode turns snow and the Christmas lights on together, and off together.
   await page.goto("/index.html?festive=1#mock");
   await page.keyboard.press("Meta+k");

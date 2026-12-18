@@ -385,6 +385,10 @@
     ["disk", "Disk", "--disk-a", "--disk-b", (s) => (100 * s.disk_used) / Math.max(1, s.disk_total)],
     ["batt", "Battery", "--batt-a", "--batt-b", (s) => (s.battery ? s.battery.percent : s.gpu)],
   ];
+
+  // What the theme grid in Settings shows: fifteen. The other twenty-five built-in themes sit
+  // behind "More themes" so the page stays a page; all forty keep their palette command.
+  const FEATURED_THEMES = ["system", "graphite", "contrast", "midnight", "nord", "dracula", "solarized-light", "solarized-dark", "latte", "mocha", "tokyo-night", "gruvbox", "rose-pine", "monokai", "ocean"];
   function ringsCard() {
     const R = [52, 40, 28, 16], C = R.map((r) => 2 * Math.PI * r);
     const defs = RINGS.map(([k, , a, b]) => `<linearGradient id="ar-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(${b})"/><stop offset="1" stop-color="var(${a})"/></linearGradient>`).join("");
@@ -3913,19 +3917,55 @@
   function appearanceGroups() {
     // Like prefSelect, but applies at once (and skips the settings save: these live in web storage).
     const look = (opts, k, d) => { const s = el("select"); opts.forEach(([v, l]) => { const o = el("option", "", l); o.value = v; s.append(o); }); s.value = pref(k, d); s._prefKey = k; s._prefDefault = d; s.addEventListener("change", () => { setPref(k, s.value); applyTheme(); flash("Saved"); }); return s; };
-    const gal = el("div", "themes");
-    const drawGal = () => gal.replaceChildren(...THEMES.map((t) => {
+    const gal = el("div", "themes"), moreBox = el("div", "themes themes-more");
+    let themeDlg = null;
+    // One theme card. `redraw` repaints the grid and, while it is open, the More themes sheet.
+    const themeCard = (t) => {
       const b = tpl(`<button class="theme-card"><div class="sw4"><i></i><i></i><i></i></div><div class="dots"><b></b><b></b><b></b></div><span></span><small></small></button>`);
       const [pa, ba, ac, c1, c2, c3] = t.c, sw = $(".sw4", b), i = $$("i", b), d = $$("b", b);
       sw.style.background = pa; i[0].style.background = ba; i[1].style.background = ac; i[2].style.background = c1;
       [c1, c2, c3].forEach((c, k) => (d[k].style.background = c));
       $("span", b).textContent = t.name; $("small", b).textContent = t.scheme === "auto" ? "Light and dark" : t.scheme === "dark" ? "Dark" : "Light";
-      b.classList.toggle("on", t.id === pref("theme", "system")); b.setAttribute("aria-pressed", t.id === pref("theme", "system"));
-      b.addEventListener("click", () => { setPref("theme", t.id); applyTheme(); drawGal(); flash("Theme: " + t.name); });
+      const on = t.id === pref("theme", "system");
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+      b.dataset.theme = t.id;
+      b.addEventListener("click", () => { setPref("theme", t.id); applyTheme(); redraw(); flash("Theme: " + t.name); });
       return b;
-    }));
+    };
+    /** The grid shows the featured fifteen, plus whatever theme is in use right now. */
+    const drawGal = () => {
+      const cur = pref("theme", "system");
+      gal.replaceChildren(...THEMES.filter((t) => FEATURED_THEMES.includes(t.id) || t.id === cur).map(themeCard));
+    };
+    const drawMore = () => moreBox.replaceChildren(...THEMES.filter((t) => !FEATURED_THEMES.includes(t.id)).map(themeCard));
+    const redraw = () => { drawGal(); if (themeDlg && !themeDlg.hidden) drawMore(); };
     drawGal();
-    const galRow = el("div", "set col"); galRow.append(el("div", "t", "Theme"), gal);
+    const restCount = THEMES.filter((t) => !FEATURED_THEMES.includes(t.id)).length;
+    const moreBtn = btn(`More themes (${restCount})`, () => openMore(), "mini");
+    // The rest of the themes, in a sheet over the window: Escape, the backdrop or Close puts it away.
+    function openMore() {
+      if (!themeDlg) {
+        themeDlg = el("div", "theme-dlg"); themeDlg.hidden = true;
+        const box = el("div", "theme-dlg-p");
+        box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "theme-more-t");
+        const head = el("div", "rowhead"), h = el("b", "", "More themes");
+        h.id = "theme-more-t";
+        const closeBtn = btn("Close", () => closeMore(), "link"); closeBtn.setAttribute("aria-label", "Close more themes");
+        head.append(h, el("span", "grow"), closeBtn);
+        box.append(head, el("div", "sub", "The other themes built into Top Frame. Click one to use it — the theme grid keeps the one you pick."), moreBox);
+        themeDlg.append(box);
+        themeDlg.addEventListener("pointerdown", (e) => { if (e.target === themeDlg) closeMore(); });
+        // Clicking a card redraws the sheet and drops focus to the body, so Escape is heard on the
+        // document (capture, so nothing else claims it first) rather than on the sheet.
+        document.addEventListener("keydown", (e) => { if (themeDlg.hidden || e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); closeMore(); }, true);
+        document.body.append(themeDlg);
+      }
+      drawMore(); themeDlg.hidden = false;
+      const f = $("button.theme-card", moreBox) || $("button", themeDlg);
+      if (f) { try { f.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
+    }
+    const closeMore = () => { if (!themeDlg || themeDlg.hidden) return; themeDlg.hidden = true; try { moreBtn.focus({ preventScroll: true }); } catch (_) { /* gone */ } };
+    const galRow = el("div", "set col"); galRow.append(el("div", "t", "Theme"), gal, wrapEl("pill", moreBtn));
     const pick = el("input"), sw = el("div", "swatches");
     pick.type = "color"; pick.title = "Any colour"; pick.setAttribute("aria-label", "Pick any accent colour");
     const drawSw = () => {
@@ -3966,7 +4006,7 @@
     }, "mini"));
     gallery.append(el("div", "sub", "Install curated themes or validated HTTPS colour schemes."));
     return [
-      group("Theme", galRow, note("Themes colour the dashboard and this window. The menu bar keeps macOS's own look; its colours come from the Status style and the system.")),
+      group("Theme", galRow, note("Themes colour the dashboard and this window. The menu bar keeps macOS's own look; its colours come from the Status style and the system. Fifteen sit here; the rest are under More themes.")),
       group("Theme gallery", galleryHead, gallery),
       group("Look",
         row("Theme during a Focus", "While a Focus is on, the whole window switches to this theme. No change leaves your theme alone", look([["", "No change"], ...THEMES.map((t) => [t.id, t.name])], "focus-theme", "")),

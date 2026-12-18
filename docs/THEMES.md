@@ -1,6 +1,6 @@
 # Themes
 
-Top Frame ships 40 built-in themes. Pick one in **Settings › Appearance**, or from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window — cards, rings, graphs, chips and the accent — and each is a plain set of CSS custom properties, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
+Top Frame ships 40 built-in themes. **Settings › Appearance** shows fifteen in its theme grid; the other twenty-five are behind its **More themes** button. Every one can also be picked from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window — cards, rings, graphs, chips and the accent — and each is a plain set of CSS custom properties, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
 
 Three themes — **System**, **Graphite** and **High Contrast** — have no palette of their own: they follow the Mac (or the forced Light/Dark choice) and use the app's default variables. The other 37 are light or dark by design.
 
