@@ -830,3 +830,10 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .ov-preset { display: inline-flex; align-items: center; gap: 2px; }
 .md-whatsnew { max-height: 360px; overflow: auto; margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: var(--well); }
 .md-whatsnew[hidden] { display: none !important; }
+
+/* Dragging the tab bar: the lens follows the pointer, and the tab under it lights up. */
+.seg.drag { cursor: grabbing; user-select: none; touch-action: none; }
+.seg.drag .thumb { box-shadow: var(--rim), 0 6px 20px rgba(0, 0, 0, .22); transition: none; }
+.seg.drag button { transition: none; }
+.seg button.drag-on { color: var(--fg); }
+.seg button.drag-on .ic { color: var(--accent); opacity: 1; }

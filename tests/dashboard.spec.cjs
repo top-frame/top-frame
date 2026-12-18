@@ -735,6 +735,33 @@ test("settings writes are serialized and closing flushes a pending edit", async 
   expect(result.settings.hide.hidden).not.toContain("com.tailscale.ipn.macos");
 });
 
+test("dragging across the tab bar switches tabs, and a click still does too", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 1400 });
+  await page.goto("/index.html#mock");
+  const tab = (t) => page.locator(`#tabs button[data-t="${t}"]`);
+  await tab("net").click();
+  await expect(tab("net")).toHaveClass(/on/);
+  const from = await tab("net").boundingBox(), to = await tab("tools").boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  // Mid-drag: the lens follows the pointer and the tab under it is marked, without switching yet.
+  await expect(page.locator("#tabs")).toHaveClass(/drag/);
+  await expect(page.locator("#tabs button.drag-on")).toHaveAttribute("data-t", "tools");
+  await expect(tab("net")).toHaveClass(/on/);
+  await page.mouse.up();
+  await expect(tab("tools")).toHaveClass(/on/);
+  await expect(page.locator("#p-tools")).toHaveClass(/on/);
+  await expect(page.locator("#tabs")).not.toHaveClass(/drag/);
+  // Halfway drag lands on the tab under the pointer (Processes).
+  const proc = await tab("proc").boundingBox(), ov = await tab("ov").boundingBox();
+  await page.mouse.move(proc.x + proc.width / 2, proc.y + proc.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(ov.x + ov.width * 0.9, ov.y + ov.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(tab("ov")).toHaveClass(/on/);
+});
+
 test("dashboard tabs bind to their panels and navigate by keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 440, height: 700 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });

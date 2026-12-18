@@ -554,6 +554,45 @@
       <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast" role="status" aria-live="polite"></div></div>`;
     $("#tabs").style.setProperty("--tabs", TABS.length);
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
+    // Drag across the tab bar: the lens follows the pointer and settles on the tab under it when you
+    // let go. A press that does not move is still an ordinary click, and the buttons keep working.
+    {
+      const bar = $("#tabs"), thumb = $(".thumb", bar), btns = () => $$("button[data-t]", bar);
+      let id = null, x0 = 0, moved = false, at = 0;
+      const slot = (x) => {
+        const bs = btns(), r = bs[0].getBoundingClientRect();
+        let i = 0; bs.forEach((b, k) => { if (x >= b.getBoundingClientRect().left) i = k; });
+        return { i, pos: Math.max(0, Math.min(bs.length - 1, (x - r.left - r.width / 2) / r.width)) };
+      };
+      const paint = (x) => {
+        const sl = slot(x); at = sl.i;
+        thumb.style.transform = `translateX(${(sl.pos * 100).toFixed(1)}%)`;
+        btns().forEach((b, k) => b.classList.toggle("drag-on", k === sl.i));
+      };
+      bar.addEventListener("pointerdown", (e) => {
+        if ((e.button != null && e.button !== 0) || (e.pointerType === "mouse" && e.button !== 0)) return;
+        id = e.pointerId; x0 = e.clientX; moved = false;
+      });
+      bar.addEventListener("pointermove", (e) => {
+        if (id == null || e.pointerId !== id) return;
+        if (!moved) { if (Math.abs(e.clientX - x0) < 6) return; moved = true; try { bar.setPointerCapture(id); } catch (_) { /* older webview */ } bar.classList.add("drag"); thumb.style.transition = "none"; }
+        e.preventDefault(); paint(e.clientX);
+      });
+      const done = (e, cancel) => {
+        if (id == null || e.pointerId !== id) return;
+        id = null;
+        if (!moved) return;
+        moved = false;
+        bar.classList.remove("drag");
+        btns().forEach((b) => b.classList.remove("drag-on"));
+        thumb.style.transition = "";
+        try { bar.releasePointerCapture(e.pointerId); } catch (_) { /* not captured */ }
+        if (cancel) { selectTab(tab, true); return; }
+        const t = btns()[at]?.dataset.t; if (t) selectTab(t);
+      };
+      bar.addEventListener("pointerup", (e) => done(e, false));
+      bar.addEventListener("pointercancel", (e) => done(e, true));
+    }
     $("#b-set").addEventListener("click", () => call("open_settings"));
     $("#status").addEventListener("click", () => selectTab("net"));
     // Pinned: stays open when you click elsewhere (it still closes with Esc or ⌘W).
