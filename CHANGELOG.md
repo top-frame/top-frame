@@ -5,6 +5,13 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 3.1.1
+
+### Fixed
+
+- Windows and Linux builds of 3.1.0 did not compile: new macOS-only code (fan stall, charger
+  deficit, paging rates, Time Machine and route lookups, per-interface traffic) now has stubs there.
+
 ## 3.1.0
 
 Fixes for about 300 issues filed on 2026-12-18 and 2026-12-19, plus three security fixes. The full list

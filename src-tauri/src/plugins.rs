@@ -1906,6 +1906,7 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
         install_paste(&base, &blob.to_string()).unwrap();
         set_enabled(&base, "escape", true).unwrap();
         let t0 = Instant::now();
+        #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
         let out = run(&base, "escape");
         assert!(t0.elapsed() < Duration::from_secs(8), "the run waited for an escaped child: {:?}", t0.elapsed());
         #[cfg(target_os = "macos")]

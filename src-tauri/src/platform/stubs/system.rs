@@ -45,6 +45,15 @@ pub fn default_iface() -> Option<String> {
     None
 }
 
+pub fn route_iface(_ifaces: &[crate::stats::Iface]) -> Option<String> {
+    default_iface()
+}
+
+/// Time Machine is macOS only.
+pub fn backup_running() -> bool {
+    false
+}
+
 pub fn vpn(_ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
     None
 }

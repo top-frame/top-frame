@@ -176,7 +176,10 @@ impl Engine {
             );
         }
         // Several readings in a row, so a fan that spins up late does not alarm.
+        #[cfg(target_os = "macos")]
         let stalled = s.sensors.as_ref().is_some_and(|x| crate::sensors::stalled(&x.fans));
+        #[cfg(not(target_os = "macos"))]
+        let stalled = false; // no fan readings off macOS
         let hot = cfg.fan_stall_c > 0 && s.cpu_temp.is_some_and(|t| t >= cfg.fan_stall_c as f32);
         self.fan_stall_run = if stalled && hot { self.fan_stall_run + 1 } else { 0 };
         if self.fan_stall_run >= FAN_STALL_READINGS {
