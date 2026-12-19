@@ -75,8 +75,8 @@ pub struct AwakeSettings {
     pub battery_above: u32,
     /// Trigger: while the CPU is at or above this percent; 0 = off.
     pub cpu_above: u32,
-    /// Keep running with the lid closed (`pmset disablesleep`), for sessions you start yourself.
-    /// Asks for the administrator password once per session.
+    /// Use macOS clamshell mode for sessions started yourself (requires AC power and a supported
+    /// external-display setup; the process-scoped sleep assertion needs no administrator access).
     pub lid: bool,
     /// Length of a session started from the menu toggle, `topframe awake` or at launch, in
     /// minutes; 0 = until stopped.
@@ -103,7 +103,7 @@ pub struct AwakeSettings {
     /// One of `END_ACTIONS`: what happens when the last agent finishes and nothing else keeps
     /// the Mac awake.
     pub agent_end_action: String,
-    /// Keep working with the lid closed while an agent works (uses the power helper).
+    /// Keep working with the lid closed while an agent works (uses macOS's built-in assertion).
     pub agent_lid: bool,
     /// Trigger: during calls, while any app uses the camera or the microphone.
     pub calls: bool,

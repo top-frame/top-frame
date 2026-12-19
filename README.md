@@ -184,6 +184,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 - Sessions of any length up to 24 h, until a clock time (type `18:30`) or open-ended — from the dashboard, the menu, `topframe awake 30` or `topframe://awake?minutes=30`. Optionally let the display sleep.
 - **Triggers**: on the power adapter, above a battery level, while the CPU is busy, while chosen apps run, on chosen Wi-Fi networks, with an external display, during a download, on a call, while audio plays, or on a weekly schedule.
 - **AI agents**: stays awake while Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI or Aider is working, then lets the Mac sleep once it is done — with a notification. Agents can keep working with the lid closed.
+- **Keep awake with the lid closed** uses macOS's built-in, process-scoped sleep assertion, not an administrator helper. Closed-lid operation requires AC power and a Mac in its supported clamshell setup (external display and input devices); otherwise macOS can still put the Mac to sleep. The assertion ends with the session, including when its timer expires.
 - **Power bank mode**: charge a phone from a Mac sitting lid-closed in a bag. Keeps the ports powered, sleeps the screen, turns on Low Power Mode, quiets Top Frame and stops on a battery floor or a CPU-temperature limit.
 
 ### 4. Menu Bar Manager

@@ -2425,7 +2425,7 @@
   function awakeGroups() {
     const A = S.awake, list = (get, setv, ph) => text(() => (get() || []).join(", "), (v) => setv(v.split(",")), ph);
     const num = (title, sub, key, max, suffix) => row(title, sub, amount(A, key, 0, max, suffix));
-    // Switching one on installs the power helper first (one password dialog, right then).
+    // Lid-closed keep-awake uses a process-scoped macOS assertion, not the privileged helper.
     const lidToggle = (agents) => {
       const i = checkbox("sw", agents ? A.agent_lid : A.lid);
       i.addEventListener("change", async () => {
@@ -2468,7 +2468,7 @@
         row("While an AI agent works", null, onoff(A, "agents")),
         row("Done after it is quiet for", null, choose([[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]], A, "agent_idle_min", 2)),
         row("When the agents are done", "Only when nothing else keeps the Mac awake", choose([["none", "Notify only"], ["display", "Sleep the display"], ["sleep", "Sleep the Mac"]], A, "agent_end_action", "none")),
-        row("Keep agents working with the lid closed", "Uses the same helper (password once); normal sleep returns when they are done", lidToggle(true)),
+        row("Keep agents working with the lid closed", "Uses macOS clamshell mode; requires AC power, an external display and input devices. No administrator access; the assertion ends when the agents are done.", lidToggle(true)),
         adv(row("Agent commands", "Process names, exact case (the Claude app is not the claude command)", list(() => A.agent_names, (v) => (A.agent_names = v), "claude, opencode, kilo")))),
       adv(group("Shortcuts", note("⌥⌘A starts or stops a session · Menu bar: Keep awake for…, or add the Keep awake module (a cup you click) · Terminal: topframe awake 30 · URL: topframe://awake?minutes=30"))),
     ];

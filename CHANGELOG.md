@@ -5,7 +5,22 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
-## Unreleased
+## 3.1.0
+
+Fixes for about 300 issues filed on 2026-12-18 and 2026-12-19, plus three security fixes. The full list
+is in the release pull request.
+
+### Fixed
+
+- **Keep awake with the lid closed now works on battery.** 3.0.2 used only the clamshell-mode
+  assertion, which macOS honours only on AC power with an external display, so closing the lid
+  still slept the Mac. Sessions you start now also switch sleep off through the power helper (one
+  password dialog, the first time). The option is on by default and is turned on once for existing
+  settings; declining the password switches it off again. Normal sleep returns when the session ends.
+- **Security:** installing a plugin from a folder no longer copies that folder's saved state and
+  secrets (`.env.json`, `.topframe-state.json`); the public IP lookup uses HTTPS; `install.sh`
+  refuses a release without `SHA256SUMS.txt`; the website build checks Zola's checksum.
+
 
 ### Added
 
@@ -46,6 +61,14 @@ features of its own.**
 - A failed plugin list read no longer refetches and rebuilds the plugin rows every second.
 - A helper process whose status could not be read is now stopped and reaped instead of left behind.
 - The website's live demo showed version 2.6.0.
+
+## 3.0.2
+
+### Improved
+
+- Keep-awake sessions with the lid closed now use macOS's process-scoped clamshell-mode assertion
+  instead of installing the privileged power helper. macOS requires AC power, an external display
+  and input devices for clamshell mode; the assertion ends when the session ends or its timer expires.
 
 ## 3.0.1
 

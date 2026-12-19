@@ -925,6 +925,14 @@ pub fn keep_awake(display: bool, secs: Option<u64>) -> std::io::Result<Child> {
     quiet(&mut c).spawn()
 }
 
+/// Uses macOS's built-in clamshell-mode assertion without changing global sleep settings.
+/// `-s` is honored on AC power; macOS still decides whether the hardware supports clamshell mode.
+#[cfg(target_os = "macos")]
+pub fn keep_awake_with_lid_closed(awake_pid: u32) -> std::io::Result<Child> {
+    let mut c = Command::new("/usr/bin/caffeinate");
+    quiet(c.args(["-s", "-w", &awake_pid.to_string()])).spawn()
+}
+
 // ---------------------------------------------------------------- power helper (LaunchDaemon)
 
 /// launchd label of the power helper; also names its files.

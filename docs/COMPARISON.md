@@ -93,7 +93,7 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Keep the Mac awake, timed or open-ended | ✅ any length up to 24 h, a clock time, or open-ended |
 | Triggers (apps, adapter, CPU, downloads, displays…) | ✅ plus calls, audio and a weekly schedule |
 | AI agents | ✅ stays awake while a coding agent works, sleeps when it is done |
-| Keep awake with the lid closed | ✅ via the power helper, no password per session |
+| Keep awake with the lid closed | ✅ via macOS clamshell mode and a process-scoped assertion; requires AC power, external display and input devices, no admin helper |
 | Power bank mode (charge a device in a bag) | ✅ with a battery floor and a CPU-temperature limit |
 | Display-only sleep, session notifications | ✅ |
 

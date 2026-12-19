@@ -89,7 +89,7 @@ pub struct Capabilities {
     pub charge_limit: bool,
     /// Run an action when the lid closes.
     pub lid_action: bool,
-    /// The optional privileged helper used by keep-awake with the lid closed and the charge limit.
+    /// The optional privileged helper used by power bank mode, lid actions and charge-limit control.
     pub privileged_helper: bool,
     /// Reorder and space out menu bar items process-wide.
     pub bar_layout_control: bool,

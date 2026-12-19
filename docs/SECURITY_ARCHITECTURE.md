@@ -1,13 +1,14 @@
 # Security architecture
 
-Top Frame can hide menu bar icons, change DNS, keep a Mac awake with the lid shut and act on lid
-close. This document says exactly which process does each of those, with what privileges, and what an
-attacker would need to abuse it. It is written so a reviewer can check the claims against the code.
+Top Frame can hide menu bar icons, change DNS, keep a Mac awake with the lid shut in macOS clamshell
+mode and act on lid close. This document says exactly which process does each of those, with what
+privileges, and what an attacker would need to abuse it. It is written so a reviewer can check the
+claims against the code.
 
 ## Principles
 
 1. **The menu bar process is unprivileged.** It runs as you, with no root and no helper, and does the
-   monitoring, ping, DNS probing and icon hiding.
+   monitoring, ping, DNS probing, icon hiding and process-scoped keep-awake assertions.
 2. **Nothing asks for a password unless you switch on a feature that needs it** (the lid action, power
    bank mode, or a DNS change). Monitoring, ping and icon hiding never do.
 3. **Privilege is one small helper with a fixed allow-list**, installed once, and it can only run a
@@ -21,7 +22,7 @@ attacker would need to abuse it. It is written so a reviewer can check the claim
 
 | Process | Runs as | Can do | Cannot do |
 |---|---|---|---|
-| **Tray** (`topframe`, the menu bar process) | you | sample stats, ping, DNS reads, hide/reveal icons, talk to the UI over the socket, run allow-listed `pmset` through the helper | ask for a password, write root files, read your location |
+| **Tray** (`topframe`, the menu bar process) | you | sample stats, ping, DNS reads, hide/reveal icons, process-scoped `caffeinate` assertions, talk to the UI over the socket, request allow-listed `pmset` actions through the helper | ask for a password, write root files, read your location |
 | **UI** (`topframe --ui popover` / `settings`) | you | draw the dashboard and settings, send requests to the tray over the socket | touch the system on its own; it only asks the tray |
 | **Power helper** (root LaunchDaemon) | root | run a short allow-list of commands (`pmset` sleep/wake settings, the configured lid action) | anything else; it does not accept arbitrary shell |
 
@@ -47,7 +48,10 @@ window closes. It is not the source of truth for anything — it asks the tray.
 
 The helper is a small LaunchDaemon installed **only** when you explicitly enable **Lid Action** or
 **Power Bank mode**. It exists to change sleep settings (`pmset`) and to run the lid action, which
-must work while the menu bar app is not running and the lid is shut.
+must work while the menu bar app is not running and the lid is shut. Regular keep-awake sessions do
+not use the helper: they hold a `caffeinate -s` assertion as the logged-in user, and macOS only honors
+that assertion for closed-lid operation in its supported clamshell setup (AC power, an external
+display and input devices).
 
 - **Installed once, with one administrator password.** After that, arming the lid action at launch
   needs no password.

@@ -135,6 +135,8 @@ pub struct AppState {
     /// Finished keep-awake sessions, newest last (the Keep awake card lists the newest 20).
     awake_log: Mutex<history::AwakeLog>,
     awake: Mutex<Option<Child>>,
+    #[cfg(target_os = "macos")]
+    closed_lid_awake: Mutex<ClosedLidAwake>,
     awake_rt: Mutex<AwakeRt>,
     /// Power bank mode: keep the Mac awake with the lid shut while it charges a phone in a bag.
     powerbank: AtomicBool,
@@ -608,6 +610,13 @@ struct AwakeRt {
     start_error: Option<String>,
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct ClosedLidAwake {
+    child: Option<(Child, u32)>,
+    failed: bool,
+}
+
 /// Whole minutes are rounded up once, then split, so the hour boundary never shows a zero unit.
 fn span(secs: u64) -> String {
     let mins = secs.div_ceil(60);
@@ -665,27 +674,109 @@ fn awake_kill(st: &AppState) {
 
 // ------------------------------------------------------------------ sleep with the lid closed
 
-/// Sleep must stay off while the lid action is armed (it acts with the lid shut) or while a
-/// keep-awake session you started should survive closing the lid.
+/// Sleep must stay off while the lid action is armed or power bank mode needs USB power.
 fn want_nosleep(st: &AppState) -> bool {
-    if powerbank_on(st) {
-        return true; // USB must stay powered while the Mac charges a phone in the bag
+    if powerbank_on(st) || lock(&st.lid).armed {
+        return true;
     }
+    // A lid-closed keep-awake session: the clamshell assertion alone lets the Mac sleep on battery.
     let (awake_lid, agent_lid, idle) = {
         let c = lock(&st.cfg);
         (c.awake.lid, c.awake.agents && c.awake.agent_lid, agent_idle(&c.awake))
     };
-    lock(&st.lid).armed || {
-        let rt = lock(&st.awake_rt);
-        !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.agents.working(idle))
+    let rt = lock(&st.awake_rt);
+    !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.agents.working(idle))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn closed_lid_awake_needed(awake: &AwakeSettings, active: bool, by_trigger: bool, agent_working: bool, powerbank: bool) -> bool {
+    !powerbank && active && (!by_trigger && awake.lid || awake.agents && awake.agent_lid && agent_working)
+}
+
+/// Whether a user-requested session needs macOS's unprivileged clamshell-mode assertion.
+#[cfg(target_os = "macos")]
+fn want_closed_lid_awake(st: &AppState) -> Option<u32> {
+    let cfg = lock(&st.cfg);
+    let rt = lock(&st.awake_rt);
+    let needed = closed_lid_awake_needed(&cfg.awake, rt.active, rt.by_trigger, rt.agents.working(agent_idle(&cfg.awake)), powerbank_on(st));
+    if !needed {
+        return None;
+    }
+    let mut awake = lock(&st.awake);
+    let child_state = awake.as_mut().map(|child| (child.id(), child.try_wait()));
+    match child_state {
+        Some((pid, Ok(None))) | Some((pid, Err(_))) => Some(pid),
+        Some((_, Ok(Some(_)))) => {
+            *awake = None;
+            None
+        }
+        None => None,
     }
 }
 
-/// Brings `pmset disablesleep` in line with `want_nosleep` through the power helper. The first
-/// time it is ever needed the helper is installed (one password dialog, on its own thread); after
-/// that it starts with the Mac and nothing asks again. Cheap when nothing changed, so the sampler
-/// calls it every tick; while sleep should stay off it repeats itself every 30 s, so a helper
-/// that restarted (and so switched sleep back on) catches up. The helper ignores repeats.
+/// Holds a process-scoped system-sleep assertion while a selected session can use clamshell mode.
+#[cfg(target_os = "macos")]
+fn sync_closed_lid_awake(st: &AppState) {
+    let target_pid = want_closed_lid_awake(st);
+    let mut state = lock(&st.closed_lid_awake);
+    let Some(target_pid) = target_pid else {
+        if let Some((mut child, _)) = state.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        state.failed = false;
+        return;
+    };
+    if state.child.as_ref().is_some_and(|(_, pid)| *pid != target_pid) {
+        if let Some((mut child, _)) = state.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        state.failed = false;
+    }
+    let child_status = state.child.as_mut().map(|(child, _)| child.try_wait());
+    if let Some(child_status) = child_status {
+        match child_status {
+            Ok(None) => return,
+            Ok(Some(status)) => {
+                state.child = None;
+                if !status.success() {
+                    state.failed = true;
+                    drop(state);
+                    alerts::notify("Closed-lid keep-awake unavailable", "macOS ended its sleep assertion unexpectedly.");
+                    return;
+                }
+            }
+            Err(e) => {
+                if let Some((mut child, _)) = state.child.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                state.failed = true;
+                drop(state);
+                alerts::notify("Closed-lid keep-awake unavailable", &format!("Could not check the sleep assertion process ({e})."));
+                return;
+            }
+        }
+    }
+    if state.failed {
+        return;
+    }
+    match tools::keep_awake_with_lid_closed(target_pid) {
+        Ok(child) => state.child = Some((child, target_pid)),
+        Err(e) => {
+            state.failed = true;
+            drop(state);
+            alerts::notify("Closed-lid keep-awake unavailable", &format!("macOS could not start its sleep assertion ({e})."));
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sync_closed_lid_awake(_: &AppState) {}
+
+/// Brings `pmset disablesleep` in line with lid-action and power-bank requirements through the
+/// power helper. The sampler retries while sleep should stay off, in case the helper restarted.
 fn sync_nosleep(app: &AppHandle) {
     if std::env::var_os("TOPFRAME_ISOLATED").is_some() {
         return;
@@ -775,27 +866,39 @@ fn lid_save_armed(st: &AppState, on: bool) {
     }
 }
 
-/// Switches "keep awake with the lid closed" (or its AI-agent twin) on or off. Turning it on
-/// installs the power helper first when it is missing: one password dialog, right then, instead of
-/// one at every session. Blocking (waits for the dialog); never call it on the main thread.
+/// Switches "keep awake with the lid closed" (or its AI-agent twin) on or off. Blocking (it may wait
+/// for the helper's password dialog); never call it on the main thread.
 fn set_awake_lid(app: &AppHandle, agents: bool, on: bool) -> Result<bool, String> {
-    let st = app.state::<AppState>();
-    if on && !tools::helper_installed() {
-        if st.helper_starting.swap(true, Relaxed) {
-            return Err("the power helper is being installed; try again in a moment".into());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, agents, on);
+        Err(crate::platform::unsupported("keeping awake with the lid closed"))
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let st = app.state::<AppState>();
+        // The clamshell assertion needs no password but macOS honours it only on AC power with an
+        // external display; on battery the lid still sleeps the Mac. `pmset disablesleep` through the
+        // power helper covers that, so switching this on installs the helper (one password dialog).
+        if on && !tools::helper_installed() {
+            if st.helper_starting.swap(true, Relaxed) {
+                return Err("the power helper is being installed; try again in a moment".into());
+            }
+            let res = tools::helper_install();
+            st.helper_starting.store(false, Relaxed);
+            res?;
+            *lock(&st.nosleep) = None;
         }
-        let res = tools::helper_install();
-        st.helper_starting.store(false, Relaxed);
-        res?;
-        *lock(&st.nosleep) = None;
+        update_cfg(&st, |c| *(if agents { &mut c.awake.agent_lid } else { &mut c.awake.lid }) = on)?;
+        lock(&st.awake_rt).lid_refused = false;
+        if let Some(m) = st.menu.get().filter(|_| !agents) {
+            let _ = m.awake_lid.set_checked(on);
+        }
+        sync_nosleep(app);
+        sync_closed_lid_awake(&st);
+        Ok(on)
     }
-    update_cfg(&st, |c| *(if agents { &mut c.awake.agent_lid } else { &mut c.awake.lid }) = on)?;
-    lock(&st.awake_rt).lid_refused = false;
-    if let Some(m) = st.menu.get().filter(|_| !agents) {
-        let _ = m.awake_lid.set_checked(on);
-    }
-    sync_nosleep(app);
-    Ok(on)
 }
 
 fn awake_lid_toggle(app: &AppHandle) {
@@ -807,7 +910,7 @@ fn awake_lid_toggle(app: &AppHandle) {
     let a = app.clone();
     thread::spawn(move || {
         if let Err(e) = set_awake_lid(&a, false, on) {
-            alerts::notify("Keep awake with the lid closed stays off", &format!("It needs your password once ({e})."));
+            alerts::notify("Keep awake with the lid closed stays off", &e);
         }
     });
 }
@@ -1946,6 +2049,7 @@ fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, displa
         lock(&st.awake_rt).lid_refused = false;
         sync_nosleep(app);
     }
+    sync_closed_lid_awake(&st);
     if on && cfg.notify {
         alerts::notify("Keeping your Mac awake", &secs.map_or("Until you stop it.".to_string(), |s| format!("For {}.", span(s))));
     }
@@ -1977,6 +2081,7 @@ fn awake_finish(st: &AppState, why: &str) {
         log.add(history::AwakeSession { start: end.saturating_sub(secs), end, secs, reason, ended: why.to_string() });
         let _ = log.save(&st.data_dir.join("keep-awake-log.json"));
     }
+    sync_closed_lid_awake(st);
     if notify {
         alerts::notify("Awake session ended", why);
     }
@@ -2735,6 +2840,7 @@ fn spawn_sampler(app: AppHandle) {
                     sync_awake_text(&st);
                     sync_mute_menu(&st);
                     sync_nosleep(&a);
+                    sync_closed_lid_awake(&st);
 
                     // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
                     if !powerbank {
@@ -4339,8 +4445,8 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     new.sanitize();
     // Arming is runtime state: a settings page opened earlier must not overwrite it.
     new.lid.armed = lock(&st.cfg).lid.armed;
-    // The lid-closed keep-awake options only switch on through `awake_lid_set` (it installs the helper).
-    if !tools::helper_installed() {
+    #[cfg(not(target_os = "macos"))]
+    {
         let c = lock(&st.cfg);
         new.awake.lid &= c.awake.lid;
         new.awake.agent_lid &= c.awake.agent_lid;
@@ -4437,6 +4543,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     }
     sync_lid_menu(st, false);
     sync_nosleep(app);
+    sync_closed_lid_awake(st);
     st.wake();
     Ok(new)
 }
@@ -6067,14 +6174,17 @@ pub fn run() {
             let cfg_path = data_dir.join("settings.json");
             let usage_checkpoint = Arc::new(Mutex::new(history::Usage::load(&data_dir.join("usage.json"))));
             let first_run = !cfg_path.exists();
-            let mut cfg = Settings::load(&cfg_path);
+            let cfg = Settings::load(&cfg_path);
             tools::BETA.store(cfg.update_beta, Relaxed);
-            // Switched on before the helper existed (or its password dialog was cancelled): it
-            // never worked, so show it as off; switching it on again installs the helper.
-            if (cfg.awake.lid || cfg.awake.agent_lid) && !tools::helper_installed() {
-                (cfg.awake.lid, cfg.awake.agent_lid) = (false, false);
-                let _ = cfg.save(&cfg_path);
-            }
+            #[cfg(not(target_os = "macos"))]
+            let cfg = {
+                let mut cfg = cfg;
+                if (cfg.awake.lid || cfg.awake.agent_lid) && !tools::helper_installed() {
+                    (cfg.awake.lid, cfg.awake.agent_lid) = (false, false);
+                    let _ = cfg.save(&cfg_path);
+                }
+                cfg
+            };
             let shared = Arc::new(Mutex::new(ping::Shared::default()));
             let tasks = ping::start(&shared, &cfg);
             app.manage(AppState {
@@ -6103,6 +6213,8 @@ pub fn run() {
                 mute_until: AtomicU64::new(0),
                 awake_log: Mutex::new(history::AwakeLog::load(&data_dir.join("keep-awake-log.json"))),
                 awake: Mutex::new(None),
+                #[cfg(target_os = "macos")]
+                closed_lid_awake: Mutex::default(),
                 awake_rt: Mutex::new(AwakeRt::default()),
                 powerbank: AtomicBool::new(false),
                 powerbank_prev: Mutex::new(None),
@@ -6288,6 +6400,21 @@ mod tests {
         assert_eq!(rehide_delay(hide::Mode::Revealed, 0), None, "re-hide set to never");
         assert_eq!(rehide_delay(hide::Mode::All, 10), None, "reveal all stays until the next action (#113)");
         assert_eq!(rehide_delay(hide::Mode::Hidden, 10), None);
+    }
+
+    #[test]
+    fn closed_lid_assertion_ends_with_the_keep_awake_session() {
+        let mut awake = Settings::default().awake;
+        awake.lid = true;
+        assert!(closed_lid_awake_needed(&awake, true, false, false, false));
+        assert!(!closed_lid_awake_needed(&awake, false, false, false, false), "timer-ended sessions must release it");
+        assert!(!closed_lid_awake_needed(&awake, true, false, false, true), "power bank uses its separate power path");
+
+        awake.lid = false;
+        awake.agents = true;
+        awake.agent_lid = true;
+        assert!(closed_lid_awake_needed(&awake, true, true, true, false));
+        assert!(!closed_lid_awake_needed(&awake, true, true, false, false), "agent sessions release it when work ends");
     }
 
     #[test]
