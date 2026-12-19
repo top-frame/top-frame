@@ -54,7 +54,7 @@ jobs:
           src-tauri/target/release/barwatch.exe --version
           cp "${setup[0]}" "$out/Top-Frame-$version-Windows-x64-setup.exe"
           cp "${msi[0]}" "$out/Top-Frame-$version-Windows-x64.msi"
-          (cd "$out" && sha256sum * > SHA256SUMS-windows.txt)
+          (cd "$out" && sha256sum -- * > SHA256SUMS-windows.txt)
           ls -la "$out"
 
       - uses: actions/upload-artifact@v7
@@ -106,7 +106,7 @@ jobs:
           src-tauri/target/release/barwatch --version
           cp "${deb[0]}" "$out/Top-Frame-$version-Linux-amd64.deb"
           cp "${app[0]}" "$out/Top-Frame-$version-Linux-x86_64.AppImage"
-          (cd "$out" && sha256sum * > SHA256SUMS-linux.txt)
+          (cd "$out" && sha256sum -- * > SHA256SUMS-linux.txt)
           ls -la "$out"
 
       - uses: actions/upload-artifact@v7
@@ -200,6 +200,7 @@ jobs:
             echo
             echo "This build is ad-hoc signed, not notarized. On first launch macOS asks you to confirm:"
             echo "open **System Settings > Privacy & Security** and click **Open Anyway**, or run"
+            # shellcheck disable=SC2016 # the backticks are Markdown, not a command
             printf '`xattr -dr com.apple.quarantine "/Applications/%s.app"` once.\n' "$APP_NAME"
             echo
             printf '%s\n' "$changes"
@@ -235,7 +236,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Casks/top-frame.rb
           git commit -m "Cask: Top Frame $version"
-          for i in 1 2 3; do
+          for _ in 1 2 3; do
             git push origin main && exit 0
             git pull --rebase origin main
           done

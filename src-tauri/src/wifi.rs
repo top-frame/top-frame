@@ -26,6 +26,7 @@ pub struct Wifi {
 }
 
 /// `rssi - noise` in dB; 0 when either reading is missing (CoreWLAN reports 0 for unknown).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn snr_db(rssi: i32, noise: i32) -> i32 {
     if rssi != 0 && noise != 0 {
         rssi - noise
@@ -116,6 +117,7 @@ pub fn read() -> Option<Wifi> {
 
 /// `CLAuthorizationStatus` (the raw value) to `name_access`. 1 is restricted: a profile or parental
 /// controls block it, so the user cannot change it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn authorization(st: i32) -> &'static str {
     match st {
         0 => "ask",

@@ -57,7 +57,7 @@ jobs:
         # page is the real interface rather than a picture of one.
         run: |
           mkdir -p web/public/app
-          cp -r ui/. web/public/app/
+          cp -R ui/. web/public/app/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web/public

@@ -27,6 +27,7 @@ pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
 /// Like `run_timeout`, but only a command that finished with exit status 0 counts: for actions,
 /// where a refusal or a timeout must not read as done.
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn run_ok(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     run_child(cmd, args, secs, false).filter(|r| r.code == Some(0)).map(|r| r.stdout)
 }
@@ -1035,6 +1036,7 @@ pub fn low_power_cancel(file: &std::path::Path) {
 }
 
 /// Picks up a timer `file` left by an earlier run or by sleep. A broken file is dropped.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn resume_low_power_timer(file: &std::path::Path) {
     let Ok(text) = std::fs::read_to_string(file) else { return };
     match serde_json::from_str::<Value>(&text).ok().and_then(|v| Some((v["until"].as_u64()?, v["previous"].as_bool()?))) {

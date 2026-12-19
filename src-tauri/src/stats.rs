@@ -1271,6 +1271,7 @@ mod tests {
         assert!(core_clusters(5, 4, 2).is_empty(), "counts that do not cover every core label nothing");
     }
 
+    #[cfg(unix)] // symlinks need privileges on Windows
     #[test]
     fn folder_walk_ranks_folders_and_skips_links() {
         let root = std::env::temp_dir().join(format!("topframe-folders-{}", std::process::id()));
