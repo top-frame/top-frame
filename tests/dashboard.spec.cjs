@@ -561,7 +561,10 @@ test("a battery calibration can be logged and has a reminder setting", async ({ 
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Battery", exact: true }).first().click();
   await expect(page.getByText("Not logged yet")).toBeVisible();
-  await page.getByRole("button", { name: "I calibrated today" }).click();
+  // Keyboard, not a click: scrolled to the very bottom, WebKit shifts the page by a few pixels between
+  // mousedown and mouseup, so a synthetic click there lands beside the button.
+  await page.getByRole("button", { name: "I calibrated today" }).focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByText("Not logged yet")).toHaveCount(0);
   await expect(page.getByText(String(new Date().getFullYear()), { exact: false }).last()).toBeVisible();
   await page.getByRole("button", { name: "Alerts" }).click();

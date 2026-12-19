@@ -529,7 +529,7 @@
     const pin = (on) => { const b = $("#b-pin"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); try { window.__TAURI__.core.invoke("set_pinned", { on }).catch(() => {}); } catch (_) { /* mock */ } };
     $("#b-pin").addEventListener("click", () => pin(!$("#b-pin").classList.contains("on")));
     $("#b-quit").addEventListener("click", () => call("quit"));
-    $("#b-cmd").addEventListener("click", () => palette());
+    $("#b-cmd").addEventListener("click", (e) => palette(e.currentTarget)); // Safari does not focus a clicked button
     $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (!ok(s)) return toast(errText(s), true); const r = await call("settings_set", { settings: { ...s, paused: !s.paused } }); if (!ok(r)) toast(errText(r)); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w")) closeWindow();
@@ -618,9 +618,9 @@
     if (!ok(p) || !p) { toast("Music and Spotify are not playing"); return; }
     const r = await call("media", { app: p.app, action }); toast(done(r) ? p.app : errText(r, "control playback"), !done(r));
   };
-  async function palette() {
+  async function palette(opener) {
     const app = $(".app"); if (!app || $(".cmdk", app)) return;
-    const previous = document.activeElement;
+    const previous = opener || document.activeElement;
     // The hints show the saved shortcuts, so they are read before the list is built.
     const [s, defs] = await Promise.all([call("settings_get"), call("hotkeys_default")]);
     if ($(".cmdk", app)) return;

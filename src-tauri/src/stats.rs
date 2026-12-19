@@ -1019,6 +1019,11 @@ impl Walk<'_> {
     }
 }
 
+/// A fan that reads 0 rpm while its known minimum is above zero has stopped rather than idled.
+pub fn fans_stalled(fans: &[Fan]) -> bool {
+    fans.iter().any(|f| f.rpm == 0.0 && f.min > 0.0)
+}
+
 /// Bytes the file takes on disk (its blocks); the plain length where blocks are not reported.
 #[cfg(unix)]
 fn allocated(m: &fs::Metadata) -> u64 {

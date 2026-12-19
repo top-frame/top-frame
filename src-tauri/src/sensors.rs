@@ -170,11 +170,6 @@ fn fan_limits(n: usize, mut read: impl FnMut(&str) -> Option<f32>) -> Option<Vec
     (0..n.min(4)).map(|i| Some((read(&format!("F{i}Mn"))?, read(&format!("F{i}Mx"))?))).collect()
 }
 
-/// A fan that reads 0 rpm while its cached minimum is above zero has stopped rather than idled.
-pub fn stalled(fans: &[Fan]) -> bool {
-    fans.iter().any(|f| f.rpm == 0.0 && f.min > 0.0)
-}
-
 fn fans(smc: &mut Smc) -> Vec<Fan> {
     let limits = match smc.limits.take() {
         Some(l) => l,
@@ -543,9 +538,9 @@ mod tests {
         assert_eq!(fan_limits(2, one_fails), None, "a failed read keeps the limits unknown");
         assert_eq!(fan_limits(0, table), Some(vec![]));
         let fan = |rpm, min| Fan { rpm, min, max: 6000.0 };
-        assert!(stalled(&[fan(0.0, 1200.0)]), "0 rpm with a known minimum");
-        assert!(!stalled(&[fan(900.0, 1200.0)]), "a fan above zero is running");
-        assert!(!stalled(&[fan(0.0, 0.0)]), "no known minimum: the fan may be idle by design");
+        assert!(crate::stats::fans_stalled(&[fan(0.0, 1200.0)]), "0 rpm with a known minimum");
+        assert!(!crate::stats::fans_stalled(&[fan(900.0, 1200.0)]), "a fan above zero is running");
+        assert!(!crate::stats::fans_stalled(&[fan(0.0, 0.0)]), "no known minimum: the fan may be idle by design");
     }
 
     #[test]
