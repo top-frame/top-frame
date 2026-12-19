@@ -1490,6 +1490,7 @@ mod tests {
         assert!(!v.contains("retest"), "{v}");
     }
 
+    #[cfg(unix)] // /usr/bin/true and /usr/bin/false
     #[test]
     fn lock_fails_as_an_error() {
         assert_eq!(lock_with("/usr/bin/true"), Ok("lock"));
@@ -1719,6 +1720,7 @@ mod tests {
         assert_eq!(update_tag(Some("v0.20.0-beta.2".into()), true, stable), Ok("v0.20.0-beta.2".to_string()));
     }
 
+    #[cfg(unix)] // /usr/bin/true and /usr/bin/false
     #[test]
     fn failing_power_actions_are_errors() {
         assert_eq!(pmset_action("/usr/bin/true", "sleepnow"), Ok("sleepnow"));

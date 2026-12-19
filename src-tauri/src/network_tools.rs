@@ -841,6 +841,7 @@ mod tests {
         assert_eq!(no_certificate(&finished), "server did not provide a certificate");
     }
 
+    #[cfg(unix)] // signals and /bin/sleep
     #[test]
     fn scheduled_resume_continues_a_paused_child() {
         let mut child = Command::new("/bin/sleep").arg("10").spawn().unwrap();

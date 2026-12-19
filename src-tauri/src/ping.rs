@@ -1009,6 +1009,7 @@ mod tests {
         assert_eq!(triggers, 2, "en0 to utun4 and back, and nothing else");
     }
 
+    #[cfg(unix)] // Windows retries a refused local connect until the timeout
     #[tokio::test]
     async fn refused_and_unresolvable_targets_say_why() {
         let port = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
