@@ -17,6 +17,9 @@ test("an app code writes a bridge locally", async ({ page }) => {
   await page.getByRole("button", { name: "Plugins" }).click();
   await page.getByRole("textbox", { name: "Plugin source" }).fill("kiosk");
   await page.getByRole("button", { name: "Install", exact: true }).click();
+  // The bridge script is shown first; nothing is written until it is confirmed.
+  await expect(page.getByText("Top Frame will write this script as kiosk.sh")).toBeVisible();
+  await page.getByRole("button", { name: "Install", exact: true }).last().click();
   await expect(page.getByText("Kiosk installed disabled")).toBeVisible();
 });
 
@@ -156,6 +159,48 @@ for (const value of ["{}", "[{}]", '[{"t":1,"d":null,"u":3}]', '"null"']) {
     expect(errors).toEqual([]);
   });
 }
+
+test("network tools remember the port between opens", async ({ page }) => {
+  await page.goto("/index.html#mock-net");
+  await expect(page.getByRole("spinbutton", { name: "Port", exact: true })).toHaveValue("443");
+  await page.getByRole("spinbutton", { name: "Port", exact: true }).fill("22");
+  await page.getByRole("spinbutton", { name: "Port", exact: true }).press("Tab");
+  await page.reload();
+  await expect(page.getByRole("spinbutton", { name: "Port", exact: true })).toHaveValue("22");
+});
+
+test("the menu bar app finder moves a highlight with the arrow keys", async ({ page }) => {
+  await page.goto("/index.html#mock-tools");
+  const find = page.getByPlaceholder("Find a menu bar app");
+  await find.click();
+  const rows = page.locator(".applist .approw");
+  await find.press("ArrowDown");
+  await find.press("ArrowDown");
+  await expect(rows.nth(1)).toHaveClass(/\bhi\b/);
+  await expect(page.locator(".applist .approw.hi")).toHaveCount(1);
+  await find.press("ArrowUp");
+  await expect(rows.nth(0)).toHaveClass(/\bhi\b/);
+});
+
+test("confirm dialogs: Return accepts a plain confirm and cancels a destructive one", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const plain = page.evaluate(() => window.TopFrameDialogs.confirm("Continue?", { title: "Continue?" }));
+  await expect(page.getByRole("dialog", { name: "Continue?" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(plain).resolves.toBe(true);
+  const danger = page.evaluate(() => window.TopFrameDialogs.confirm("Delete it?", { title: "Delete it?", danger: true }));
+  await expect(page.getByRole("dialog", { name: "Delete it?" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(danger).resolves.toBe(null);
+});
+
+test("shortcut helper finds the actions that share a key combination", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const clashes = await page.evaluate(() => window.__hotkeyClashes([
+    { id: "a", keys: "Cmd+KeyK" }, { id: "b", keys: "Cmd+KeyK" }, { id: "c", keys: "" }, { id: "d", keys: "" }, { id: "e", keys: "Alt+KeyP" },
+  ]));
+  expect(clashes).toEqual({ a: ["b"], b: ["a"] });
+});
 
 test("network tools start with a host and apply the fastest DNS preset", async ({ page }) => {
   await page.goto("/index.html#mock-net");
@@ -374,7 +419,8 @@ test("folder and snapshot names use in-app dialogs without browser prompts", asy
   await expect(page.locator(".pill > span").filter({ hasText: /^Desk$/ })).toBeVisible();
 
   const layout = page.locator(".group").filter({ has: page.getByText("Drag apps between the sections", { exact: false }) });
-  await page.getByRole("combobox", { name: "Add app to Projects" }).selectOption("com.tailscale.ipn.macos");
+  await page.getByRole("searchbox", { name: "Find an app to add to Projects" }).fill("tailscale");
+  await page.getByRole("searchbox", { name: "Find an app to add to Projects" }).press("Enter");
   await expect(layout.getByText("Tailscale")).toHaveCount(0);
   await page.getByRole("button", { name: "Remove Tailscale" }).click();
   await expect(layout.getByText("Tailscale")).toBeVisible();

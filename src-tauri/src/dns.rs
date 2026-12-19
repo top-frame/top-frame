@@ -25,6 +25,8 @@ pub struct DnsInfo {
     pub service: Option<String>,
     pub interface: Option<String>,
     pub presets: Vec<String>,
+    /// The preset whose servers are the service's manual DNS list, in order; `None` for a custom list or DHCP DNS.
+    pub active: Option<String>,
 }
 
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
@@ -51,23 +53,74 @@ pub fn parse_service(order: &str, device: &str) -> Option<String> {
     None
 }
 
+/// Enabled services as (name, device) in `networksetup -listnetworkserviceorder` order. A disabled
+/// service is listed with a leading `(*)`.
+pub fn enabled_services(order: &str) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let mut name: Option<String> = None;
+    for line in order.lines().map(str::trim) {
+        if line.starts_with("(*)") {
+            name = None;
+        } else if line.starts_with('(') && !line.starts_with("(Hardware Port") {
+            name = line.split_once(") ").map(|(_, n)| n.to_string());
+        } else if let (Some(n), Some((_, dev))) = (&name, line.split_once("Device: ")) {
+            out.push((n.clone(), dev.trim_end_matches(')').to_string()));
+        }
+    }
+    out
+}
+
+/// First enabled service that has an IPv4 address: where a full-tunnel VPN sends its traffic.
+fn live_service(order: &str) -> Option<String> {
+    enabled_services(order)
+        .into_iter()
+        .find(|(_, dev)| run("/usr/sbin/ipconfig", &["getifaddr", dev]).is_some_and(|ip| !ip.trim().is_empty()))
+        .map(|(n, _)| n)
+}
+
+/// Addresses from `networksetup -getdnsservers`. Its "There aren't any DNS Servers" line is not an address.
+pub fn parse_manual_dns(out: &str) -> Vec<String> {
+    out.lines().map(str::trim).filter(|l| l.parse::<std::net::IpAddr>().is_ok()).map(str::to_string).collect()
+}
+
+/// The preset that matches the manual list exactly. An empty list (DHCP, or the `default` preset) names none.
+pub fn active_preset(manual: &[String]) -> Option<String> {
+    if manual.is_empty() {
+        return None;
+    }
+    PRESETS
+        .iter()
+        .find(|(_, servers)| servers.len() == manual.len() && servers.iter().zip(manual).all(|(a, b)| a == b))
+        .map(|(n, _)| n.to_string())
+}
+
 pub fn info() -> DnsInfo {
     let interface = run("/sbin/route", &["-n", "get", "default"]).and_then(|r| parse_default_interface(&r));
+    let order = run("/usr/sbin/networksetup", &["-listnetworkserviceorder"]);
+    // With a full-tunnel VPN the default route is a `utun` device that no service owns.
     let service = interface
         .as_deref()
-        .and_then(|dev| run("/usr/sbin/networksetup", &["-listnetworkserviceorder"]).and_then(|o| parse_service(&o, dev)));
+        .zip(order.as_deref())
+        .and_then(|(dev, o)| parse_service(o, dev))
+        .or_else(|| order.as_deref().and_then(live_service));
+    let manual = service
+        .as_deref()
+        .and_then(|s| run("/usr/sbin/networksetup", &["-getdnsservers", s]))
+        .map(|o| parse_manual_dns(&o))
+        .unwrap_or_default();
     DnsInfo {
         servers: crate::ping::system_resolvers().iter().map(|(i, _)| i.to_string()).collect(),
         service,
         interface,
         presets: PRESETS.iter().map(|(n, _)| n.to_string()).collect(),
+        active: active_preset(&manual),
     }
 }
 
-/// Service names come from the system, but they end up inside a shell string, so only
-/// accept plain characters.
+/// Service names come from the system and go into a single-quoted shell argument, so only the
+/// characters that could end that argument (quote, backslash, control characters) are refused.
 fn safe_service(s: &str) -> bool {
-    !s.is_empty() && s.len() < 64 && s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_' | '(' | ')'))
+    !s.is_empty() && s.len() < 64 && !s.chars().any(|c| c == '\'' || c == '\\' || c.is_control())
 }
 
 /// Runs a shell command with administrator rights through macOS's own authorization dialog.
@@ -130,6 +183,17 @@ mod tests {
     }
 
     #[test]
+    fn active_preset_matches_the_manual_list_in_order() {
+        let manual = parse_manual_dns("1.1.1.1\n1.0.0.1\n");
+        assert_eq!(active_preset(&manual).as_deref(), Some("cloudflare"));
+        // Same servers, other order: a custom list.
+        assert_eq!(active_preset(&parse_manual_dns("1.0.0.1\n1.1.1.1")), None);
+        assert_eq!(active_preset(&parse_manual_dns("192.168.1.5\n")), None);
+        // DHCP DNS says so in words, not addresses.
+        assert_eq!(active_preset(&parse_manual_dns("There aren't any DNS Servers set on Wi-Fi.\n")), None);
+    }
+
+    #[test]
     fn finds_default_interface() {
         let route = "   route to: default\ndestination: default\n    gateway: 192.168.1.1\n  interface: en0\n      flags: <UP,GATEWAY>\n";
         assert_eq!(parse_default_interface(route).as_deref(), Some("en0"));
@@ -148,7 +212,24 @@ mod tests {
     #[test]
     fn rejects_unsafe_service_names() {
         assert!(safe_service("Wi-Fi"));
+        assert!(safe_service("USB 10/100/1000 LAN"));
         assert!(!safe_service("x'; rm -rf ~; '"));
+        assert!(!safe_service("back\\slash"));
+        assert!(!safe_service("line\nbreak"));
         assert!(!safe_service(""));
+    }
+
+    #[test]
+    fn a_full_tunnel_default_route_has_no_service_but_a_live_one_exists() {
+        let route = "   route to: default\ndestination: default\n       mask: default\n    gateway: 10.8.0.1\n  interface: utun4\n      flags: <UP,GATEWAY,DONE,STATIC,PRCLONING,GLOBAL>\n";
+        let dev = parse_default_interface(route).expect("default interface");
+        assert_eq!(dev, "utun4");
+        let order = "An asterisk (*) denotes that a network service is disabled.\n(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n\n(*) Bluetooth PAN\n(Hardware Port: Bluetooth PAN, Device: en3)\n\n(2) USB 10/100/1000 LAN\n(Hardware Port: USB 10/100/1000 LAN, Device: en7)\n";
+        assert_eq!(parse_service(order, &dev), None, "the tunnel is owned by no service");
+        assert_eq!(
+            enabled_services(order),
+            vec![("Wi-Fi".into(), "en0".into()), ("USB 10/100/1000 LAN".into(), "en7".into())],
+            "disabled services are skipped"
+        );
     }
 }

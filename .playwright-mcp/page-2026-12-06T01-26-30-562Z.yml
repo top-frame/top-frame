@@ -1,0 +1,208 @@
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - generic [ref=e6]:
+      - generic [ref=e7]: Top Frame
+      - generic [ref=e8]: MacBook-Pro · up 2d 5h
+    - generic [ref=e9]: 13 ms
+  - tablist [ref=e12]:
+    - tab "Overview" [selected] [ref=e14] [cursor=pointer]
+    - tab "Network" [ref=e19] [cursor=pointer]
+    - tab "Processes" [ref=e23] [cursor=pointer]
+    - tab "Tools" [ref=e29] [cursor=pointer]
+  - main [ref=e35]:
+    - generic [ref=e36]:
+      - generic [ref=e37]:
+        - generic [ref=e38]:
+          - button "Simple" [ref=e39] [cursor=pointer]
+          - button "Detailed" [pressed] [ref=e40] [cursor=pointer]
+        - button "Copy" [ref=e41] [cursor=pointer]
+        - button "Customize" [ref=e42] [cursor=pointer]
+      - generic [ref=e43]:
+        - generic [ref=e44]:
+          - generic [ref=e49]: CPU
+          - generic [ref=e50]: 14 cores
+        - generic [ref=e51]:
+          - generic [ref=e56]:
+            - generic [ref=e57]: 75%
+            - generic [ref=e58]: CPU
+          - generic [ref=e59]:
+            - generic [ref=e60]: User 52% · System 22% · Idle 25%
+            - generic [ref=e66]:
+              - 'generic "Load average 1 / 5 / 15 min: 2.31 / 2.02 / 1.88" [ref=e67]':
+                - generic [ref=e68]: Load
+                - text: "2.31"
+              - generic [ref=e69]:
+                - generic [ref=e70]: Temp
+                - text: 68 °C
+              - generic [ref=e71]:
+                - generic [ref=e72]: Uptime
+                - text: 2d 5h
+        - generic [ref=e73]:
+          - generic [ref=e74]: Efficiency · 4
+          - generic [ref=e80]: Performance · 10
+      - generic [ref=e92]:
+        - generic [ref=e93]:
+          - generic [ref=e98]: Memory
+          - generic [ref=e99]: 41.0 of 96.0 GB
+        - generic [ref=e100]:
+          - generic [ref=e105]:
+            - generic [ref=e106]: 43%
+            - generic [ref=e107]: Used
+          - generic [ref=e108]:
+            - generic [ref=e109]: 55.0 GB available
+            - generic [ref=e116]:
+              - generic [ref=e117]:
+                - generic [ref=e119]: 24.0 GB
+                - text: App
+              - generic [ref=e120]:
+                - generic [ref=e122]: 6.0 GB
+                - text: Wired
+              - generic [ref=e123]:
+                - generic [ref=e125]: 11.0 GB
+                - text: Compressed
+              - generic [ref=e126]:
+                - generic [ref=e128]: 19.0 GB
+                - text: Cached
+        - generic [ref=e129]:
+          - generic [ref=e130]: Swap 1.2 GB of 3.0 GB
+          - generic [ref=e131]: Pressure normal
+      - generic [ref=e138]:
+        - generic [ref=e139]:
+          - generic [ref=e143]: Network
+          - generic [ref=e144]: en0 · 192.168.1.24
+        - generic [ref=e145]:
+          - generic [ref=e146]:
+            - generic [ref=e147]: ↓ Download
+            - generic [ref=e148]: 5.5M/s
+          - generic [ref=e154]:
+            - generic [ref=e155]: ↑ Upload
+            - generic [ref=e156]: 480K/s
+        - generic [ref=e163]:
+          - generic [ref=e164]: Today
+          - generic [ref=e165]: ↓ 8.9 GB ↑ 1.1 GB
+          - generic [ref=e166]: Since launch
+          - generic [ref=e167]: ↓ 3.2 GB ↑ 410 MB
+      - generic [ref=e168]:
+        - generic [ref=e169]:
+          - generic [ref=e174]: Wi-Fi
+          - checkbox "Wi-Fi" [checked] [ref=e175]
+        - generic [ref=e176]:
+          - generic [ref=e177]:
+            - generic [ref=e183]:
+              - generic [ref=e184]:
+                - text: Name hidden
+                - button "Show name" [ref=e185] [cursor=pointer]
+              - generic [ref=e186]: "-63 dBm · 5 GHz · channel 44"
+            - generic [ref=e187]: Good
+          - generic [ref=e190]:
+            - generic [ref=e191]: Link speed
+            - generic [ref=e192]: 288 Mbit/s
+            - generic [ref=e193]: Signal-to-noise
+            - generic [ref=e194]: 30 dB
+            - generic [ref=e195]: Noise
+            - generic [ref=e196]: "-93 dBm"
+      - generic [ref=e197]:
+        - generic [ref=e198]:
+          - generic [ref=e203]: Disk
+          - generic [ref=e204]: 29%
+        - generic [ref=e205]:
+          - generic [ref=e207]:
+            - generic [ref=e208]: Macintosh HD
+            - generic [ref=e209]: 288.0 GB of 994.0 GB
+          - generic [ref=e213]:
+            - generic [ref=e214]: Backup SSD
+            - generic [ref=e215]: 410.0 GB of 931.0 GB
+        - generic [ref=e219]:
+          - generic [ref=e220]: Read
+          - generic [ref=e221]: 1.1M/s
+          - generic [ref=e222]: Write
+          - generic [ref=e223]: 332K/s
+      - generic [ref=e224]:
+        - generic [ref=e225]:
+          - generic [ref=e230]: Battery
+          - generic [ref=e231]: 83%
+        - generic [ref=e235]:
+          - generic [ref=e236]: Status
+          - generic [ref=e237]: Charging
+          - generic [ref=e238]: Time to full
+          - generic [ref=e239]: 0h 47m
+          - generic [ref=e240]: Charging power
+          - generic [ref=e241]: 38.6 W
+          - generic [ref=e242]: Charger
+          - generic [ref=e243]: 96 W
+          - generic [ref=e244]: Maximum capacity
+          - generic [ref=e245]: 89%
+          - generic [ref=e246]: Cycles
+          - generic [ref=e247]: "497"
+          - generic [ref=e248]: Temperature
+          - generic [ref=e249]: 34 °C
+      - generic [ref=e251]:
+        - generic [ref=e257]: Apple M3 Max
+        - generic [ref=e258]: 31%
+      - generic [ref=e264]:
+        - generic [ref=e265]: Sensors
+        - generic [ref=e270]:
+          - generic [ref=e271]:
+            - generic [ref=e272]:
+              - generic [ref=e273]: CPU cores
+              - generic [ref=e274]: 67 °C
+            - generic [ref=e275]:
+              - generic [ref=e276]: Power management
+              - generic [ref=e277]: 56 °C
+            - generic [ref=e278]:
+              - generic [ref=e279]: SSD
+              - generic [ref=e280]: 43 °C
+            - generic [ref=e281]:
+              - generic [ref=e282]: Battery
+              - generic [ref=e283]: 34 °C
+          - button "Show all 5" [ref=e284] [cursor=pointer]
+      - generic [ref=e285]:
+        - generic [ref=e286]:
+          - generic [ref=e290]: Power & fans
+          - generic [ref=e291]: 18 W
+        - generic [ref=e293]:
+          - generic [ref=e294]: Fan 1
+          - generic [ref=e295]: 2410 rpm
+          - generic [ref=e296]: Fan 2
+          - generic [ref=e297]: off (2502–7450 rpm)
+          - generic [ref=e298]: Efficiency cores
+          - generic [ref=e299]: 1.65 GHz
+          - generic [ref=e300]: Performance cores
+          - generic [ref=e301]: 3.20 GHz
+          - generic [ref=e302]: GPU clock
+          - generic [ref=e303]: 444 MHz
+          - generic [ref=e304]: System total
+          - generic [ref=e305]: 18.4 W
+          - generic [ref=e306]: Power adapter
+          - generic [ref=e307]: 52.9 W
+          - generic [ref=e308]: GPU
+          - generic [ref=e309]: 0.18 W
+          - generic [ref=e310]: Power adapter voltage
+          - generic [ref=e311]: 19.50 V
+          - generic [ref=e312]: Power adapter current
+          - generic [ref=e313]: 2.70 A
+      - generic [ref=e314]:
+        - generic [ref=e315]: Bluetooth
+        - generic [ref=e321]:
+          - generic [ref=e322]:
+            - generic [ref=e323]: Magic Keyboard
+            - generic [ref=e324]: 72%
+          - generic [ref=e325]:
+            - generic [ref=e326]: Magic Trackpad
+            - generic [ref=e327]: 15%
+      - generic [ref=e328]:
+        - generic [ref=e329]: Clocks
+        - generic [ref=e336]:
+          - generic [ref=e337]:
+            - generic [ref=e338]: New York
+            - generic [ref=e339]: 08:26 PM
+          - generic [ref=e340]:
+            - generic [ref=e341]: Berlin
+            - generic [ref=e342]: 02:26 AM
+          - generic [ref=e343]:
+            - generic [ref=e344]: Tokyo
+            - generic [ref=e345]: 10:26 AM
+  - contentinfo [ref=e346]:
+    - button "Settings" [ref=e347] [cursor=pointer]
+    - button "Pause" [ref=e351] [cursor=pointer]
+    - button "Quit" [ref=e355] [cursor=pointer]

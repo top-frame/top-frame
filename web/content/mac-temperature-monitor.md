@@ -7,6 +7,9 @@ template = "page.html"
 short = "Temperature and fan monitor"
 blurb = "CPU, GPU and battery temperatures, fan speeds and heat alerts."
 h1 = "See your Mac's temperature in the menu bar"
+llms_title = "Temperature and fan monitor"
+llms_blurb = "CPU, GPU and battery temperatures, fan speeds, heat alerts"
+llms_order = 7
 +++
 
 A Mac that runs hot gets slower before it gets loud: macOS throttles the chip to cool it down. Top Frame puts the CPU temperature next to the clock, so you can see heat build up, and it can tell you when it crosses a line you set.

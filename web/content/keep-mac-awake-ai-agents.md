@@ -7,6 +7,9 @@ template = "page.html"
 short = "Keep awake for AI agents"
 blurb = "Stay awake while Claude Code, Codex or Aider works, then sleep."
 h1 = "Keep your Mac awake while an AI coding agent works"
+llms_title = "Keep your Mac awake for AI agents"
+llms_blurb = "Claude Code, Codex, Aider and others; sleep when done"
+llms_order = 6
 +++
 
 A long agent run is the worst time for a Mac to fall asleep. You start Claude Code or Codex on a refactor, walk away, and come back to a sleeping laptop and a task that stopped halfway. `caffeinate` or a keep-awake app fixes that, but then the Mac stays awake long after the agent finished. Top Frame watches the agent instead: it keeps the Mac awake while the agent works and lets it sleep once it is done.

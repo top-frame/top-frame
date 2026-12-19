@@ -7,6 +7,9 @@ template = "page.html"
 kind = "hub"
 short = "Guides"
 h1 = "Guides"
+llms_title = "All guides"
+llms_blurb = "every Top Frame guide in one place"
+llms_order = 11
 +++
 
 Each guide covers one job Top Frame does in the menu bar: what it shows, where the setting lives, and what it does not do.

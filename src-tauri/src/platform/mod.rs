@@ -109,6 +109,7 @@ impl Capabilities {
             (self.charge_limit, "charge limit"),
             (self.lid_action, "lid action"),
             (self.privileged_helper, "power helper"),
+            (self.bar_layout_control, "menu bar spacing"),
         ] {
             if !on {
                 out.push(name);
@@ -130,7 +131,7 @@ impl Capabilities {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(not(target_os = "macos"), test))]
 pub mod power;
 pub mod proc;
 
@@ -199,7 +200,8 @@ mod tests {
         } else {
             assert!(!c.native);
             assert!(c.system_stats && c.battery && c.keep_awake, "the portable core is on Windows and Linux");
-            assert!(!c.sensors && !c.icon_hiding && !c.charge_limit);
+            assert!(!c.sensors && !c.icon_hiding && !c.charge_limit && !c.bar_layout_control);
+            assert!(c.missing().contains(&"menu bar spacing"), "{:?}", c.missing());
             assert!(c.summary().contains("Not available yet"));
         }
     }

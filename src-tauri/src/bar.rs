@@ -10,6 +10,7 @@ use crate::{
     widget::{self, Part},
 };
 use std::{
+    borrow::Cow,
     hash::{DefaultHasher, Hash, Hasher},
     sync::atomic::{AtomicU64, Ordering::Relaxed},
     sync::Arc,
@@ -28,6 +29,9 @@ const TIP_EVERY: Duration = Duration::from_secs(8);
 // Debug counters (TOPFRAME_DEBUG): time spent in status item calls, nanoseconds and call counts.
 static ICON_NS: AtomicU64 = AtomicU64::new(0);
 static ICON_N: AtomicU64 = AtomicU64::new(0);
+// Tooltip ticks (one per item and update) and the writes they led to, for TOPFRAME_DEBUG.
+static TIP_TICKS: AtomicU64 = AtomicU64::new(0);
+static TIP_WRITES: AtomicU64 = AtomicU64::new(0);
 /// Item id used for the single combined item and as the app-glyph fallback.
 const MAIN: &str = "main";
 /// The hide/reveal chevron.
@@ -70,6 +74,8 @@ pub struct Ctx {
     pub privacy: (bool, bool),
     /// The VPN's exit location, when it is known: "City, CC".
     pub vpn_geo: Option<String>,
+    /// Icons the bar holds back right now (apps and system items), shown in the chevron's tooltip.
+    pub hidden_icons: usize,
 }
 
 /// Dimble-style extras: launchers, buttons and separators with their own item even in the
@@ -84,7 +90,7 @@ fn click_extra(module: &str) -> bool {
     {
         use crate::extras;
         if let Some(b) = module.strip_prefix("app:") {
-            extras::open_app(b);
+            let _ = extras::open_app(b);
         } else if let Some(n) = module.strip_prefix("sc:") {
             extras::run_shortcut(n);
         } else if module == "airdrop" {
@@ -111,7 +117,8 @@ fn label_of(module: &str) -> &'static str {
 }
 
 /// Label above the value, or just the value when labels are switched off.
-fn block(cfg: &Settings, label: &str, value: String, reserve: &'static str) -> Part {
+fn block(cfg: &Settings, label: &str, value: String, reserve: impl Into<Cow<'static, str>>) -> Part {
+    let reserve = reserve.into();
     if cfg.bar_labels && !label.is_empty() {
         Part::Mini { label: label.into(), value, reserve }
     } else {
@@ -119,9 +126,31 @@ fn block(cfg: &Settings, label: &str, value: String, reserve: &'static str) -> P
     }
 }
 
+/// Columns of a module's bar chart: the user's `bar_history` or the 12 of the original design.
+fn history_cols(cfg: &Settings, module: &str) -> usize {
+    cfg.bar_history.get(module).map_or(12, |c| (*c as usize).clamp(6, 36))
+}
+
+/// A gauge's fraction of its full scale. Values above the scale draw a full gauge (`quantize_frac`
+/// clamps), while the printed number keeps its true value.
+fn gauge(value: f32, full: u32) -> f32 {
+    value / full.max(1) as f32
+}
+
+/// Whether two tooltips differ only in their numbers. A change of words (offline, charging, slow)
+/// is a state change and is not held back by `TIP_EVERY`.
+fn same_shape(a: &str, b: &str) -> bool {
+    a.chars().filter(|c| !c.is_ascii_digit()).eq(b.chars().filter(|c| !c.is_ascii_digit()))
+}
+
+/// Whether a tooltip is written now: at once for a state change, otherwise once `TIP_EVERY` has passed.
+fn tip_due(shown: &str, new: &str, since: Duration) -> bool {
+    shown != new && (since >= TIP_EVERY || !same_shape(shown, new))
+}
+
 /// Latency for the menu bar: the fastest host's last reply, `offline` when every host failed.
-fn power_tip(s: &Snapshot, w: f32) -> String {
-    let mut t = format!("Mac power draw {w:.1} W");
+fn power_tip(s: &Snapshot, w: f32, full: u32) -> String {
+    let mut t = format!("Mac power draw {w:.1} W (gauge full at {full} W)");
     if let Some(x) = &s.sensors {
         for (n, v) in &x.cpu_mhz {
             t += &format!("\n{n}: {v:.0} MHz");
@@ -151,7 +180,7 @@ pub fn ping_text(cfg: &Settings, v: &ping::View) -> Option<String> {
     if v.targets.iter().all(|t| t.samples == 0) {
         return Some("…".into());
     }
-    match ping_target(v).and_then(|t| t.last) {
+    match ping_target(v).and_then(|t| t.last).filter(|ms| ms.is_finite()) {
         Some(ms) => Some(format!("{}{}", if ms >= cfg.ping_warn_ms as f32 { "⚠ " } else { "" }, fmt::ms(ms))),
         None => Some("offline".into()),
     }
@@ -182,16 +211,16 @@ fn quantize_frac(frac: f32) -> f32 {
 
 /// Adds the chart, capsule or ring for `style` next to `block`. Styles that need a history fall
 /// back to a capsule for modules that have none.
-fn styled(style: &str, block: Part, hist: &Arc<[f32]>, max: f32, frac: f32) -> Vec<Part> {
+fn styled(style: &str, cols: usize, block: Part, hist: &Arc<[f32]>, max: f32, frac: f32) -> Vec<Part> {
     let style = if hist.is_empty() && matches!(style, "bars" | "line") { "gauge" } else { style };
     let frac = quantize_frac(frac);
     match style {
         "text" => vec![block],
-        "line" => vec![block, Part::Line { vals: hist.clone(), max }],
+        "line" => vec![block, Part::Line { vals: hist.clone(), max, cols }],
         "gauge" => vec![block, Part::Capsule(frac)],
         "ring" => vec![Part::Ring(frac), block],
         "pie" => vec![Part::Pie(frac), block],
-        _ => vec![block, Part::Bars { vals: hist.clone(), max }],
+        _ => vec![block, Part::Bars { vals: hist.clone(), max, cols }],
     }
 }
 
@@ -201,7 +230,7 @@ pub fn ping_levels(cfg: &Settings, v: &ping::View) -> (u8, u8) {
     let lat = if v.captive.state == "portal" {
         4
     } else {
-        match target.and_then(|t| t.last) {
+        match target.and_then(|t| t.last).filter(|ms| ms.is_finite()) {
             None => 5,
             Some(ms) => {
                 let warn = cfg.ping_warn_ms as f32;
@@ -236,15 +265,64 @@ pub fn clock(cfg: &Settings) -> (String, String) {
     use chrono::{Local, Utc};
     if let Some(tz) = cfg.clocks.first().and_then(|z| z.parse::<chrono_tz::Tz>().ok()) {
         let city = cfg.clocks[0].rsplit('/').next().unwrap_or("").replace('_', " ").to_uppercase();
-        return (city, Utc::now().with_timezone(&tz).format(if cfg.clock_12h { "%-I:%M" } else { "%H:%M" }).to_string());
+        return (city, clock_text(Utc::now().with_timezone(&tz), cfg.clock_12h));
     }
-    ("TIME".into(), Local::now().format(if cfg.clock_12h { "%-I:%M" } else { "%H:%M" }).to_string())
+    ("TIME".into(), clock_text(Local::now(), cfg.clock_12h))
+}
+
+/// `9:41 AM` in 12-hour mode (the period keeps 09:41 and 21:41 apart), `21:41` otherwise.
+fn clock_text<Tz: chrono::TimeZone>(t: chrono::DateTime<Tz>, h12: bool) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    t.format(if h12 { "%-I:%M %p" } else { "%H:%M" }).to_string()
+}
+
+/// `Sep 30` in the system's own month and day order (the `MMMd` template of the user's locale).
+fn month_day(t: &chrono::DateTime<chrono::Local>) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(text) = ns_month_day(t.timestamp() as f64, None) {
+            return text;
+        }
+    }
+    t.format("%b %-d").to_string()
+}
+
+/// `month_day` through NSDateFormatter. `locale` None is the user's language.
+#[cfg(target_os = "macos")]
+fn ns_month_day(epoch: f64, locale: Option<&str>) -> Option<String> {
+    use objc2_foundation::{NSDate, NSDateFormatter, NSLocale, NSString};
+    let loc = locale.map(|id| NSLocale::localeWithLocaleIdentifier(&NSString::from_str(id)));
+    let pattern = NSDateFormatter::dateFormatFromTemplate_options_locale(&NSString::from_str("MMMd"), 0, loc.as_deref())?;
+    let f = NSDateFormatter::new();
+    f.setDateFormat(Some(&pattern));
+    if let Some(loc) = &loc {
+        f.setLocale(Some(loc));
+    }
+    Some(f.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(epoch)).to_string())
+}
+
+/// The widest month and day of the user's locale, so the date item keeps one width all year.
+/// Computed once: the language does not change while the app runs.
+fn date_reserve() -> String {
+    static RESERVE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RESERVE
+        .get_or_init(|| {
+            use chrono::TimeZone;
+            (1..=12)
+                .filter_map(|m| chrono::Local.with_ymd_and_hms(2026, m, 28, 12, 0, 0).single())
+                .map(|t| month_day(&t))
+                .max_by_key(|text| text.chars().count())
+                .unwrap_or_else(|| "Sep 30".into())
+        })
+        .clone()
 }
 
 /// Bytes moved today, short enough for the menu bar: `850M`, `12.4G`.
 fn short_size(b: u64) -> String {
     let g = b as f64 / 1_073_741_824.0;
-    if g >= 100.0 {
+    if g >= 99.95 {
         format!("{g:.0}G")
     } else if g >= 1.0 {
         format!("{g:.1}G")
@@ -273,14 +351,15 @@ pub fn left_short(secs: u64) -> String {
 
 /// Widget parts and description for one module. A module with nothing to show yet reads `—`.
 fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
-    let (style, label) = (style_of(cfg, module), label_of(module));
-    let pct = |p: f32| if p.round() >= 100.0 { "100".to_string() } else { fmt::pct(p) };
+    let (style, label, cols) = (style_of(cfg, module), label_of(module), history_cols(cfg, module));
+    // Percentages reserve `100%`, so a value of 100 keeps the item's width.
+    let pct = fmt::pct;
     let simple = |value: String, hist: &Arc<[f32]>, max: f32, frac: f32, tip: String| Face {
-        parts: styled(style, block(cfg, label, value, "99%"), hist, max, frac),
+        parts: styled(style, cols, block(cfg, label, value, "100%"), hist, max, frac),
         tip,
     };
     let empty = Arc::<[f32]>::default();
-    let dash = |tip: &str| Face { parts: styled(style, block(cfg, label, "—".into(), "99%"), &empty, 1.0, 0.0), tip: tip.into() };
+    let dash = |tip: &str| Face { parts: styled(style, cols, block(cfg, label, "—".into(), "99%"), &empty, 1.0, 0.0), tip: tip.into() };
     match module {
         "cpu" => simple(pct(s.cpu), &s.cpu_hist, 100.0, s.cpu / 100.0, format!("CPU {}", pct(s.cpu))),
         "mem" => {
@@ -299,8 +378,8 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             let top = s.down_hist.iter().copied().fold(1024.0, f32::max);
             let rows = Part::Rows { up: fmt::rate(s.net_up), down: fmt::rate(s.net_down) };
             let parts = match style {
-                "bars" => vec![rows, Part::Bars { vals: s.down_hist.clone(), max: top }],
-                "line" => vec![rows, Part::Line { vals: s.down_hist.clone(), max: top }],
+                "bars" => vec![rows, Part::Bars { vals: s.down_hist.clone(), max: top, cols }],
+                "line" => vec![rows, Part::Line { vals: s.down_hist.clone(), max: top, cols }],
                 _ => vec![rows],
             };
             Face { parts, tip: format!("Network ↓ {}/s ↑ {}/s", fmt::rate(s.net_down), fmt::rate(s.net_up)) }
@@ -309,11 +388,11 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             Some(b) => {
                 let value = pct(b.percent);
                 let parts = match style {
-                    "text" => vec![block(cfg, label, value.clone(), "99%")],
-                    "ring" => vec![Part::Ring(b.percent / 100.0), Part::Value { text: value.clone(), reserve: "99%" }],
+                    "text" => vec![block(cfg, label, value.clone(), "100%")],
+                    "ring" => vec![Part::Ring(b.percent / 100.0), Part::Value { text: value.clone(), reserve: "100%".into() }],
                     _ => vec![
                         Part::Battery { frac: b.percent / 100.0, charging: b.charging },
-                        Part::Value { text: value.clone(), reserve: "99%" },
+                        Part::Value { text: value.clone(), reserve: "100%".into() },
                     ],
                 };
                 Face { parts, tip: format!("Battery {value}{}", if b.charging { ", charging" } else { "" }) }
@@ -341,8 +420,14 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 } else {
                     (text.trim_start_matches("⚠ ").to_string(), if warn { "SLOW" } else { label })
                 };
+                // Loss after the latency when it is above zero; a host with only lost probes reads `— 100%`.
+                let (value, reserve) = match cfg.ping_loss_in_bar {
+                    true if loss > 0.0 => (format!("{value} {loss:.0}%"), "99ms 100%"),
+                    true => (value, "99ms 100%"),
+                    false => (value, "99ms"),
+                };
                 Face {
-                    parts: styled(style, block(cfg, name, value, "99ms"), &hist, cfg.ping_warn_ms as f32, loss / 100.0),
+                    parts: styled(style, cols, block(cfg, name, value, reserve), &hist, cfg.ping_warn_ms as f32, loss / 100.0),
                     tip: format!("Ping {text}{host} · loss {loss:.0}%"),
                 }
             }
@@ -350,15 +435,16 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
         },
         "temp" => match s.cpu_temp {
             Some(t) => Face {
-                parts: styled(style, block(cfg, label, format!("{t:.0}°"), "99°"), &empty, 1.0, t / 110.0),
-                tip: format!("CPU temperature {t:.0} °C"),
+                parts: styled(style, cols, block(cfg, label, format!("{t:.0}°"), "99°"), &empty, 1.0, gauge(t, cfg.temp_full_c)),
+                tip: format!("CPU temperature {t:.0} °C (gauge full at {} °C)", cfg.temp_full_c),
             },
             None => dash("No temperature sensor"),
         },
         "power" => match s.sensors.as_ref().and_then(|x| x.system_w) {
-            Some(w) => {
-                Face { parts: styled(style, block(cfg, label, format!("{w:.0}W"), "199W"), &empty, 1.0, w / 150.0), tip: power_tip(s, w) }
-            }
+            Some(w) => Face {
+                parts: styled(style, cols, block(cfg, label, format!("{w:.0}W"), "199W"), &empty, 1.0, gauge(w, cfg.power_full_w)),
+                tip: power_tip(s, w, cfg.power_full_w),
+            },
             None => dash("No power sensor on this Mac"),
         },
         "fan" => match s.sensors.as_ref().map(|x| &x.fans[..]).filter(|f| !f.is_empty()) {
@@ -367,7 +453,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 let rpm = (f.iter().map(|f| f.rpm).fold(0.0, f32::max) / 50.0).round() * 50.0;
                 let frac = f.iter().map(|f| if f.max > 0.0 { f.rpm / f.max } else { 0.0 }).fold(0.0, f32::max);
                 Face {
-                    parts: styled(style, block(cfg, label, format!("{rpm:.0}"), "9999"), &empty, 1.0, frac),
+                    parts: styled(style, cols, block(cfg, label, format!("{rpm:.0}"), "9999"), &empty, 1.0, frac),
                     tip: f.iter().enumerate().map(|(i, f)| format!("Fan {}: {:.0} rpm", i + 1, f.rpm)).collect::<Vec<_>>().join("\n"),
                 }
             }
@@ -391,11 +477,14 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
         },
         "clock" => {
             let (city, time) = &ctx.clock;
-            Face { parts: vec![block(cfg, city, time.clone(), "00:00")], tip: format!("{city} {time}") }
+            Face { parts: vec![block(cfg, city, time.clone(), "12:00 PM")], tip: format!("{city} {time}") }
         }
         "timer" => {
             let (value, frac) = ctx.timer.map_or(("—".to_string(), 0.0), |(left, total)| (mmss(left), left as f32 / total.max(1) as f32));
-            Face { parts: styled(style, block(cfg, label, value.clone(), "00:00"), &empty, 1.0, frac), tip: format!("Timer {value}") }
+            Face {
+                parts: styled(style, cols, block(cfg, label, value.clone(), "23:59:59"), &empty, 1.0, frac),
+                tip: format!("Timer {value}"),
+            }
         }
         "awake" => {
             let on = ctx.awake.is_some();
@@ -404,7 +493,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 None => "Keep awake is off. Click to keep the Mac awake".to_string(),
                 Some(None) => "Keeping the Mac awake until you stop it. Click to stop".to_string(),
                 Some(Some(left)) => {
-                    parts.push(Part::Value { text: left_short(left), reserve: "8h00" });
+                    parts.push(Part::Value { text: left_short(left), reserve: "24h00".into() });
                     format!("Keeping the Mac awake, {} left. Click to stop", left_short(left))
                 }
             };
@@ -415,7 +504,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             let now = Local::now();
             let day = now.format("%a").to_string().to_uppercase();
             Face {
-                parts: vec![block(cfg, &day, now.format("%b %-d").to_string(), "Sep 30")],
+                parts: vec![block(cfg, &day, month_day(&now), date_reserve())],
                 tip: format!("{} · week {}", now.format("%A, %-d %B %Y"), now.iso_week().week()),
             }
         }
@@ -430,7 +519,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             let l = s.load[0] as f32;
             let cores = (s.pcores + s.ecores).max(1) as f32;
             Face {
-                parts: styled(style, block(cfg, label, format!("{l:.2}"), "99.99"), &empty, 1.0, l / cores),
+                parts: styled(style, cols, block(cfg, label, format!("{l:.2}"), "99.99"), &empty, 1.0, l / cores),
                 tip: format!("Load average {:.2} · {:.2} · {:.2} (1, 5, 15 min)", s.load[0], s.load[1], s.load[2]),
             }
         }
@@ -444,7 +533,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                     _ => "MIC",
                 };
                 Face {
-                    parts: vec![Part::Value { text: format!("● {what}"), reserve: "" }],
+                    parts: vec![Part::Value { text: format!("● {what}"), reserve: "".into() }],
                     tip: format!("In use: {}", what.replace("CAM", "camera").replace("MIC", "microphone")),
                 }
             }
@@ -457,22 +546,28 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 if let Some(p) = &place {
                     tip += &format!(" · exit {p}");
                 }
-                Face { parts: vec![block(cfg, "VPN", code, "")], tip }
+                Face { parts: vec![block(cfg, "VPN", code, "OFF")], tip }
             }
-            None => Face { parts: vec![block(cfg, "VPN", "OFF".into(), "")], tip: "No VPN tunnel on the default route".into() },
+            None => Face { parts: vec![block(cfg, "VPN", "OFF".into(), "OFF")], tip: "No VPN tunnel on the default route".into() },
         },
-        "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "" }], tip: "Open AirDrop".into() },
-        "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "" }], tip: "Lock the screen".into() },
+        "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "".into() }], tip: "Open AirDrop".into() },
+        "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "".into() }], tip: "Lock the screen".into() },
         m if m.starts_with("sep:") => Face { parts: vec![Part::Rule(cfg.sep_opacity.clamp(10, 100) as u8)], tip: String::new() },
         m if m.starts_with("sc:") => {
             let name: String = m[3..].chars().take(16).collect();
-            Face { parts: vec![Part::Value { text: name, reserve: "" }], tip: format!("Run the Shortcut \u{201c}{}\u{201d}", &m[3..]) }
+            Face {
+                parts: vec![Part::Value { text: name, reserve: "".into() }],
+                tip: format!("Run the Shortcut \u{201c}{}\u{201d}", &m[3..]),
+            }
         }
         // Drawn once from the app's icon in `rebuild`.
         m if m.starts_with("app:") => Face { parts: vec![], tip: String::new() },
         CHEVRON => Face {
             parts: vec![Part::Glyph { style: cfg.hide.chevron_style.clone(), open: ctx.hide_open }],
-            tip: "Reveal or hide menu bar icons".into(),
+            tip: match ctx.hidden_icons {
+                0 => "Reveal or hide menu bar icons".into(),
+                n => format!("{n} icons hidden. Reveal or hide menu bar icons"),
+            },
         },
         _ => dash(""),
     }
@@ -505,26 +600,12 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
             ("down", fmt::rate(s.net_down)),
             ("up", fmt::rate(s.net_up)),
         ];
-        let mut remainder = template.as_str();
-        let mut text = String::new();
-        while let Some((before, rest)) = remainder.split_once('{') {
-            text.push_str(before);
-            let Some((key, after)) = rest.split_once('}') else {
-                text.push('{');
-                remainder = rest;
-                break;
-            };
-            if let Some((_, value)) = values.iter().find(|(id, _)| *id == key) {
-                text.push_str(value);
-            } else {
-                text.push('{');
-                text.push_str(key);
-                text.push('}');
-            }
-            remainder = after;
-        }
-        text.push_str(remainder);
-        face.parts = vec![Part::Value { text: text.chars().take(112).collect(), reserve: "" }];
+        // `{pct}% | 99%`: the text after the separator is only measured for the width, never drawn.
+        let (shown, reserve) = match template.split_once('|') {
+            Some((shown, reserve)) => (shown.trim_end(), fill(reserve.trim(), &values)),
+            None => (template.as_str(), String::new()),
+        };
+        face.parts = vec![Part::Value { text: fill(shown, &values).chars().take(112).collect(), reserve: reserve.into() }];
     } else if cfg.bar_thresholds {
         let level = match module {
             "cpu" if cfg.alerts.cpu_pct > 0 && s.cpu >= cfg.alerts.cpu_pct as f32 => 2,
@@ -556,7 +637,8 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
 
 /// Every enabled module side by side in one image (single-item mode).
 pub fn combined(cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
-    let faces: Vec<Face> = cfg.bar.iter().filter(|m| !is_extra(m)).map(|m| face(m, cfg, s, v, ctx)).collect();
+    let faces: Vec<Face> =
+        cfg.bar.iter().filter(|m| !is_extra(m)).map(|m| face(m, cfg, s, v, ctx)).filter(|f| !f.parts.is_empty()).collect();
     let tip = faces.iter().map(|f| f.tip.clone()).collect::<Vec<_>>().join(" · ");
     let mut parts = vec![];
     for (i, f) in faces.into_iter().enumerate() {
@@ -659,6 +741,30 @@ fn country_code(place: &str) -> Option<String> {
     (code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic())).then(|| code.to_ascii_uppercase())
 }
 
+/// Fills `{key}` placeholders from `values`. Unknown keys are kept as written.
+fn fill(template: &str, values: &[(&str, String)]) -> String {
+    let mut remainder = template;
+    let mut text = String::new();
+    while let Some((before, rest)) = remainder.split_once('{') {
+        text.push_str(before);
+        let Some((key, after)) = rest.split_once('}') else {
+            text.push('{');
+            remainder = rest;
+            break;
+        };
+        if let Some((_, value)) = values.iter().find(|(id, _)| *id == key) {
+            text.push_str(value);
+        } else {
+            text.push('{');
+            text.push_str(key);
+            text.push('}');
+        }
+        remainder = after;
+    }
+    text.push_str(remainder);
+    text
+}
+
 fn face_for(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
     if module == MAIN {
         combined(cfg, s, v, ctx)
@@ -702,7 +808,7 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
             }
             None => {
                 if let Some(b) = module.strip_prefix("app:") {
-                    f.parts = vec![Part::Value { text: b.rsplit('.').next().unwrap_or(b).to_string(), reserve: "" }];
+                    f.parts = vec![Part::Value { text: b.rsplit('.').next().unwrap_or(b).to_string(), reserve: "".into() }];
                     let img = widget::compose(&f.parts);
                     builder.icon_templated(Image::new_owned(img.rgba, img.w, img.h))
                 } else if img.template {
@@ -763,8 +869,10 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
             }
             it.parts = f.parts;
         }
-        if it.tip != f.tip && it.tip_at.elapsed() >= TIP_EVERY {
+        TIP_TICKS.fetch_add(1, Relaxed);
+        if tip_due(&it.tip, &f.tip, it.tip_at.elapsed()) {
             let _ = it.tray.set_tooltip(Some(f.tip.as_str()));
+            TIP_WRITES.fetch_add(1, Relaxed);
             it.tip = f.tip;
             it.tip_at = Instant::now();
         }
@@ -831,7 +939,7 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>
 pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) {
     let Some(it) = bar.items.first_mut() else { return };
     let f = face_for(MAIN, cfg, s, v, ctx);
-    if it.tip != f.tip && it.tip_at.elapsed() >= TIP_EVERY {
+    if tip_due(&it.tip, &f.tip, it.tip_at.elapsed()) {
         // Windows caps a tooltip at 127 characters.
         let tip: String = f.tip.chars().take(120).collect();
         let _ = it.tray.set_tooltip(Some(tip.as_str()));
@@ -874,7 +982,8 @@ pub fn debug_rects(bar: &Bar) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    format!("set_icon {} calls avg {avg:.2} ms\n{items}", ICON_N.load(Relaxed))
+    let (writes, ticks) = (TIP_WRITES.load(Relaxed), TIP_TICKS.load(Relaxed));
+    format!("set_icon {} calls avg {avg:.2} ms\ntooltip writes {writes} for {ticks} ticks\n{items}", ICON_N.load(Relaxed))
 }
 
 /// Items that show measurements, so they read `paused` while sampling is paused. Chevron, extras
@@ -888,7 +997,7 @@ fn paused_item(module: &str) -> bool {
 /// these again once monitoring resumes, because the parts no longer match.
 pub fn mark_paused(bar: &mut Bar) {
     for it in bar.items.iter_mut().filter(|i| paused_item(&i.module) && !i.parts.is_empty()) {
-        let parts = vec![Part::Value { text: "paused".into(), reserve: "paused" }];
+        let parts = vec![Part::Value { text: "paused".into(), reserve: "paused".into() }];
         if parts == it.parts {
             continue;
         }
@@ -937,6 +1046,14 @@ mod tests {
         assert_eq!(mmss(86_399), "23:59:59");
     }
 
+    #[test]
+    fn today_size_stays_within_its_reserve() {
+        let gib = |g: f64| (g * 1_073_741_824.0) as u64;
+        assert_eq!(short_size(gib(99.96)), "100G");
+        assert_eq!(short_size(gib(99.94)), "99.9G");
+        assert_eq!(short_size(gib(1.25)), "1.2G");
+    }
+
     fn snap() -> Snapshot {
         Snapshot {
             cpu: 12.4,
@@ -958,7 +1075,7 @@ mod tests {
     }
 
     fn mini(label: &str, value: &str, reserve: &'static str) -> Part {
-        Part::Mini { label: label.into(), value: value.into(), reserve }
+        Part::Mini { label: label.into(), value: value.into(), reserve: reserve.into() }
     }
 
     /// `cargo test -- --ignored --nocapture bench_face`: per-call time of `combined` (three
@@ -983,10 +1100,10 @@ mod tests {
     fn default_widgets() {
         let (cfg, ctx) = (Settings::default(), Ctx::default());
         let cpu = face("cpu", &cfg, &snap(), &view(None), &ctx);
-        assert_eq!(cpu.parts[0], mini("CPU", "12%", "99%"));
+        assert_eq!(cpu.parts[0], mini("CPU", "12%", "100%"));
         assert!(matches!(cpu.parts[1], Part::Bars { .. }));
         let mem = face("mem", &cfg, &snap(), &view(None), &ctx);
-        assert_eq!(mem.parts[0], mini("RAM", "50%", "99%"));
+        assert_eq!(mem.parts[0], mini("RAM", "50%", "100%"));
         assert_eq!(mem.parts[1], Part::Capsule(0.5));
         assert_eq!(mem.tip, "Memory 0.0 GB of 0.0 GB");
         let net = face("net", &cfg, &snap(), &view(None), &ctx);
@@ -997,7 +1114,7 @@ mod tests {
     fn labels_off_gives_single_line_values() {
         let cfg = Settings { bar_labels: false, ..Settings::default() };
         let f = face("cpu", &cfg, &snap(), &view(None), &Ctx::default());
-        assert_eq!(f.parts[0], Part::Value { text: "12%".into(), reserve: "99%" });
+        assert_eq!(f.parts[0], Part::Value { text: "12%".into(), reserve: "100%".into() });
     }
 
     #[test]
@@ -1005,6 +1122,8 @@ mod tests {
         let (cfg, ctx) = (Settings::default(), Ctx::default());
         assert_eq!(ping_text(&cfg, &view(Some(250.0))).as_deref(), Some("⚠ 250ms"));
         assert_eq!(ping_text(&cfg, &view(None)).as_deref(), Some("offline"));
+        assert_eq!(ping_text(&cfg, &view(Some(f32::NAN))).as_deref(), Some("offline"));
+        assert_eq!(ping_levels(&cfg, &view(Some(f32::NAN))).0, 5);
         assert_eq!(ping_text(&cfg, &ping::View::default()), None);
         let slow = face("ping", &cfg, &snap(), &view(Some(250.0)), &ctx);
         assert_eq!(slow.parts[0], mini("SLOW", "250ms", "99ms"));
@@ -1145,13 +1264,48 @@ mod tests {
     fn timer_clock_and_chevron_faces() {
         let cfg = Settings::default();
         let ctx = Ctx { timer: Some((125, 300)), clock: ("BERLIN".into(), "09:41".into()), ..Ctx::default() };
-        assert_eq!(face("timer", &cfg, &snap(), &view(None), &ctx).parts[1], mini("TIMER", "2:05", "00:00"));
-        assert_eq!(face("clock", &cfg, &snap(), &view(None), &ctx).parts[0], mini("BERLIN", "09:41", "00:00"));
-        assert_eq!(face("timer", &cfg, &snap(), &view(None), &Ctx::default()).parts[1], mini("TIMER", "—", "00:00"));
+        assert_eq!(face("timer", &cfg, &snap(), &view(None), &ctx).parts[1], mini("TIMER", "2:05", "23:59:59"));
+        assert_eq!(face("clock", &cfg, &snap(), &view(None), &ctx).parts[0], mini("BERLIN", "09:41", "12:00 PM"));
+        assert_eq!(face("timer", &cfg, &snap(), &view(None), &Ctx::default()).parts[1], mini("TIMER", "—", "23:59:59"));
         let c = Settings { clocks: vec!["Europe/Berlin".into()], ..Settings::default() };
         let (label, time) = clock(&c);
         assert_eq!((label.as_str(), time.len()), ("BERLIN", 5));
         assert_eq!(face(CHEVRON, &cfg, &snap(), &view(None), &ctx).parts, vec![Part::Glyph { style: "chevron".into(), open: false }]);
+    }
+
+    #[test]
+    fn every_item_keeps_one_width() {
+        use chrono::TimeZone;
+        let (cfg, s) = (Settings::default(), snap());
+        let w = |f: Face| widget::compose(&f.parts).w;
+        // 12-hour clock: the period tells 09:41 from 21:41, and the reserve fits 12:00 PM
+        let utc = |h| chrono::Utc.with_ymd_and_hms(2026, 1, 1, h, 41, 0).unwrap();
+        assert_eq!((clock_text(utc(9), true).as_str(), clock_text(utc(21), true).as_str()), ("9:41 AM", "9:41 PM"));
+        assert_eq!(clock_text(utc(21), false), "21:41");
+        let clock_at = |t: &str| Ctx { clock: ("BERLIN".into(), t.into()), ..Ctx::default() };
+        assert_eq!(
+            w(face("clock", &cfg, &s, &view(None), &clock_at("9:41 AM"))),
+            w(face("clock", &cfg, &s, &view(None), &clock_at("12:00 PM")))
+        );
+        // timer: 25 minutes and two hours share one width
+        let timer_at = |secs| Ctx { timer: Some((secs, secs)), ..Ctx::default() };
+        assert_eq!(w(face("timer", &cfg, &s, &view(None), &timer_at(1500))), w(face("timer", &cfg, &s, &view(None), &timer_at(7200))));
+        // keep-awake: 10 h and 24 h share one width
+        let awake_at = |secs| Ctx { awake: Some(Some(secs)), ..Ctx::default() };
+        assert_eq!(w(face("awake", &cfg, &s, &view(None), &awake_at(36_000))), w(face("awake", &cfg, &s, &view(None), &awake_at(86_400))));
+        // VPN: OFF and a two-letter exit code share one width
+        let on = Snapshot { vpn: Some(("utun4".into(), "10.8.0.2".into())), ..snap() };
+        let ctx_ch = Ctx { vpn_geo: Some("Zurich, CH".into()), ..Ctx::default() };
+        assert_eq!(w(face("vpn", &cfg, &on, &view(None), &ctx_ch)), w(face("vpn", &cfg, &snap(), &view(None), &Ctx::default())));
+    }
+
+    #[test]
+    fn single_item_skips_an_idle_privacy_face() {
+        let cfg = Settings { bar: vec!["cpu".into(), "privacy".into(), "mem".into()], ..Settings::default() };
+        let (s, v, ctx) = (snap(), view(None), Ctx::default());
+        let f = combined(&cfg, &s, &v, &ctx);
+        assert_eq!(f.parts.iter().filter(|p| **p == Part::Separator).count(), 1);
+        assert_eq!(f.tip, [face("cpu", &cfg, &s, &v, &ctx).tip, face("mem", &cfg, &s, &v, &ctx).tip].join(" · "));
     }
 
     #[test]
@@ -1193,6 +1347,92 @@ mod tests {
     fn paused_marks_measurements_only() {
         assert!(paused_item("cpu") && paused_item(MAIN) && paused_item("ping"));
         assert!(!paused_item(CHEVRON) && !paused_item("sep:1") && !paused_item("app:x") && !paused_item("clock"));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn date_follows_the_locale_order() {
+        use chrono::TimeZone;
+        let sep30 = chrono::Local.with_ymd_and_hms(2026, 9, 30, 12, 0, 0).single().unwrap();
+        assert_eq!(ns_month_day(sep30.timestamp() as f64, Some("en_US_POSIX")).as_deref(), Some("Sep 30"));
+        // German puts the day first: the layout follows the locale, not the English one.
+        assert_eq!(ns_month_day(sep30.timestamp() as f64, Some("de_DE")).as_deref(), Some("30. Sept."));
+        assert!(date_reserve().chars().count() >= "Sep 30".len());
+    }
+
+    #[test]
+    fn tooltips_follow_state_at_once_and_numbers_stay_throttled() {
+        let young = Duration::from_secs(1);
+        assert!(!tip_due("Ping 14ms · loss 0%", "Ping 15ms · loss 0%", young), "a number change waits");
+        assert!(tip_due("Ping 14ms · loss 0%", "Ping 15ms · loss 0%", TIP_EVERY), "and goes out after the limit");
+        assert!(tip_due("Ping 14ms", "Ping offline", young), "offline is a state change");
+        assert!(tip_due("Battery 80%", "Battery 80%, charging", young), "so is charging");
+        assert!(!tip_due("CPU 12%", "CPU 12%", TIP_EVERY), "nothing to write");
+    }
+
+    #[test]
+    fn ping_loss_joins_the_value_when_asked() {
+        let (cfg, ctx) = (Settings { ping_loss_in_bar: true, ..Settings::default() }, Ctx::default());
+        let probes = |last: Option<f32>, loss: f32| ping::View {
+            targets: vec![ping::Summary { host: "1.1.1.1".into(), last, loss, samples: 50, hist: vec![last], ..Default::default() }],
+            ..Default::default()
+        };
+        assert_eq!(face("ping", &cfg, &snap(), &probes(Some(14.2), 0.0), &ctx).parts[0], mini("PING", "14ms", "99ms 100%"));
+        assert_eq!(face("ping", &cfg, &snap(), &probes(Some(14.2), 3.0), &ctx).parts[0], mini("PING", "14ms 3%", "99ms 100%"));
+        assert_eq!(face("ping", &cfg, &snap(), &probes(None, 100.0), &ctx).parts[0], mini("OFFLINE", "— 100%", "99ms 100%"));
+        assert_eq!(face("ping", &Settings::default(), &snap(), &probes(Some(14.2), 3.0), &ctx).parts[0], mini("PING", "14ms", "99ms"));
+    }
+
+    #[test]
+    fn percentages_keep_their_sign_at_100() {
+        let (cfg, ctx) = (Settings::default(), Ctx::default());
+        let at = |cpu: f32| face("cpu", &cfg, &Snapshot { cpu, ..snap() }, &view(None), &ctx);
+        assert_eq!(at(99.4).parts[0], mini("CPU", "99%", "100%"));
+        assert_eq!(at(99.6).parts[0], mini("CPU", "100%", "100%"));
+        assert_eq!(at(100.0).parts[0], mini("CPU", "100%", "100%"));
+        assert_eq!(widget::compose(&at(99.4).parts).w, widget::compose(&at(100.0).parts).w, "the bar does not shift at 100");
+    }
+
+    #[test]
+    fn gauges_read_their_full_scale() {
+        assert_eq!(gauge(150.0, 150), 1.0);
+        assert_eq!(gauge(300.0, 600), 0.5);
+        assert!(gauge(20.0, 0).is_finite(), "a zero scale is never a division by zero");
+        let watts = Snapshot { sensors: Some(crate::stats::Sensors { system_w: Some(300.0), ..Default::default() }), ..snap() };
+        let ctx = Ctx::default();
+        let cfg = |full: u32| Settings {
+            widgets: [("power".into(), "gauge".into())].into_iter().collect(),
+            power_full_w: full,
+            ..Settings::default()
+        };
+        assert_eq!(face("power", &cfg(600), &watts, &view(None), &ctx).parts[1], Part::Capsule(0.5));
+        let full = face("power", &cfg(150), &watts, &view(None), &ctx);
+        assert_eq!(full.parts[1], Part::Capsule(1.0), "above the scale clamps at a full gauge");
+        assert!(matches!(&full.parts[0], Part::Mini { value, .. } if value == "300W"), "the number keeps its true value");
+        assert!(full.tip.contains("150 W"), "the tooltip states the scale");
+    }
+
+    #[test]
+    fn template_reserve_fixes_the_width() {
+        let mut cfg = Settings::default();
+        cfg.bar_templates.insert("cpu".into(), "{pct}% | 100%".into());
+        let at = |cfg: &Settings, cpu: f32| face("cpu", cfg, &Snapshot { cpu, ..snap() }, &view(None), &Ctx::default());
+        assert_eq!(at(&cfg, 9.0).parts, vec![Part::Value { text: "9%".into(), reserve: "100%".into() }], "the reserve is never drawn");
+        assert_eq!(widget::compose(&at(&cfg, 9.0).parts).w, widget::compose(&at(&cfg, 100.0).parts).w);
+        cfg.bar_templates.insert("cpu".into(), "{pct}%".into());
+        assert_eq!(
+            at(&cfg, 9.0).parts,
+            vec![Part::Value { text: "9%".into(), reserve: "".into() }],
+            "without one, the text sets the width"
+        );
+    }
+
+    #[test]
+    fn bar_history_sets_the_columns() {
+        let mut cfg = Settings::default();
+        assert!(matches!(face("cpu", &cfg, &snap(), &view(None), &Ctx::default()).parts[1], Part::Bars { cols: 12, .. }));
+        cfg.bar_history.insert("cpu".into(), 24);
+        assert!(matches!(face("cpu", &cfg, &snap(), &view(None), &Ctx::default()).parts[1], Part::Bars { cols: 24, .. }));
     }
 
     #[test]

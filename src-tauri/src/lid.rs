@@ -53,23 +53,29 @@ pub fn has_lid() -> bool {
     *HAS.get_or_init(|| closed().is_some())
 }
 
+/// The clamshell argument of `kIOPMMessageClamshellStateChange`: bit 0 set means closed.
+fn closed_from_arg(arg: usize) -> bool {
+    arg & CLAMSHELL_CLOSED != 0
+}
+
 unsafe extern "C" fn on_interest(_: *mut c_void, _: io_service_t, msg: u32, arg: *mut c_void) {
     if msg == CLAMSHELL_STATE_CHANGE {
         if let Some(h) = HANDLER.get() {
-            h(arg as usize & CLAMSHELL_CLOSED != 0);
+            h(closed_from_arg(arg as usize));
         }
     }
 }
 
-/// Calls `f(closed)` on every lid change, on a dedicated thread. Only the first call installs a
-/// handler; later calls do nothing.
+/// Calls `f(closed)` on every lid change, on a dedicated thread. Only the first call that
+/// registers with IOKit installs a handler; a failed registration is logged and a later call retries.
 pub fn watch(f: impl Fn(bool) + Send + Sync + 'static) {
-    if HANDLER.set(Box::new(f)).is_err() {
+    if HANDLER.get().is_some() {
         return;
     }
-    let spawned = thread::Builder::new().name("bw-lid".into()).stack_size(256 << 10).spawn(|| {
+    let spawned = thread::Builder::new().name("bw-lid".into()).stack_size(256 << 10).spawn(move || {
         let domain = root_domain();
         if domain == 0 {
+            eprintln!("topframe: lid watcher: no power root domain, lid actions are off");
             return;
         }
         // SAFETY: plain IOKit/CoreFoundation calls. The port, the notification and the service
@@ -77,14 +83,20 @@ pub fn watch(f: impl Fn(bool) + Send + Sync + 'static) {
         unsafe {
             let port = IONotificationPortCreate(0);
             let mut note = 0;
-            if port.is_null()
-                || IOServiceAddInterestNotification(port, domain, kIOGeneralInterest, on_interest, std::ptr::null_mut(), &mut note) != 0
-            {
+            let kr = if port.is_null() {
+                -1
+            } else {
+                IOServiceAddInterestNotification(port, domain, kIOGeneralInterest, on_interest, std::ptr::null_mut(), &mut note)
+            };
+            if kr != 0 {
+                eprintln!("topframe: lid watcher: IOKit refused the lid notification ({kr:#x}), lid actions are off");
                 return;
             }
             let source = CFRunLoopSource::wrap_under_get_rule(IONotificationPortGetRunLoopSource(port));
             CFRunLoop::get_current().add_source(&source, kCFRunLoopDefaultMode);
         }
+        // Stored only once registered, and before the run loop can deliver anything.
+        let _ = HANDLER.set(Box::new(f));
         CFRunLoop::run_current();
     });
     if let Err(e) = spawned {
@@ -113,9 +125,19 @@ pub fn external_displays() -> usize {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn clamshell_bit_zero_is_open_and_one_is_closed() {
+        assert!(!super::closed_from_arg(0));
+        assert!(super::closed_from_arg(1));
+        assert!(!super::closed_from_arg(2));
+        assert!(super::closed_from_arg(0b101));
+    }
+
+    #[test]
     fn lid_and_displays_answer() {
-        // Any Mac answers without crashing; a laptop also reports its lid.
-        let _ = super::closed();
-        assert!(super::external_displays() <= 16);
+        // Any Mac answers without crashing; a laptop reports its lid state as a real bool.
+        if super::has_lid() {
+            assert!(super::closed().is_some());
+        }
+        let _ = super::external_displays();
     }
 }

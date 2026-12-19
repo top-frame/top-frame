@@ -2,8 +2,8 @@
 //! files next to the settings, written rarely (never on the sampling path).
 
 use crate::ping;
-use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io, path::Path};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::{collections::BTreeMap, fmt::Display, fs, io, path::Path, time::Duration};
 
 pub const MAX_OUTAGES: usize = 50;
 
@@ -24,8 +24,23 @@ pub fn local_date(unix: u64) -> String {
     }
 }
 
-fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
+    match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| set_aside(path, e)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => T::default(),
+        Err(e) => set_aside(path, e),
+    }
+}
+
+/// Moves an unreadable history file to `*.json.bad`, so the next save cannot overwrite the only
+/// copy of its data. The app then starts from empty.
+fn set_aside<T: Default>(path: &Path, why: impl Display) -> T {
+    let bad = path.with_extension("json.bad");
+    match fs::rename(path, &bad) {
+        Ok(()) => eprintln!("history: {} could not be read ({why}); kept as {}", path.display(), bad.display()),
+        Err(e) => eprintln!("history: {} could not be read ({why}) and could not be moved aside ({e})", path.display()),
+    }
+    T::default()
 }
 
 fn write_json<T: Serialize>(path: &Path, v: &T) -> io::Result<()> {
@@ -33,6 +48,27 @@ fn write_json<T: Serialize>(path: &Path, v: &T) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     replace_file(&path.with_extension("json.tmp"), path, &serde_json::to_vec(v).map_err(io::Error::other)?)
+}
+
+/// Staging files older than this are left by a save that never reached its rename.
+const STAGING_MAX_AGE: Duration = Duration::from_secs(300);
+
+/// Removes staging files from saves that a crash or force quit cut short. Recent ones are kept:
+/// they may belong to a save running now.
+pub fn remove_stale_staging(dir: &Path) {
+    let Ok(files) = fs::read_dir(dir) else { return };
+    for file in files.flatten() {
+        let name = file.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !(name.contains(".json.tmp.") && name.ends_with(".tmp")) {
+            continue;
+        }
+        let stale =
+            file.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age >= STAGING_MAX_AGE);
+        if stale {
+            let _ = fs::remove_file(file.path());
+        }
+    }
 }
 
 /// Writes `bytes` to a unique private staging file beside `path`, syncs it, then renames it over
@@ -84,19 +120,40 @@ pub const USAGE_DAYS: usize = 30;
 /// Apps kept per earlier day.
 pub const APPS_PER_DAY: usize = 20;
 
-/// Apps by traffic, largest first.
+/// Stands for the apps dropped by a trim, so the rows still add up to the day's totals.
+pub const OTHER: &str = "Other";
+
+/// Apps by traffic, largest first. `Other` is not ranked: it is listed last.
 pub fn top_apps(apps: &BTreeMap<String, (u64, u64)>, n: usize) -> Vec<(String, u64, u64)> {
-    if n == 0 || apps.is_empty() {
-        return Vec::new();
-    }
-    let mut v: Vec<(&String, u64, u64)> = apps.iter().map(|(k, (d, u))| (k, *d, *u)).collect();
+    let mut v: Vec<(&String, u64, u64)> = apps.iter().filter(|(k, _)| k.as_str() != OTHER).map(|(k, (d, u))| (k, *d, *u)).collect();
     let cmp = |a: &(&String, u64, u64), b: &(&String, u64, u64)| (b.1 + b.2).cmp(&(a.1 + a.2)).then_with(|| a.0.cmp(b.0));
-    if v.len() > n {
+    if n == 0 {
+        v.clear();
+    } else if v.len() > n {
         v.select_nth_unstable_by(n - 1, cmp);
         v.truncate(n);
     }
     v.sort_unstable_by(cmp);
-    v.into_iter().map(|(k, d, u)| (k.clone(), d, u)).collect()
+    let mut out: Vec<(String, u64, u64)> = v.into_iter().map(|(k, d, u)| (k.clone(), d, u)).collect();
+    if let Some((d, u)) = apps.get(OTHER) {
+        out.push((OTHER.into(), *d, *u));
+    }
+    out
+}
+
+/// Keeps the `n` largest apps and folds the rest into one `Other` row.
+fn fold_apps(apps: &BTreeMap<String, (u64, u64)>, n: usize) -> BTreeMap<String, (u64, u64)> {
+    let mut out: BTreeMap<String, (u64, u64)> =
+        top_apps(apps, n).into_iter().filter(|(k, _, _)| k != OTHER).map(|(k, d, u)| (k, (d, u))).collect();
+    if apps.len() > out.len() {
+        let (mut d, mut u) = apps.get(OTHER).copied().unwrap_or_default();
+        for (ad, au) in apps.iter().filter(|(k, _)| k.as_str() != OTHER && !out.contains_key(*k)).map(|(_, v)| *v) {
+            d += ad;
+            u += au;
+        }
+        out.insert(OTHER.into(), (d, u));
+    }
+    out
 }
 
 impl Usage {
@@ -115,12 +172,27 @@ impl Usage {
         if new_day {
             let apps = std::mem::take(&mut self.apps);
             if !self.date.is_empty() && !apps.is_empty() {
-                self.app_days.push((self.date.clone(), top_apps(&apps, APPS_PER_DAY)));
+                self.app_days.push((self.date.clone(), top_apps(&fold_apps(&apps, APPS_PER_DAY), APPS_PER_DAY)));
                 let extra = self.app_days.len().saturating_sub(USAGE_DAYS);
                 self.app_days.drain(..extra);
             }
-            if !self.date.is_empty() && self.down + self.up > 0 {
-                self.days.push((std::mem::take(&mut self.date), self.down, self.up));
+            if !self.date.is_empty() {
+                let last = std::mem::take(&mut self.date);
+                self.days.push((last.clone(), self.down, self.up));
+                // Calendar days in between get zero rows, so the chart keeps a true time axis.
+                if let (Ok(from), Ok(to)) =
+                    (chrono::NaiveDate::parse_from_str(&last, "%Y-%m-%d"), chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d"))
+                {
+                    let skipped = (to - from).num_days() - 1;
+                    let mut day = from;
+                    for k in 1..=skipped {
+                        let Some(next) = day.succ_opt() else { break };
+                        day = next;
+                        if skipped - k < USAGE_DAYS as i64 {
+                            self.days.push((day.to_string(), 0, 0));
+                        }
+                    }
+                }
                 let extra = self.days.len().saturating_sub(USAGE_DAYS);
                 self.days.drain(..extra);
             }
@@ -141,7 +213,7 @@ impl Usage {
         }
         // A long day of short-lived tools could grow this without end.
         if self.apps.len() > 200 {
-            self.apps = top_apps(&self.apps, 100).into_iter().map(|(k, d, u)| (k, (d, u))).collect();
+            self.apps = fold_apps(&self.apps, 100);
         }
     }
 }
@@ -170,6 +242,12 @@ pub struct Outages {
 /// All targets have at least 3 probes and the latest 3 all failed.
 fn all_down(v: &ping::View) -> bool {
     !v.targets.is_empty() && v.targets.iter().all(|t| t.samples >= 3 && t.hist.iter().rev().take(3).all(|h| h.is_none()))
+}
+
+/// Some target answered its latest 3 probes. One reply among failures does not end an outage;
+/// a run of replies does (and one dead host cannot hold the outage open).
+fn recovered(v: &ping::View) -> bool {
+    v.targets.iter().any(|t| t.samples >= 3 && t.hist.iter().rev().take(3).all(|h| h.is_some()))
 }
 
 impl Outages {
@@ -207,7 +285,7 @@ impl Outages {
             self.log.push(Outage { start: now, end: None });
             return Some(Event::Started);
         }
-        if self.ongoing() && v.targets.iter().any(|t| t.last.is_some()) {
+        if self.ongoing() && recovered(v) {
             let o = self.log.last_mut()?;
             o.end = Some(now);
             let secs = now.saturating_sub(o.start);
@@ -220,9 +298,85 @@ impl Outages {
     }
 }
 
+/// Keep-awake sessions kept in the log.
+pub const MAX_AWAKE_SESSIONS: usize = 200;
+
+/// A finished keep-awake session, kept on this Mac only.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AwakeSession {
+    /// Unix seconds when the session started and when it ended.
+    pub start: u64,
+    pub end: u64,
+    pub secs: u64,
+    /// The trigger that held the Mac awake ("Claude Code is working"), or "Manual".
+    pub reason: String,
+    /// How it ended ("You stopped it.", "The time is up.").
+    pub ended: String,
+}
+
+/// The keep-awake sessions that finished, oldest first, capped at `MAX_AWAKE_SESSIONS`.
+#[derive(Default)]
+pub struct AwakeLog {
+    sessions: Vec<AwakeSession>,
+}
+
+impl AwakeLog {
+    pub fn load(path: &Path) -> Self {
+        let mut sessions: Vec<AwakeSession> = load_json(path);
+        let excess = sessions.len().saturating_sub(MAX_AWAKE_SESSIONS);
+        sessions.drain(..excess);
+        Self { sessions }
+    }
+
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        write_json(path, &self.sessions)
+    }
+
+    pub fn add(&mut self, session: AwakeSession) {
+        self.sessions.push(session);
+        let excess = self.sessions.len().saturating_sub(MAX_AWAKE_SESSIONS);
+        self.sessions.drain(..excess);
+    }
+
+    /// The newest `n` sessions, newest first.
+    pub fn recent(&self, n: usize) -> Vec<AwakeSession> {
+        self.sessions.iter().rev().take(n).cloned().collect()
+    }
+}
+
+/// The outage log as CSV, one row per outage. Times are local ISO 8601 with the UTC offset. An
+/// open outage has an empty `end`, and its duration runs up to `now`.
+pub fn outages_csv(log: &[Outage], now: u64) -> String {
+    use chrono::{Local, TimeZone};
+    use std::fmt::Write;
+    let stamp = |ts: u64| Local.timestamp_opt(ts as i64, 0).single().map_or(String::new(), |t| t.to_rfc3339());
+    let mut out = String::from("start,end,duration_s,ongoing\n");
+    for o in log {
+        let end = o.end.map_or(String::new(), stamp);
+        let secs = o.end.unwrap_or(now).saturating_sub(o.start);
+        let _ = writeln!(out, "{},{},{},{}", stamp(o.start), end, secs, o.end.is_none());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outage_csv_has_one_closed_and_one_open_row() {
+        let log = [Outage { start: 100, end: Some(160) }, Outage { start: 1000, end: None }];
+        let csv = outages_csv(&log, 1090);
+        let mut lines = csv.lines();
+        assert_eq!(lines.next(), Some("start,end,duration_s,ongoing"));
+        let closed: Vec<&str> = lines.next().unwrap().split(',').collect();
+        assert_eq!(closed[2..], ["60", "false"]);
+        assert_eq!(chrono::DateTime::parse_from_rfc3339(closed[0]).unwrap().timestamp(), 100);
+        assert_eq!(chrono::DateTime::parse_from_rfc3339(closed[1]).unwrap().timestamp(), 160);
+        let open: Vec<&str> = lines.next().unwrap().split(',').collect();
+        assert_eq!(open[1..], ["", "90", "true"]);
+        assert_eq!(lines.next(), None);
+    }
 
     #[test]
     fn usage_keeps_thirty_days() {
@@ -302,14 +456,85 @@ mod tests {
         assert_eq!(o.observe(110, &view(&[Some(1.0), None, None, None])), Some(Event::Started));
         assert!(o.ongoing());
         assert_eq!(o.observe(120, &view(&[None, None, None, None])), None); // still down, no duplicate
-        assert_eq!(o.observe(160, &view(&[None, None, None, Some(9.0)])), Some(Event::Ended { secs: 50 }));
+        assert_eq!(o.observe(160, &view(&[None, None, None, Some(9.0)])), None); // one reply: still down
+        assert!(o.ongoing());
+        assert_eq!(o.observe(170, &view(&[None, None, Some(9.0), Some(9.0), Some(9.0)])), Some(Event::Ended { secs: 60 }));
         assert!(!o.ongoing());
         assert_eq!(o.log.len(), 1);
-        // 50 s down in the last 1000 s; nothing before the window counts.
-        assert!((o.up_pct(1100, 1000) - 95.0).abs() < 1e-9);
+        // 60 s down in the last 1000 s; nothing before the window counts.
+        assert!((o.up_pct(1100, 1000) - 94.0).abs() < 1e-9);
         assert_eq!(o.up_pct(100_000, 1000), 100.0);
         o.log.push(Outage { start: 1000, end: None }); // still down
-        assert!((o.up_pct(1100, 1000) - 85.0).abs() < 1e-9);
+        assert!((o.up_pct(1100, 1000) - 84.0).abs() < 1e-9);
+    }
+
+    fn views(hists: &[&[Option<f32>]]) -> ping::View {
+        ping::View {
+            targets: hists
+                .iter()
+                .map(|hist| ping::Summary {
+                    host: "h".into(),
+                    last: hist.last().copied().flatten(),
+                    samples: hist.len(),
+                    hist: hist.to_vec(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn one_reply_among_failures_does_not_split_an_outage() {
+        let mut o = Outages::default();
+        let down = [None, None, None];
+        assert_eq!(o.observe(100, &views(&[&down, &down, &down])), Some(Event::Started));
+        // The third host answers once; the outage stays open and keeps one entry.
+        assert_eq!(o.observe(110, &views(&[&[None, None, None, None], &[None, None, None, None], &[None, None, None, Some(5.0)]])), None);
+        assert_eq!(o.observe(120, &views(&[&[None; 5], &[None; 5], &[None, None, None, Some(5.0), None]])), None);
+        assert!(o.ongoing());
+        assert_eq!(o.log.len(), 1);
+        // Three clean rounds in a row end it.
+        let answering = [None, None, Some(5.0), Some(5.0), Some(5.0)];
+        assert_eq!(o.observe(130, &views(&[&[None; 5], &[None; 5], &answering])), Some(Event::Ended { secs: 30 }));
+        assert_eq!(o.log, vec![Outage { start: 100, end: Some(130) }]);
+    }
+
+    #[test]
+    fn unreadable_history_is_set_aside_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("topframe-history-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("usage.json");
+        fs::write(&path, b"{\"date\":\"2026-1").unwrap();
+        assert_eq!(Usage::load(&path), Usage::default());
+        assert!(!path.exists());
+        assert_eq!(fs::read(dir.join("usage.json.bad")).unwrap(), b"{\"date\":\"2026-1");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stale_staging_files_are_removed_and_saved_files_kept() {
+        let dir = std::env::temp_dir().join(format!("topframe-history-stage-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let stray = dir.join("usage.json.tmp.4242.99.0.tmp");
+        fs::write(&stray, b"{}").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&stray)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(3600))
+            .unwrap();
+        // A recent staging file may belong to a save that is running now.
+        let recent = dir.join("usage.json.tmp.4243.99.0.tmp");
+        fs::write(&recent, b"{}").unwrap();
+        fs::write(dir.join("usage.json"), b"{}").unwrap();
+        remove_stale_staging(&dir);
+        assert!(!stray.exists());
+        assert!(recent.exists());
+        assert!(dir.join("usage.json").exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -318,6 +543,20 @@ mod tests {
         assert_eq!(o.observe(100, &view(&[None, None, None])), Some(Event::Started));
         assert_eq!(o.log.len(), MAX_OUTAGES);
         assert_eq!(o.log.first().unwrap().start, 1);
+    }
+
+    #[test]
+    fn awake_log_keeps_the_newest_sessions_only() {
+        let mut log = AwakeLog::default();
+        for i in 0..(MAX_AWAKE_SESSIONS as u64 + 5) {
+            log.add(AwakeSession { start: i, end: i + 1, secs: 1, reason: "Manual".into(), ended: "You stopped it.".into() });
+        }
+        assert_eq!(log.sessions.len(), MAX_AWAKE_SESSIONS);
+        assert_eq!(log.sessions.first().unwrap().start, 5);
+        assert_eq!(
+            log.recent(2).iter().map(|s| s.start).collect::<Vec<_>>(),
+            vec![MAX_AWAKE_SESSIONS as u64 + 4, MAX_AWAKE_SESSIONS as u64 + 3]
+        );
     }
 
     #[cfg(unix)]
@@ -336,6 +575,41 @@ mod tests {
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
         assert!(!tmp.exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn skipped_calendar_days_get_zero_rows() {
+        let mut u = Usage::default();
+        u.add("2026-03-01", 10, 1);
+        assert!(u.add("2026-03-04", 2, 2));
+        assert_eq!(u.days, vec![("2026-03-01".to_string(), 10, 1), ("2026-03-02".to_string(), 0, 0), ("2026-03-03".to_string(), 0, 0)]);
+        assert_eq!((u.down, u.up), (2, 2));
+        // A long gap still leaves at most USAGE_DAYS rows, the newest being the day before today.
+        u.add("2027-06-01", 1, 1);
+        assert_eq!(u.days.len(), USAGE_DAYS);
+        assert_eq!(u.days.last().unwrap().0, "2027-05-31");
+    }
+
+    #[test]
+    fn trimmed_apps_fold_into_other_and_still_add_up() {
+        let sum = |m: &BTreeMap<String, (u64, u64)>| m.values().fold((0u64, 0u64), |(d, u), &(x, y)| (d + x, u + y));
+        let mut u = Usage::default();
+        let apps: Vec<AppBytes> = (0..250u64).map(|i| (format!("app{i}"), i + 1, 1)).collect();
+        let (down, up) = apps.iter().fold((0, 0), |(d, u), (_, x, y)| (d + x, u + y));
+        u.add("2026-05-01", down, up);
+        u.add_apps(&apps);
+        assert_eq!(u.apps.len(), 101, "100 apps and Other");
+        assert_eq!(sum(&u.apps), (down, up));
+        let rows = top_apps(&u.apps, 200);
+        assert_eq!(rows.len(), 101);
+        assert_eq!(rows.last().unwrap().0, OTHER);
+        // Archived days follow the same rule.
+        u.add("2026-05-02", 1, 1);
+        let archived = &u.app_days[0].1;
+        assert_eq!(archived.len(), APPS_PER_DAY + 1);
+        assert_eq!(archived.last().unwrap().0, OTHER);
+        let (ad, au) = archived.iter().fold((0, 0), |(d, u), (_, x, y)| (d + x, u + y));
+        assert_eq!((ad, au), (down, up));
     }
 
     #[test]

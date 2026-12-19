@@ -5,7 +5,7 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
@@ -17,6 +17,12 @@ pub const MODULES: [&str; 19] = [
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
 pub const STYLES: [&str; 8] = ["auto", "bars", "line", "gauge", "ring", "pie", "text", "status"];
 pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line", "circle", "grid", "panel", "twodots"];
+/// Version of the settings file layout this build writes. A file without `schema` is version 0.
+/// New migrations go in `Settings::migrate`, and each one is covered by a test that starts from a
+/// fixture of the release it came from.
+pub const SCHEMA_VERSION: u32 = 2;
+/// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
+static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
 pub const HOTKEYS: [(&str, &str, &str); 8] = [
     ("toggle", "Alt+Cmd+Comma", "Reveal or hide menu bar icons"),
@@ -31,8 +37,9 @@ pub const HOTKEYS: [(&str, &str, &str); 8] = [
 /// Tray menu entries that can be left out (Dimble's right-click menu card).
 pub const MENU_ITEMS: [&str; 11] =
     ["stats", "copy", "numbers", "hide", "awake", "powerbank", "lid", "schedule", "timer", "pause", "sparkline"];
-/// Dashboard backdrop: opaque (small), classic blur or real Liquid Glass (macOS 26+); the two translucent ones need a transparent page, which costs GPU memory.
 pub const ALERT_SOUNDS: &[&str] = &["Basso", "Glass", "Ping", "Pop", "Sosumi", "Submarine", "Tink"];
+/// Dashboard backdrop. Only `solid` is supported: the translucent options (classic blur, Liquid Glass)
+/// need a transparent page, which costs GPU memory.
 pub const MATERIALS: [&str; 1] = ["solid"];
 /// What closing the lid does while the lid action is armed (Lidkill's modes). `nuke` halts
 /// without flushing the disk cache: closest to pulling the power, and it can lose data.
@@ -108,6 +115,10 @@ pub struct AwakeSettings {
     pub schedule_days: Vec<u8>,
     pub schedule_from: u32,
     pub schedule_to: u32,
+    /// Minutes "Add time" adds to a running timed session (1-480).
+    pub extend_minutes: u32,
+    /// Trigger: while a Time Machine backup runs, so the Mac does not sleep and stop it part-way.
+    pub backup: bool,
 }
 
 /// Agents recognised out of the box: the command each one runs as.
@@ -126,7 +137,7 @@ impl Default for AwakeSettings {
             wifi: vec![],
             battery_above: 0,
             cpu_above: 0,
-            lid: false,
+            lid: true,
             default_minutes: 0,
             end_action: "none".into(),
             timer: false,
@@ -144,6 +155,8 @@ impl Default for AwakeSettings {
             schedule_days: vec![0, 1, 2, 3, 4],
             schedule_from: 9 * 60,
             schedule_to: 17 * 60,
+            extend_minutes: 30,
+            backup: false,
         }
     }
 }
@@ -158,6 +171,7 @@ impl AwakeSettings {
         self.max_temp_c = if self.max_temp_c == 0 { 0 } else { self.max_temp_c.clamp(50, 110) };
         self.net_kbps = self.net_kbps.min(1_000_000);
         self.agent_idle_min = self.agent_idle_min.clamp(1, 30);
+        self.extend_minutes = self.extend_minutes.clamp(1, 480);
         one_of(&mut self.agent_end_action, &END_ACTIONS, "none");
         self.schedule_days.retain(|d| *d < 7);
         self.schedule_days.sort_unstable();
@@ -306,7 +320,11 @@ impl ScheduleSettings {
     pub fn sanitize(&mut self) {
         self.at = self.at.min(1439);
         one_of(&mut self.action, &SCHEDULE_ACTIONS, "poweroff");
-        one_of(&mut self.repeat, &SCHEDULE_REPEAT, "daily");
+        // A day set (`mon,wed,fri`) is kept in week order; any other unknown value becomes daily.
+        match crate::schedule::day_mask(&self.repeat).filter(|m| *m != 0) {
+            Some(mask) => self.repeat = crate::schedule::mask_name(mask),
+            None => one_of(&mut self.repeat, &SCHEDULE_REPEAT, "daily"),
+        }
         self.warn_s = self.warn_s.min(300);
     }
 }
@@ -345,6 +363,12 @@ pub struct HideSettings {
     /// Show a chevron status item that reveals and hides.
     pub chevron: bool,
     pub chevron_style: String,
+    /// Share of the menu bar's right side that arms hover reveal, in percent (15-90).
+    pub hover_width: u32,
+    /// A right click on empty menu bar space reveals or hides, like `empty_click` does for the left.
+    pub empty_right_click: bool,
+    /// Apps that stay visible during a Meeting, on top of the bare bar (clock and Top Frame).
+    pub meeting_visible: Vec<String>,
 }
 
 impl Default for HideSettings {
@@ -365,6 +389,9 @@ impl Default for HideSettings {
             empty_click: false,
             chevron: true,
             chevron_style: "chevron".into(),
+            hover_width: 45,
+            empty_right_click: false,
+            meeting_visible: vec![],
         }
     }
 }
@@ -412,7 +439,61 @@ pub struct AlertSettings {
     pub calibrate_months: u32,
     /// The last calibration the user logged on the Battery page, `YYYY-MM-DD`; empty when none.
     pub calibrated_on: String,
+    /// Alert groups each mode still shows, keyed by `Mode::key`: any of `ALERT_GROUPS`. A mode
+    /// with no entry shows every group.
+    pub mode_groups: BTreeMap<String, Vec<String>>,
+    /// The charger is rated below the Mac's draw for five minutes, so the battery drains while plugged in.
+    pub charger_short: bool,
+    /// A fan stalls (0 rpm) while the CPU is at or above this many °C; 0 is off.
+    pub fan_stall_c: u32,
+    /// Battery level (percent) at or below which the Bluetooth low-battery notice fires.
+    pub bluetooth_low_pct: u32,
+    /// Per-rule repeat cooldown in minutes, by rule key (`RULE_KEYS`). A rule without an entry uses `cooldown_min`.
+    pub rule_cooldown: std::collections::BTreeMap<String, u32>,
 }
+
+/// The groups a mode can let through: battery, thermal, network, and other (everything else).
+pub const ALERT_GROUPS: [&str; 4] = ["battery", "thermal", "network", "other"];
+
+/// Today's choices: Gaming and Cooldown show battery and thermal notices, Battery Saver only
+/// battery, Meeting none.
+fn default_mode_groups() -> BTreeMap<String, Vec<String>> {
+    // Sorted, as `sanitize` keeps them, so the defaults need no cleaning.
+    let list = |names: &[&str]| {
+        let mut v = names.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        v.sort_unstable();
+        v
+    };
+    BTreeMap::from([
+        ("work".to_string(), list(&ALERT_GROUPS)),
+        ("gaming".to_string(), list(&["battery", "thermal"])),
+        ("cooldown".to_string(), list(&["battery", "thermal"])),
+        ("battery_saver".to_string(), list(&["battery"])),
+        ("meeting".to_string(), list(&[])),
+    ])
+}
+
+/// Alert rule keys that take their own cooldown in `rule_cooldown`.
+pub const RULE_KEYS: [&str; 18] = [
+    "cpu",
+    "mem",
+    "disk",
+    "batt_low",
+    "batt_full",
+    "temp",
+    "ping",
+    "loss",
+    "outage",
+    "outage_end",
+    "captive",
+    "swap",
+    "charged",
+    "wifi",
+    "vpn",
+    "thermal",
+    "bluetooth_low",
+    "data",
+];
 
 impl Default for AlertSettings {
     fn default() -> Self {
@@ -444,6 +525,11 @@ impl Default for AlertSettings {
             drain_days: 0,
             calibrate_months: 0,
             calibrated_on: String::new(),
+            mode_groups: default_mode_groups(),
+            charger_short: false,
+            fan_stall_c: 90,
+            bluetooth_low_pct: 15,
+            rule_cooldown: Default::default(),
         }
     }
 }
@@ -528,6 +614,36 @@ pub struct Settings {
     pub alert_sounds: BTreeMap<String, String>,
     pub metered_wifi: Vec<String>,
     pub app_quotas_mb: BTreeMap<String, u64>,
+    /// Screenshots also go to the clipboard (they are always saved to Downloads).
+    pub screenshot_clipboard: bool,
+    /// Run the speed test every this many hours while Top Frame runs; 0 = off.
+    pub speed_every_h: u32,
+    /// Extra DNS resolver ranked by the DNS benchmark as "Custom"; "" for none.
+    pub dns_custom: String,
+    /// Plan download and upload speeds in Mbit/s for the speed-test verdict; 0 = not set.
+    pub plan_down_mbps: f64,
+    pub plan_up_mbps: f64,
+    /// Look up names for remote addresses of a process's connections (sends the addresses to
+    /// the first system resolver).
+    pub ptr_lookups: bool,
+    /// Days of local recordings kept: 1, 2 or 7. Each day is capped at 15 MB.
+    pub dvr_days: u32,
+    /// Layout version of this file, see `SCHEMA_VERSION`. Missing reads as 0.
+    #[serde(default)]
+    pub schema: u32,
+    /// Packet loss after the latency in the ping menu bar item, when it is above zero.
+    pub ping_loss_in_bar: bool,
+    /// Full scale of the power gauge, in watts (50-1000).
+    pub power_full_w: u32,
+    /// Full scale of the temperature gauge, in °C (50-150).
+    pub temp_full_c: u32,
+    /// Columns in a module's bar chart (6-36), the line chart draws twice as many points.
+    pub bar_history: BTreeMap<String, u32>,
+    /// The charge limit Top Frame last set, percent (80-100); 0 = never set. macOS's own value is
+    /// compared with it, so a change made elsewhere can be noticed.
+    pub charge_limit: u32,
+    /// Ping probes run half as often on battery and in Low Power Mode.
+    pub slow_probes_on_battery: bool,
 }
 
 impl Default for Settings {
@@ -585,6 +701,20 @@ impl Default for Settings {
             alert_sounds: BTreeMap::new(),
             metered_wifi: Vec::new(),
             app_quotas_mb: BTreeMap::new(),
+            screenshot_clipboard: false,
+            speed_every_h: 0,
+            dns_custom: String::new(),
+            plan_down_mbps: 0.0,
+            plan_up_mbps: 0.0,
+            ptr_lookups: false,
+            dvr_days: 2,
+            schema: 0,
+            ping_loss_in_bar: false,
+            power_full_w: 150,
+            temp_full_c: 110,
+            bar_history: BTreeMap::new(),
+            charge_limit: 0,
+            slow_probes_on_battery: true,
         }
     }
 }
@@ -665,12 +795,25 @@ pub fn normalize_target(raw: &str) -> Option<String> {
     if lower.starts_with("http://") || lower.starts_with("https://") {
         return normalize_url(raw.trim());
     }
-    let Some(rest) = lower.strip_prefix("tcp:") else { return normalize_host(&lower) };
+    let Some(rest) = lower.strip_prefix("tcp:") else { return normalize_icmp(&lower) };
     let rest = rest.trim_start_matches('/');
     let (host, port) = rest.rsplit_once(':')?;
     let port: u16 = port.parse().ok().filter(|p| *p > 0)?;
     let host = normalize_host(host).filter(|h| !h.contains(':'))?;
     Some(format!("tcp:{host}:{port}"))
+}
+
+/// A bare host, optionally with `@v4` or `@v6` (address family) or `@port` (TCP port used when ICMP is blocked).
+fn normalize_icmp(raw: &str) -> Option<String> {
+    let Some((host, opt)) = raw.split_once('@') else { return normalize_host(raw) };
+    let host = normalize_host(host)?;
+    match opt {
+        "v4" | "v6" => Some(format!("{host}@{opt}")),
+        _ => {
+            let port: u16 = opt.parse().ok().filter(|p| *p > 0)?;
+            Some(format!("{host}@{port}"))
+        }
+    }
 }
 
 /// A Lid Page address: plain http(s), a host, no spaces or quotes (it reaches a command line
@@ -714,7 +857,47 @@ fn dedupe(v: &mut Vec<String>) {
 }
 
 impl Settings {
-    pub fn sanitize(&mut self) {
+    /// Clamps and repairs every field, runs the migrations, and returns each top-level field this
+    /// changed with the value it has now. Migrations are not reported: an old file is not a bad one.
+    pub fn sanitize(&mut self) -> Vec<(String, String)> {
+        let before = serde_json::to_value(&*self).unwrap_or_default();
+        self.sanitize_fields();
+        let mut changed = vec![];
+        if let (Some(old), Ok(new)) = (before.as_object(), serde_json::to_value(&*self)) {
+            if let Some(new) = new.as_object() {
+                for (field, value) in new {
+                    if old.get(field) != Some(value) {
+                        changed.push((field.clone(), value.to_string().chars().take(120).collect()));
+                    }
+                }
+            }
+        }
+        self.migrate();
+        changed
+    }
+
+    /// Every migration, oldest first, listed here and nowhere else. A file older than a step gets it
+    /// once; `schema` then moves to the current version, so a migration never runs twice.
+    /// 1: `hide.show_new` was not stored before 2.1, so it is inferred from whether Visible was empty.
+    /// A file from a newer build keeps its values, with a warning, and its version is left alone.
+    fn migrate(&mut self) {
+        if self.schema > SCHEMA_VERSION {
+            eprintln!("settings: file is schema {}, newer than this build's {SCHEMA_VERSION}; values kept as they are", self.schema);
+            return;
+        }
+        if self.schema < 1 {
+            self.hide.show_new.get_or_insert(self.hide.visible.is_empty());
+        }
+        if self.schema < 2 {
+            // Keep awake now holds with the lid closed by default: closing the lid put the Mac to sleep
+            // mid-session, which is not what keeping it awake means. Turned on once for older files; the
+            // first session asks for the helper's password, and declining switches it off again.
+            self.awake.lid = true;
+        }
+        self.schema = SCHEMA_VERSION;
+    }
+
+    fn sanitize_fields(&mut self) {
         self.bar.retain(|m| valid_module(m));
         dedupe(&mut self.bar);
         one_of(&mut self.bar_mode, &["items", "single"], "items");
@@ -726,12 +909,20 @@ impl Settings {
         self.lid.sanitize();
         self.schedule.sanitize();
         one_of(&mut self.material, &MATERIALS, "solid");
-        self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
+        self.widgets
+            .retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto" && (s != "status" || m == "ping"));
         self.bar_interval_s = self.bar_interval_s.clamp(1, 60);
         self.ui_keep_s = self.ui_keep_s.min(120);
+        if !matches!(self.speed_every_h, 0 | 1 | 2 | 4 | 6 | 12 | 24) {
+            self.speed_every_h = 0;
+        }
         self.battery_interval_s = self.battery_interval_s.min(120);
         self.ping_interval_s = self.ping_interval_s.clamp(1, 60);
         self.ping_warn_ms = self.ping_warn_ms.clamp(10, 5000);
+        self.power_full_w = self.power_full_w.clamp(50, 1000);
+        self.temp_full_c = self.temp_full_c.clamp(50, 150);
+        self.bar_history.retain(|m, _| MODULES.contains(&m.as_str()));
+        self.bar_history.values_mut().for_each(|c| *c = (*c).clamp(6, 36));
         self.loss_window = self.loss_window.clamp(10, 500);
         one_of(&mut self.loss_mode, &["passive", "active"], "passive");
         self.active_interval_s = self.active_interval_s.clamp(5, 600);
@@ -777,8 +968,32 @@ impl Settings {
         a.swap_gb = a.swap_gb.min(512);
         a.battery_charged = a.battery_charged.min(100);
         a.break_min = if a.break_min == 0 { 0 } else { a.break_min.clamp(10, 240) };
+        a.mode_groups.retain(|mode, groups| {
+            groups.retain(|g| ALERT_GROUPS.contains(&g.as_str()));
+            groups.sort_unstable();
+            groups.dedup();
+            crate::modes::Mode::ALL.iter().any(|m| m.key() == mode.as_str())
+        });
+        a.fan_stall_c = if a.fan_stall_c == 0 { 0 } else { a.fan_stall_c.clamp(50, 120) };
+        a.bluetooth_low_pct = a.bluetooth_low_pct.clamp(5, 50);
+        // 0 means "no own cooldown" (the entry is dropped); anything set is kept within 1-1440 minutes.
+        a.rule_cooldown.retain(|k, v| RULE_KEYS.contains(&k.as_str()) && *v > 0);
+        a.rule_cooldown.values_mut().for_each(|v| *v = (*v).clamp(1, 1440));
 
         self.layouts.sanitize();
+        // A folder's shortcut must not repeat a `HOTKEYS` shortcut (as the user set it) or another folder's.
+        let mut used: Vec<String> =
+            HOTKEYS.iter().map(|(id, default, _)| self.hotkeys.get(*id).cloned().unwrap_or_else(|| default.to_string())).collect();
+        for folder in &mut self.layouts.folders {
+            if folder.hotkey.is_empty() {
+                continue;
+            }
+            if used.contains(&folder.hotkey) {
+                folder.hotkey.clear();
+            } else {
+                used.push(folder.hotkey.clone());
+            }
+        }
         if let Some(theme) = self.theme_install.take() {
             let parsed = if theme["builtIn"] == true {
                 theme["id"]
@@ -794,6 +1009,9 @@ impl Settings {
             });
         }
         self.leak_hours = self.leak_hours.min(24);
+        if !matches!(self.dvr_days, 1 | 2 | 7) {
+            self.dvr_days = 2;
+        }
         self.bar_templates
             .retain(|k, v| MODULES.contains(&k.as_str()) && !v.is_empty() && v.chars().count() <= 80 && v.chars().all(|c| !c.is_control()));
         self.alert_sounds.retain(|k, v| {
@@ -803,6 +1021,15 @@ impl Settings {
         self.metered_wifi.retain(|s| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| !c.is_control()));
         dedupe(&mut self.metered_wifi);
         self.metered_wifi.truncate(32);
+        self.dns_custom = match self.dns_custom.trim().parse::<std::net::IpAddr>() {
+            Ok(ip) if !ip.is_loopback() && !ip.is_unspecified() => ip.to_string(),
+            _ => String::new(),
+        };
+        self.plan_down_mbps = if self.plan_down_mbps.is_finite() { self.plan_down_mbps.clamp(0.0, 100_000.0) } else { 0.0 };
+        self.plan_up_mbps = if self.plan_up_mbps.is_finite() { self.plan_up_mbps.clamp(0.0, 100_000.0) } else { 0.0 };
+        if self.charge_limit != 0 {
+            self.charge_limit = self.charge_limit.clamp(80, 100);
+        }
         self.app_quotas_mb.retain(|name, cap| {
             !name.is_empty() && name.len() <= 128 && name.chars().all(|c| !c.is_control()) && (1..=100_000_000).contains(cap)
         });
@@ -812,6 +1039,10 @@ impl Settings {
         let h = &mut self.hide;
         h.auto_rehide_s = h.auto_rehide_s.min(3600);
         h.hover_delay_ms = h.hover_delay_ms.clamp(100, 2000);
+        h.hover_width = h.hover_width.clamp(15, 90);
+        h.meeting_visible.retain(|b| valid_bundle_id(b));
+        dedupe(&mut h.meeting_visible);
+        h.meeting_visible.truncate(200);
         one_of(&mut h.chevron_style, &CHEVRON_STYLES, "chevron");
         h.system_items.retain(|i| (0..=8).contains(i));
         h.system_items.sort_unstable();
@@ -830,20 +1061,22 @@ impl Settings {
         h.visible.truncate(200);
         h.always_hidden.truncate(200);
         h.hidden.truncate(200);
-        // Settings from before 2.1: a curated Visible list means the Dimble way; an empty one hid
-        // every app at start (the "everything disappears" report), so unsorted apps now stay.
-        h.show_new.get_or_insert(h.visible.is_empty());
     }
 
     /// Missing or corrupt files fall back to defaults; a settings file must never block start-up.
     pub fn load(path: &Path) -> Self {
-        let mut s = match fs::read_to_string(path) {
-            Ok(text) => match parse_per_key(&text) {
-                Ok((s, bad)) => {
+        let mut s = match fs::read(path) {
+            Ok(bytes) => match String::from_utf8(bytes).map_err(|e| e.to_string()).and_then(|text| parse_per_key(&text)) {
+                Ok((s, bad, unknown)) => {
                     if !bad.is_empty() {
                         // Keep the original: the next save writes defaults for the reset keys.
                         eprintln!("settings: {} has bad values for {bad:?}; those reset, kept as .bad", path.display());
                         let _ = fs::copy(path, path.with_extension("json.bad"));
+                    }
+                    if !unknown.is_empty() {
+                        // Keys from a newer build are not part of `Settings`, so the next save drops them: keep a copy.
+                        eprintln!("settings: {} has keys this build does not know {unknown:?}; kept as .unknown", path.display());
+                        let _ = fs::copy(path, path.with_extension("json.unknown"));
                     }
                     s
                 }
@@ -854,26 +1087,38 @@ impl Settings {
                     Settings::default()
                 }
             },
-            Err(_) => Settings::default(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Settings::default(),
+            Err(e) => {
+                // Unreadable is treated like corrupt: keep the file before the next save replaces it.
+                eprintln!("settings: {} cannot be read ({e}); kept as .bad, using defaults", path.display());
+                let _ = fs::copy(path, path.with_extension("json.bad"));
+                Settings::default()
+            }
         };
-        s.sanitize();
+        *ADJUSTED.lock().unwrap_or_else(|e| e.into_inner()) = s.sanitize();
         s
     }
 
+    /// The fields the last `load` changed, for the Settings page to explain.
+    pub fn adjusted() -> Vec<(String, String)> {
+        ADJUSTED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// Keep five versioned backups of the exact config before replacement.
-    pub fn backup(path: &Path) -> io::Result<()> {
+    pub fn backup(path: &Path) -> io::Result<Option<PathBuf>> {
         static BACKUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = BACKUP.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(parent) = path.parent() else { return Ok(()) };
+        let Some(parent) = path.parent() else { return Ok(None) };
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
         let dir = parent.join("settings-backups");
         fs::create_dir_all(&dir)?;
         let now = chrono::Local::now().format("%Y%m%d-%H%M%S%.9f");
-        let dest = dir.join(format!("settings-{now}.json"));
+        let name = format!("settings-{now}.json");
+        let dest = dir.join(&name);
         let staging = dest.with_extension("pending");
         let mut file = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o600).open(&staging)?;
         if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()).and_then(|_| fs::rename(&staging, &dest)) {
@@ -890,7 +1135,7 @@ impl Settings {
         for old in files.into_iter().take(excess) {
             fs::remove_file(old)?;
         }
-        Ok(())
+        Ok(Some(dest))
     }
 
     /// Atomic write (temp file + rename) so a crash cannot leave half a file.
@@ -902,31 +1147,113 @@ impl Settings {
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-        crate::history::replace_file(&tmp, path, &serde_json::to_vec_pretty(self).map_err(io::Error::other)?)
+        // A file from a newer build keeps its higher version, so its layout is never read as an older one.
+        let mut out = self.clone();
+        out.schema = self.schema.max(SCHEMA_VERSION);
+        crate::history::replace_file(&tmp, path, &serde_json::to_vec_pretty(&out).map_err(io::Error::other)?)
+    }
+
+    /// The automatic backups, newest first, at most five: file name, date and time, and size.
+    pub fn backups(path: &Path) -> Vec<serde_json::Value> {
+        let Some(dir) = path.parent().map(|p| p.join("settings-backups")) else { return vec![] };
+        backup_files(&dir)
+            .into_iter()
+            .take(5)
+            .map(|file| {
+                let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+                let date = name
+                    .strip_prefix("settings-")
+                    .and_then(|s| s.strip_suffix(".json"))
+                    .and_then(|s| chrono::NaiveDateTime::parse_from_str(s, "%Y%m%d-%H%M%S%.9f").ok())
+                    .map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string());
+                let bytes = fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+                serde_json::json!({"name": name, "date": date, "bytes": bytes})
+            })
+            .collect()
+    }
+
+    /// Restores one backup. The current file is backed up first; the chosen one then replaces it and is
+    /// loaded through `load`, so sanitizing and the `.bad` handling apply. Returns the settings now in use.
+    pub fn restore_backup(path: &Path, name: &str) -> io::Result<Settings> {
+        let is_backup =
+            name.starts_with("settings-") && name.ends_with(".json") && Path::new(name).file_name() == Some(std::ffi::OsStr::new(name));
+        if !is_backup {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a settings backup"));
+        }
+        let Some(dir) = path.parent().map(|p| p.join("settings-backups")) else { return Err(io::ErrorKind::NotFound.into()) };
+        // Read first: the new backup may prune the oldest file, which may be the one being restored.
+        let bytes = fs::read(dir.join(name))?;
+        Settings::backup(path)?;
+        let tmp = path.with_extension("json.restore.tmp");
+        crate::history::replace_file(&tmp, path, &bytes)?;
+        let restored = Settings::load(path);
+        restored.save(path)?;
+        Ok(restored)
     }
 }
 
+/// Automatic backup files in `dir`, newest first.
+fn backup_files(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.file_name().and_then(|x| x.to_str()).is_some_and(|x| x.starts_with("settings-") && x.ends_with(".json")))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort_unstable();
+    files.reverse();
+    files
+}
+
 /// Parses top-level keys one at a time: a wrong-typed value resets only its own key to the default.
-/// Returns the settings and the names of the reset keys. Err only when the file is not a JSON object.
-fn parse_per_key(text: &str) -> Result<(Settings, Vec<String>), String> {
+/// An object section is checked field by field, so one bad field keeps its siblings. Returns the
+/// settings, the names of the reset keys (or `section.field`), and the keys this build does not know.
+/// Err only when the file is not a JSON object.
+pub fn parse_per_key(text: &str) -> Result<(Settings, Vec<String>, Vec<String>), String> {
     let serde_json::Value::Object(file) = serde_json::from_str(text).map_err(|e| e.to_string())? else {
         return Err("not a JSON object".into());
     };
     let serde_json::Value::Object(defaults) = serde_json::to_value(Settings::default()).map_err(|e| e.to_string())? else {
         return Err("defaults are not an object".into());
     };
+    let fails =
+        |m: &serde_json::Map<String, serde_json::Value>| serde_json::from_value::<Settings>(serde_json::Value::Object(m.clone())).is_err();
     let mut merged = defaults.clone();
     let mut bad = vec![];
+    let mut unknown = vec![];
     for (key, value) in file {
-        let Some(default) = defaults.get(&key).cloned() else { continue };
-        merged.insert(key.clone(), value);
-        if serde_json::from_value::<Settings>(serde_json::Value::Object(merged.clone())).is_err() {
-            merged.insert(key.clone(), default);
-            bad.push(key);
+        let Some(default) = defaults.get(&key).cloned() else {
+            unknown.push(key);
+            continue;
+        };
+        merged.insert(key.clone(), value.clone());
+        if !fails(&merged) {
+            continue;
+        }
+        match (value, default) {
+            (serde_json::Value::Object(fields), serde_json::Value::Object(default_fields)) => {
+                let mut section = default_fields.clone();
+                for (field, v) in fields {
+                    let Some(default_field) = default_fields.get(&field).cloned() else { continue };
+                    section.insert(field.clone(), v);
+                    merged.insert(key.clone(), serde_json::Value::Object(section.clone()));
+                    if fails(&merged) {
+                        section.insert(field.clone(), default_field);
+                        bad.push(format!("{key}.{field}"));
+                    }
+                }
+                merged.insert(key.clone(), serde_json::Value::Object(section));
+            }
+            (_, default) => {
+                merged.insert(key.clone(), default);
+                bad.push(key);
+            }
         }
     }
     let s = serde_json::from_value(serde_json::Value::Object(merged)).map_err(|e| e.to_string())?;
-    Ok((s, bad))
+    Ok((s, bad, unknown))
 }
 
 #[cfg(test)]
@@ -935,7 +1262,7 @@ mod tests {
 
     #[test]
     fn one_wrong_typed_key_resets_only_itself() {
-        let (s, bad) = parse_per_key(r#"{"bar_interval_s": "2", "ping_warn_ms": 300, "ping_hosts": null}"#).unwrap();
+        let (s, bad, _) = parse_per_key(r#"{"bar_interval_s": "2", "ping_warn_ms": 300, "ping_hosts": null}"#).unwrap();
         assert_eq!(s.ping_warn_ms, 300);
         assert_eq!(s.bar_interval_s, Settings::default().bar_interval_s);
         assert_eq!(s.ping_hosts, Settings::default().ping_hosts);
@@ -943,6 +1270,42 @@ mod tests {
         bad.sort();
         assert_eq!(bad, ["bar_interval_s", "ping_hosts"]);
         assert!(parse_per_key("[1, 2]").is_err());
+    }
+
+    #[test]
+    fn one_wrong_field_in_a_section_keeps_its_siblings() {
+        let (s, bad, _) = parse_per_key(r#"{"hide":{"enabled":"yes","visible":["com.a.b"]}}"#).unwrap();
+        assert_eq!(s.hide.visible, ["com.a.b"]);
+        assert_eq!(s.hide.enabled, HideSettings::default().enabled);
+        assert_eq!(bad, ["hide.enabled"]);
+    }
+
+    #[test]
+    fn keys_from_a_newer_build_are_reported_and_kept_as_a_copy() {
+        let (_, bad, unknown) = parse_per_key(r#"{"future_key": 1, "ping_warn_ms": 300}"#).unwrap();
+        assert!(bad.is_empty());
+        assert_eq!(unknown, ["future_key"]);
+        let dir = std::env::temp_dir().join(format!("topframe-settings-unknown-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"future_key": 1, "ping_warn_ms": 300}"#).unwrap();
+        assert_eq!(Settings::load(&path).ping_warn_ms, 300);
+        assert_eq!(fs::read_to_string(dir.join("settings.json.unknown")).unwrap(), r#"{"future_key": 1, "ping_warn_ms": 300}"#);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_settings_file_that_is_not_utf8_is_kept_before_defaults_replace_it() {
+        let dir = std::env::temp_dir().join(format!("topframe-settings-bytes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, [0xff, 0xfe]).unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(s.ping_warn_ms, Settings::default().ping_warn_ms);
+        assert_eq!(fs::read(dir.join("settings.json.bad")).unwrap(), [0xff, 0xfe]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -955,6 +1318,16 @@ mod tests {
         assert_eq!(s.ping_warn_ms, 300);
         assert_eq!(fs::read_to_string(dir.join("settings.json.bad")).unwrap(), r#"{"ping_warn_ms": 300, "bar_interval_s": null}"#);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_import_with_one_bad_key_keeps_the_rest_and_names_the_reset_key() {
+        // The settings_import path: the pasted text goes through parse_per_key, not a strict parse.
+        let (s, reset, _) = parse_per_key(r#"{"ping_warn_ms": 250, "timer_sound": "yes"}"#).unwrap();
+        assert_eq!(s.ping_warn_ms, 250);
+        assert_eq!(s.timer_sound, Settings::default().timer_sound);
+        assert_eq!(reset, ["timer_sound"]);
+        assert!(parse_per_key("42").unwrap_err().contains("not a JSON object"));
     }
 
     #[test]
@@ -1026,6 +1399,9 @@ mod tests {
         s.sanitize();
         assert_eq!((s.schedule.at, s.schedule.warn_s), (1439, 300));
         assert_eq!((s.schedule.action.as_str(), s.schedule.repeat.as_str()), ("poweroff", "daily"));
+        s.schedule.repeat = "fri,mon".into();
+        s.sanitize();
+        assert_eq!(s.schedule.repeat, "mon,fri");
         assert_eq!(s.material, "solid");
         assert_eq!((s.lid.action.as_str(), s.lid.delay_s, s.lid.when.as_str()), ("poweroff", 60, "any"));
     }
@@ -1050,11 +1426,33 @@ mod tests {
         assert_eq!(normalize_target("tcp:example.com:0"), None);
         assert_eq!(normalize_target("tcp:bad host:80"), None);
         assert_eq!(normalize_target("8.8.8.8").as_deref(), Some("8.8.8.8"));
+        // ICMP suffixes: a family pin or a TCP fallback port.
+        assert_eq!(normalize_target("Example.com@V4").as_deref(), Some("example.com@v4"));
+        assert_eq!(normalize_target("example.com@v6").as_deref(), Some("example.com@v6"));
+        assert_eq!(normalize_target("mail.example.com@587").as_deref(), Some("mail.example.com@587"));
+        assert_eq!(normalize_target("mail.example.com@0"), None, "port 0");
+        assert_eq!(normalize_target("mail.example.com@smtp"), None, "not numeric");
+        assert_eq!(normalize_target("mail.example.com@70000"), None, "not a port");
         assert_eq!(normalize_target("HTTPS://Example.COM/Status?x=1#top").as_deref(), Some("https://example.com/Status?x=1"));
         assert_eq!(normalize_target("http://example.com:8080").as_deref(), Some("http://example.com:8080/"));
         assert_eq!(normalize_target("https://example.com/a b"), None);
         assert_eq!(normalize_target("https://example.com:0/"), None);
         assert_eq!(normalize_target("https://bad host/"), None);
+    }
+
+    #[test]
+    fn mode_alert_groups_drop_unknown_names_and_modes() {
+        let mut s = Settings::default();
+        s.alerts.mode_groups.insert("gaming".into(), vec!["battery".into(), "bogus".into(), "battery".into()]);
+        s.alerts.mode_groups.insert("nonsense".into(), vec!["thermal".into()]);
+        s.alerts.mode_groups.insert("cooldown".into(), vec![]);
+        s.sanitize();
+        assert_eq!(s.alerts.mode_groups["gaming"], vec!["battery".to_string()]);
+        assert!(!s.alerts.mode_groups.contains_key("nonsense"));
+        assert!(s.alerts.mode_groups["cooldown"].is_empty(), "an empty list is a choice to show nothing");
+        s.awake.extend_minutes = 9999;
+        s.sanitize();
+        assert_eq!(s.awake.extend_minutes, 480);
     }
 
     #[test]
@@ -1070,6 +1468,8 @@ mod tests {
         s.widgets.insert("cpu".into(), "line".into());
         s.widgets.insert("cpu2".into(), "line".into());
         s.widgets.insert("mem".into(), "nonsense".into());
+        s.widgets.insert("net".into(), "status".into());
+        s.widgets.insert("ping".into(), "status".into());
         s.hide.system_items = vec![-1, 3, 3, 99];
         s.hide.visible = vec!["com.a.b".into(), "bad id".into()];
         s.hide.always_hidden = vec!["com.a.b".into(), "com.c.d".into()];
@@ -1080,13 +1480,34 @@ mod tests {
         assert_eq!(s.bar, vec!["cpu"]);
         assert_eq!((s.bar_interval_s, s.ping_interval_s, s.loss_window), (1, 60, 10));
         assert_eq!(s.ping_hosts, Settings::default().ping_hosts);
-        assert_eq!(s.widgets.len(), 1);
+        // `status` is PingBar's dot and loss ring: kept for ping only.
+        assert_eq!(s.widgets.len(), 2);
+        assert_eq!(s.widgets.get("ping").map(String::as_str), Some("status"));
         assert_eq!(s.hide.system_items, vec![3]);
         assert_eq!(s.hide.visible, vec!["com.a.b"]);
         assert_eq!(s.hide.always_hidden, vec!["com.c.d"]); // visible wins
         assert_eq!(s.alerts.cpu_pct, 100);
         assert_eq!(s.powerbank.min_battery, 90);
         assert_eq!(s.powerbank.max_temp_c, 110);
+    }
+
+    #[test]
+    fn custom_resolver_must_be_a_usable_address() {
+        for (raw, kept) in [
+            (" 192.168.1.1 ", "192.168.1.1"),
+            ("2001:db8::53", "2001:db8::53"),
+            ("127.0.0.1", ""),
+            ("0.0.0.0", ""),
+            ("::1", ""),
+            ("dns.example", ""),
+        ] {
+            let mut s = Settings { dns_custom: raw.into(), ..Settings::default() };
+            s.sanitize();
+            assert_eq!(s.dns_custom, kept, "{raw}");
+        }
+        let mut s = Settings { plan_down_mbps: f64::NAN, plan_up_mbps: -5.0, ..Settings::default() };
+        s.sanitize();
+        assert_eq!((s.plan_down_mbps, s.plan_up_mbps), (0.0, 0.0));
     }
 
     #[test]
@@ -1129,6 +1550,20 @@ mod tests {
     }
 
     #[test]
+    fn gauge_scales_history_and_hover_width_are_clamped() {
+        let mut s = Settings { power_full_w: 0, temp_full_c: 999, ..Settings::default() };
+        s.bar_history.insert("cpu".into(), 99);
+        s.bar_history.insert("not-a-module".into(), 12);
+        s.hide.hover_width = 5;
+        s.sanitize();
+        assert_eq!((s.power_full_w, s.temp_full_c), (50, 150));
+        assert_eq!(s.bar_history.get("cpu"), Some(&36));
+        assert!(!s.bar_history.contains_key("not-a-module"));
+        assert_eq!(s.hide.hover_width, 15);
+        assert_eq!((Settings::default().power_full_w, Settings::default().temp_full_c), (150, 110), "defaults match the old constants");
+    }
+
+    #[test]
     fn partial_json_keeps_defaults() {
         let mut s: Settings = serde_json::from_str(r#"{"bar_labels":false,"unknown":1,"hide":{"keep_visible":["x.y"]}}"#).unwrap();
         s.sanitize();
@@ -1139,5 +1574,107 @@ mod tests {
         let mut s: Settings = serde_json::from_str(r#"{"hide":{"enabled":true,"visible":[]}}"#).unwrap();
         s.sanitize();
         assert_eq!(s.hide.show_new, Some(true), "nothing kept visible: unsorted apps stay");
+    }
+
+    fn scratch_settings(label: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("topframe-{label}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn keep_awake_with_the_lid_closed_is_turned_on_once_for_older_files() {
+        let dir = scratch_settings("schema-lid");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"schema":1,"awake":{"lid":false}}"#).unwrap();
+        let s = Settings::load(&path);
+        assert!(s.awake.lid, "a schema-1 file gets the lid option on");
+        s.save(&path).unwrap();
+        // Switched off again on a current file (for example after declining the password): it stays off.
+        fs::write(&path, format!(r#"{{"schema":{SCHEMA_VERSION},"awake":{{"lid":false}}}}"#)).unwrap();
+        assert!(!Settings::load(&path).awake.lid);
+        assert!(Settings::default().awake.lid, "new installs keep the Mac awake with the lid closed");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_without_schema_is_version_zero_and_saves_as_the_current_version() {
+        let dir = scratch_settings("schema-old");
+        let path = dir.join("settings.json");
+        // Shaped like a file from before `schema` existed: no version, and no `show_new`.
+        fs::write(&path, r#"{"hide":{"visible":[]}}"#).unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(s.schema, SCHEMA_VERSION);
+        assert_eq!(s.hide.show_new, Some(true), "an empty Visible list means unsorted apps stay visible");
+        s.save(&path).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["schema"], SCHEMA_VERSION);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_newer_file_keeps_its_values_and_its_version() {
+        let dir = scratch_settings("schema-new");
+        let path = dir.join("settings.json");
+        let mut s = Settings { schema: SCHEMA_VERSION + 1, sep_opacity: 55, ..Settings::default() };
+        s.sanitize();
+        assert_eq!(s.schema, SCHEMA_VERSION + 1);
+        assert_eq!(s.sep_opacity, 55);
+        s.save(&path).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["schema"], SCHEMA_VERSION + 1, "saving must not reinterpret a newer layout as this build's");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn sanitize_names_each_field_it_changed_and_a_clean_file_names_none() {
+        let mut s = Settings { sep_opacity: 0, ..Settings::default() };
+        let changed = s.sanitize();
+        assert!(changed.iter().any(|(field, value)| field == "sep_opacity" && value == "10"), "{changed:?}");
+        let d = Settings::default().sanitize();
+        assert!(d.is_empty(), "defaults need no change: {d:?}");
+    }
+
+    #[test]
+    fn a_folder_shortcut_must_be_valid_and_must_not_repeat_another_shortcut() {
+        let mut s = Settings::default();
+        let folder = |name: &str, hotkey: &str| crate::layouts::Folder { name: name.into(), hotkey: hotkey.into(), ..Default::default() };
+        s.layouts.folders = vec![
+            folder("Work", "Ctrl+Alt+Cmd+KeyN"),
+            folder("Side", "Ctrl+Alt+Cmd+KeyN"),
+            folder("Dash", "Alt+Cmd+Period"),
+            folder("Bad", "Bogus+KeyQ"),
+        ];
+        s.sanitize();
+        let keys: Vec<&str> = s.layouts.folders.iter().map(|f| f.hotkey.as_str()).collect();
+        assert_eq!(keys, ["Ctrl+Alt+Cmd+KeyN", "", "", ""]);
+    }
+
+    #[test]
+    fn a_backup_restores_the_third_of_five_through_sanitize_and_backs_up_the_current_file_first() {
+        let dir = scratch_settings("restore");
+        let path = dir.join("settings.json");
+        for opacity in [11, 12, 13, 14, 15] {
+            fs::write(&path, format!(r#"{{"sep_opacity":{opacity}}}"#)).unwrap();
+            Settings::backup(&path).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let listed = Settings::backups(&path);
+        assert_eq!(listed.len(), 5);
+        assert!(listed[0]["date"].is_string(), "{listed:?}");
+        // Newest first: 15, 14, 13, so the third is 13.
+        let third = listed[2]["name"].as_str().unwrap().to_owned();
+        fs::write(&path, r#"{"sep_opacity":40}"#).unwrap();
+        let restored = Settings::restore_backup(&path, &third).unwrap();
+        assert_eq!(restored.sep_opacity, 13);
+        assert_eq!(Settings::load(&path).sep_opacity, 13);
+        let kept = Settings::backups(&path).iter().any(|b| {
+            let text = fs::read_to_string(dir.join("settings-backups").join(b["name"].as_str().unwrap())).unwrap();
+            text.contains("\"sep_opacity\":40")
+        });
+        assert!(kept, "the file that was replaced must be backed up first");
+        assert!(Settings::restore_backup(&path, "../settings.json").is_err());
+        let _ = fs::remove_dir_all(dir);
     }
 }

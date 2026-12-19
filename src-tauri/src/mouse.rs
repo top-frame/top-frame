@@ -20,6 +20,17 @@ pub fn in_trigger_zone(p: (f64, f64), z: &Zone, right_frac: f64) -> bool {
     p.1 >= z.y + z.h - z.bar_h && p.1 <= z.y + z.h && p.0 >= z.x + z.w * (1.0 - right_frac) && p.0 <= z.x + z.w
 }
 
+/// Share of the menu bar's right side that arms hover reveal, in percent (`hide.hover_width`). The
+/// monitor reads it on every move, so a changed setting applies without reinstalling the monitor.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+static HOVER_PCT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(45);
+
+/// Sets the hover width in percent, clamped to 15-90.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn set_hover_width(pct: u32) {
+    HOVER_PCT.store(pct.clamp(15, 90), std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Anywhere on the screen clearly below the menu bar.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn below_bar(p: (f64, f64), z: &Zone) -> bool {
@@ -29,7 +40,7 @@ pub fn below_bar(p: (f64, f64), z: &Zone) -> bool {
 /// Inside the menu bar of one of the screens.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn in_bar(p: (f64, f64), z: &Zone) -> bool {
-    p.0 >= z.x && p.0 <= z.x + z.w && p.1 >= z.y + z.h - z.bar_h && p.1 <= z.y + z.h
+    p.0 >= z.x && p.0 <= z.x + z.w && p.1 >= z.y + z.h - z.bar_h && p.1 < z.y + z.h
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -43,6 +54,8 @@ pub enum Event {
     MiddleClick,
     /// Left click with Quartz global point and the Quartz frame of the display under the pointer.
     BarClick(f64, f64, [f64; 4]),
+    /// Right click in the menu bar, same data as `BarClick`. Status items still open their menus.
+    BarRightClick(f64, f64, [f64; 4]),
 }
 
 #[cfg(target_os = "macos")]
@@ -111,8 +124,9 @@ fn empty_space_internal(p: (f64, f64), windows: &[(i64, [f64; 4])], screen: Opti
     let on_item = windows.iter().any(|(l, [x, y, w, h])| *l == STATUS_LEVEL && p.0 >= *x && p.0 <= x + w && p.1 >= *y && p.1 <= y + h);
     // Any window above the status level is a menu or panel (kCGPopUpMenuWindowLevel 101 is only
     // one of them: Control Center and other menu bar panels use other levels, #96).
+    // Above the screen saver level are always-on overlays, not menus (see `menu_open`, #295).
     let popup = windows.iter().any(|(l, [x, y, w, h])| {
-        *l > STATUS_LEVEL && screen.is_none_or(|[sx, sy, sw, sh]| *x < sx + sw && *x + *w > sx && *y < sy + sh && *y + *h > sy)
+        *l > STATUS_LEVEL && *l < 1000 && screen.is_none_or(|[sx, sy, sw, sh]| *x < sx + sw && *x + *w > sx && *y < sy + sh && *y + *h > sy)
     });
     !on_item && !popup
 }
@@ -236,7 +250,8 @@ mod imp {
             if z.as_ref().is_none_or(|(t, _)| t.elapsed() > Duration::from_secs(3)) {
                 let list = NSScreen::screens(mtm)
                     .iter()
-                    .map(|s| {
+                    .enumerate()
+                    .map(|(i, s)| {
                         let (f, v) = (s.frame(), s.visibleFrame());
                         let bar = f.origin.y + f.size.height - (v.origin.y + v.size.height);
                         Zone {
@@ -244,7 +259,14 @@ mod imp {
                             y: f.origin.y,
                             w: f.size.width,
                             h: f.size.height,
-                            bar_h: if bar >= 20.0 { bar } else { 24.0 },
+                            // Only the first screen owns the menu bar: any other without one has no bar zone (#296).
+                            bar_h: if bar >= 20.0 {
+                                bar
+                            } else if i == 0 {
+                                24.0
+                            } else {
+                                0.0
+                            },
                         }
                     })
                     .collect();
@@ -274,19 +296,24 @@ mod imp {
             let kind = ev.r#type();
             // NSEvent mouseLocation and Zone both use Quartz global coordinates (bottom-left origin).
             if kind == NSEventType::MouseMoved {
-                let inside = zs.iter().any(|z| in_trigger_zone(p, z, 0.45));
+                let inside = zs.iter().any(|z| in_trigger_zone(p, z, HOVER_PCT.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0));
                 if INSIDE.with(|i| i.replace(inside)) != inside {
                     on_event(if inside { Event::Entered } else { Event::Left });
                 }
             } else if zs.iter().any(|z| in_bar(p, z)) {
                 if kind == NSEventType::OtherMouseDown && ev.buttonNumber() == 2 {
                     on_event(Event::MiddleClick);
-                } else if kind == NSEventType::LeftMouseDown {
+                } else if kind == NSEventType::LeftMouseDown || kind == NSEventType::RightMouseDown {
                     let cg: *mut std::ffi::c_void = unsafe { objc2::msg_send![ev, CGEvent] };
                     if !cg.is_null() {
                         // SAFETY: `cg` is the live CGEvent associated with `ev` for this callback.
                         let q = unsafe { CGEventGetLocation(cg) };
-                        on_event(Event::BarClick(q.x, q.y, quartz_screen((q.x, q.y))));
+                        let at = (q.x, q.y, quartz_screen((q.x, q.y)));
+                        on_event(if kind == NSEventType::LeftMouseDown {
+                            Event::BarClick(at.0, at.1, at.2)
+                        } else {
+                            Event::BarRightClick(at.0, at.1, at.2)
+                        });
                     }
                 }
             } else if kind != NSEventType::OtherMouseDown && zs.iter().any(|z| below_bar(p, z)) {
@@ -363,6 +390,13 @@ mod tests {
     }
 
     #[test]
+    fn hover_width_edges() {
+        // 25 %: the right quarter starts at x = 750; 65 %: the right two thirds start at x = 350.
+        assert!(in_trigger_zone((760.0, 790.0), &Z, 0.25) && !in_trigger_zone((740.0, 790.0), &Z, 0.25));
+        assert!(in_trigger_zone((360.0, 790.0), &Z, 0.65) && !in_trigger_zone((340.0, 790.0), &Z, 0.65));
+    }
+
+    #[test]
     fn empty_space_means_no_item_and_no_menu() {
         let item = (25, [900.0, 0.0, 30.0, 24.0]);
         assert!(empty_space((700.0, 10.0), &[item]));
@@ -371,6 +405,7 @@ mod tests {
         assert!(menu_open(&[item, (101, [0.0, 24.0, 200.0, 300.0])]));
         assert!(!menu_open(&[item, (0, [0.0, 0.0, 900.0, 900.0])]), "plain windows are not menus");
         assert!(!menu_open(&[(2147483630, [0.0, 0.0, 9.0, 9.0])]), "cursor-level overlays do not count");
+        assert!(empty_space((700.0, 10.0), &[(2147483630, [0.0, 24.0, 200.0, 300.0])]), "an always-on overlay is not a menu (#295)");
         assert!(!empty_space((700.0, 10.0), &[(26, [0.0, 24.0, 200.0, 300.0])]), "a panel above the status level (#96)");
         assert!(!empty_space((700.0, 10.0), &[(102, [0.0, 24.0, 200.0, 300.0])]), "an overlay level");
         assert!(
@@ -380,6 +415,9 @@ mod tests {
         assert!(empty_space_on_screen((1700.0, 10.0), &[(101, [0.0, 24.0, 200.0, 300.0])], [1000.0, 0.0, 1000.0, 800.0]));
         assert!(!empty_space_on_screen((1700.0, 10.0), &[(101, [1500.0, 24.0, 200.0, 300.0])], [1000.0, 0.0, 1000.0, 800.0]));
         assert!(in_bar((500.0, 790.0), &Z) && !in_bar((500.0, 700.0), &Z));
+        // A display without a menu bar has no bar zone: its top edge is an ordinary window
+        let no_bar = Zone { bar_h: 0.0, ..Z };
+        assert!(!in_bar((500.0, 800.0), &no_bar) && !in_bar((500.0, 799.0), &no_bar), "no bar zone (#296)");
     }
 
     #[test]

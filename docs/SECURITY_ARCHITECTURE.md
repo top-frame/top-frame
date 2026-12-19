@@ -82,7 +82,7 @@ must work while the menu bar app is not running and the lid is shut.
 The network traffic is what the [Privacy section of the README](../README.md#privacy--security)
 lists: ICMP/TCP probes to configured targets; DNS latency probes to the system resolver and the
 built-in public resolvers `1.1.1.1`, `8.8.8.8` and `9.9.9.9` while that feature is on; `captive.apple.com`
-once a minute while captive-portal detection is on; `api.ipify.org` every 10 minutes only when
+once a minute while captive-portal detection is on; `api.ipify.org` (HTTPS) every 10 minutes only when
 "Show public IP" is on; `ipinfo.io` every 15 minutes while a VPN is connected and VPN location is
 enabled; and `api.github.com` every six hours when automatic update checks are on, or when a user
 checks manually. No telemetry, no account, no analytics.

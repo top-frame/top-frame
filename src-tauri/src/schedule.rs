@@ -31,19 +31,43 @@ pub fn weekday(d: chrono::NaiveDate) -> u8 {
     d.weekday().num_days_from_monday() as u8
 }
 
+const DAY_NAMES: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/// A day set such as `mon,wed,fri` as a bit mask (bit 0 = Monday). `None` for the named repeats
+/// (`daily`, `once`, ...) and for any unknown token.
+pub fn day_mask(repeat: &str) -> Option<u8> {
+    let mut mask = 0u8;
+    for tok in repeat.split(',') {
+        mask |= 1 << DAY_NAMES.iter().position(|d| *d == tok)?;
+    }
+    Some(mask)
+}
+
+/// The canonical text for a non-empty day mask, in week order: `mon,wed,fri`.
+pub fn mask_name(mask: u8) -> String {
+    DAY_NAMES.iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0).map(|(_, d)| *d).collect::<Vec<_>>().join(",")
+}
+
 pub fn day_matches(repeat: &str, d: chrono::NaiveDate) -> bool {
     match repeat {
         "weekdays" => weekday(d) <= 4,
         "weekends" => weekday(d) >= 5,
-        _ => true,
+        _ => day_mask(repeat).is_none_or(|m| m & (1 << weekday(d)) != 0),
     }
 }
 
-/// The local instant of `at_min` on `date`; `None` if that wall time does not exist (the
-/// spring-forward hour).
+/// The local instant of `at_min` on `date`. A wall time inside a spring-forward gap does not exist,
+/// so it resolves to the first minute after the gap that does.
 pub fn at(date: chrono::NaiveDate, at_min: u32) -> Option<DateTime<Local>> {
-    let time = NaiveTime::from_hms_opt(at_min / 60 % 24, at_min % 60, 0)?;
-    Local.from_local_datetime(&NaiveDateTime::new(date, time)).earliest()
+    at_in(&Local, date, at_min)
+}
+
+fn at_in<Tz: TimeZone>(tz: &Tz, date: chrono::NaiveDate, at_min: u32) -> Option<DateTime<Tz>> {
+    // A gap is an hour at most, so the search stays inside the day.
+    (at_min..(at_min + 180).min(1440)).find_map(|m| {
+        let time = NaiveTime::from_hms_opt(m / 60, m % 60, 0)?;
+        tz.from_local_datetime(&NaiveDateTime::new(date, time)).earliest()
+    })
 }
 
 /// Today's occurrence when today is a matching day, even if its time has passed.
@@ -159,6 +183,32 @@ mod tests {
         let after = next_unskipped(now, 23 * 60, "daily", Some(&k)).unwrap();
         assert_eq!((after - first).num_days(), 1);
         assert_eq!(next_unskipped(now, 23 * 60, "daily", Some("2020-01-01 00:00")), Some(first));
+    }
+
+    #[test]
+    fn a_time_inside_the_spring_forward_gap_runs_right_after_it() {
+        // New York skips 02:00-03:00 on 8 March 2026.
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 3, 8).unwrap();
+        let t = at_in(&chrono_tz::America::New_York, day, 2 * 60 + 30).expect("resolves");
+        assert_eq!(t.naive_local(), NaiveDateTime::new(day, NaiveTime::from_hms_opt(3, 0, 0).unwrap()));
+        // A time that exists is unchanged.
+        let t = at_in(&chrono_tz::America::New_York, day, 4 * 60 + 30).expect("resolves");
+        assert_eq!(t.naive_local().time(), NaiveTime::from_hms_opt(4, 30, 0).unwrap());
+    }
+
+    #[test]
+    fn a_day_set_picks_only_its_days() {
+        let saturday = Local.with_ymd_and_hms(2026, 12, 19, 10, 0, 0).single().unwrap();
+        let monday = Local.with_ymd_and_hms(2026, 12, 21, 18, 0, 0).single().unwrap();
+        let wednesday = Local.with_ymd_and_hms(2026, 12, 23, 18, 0, 0).single().unwrap();
+        let friday = Local.with_ymd_and_hms(2026, 12, 25, 18, 0, 0).single().unwrap();
+        assert_eq!(next(saturday, 18 * 60, "mon,wed,fri").unwrap(), monday);
+        assert_eq!(next(monday, 18 * 60, "mon,wed,fri").unwrap(), wednesday);
+        assert_eq!(next(wednesday, 18 * 60, "mon,wed,fri").unwrap(), friday);
+        assert_eq!(day_mask("wed,mon"), Some(0b101));
+        assert_eq!(mask_name(0b101), "mon,wed");
+        assert_eq!(day_mask("mondays"), None);
+        assert_eq!(day_mask("daily"), None);
     }
 
     #[test]

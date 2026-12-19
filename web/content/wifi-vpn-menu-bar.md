@@ -7,6 +7,9 @@ template = "page.html"
 short = "Wi-Fi and VPN status"
 blurb = "Signal, channel, link speed and whether the VPN is up."
 h1 = "Wi-Fi signal and VPN status in your Mac menu bar"
+llms_title = "Wi-Fi and VPN status"
+llms_blurb = "signal, channel, link speed, VPN on the default route"
+llms_order = 8
 +++
 
 The Wi-Fi icon tells you that you are connected, not how well. Top Frame shows the numbers behind it, and whether your traffic is really going through the VPN you think is on.

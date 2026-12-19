@@ -20,25 +20,28 @@ pub enum Part {
     Mini {
         label: String,
         value: String,
-        reserve: &'static str,
+        reserve: std::borrow::Cow<'static, str>,
     },
     /// One line value, vertically centred.
     Value {
         text: String,
-        reserve: &'static str,
+        reserve: std::borrow::Cow<'static, str>,
     },
     /// Two rows with an arrow and a rate each (network).
     Rows {
         up: String,
         down: String,
     },
+    /// `cols` is the number of columns (a line uses twice as many points).
     Bars {
         vals: std::sync::Arc<[f32]>,
         max: f32,
+        cols: usize,
     },
     Line {
         vals: std::sync::Arc<[f32]>,
         max: f32,
+        cols: usize,
     },
     /// Filled clockwise from 12 o'clock.
     Ring(f32),

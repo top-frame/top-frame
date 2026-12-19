@@ -395,7 +395,7 @@ Settings and recorded history stay on your Mac. Top Frame has no telemetry or ac
 - ICMP / TCP probes to the targets you configure;
 - DNS latency checks to your system resolver and the built-in public resolvers `1.1.1.1`, `8.8.8.8` and `9.9.9.9`, every 20 seconds while **Probe DNS resolvers** is on (on by default). This fixed probe list is not the same as the DNS servers configured for macOS;
 - an HTTP request to `captive.apple.com` once a minute for portal detection (switch off in Settings);
-- `api.ipify.org` every 10 minutes **only if** you turn on "Show public IP";
+- `api.ipify.org` over HTTPS every 10 minutes **only if** you turn on "Show public IP";
 - `ipinfo.io` for the VPN exit IP and approximate city/country every 15 minutes while a VPN is connected and VPN location is enabled (on by default; switch it off in Settings);
 - `api.github.com` every 6 hours while automatic update checks are enabled (on by default), and when you check for updates manually. Turn off automatic checks in Settings to stop the scheduled requests; `github.com` serves a release download only when you choose to install an available update.
 - `raw.githubusercontent.com` when you open the plugin gallery or install an item from it; gallery entries are pinned and verified.

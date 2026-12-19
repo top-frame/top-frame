@@ -80,7 +80,8 @@ fn anchor_arr(r: Rect) -> [f64; 4] {
 fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome: bool, focus: Option<&str>) {
     let st = app.state::<AppState>();
     // A dashboard kept ready after closing: wake it instead of starting WebKit again.
-    if kind == "popover" && st.pop_hidden.load(Relaxed) {
+    let kept = kind == "popover" && st.pop_hidden.load(Relaxed);
+    if kept {
         if st.now_ms().saturating_sub(st.closed_at.load(Relaxed)) < 250 {
             return;
         }
@@ -97,7 +98,8 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
     let slot = pid_slot(&st, kind);
     if let Some(pid) = lock(slot).take() {
         terminate(pid);
-        if kind == "popover" {
+        // A click on a visible dashboard closes it; a kept one that could not be woken is replaced.
+        if kind == "popover" && !kept {
             return;
         }
     }
@@ -211,6 +213,8 @@ fn set_theme(w: tauri::WebviewWindow, mode: String) {
 static KEEP_S: AtomicU64 = AtomicU64::new(0);
 /// Bumped on every show, so an older "free it now" timer can tell it was overtaken.
 static SHOWN_GEN: AtomicU64 = AtomicU64::new(0);
+/// Bumped on every resize, so only the newest size of a drag is saved.
+static RESIZE_GEN: AtomicU64 = AtomicU64::new(0);
 /// Dismissed and kept ready: late "show now" fallbacks must not bring it back.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 /// Write end of the pipe the SIGUSR1 handler pokes.
@@ -483,8 +487,16 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                 w.on_window_event(move |e| {
                     if let (WindowEvent::Resized(s), Some(f)) = (e, &size_file) {
                         let k = w2.scale_factor().unwrap_or(1.0);
-                        let _ = std::fs::create_dir_all(f.parent().unwrap_or(f));
-                        let _ = std::fs::write(f, format!("{}x{}", (s.width as f64 / k).round(), (s.height as f64 / k).round()));
+                        let text = format!("{}x{}", (s.width as f64 / k).round(), (s.height as f64 / k).round());
+                        // A drag fires many resizes: only the last one is written, once it has paused.
+                        let (f, gen) = (f.clone(), RESIZE_GEN.fetch_add(1, Relaxed) + 1);
+                        spawn_small("bw-size", move || {
+                            thread::sleep(Duration::from_millis(300));
+                            if RESIZE_GEN.load(Relaxed) == gen {
+                                let _ = std::fs::create_dir_all(f.parent().unwrap_or(&f));
+                                let _ = std::fs::write(&f, text);
+                            }
+                        });
                     }
                     // TOPFRAME_KEEP_OPEN=1 keeps it open (memory measurements, screenshots).
                     if let (WindowEvent::Focused(false), None, false) = (e, std::env::var_os("TOPFRAME_KEEP_OPEN"), PINNED.load(Relaxed)) {

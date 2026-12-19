@@ -16,7 +16,6 @@ const S: f64 = 2.0;
 pub const H: u32 = 36;
 const GAP: f64 = 5.0 * S;
 const CHART_W: f64 = 18.0 * S;
-const COLS: usize = 12;
 
 // ------------------------------------------------------------------ fonts and text
 
@@ -160,7 +159,9 @@ fn part_width(p: &Part, f: &Fonts) -> f64 {
             let arrow = f.row.width("↓");
             (arrow + 2.0 * S + f.row.width(up).max(f.row.width(down)).max(f.row.width("999M"))).ceil()
         }
-        Part::Bars { .. } | Part::Line { .. } | Part::Capsule(_) => CHART_W,
+        // Three points per column, as the default twelve columns always were (36 points = CHART_W).
+        Part::Bars { cols, .. } | Part::Line { cols, .. } => *cols as f64 * 3.0,
+        Part::Capsule(_) => CHART_W,
         Part::Ring(_) | Part::Pie(_) => 15.0 * S,
         Part::Status { .. } => 16.0 * S,
         Part::Rule(_) => 1.0 * S,
@@ -188,24 +189,24 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
             f.row.draw("↓", x, 3.5);
             f.row.draw(down, x + arrow_w + 2.0 * S, 3.5);
         }
-        Part::Bars { vals, max } => {
-            let shown = newest(vals, COLS);
-            let first = COLS - shown.len();
+        Part::Bars { vals, max, cols } => {
+            let shown = newest(vals, *cols);
+            let first = cols - shown.len();
             let (base, tall) = (5.0, 26.0);
-            for i in 0..COLS {
+            for i in 0..*cols {
                 // A lost sample (NaN) leaves an empty column instead of a stub at the baseline.
                 let Some(sample) = i.checked_sub(first).map(|j| shown[j]).filter(|v| v.is_finite()) else { continue };
                 let (bx, v) = (x + i as f64 * 3.0, level(sample, *max));
-                let alpha = 0.40 + 0.60 * i as f64 / (COLS - 1) as f64;
+                let alpha = 0.40 + 0.60 * i as f64 / (*cols - 1).max(1) as f64;
                 fill_rrect(bx, base, 2.0, (tall * v).max(3.0), 1.0, alpha);
             }
         }
-        Part::Line { vals, max } => {
-            let shown = newest(vals, COLS * 2);
+        Part::Line { vals, max, cols } => {
+            let shown = newest(vals, cols * 2);
             let n = shown.len().max(2);
-            let (base, tall, w) = (6.0, 22.0, CHART_W - 4.0);
+            let (base, tall, w) = (6.0, 22.0, *cols as f64 * 3.0 - 4.0);
             // Lost samples (NaN) split the line into runs, so a gap shows instead of a dip to zero.
-            let runs: Vec<Vec<(f64, f64)>> = if shown.len() < 2 {
+            let runs: Vec<Vec<(f64, f64)>> = if shown.is_empty() {
                 vec![vec![(x + 2.0, base), (x + 2.0 + w, base)]]
             } else {
                 let mut runs: Vec<Vec<(f64, f64)>> = vec![vec![]];
@@ -214,7 +215,9 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
                         runs.push(vec![]);
                         continue;
                     }
-                    runs.last_mut().expect("one run").push((x + 2.0 + w * i as f64 / (n - 1) as f64, base + tall * level(*v, *max)));
+                    // The newest sample sits at the right edge, also when there is only one (#311).
+                    let col = (i + n - shown.len()) as f64;
+                    runs.last_mut().expect("one run").push((x + 2.0 + w * col / (n - 1) as f64, base + tall * level(*v, *max)));
                 }
                 runs.retain(|r| !r.is_empty());
                 runs
@@ -308,7 +311,7 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
             fill_rrect(bx + bw + 0.4, mid - 1.8 * S, 1.5 * S, 3.6 * S, 1.0, 0.9);
             let inner = bw - 2.0 * 2.6;
             if frac > 0.0 {
-                fill_rrect(bx + 2.6, by + 2.6, (inner * frac).max(3.0), bh - 5.2, 1.6, 1.0);
+                fill_rrect(bx + 2.6, by + 2.6, (inner * frac).round().max(1.0), bh - 5.2, 1.6, 1.0);
             }
             if *charging {
                 let bolt = polyline(&[
@@ -604,7 +607,7 @@ mod tests {
     }
 
     fn mini(value: &str) -> Part {
-        Part::Mini { label: "CPU".into(), value: value.into(), reserve: "99%" }
+        Part::Mini { label: "CPU".into(), value: value.into(), reserve: "99%".into() }
     }
 
     #[test]
@@ -628,10 +631,10 @@ mod tests {
     fn every_part_draws_something() {
         let parts = vec![
             mini("42%"),
-            Part::Value { text: "14ms".into(), reserve: "99ms" },
+            Part::Value { text: "14ms".into(), reserve: "99ms".into() },
             Part::Rows { up: "30K".into(), down: "1.2M".into() },
-            Part::Bars { vals: std::sync::Arc::from([10.0, 50.0, 90.0]), max: 100.0 },
-            Part::Line { vals: std::sync::Arc::from([10.0, 50.0, 20.0, 90.0]), max: 100.0 },
+            Part::Bars { vals: std::sync::Arc::from([10.0, 50.0, 90.0]), max: 100.0, cols: 12 },
+            Part::Line { vals: std::sync::Arc::from([10.0, 50.0, 20.0, 90.0]), max: 100.0, cols: 12 },
             Part::Ring(0.5),
             Part::Capsule(0.4),
             Part::Battery { frac: 0.7, charging: true },
@@ -651,13 +654,22 @@ mod tests {
     }
 
     #[test]
+    fn one_sample_and_low_charge_draw_their_value() {
+        let line = |v: f32| alpha_sum(&compose(&[Part::Line { vals: std::sync::Arc::from([v]), max: 100.0, cols: 12 }]));
+        assert!(line(90.0) > line(10.0), "one sample is drawn at its height");
+        let battery = |frac: f32| alpha_sum(&compose(&[Part::Battery { frac, charging: false }]));
+        assert_ne!(battery(0.01), battery(0.09), "1 and 9 percent fill differently");
+        assert!(battery(0.01) > battery(0.0), "any charge shows some fill");
+    }
+
+    #[test]
     fn lost_samples_draw_no_bars_or_line() {
         // NaN is a lost probe (#117): nothing at the baseline, unlike the 0 ms it used to plot.
         let nan = std::sync::Arc::<[f32]>::from([f32::NAN, f32::NAN, f32::NAN]);
-        assert_eq!(alpha_sum(&compose(&[Part::Bars { vals: nan.clone(), max: 100.0 }])), 0);
-        assert_eq!(alpha_sum(&compose(&[Part::Line { vals: nan, max: 100.0 }])), 0);
+        assert_eq!(alpha_sum(&compose(&[Part::Bars { vals: nan.clone(), max: 100.0, cols: 12 }])), 0);
+        assert_eq!(alpha_sum(&compose(&[Part::Line { vals: nan, max: 100.0, cols: 12 }])), 0);
         let holed = std::sync::Arc::<[f32]>::from([10.0, f32::NAN, 90.0]);
-        assert!(alpha_sum(&compose(&[Part::Line { vals: holed, max: 100.0 }])) > 0, "the surviving points still draw");
+        assert!(alpha_sum(&compose(&[Part::Line { vals: holed, max: 100.0, cols: 12 }])) > 0, "the surviving points still draw");
     }
 
     #[test]
@@ -678,7 +690,9 @@ mod tests {
         assert!(alpha_sum(&compose(&[Part::Ring(0.9)])) > alpha_sum(&compose(&[Part::Ring(0.1)])));
         assert!(alpha_sum(&compose(&[Part::Capsule(1.0)])) > alpha_sum(&compose(&[Part::Capsule(0.1)])));
         // garbage in, picture out
-        assert!(alpha_sum(&compose(&[Part::Ring(f32::NAN), Part::Bars { vals: std::sync::Arc::from([f32::NAN]), max: 0.0 }])) > 0);
+        assert!(
+            alpha_sum(&compose(&[Part::Ring(f32::NAN), Part::Bars { vals: std::sync::Arc::from([f32::NAN]), max: 0.0, cols: 12 }])) > 0
+        );
     }
 
     #[test]
@@ -696,16 +710,16 @@ mod tests {
     fn bench_compose() {
         let hist: Vec<f32> = (0..20).map(|i| 30.0 + i as f32).collect();
         let cases: Vec<(&str, Vec<Part>)> = vec![
-            ("cpu bars", vec![mini("42%"), Part::Bars { vals: std::sync::Arc::from(hist.clone()), max: 100.0 }]),
+            ("cpu bars", vec![mini("42%"), Part::Bars { vals: std::sync::Arc::from(hist.clone()), max: 100.0, cols: 12 }]),
             ("separator only", vec![Part::Separator]),
-            ("value text", vec![Part::Value { text: "42%".into(), reserve: "99%" }]),
-            ("bars only", vec![Part::Bars { vals: std::sync::Arc::from(hist.clone()), max: 100.0 }]),
+            ("value text", vec![Part::Value { text: "42%".into(), reserve: "99%".into() }]),
+            ("bars only", vec![Part::Bars { vals: std::sync::Arc::from(hist.clone()), max: 100.0, cols: 12 }]),
             ("net rows", vec![Part::Rows { up: "30K".into(), down: "1.2M".into() }]),
             (
                 "combined 3",
                 vec![
                     mini("42%"),
-                    Part::Bars { vals: std::sync::Arc::from(hist.clone()), max: 100.0 },
+                    Part::Bars { vals: std::sync::Arc::from(hist.clone()), max: 100.0, cols: 12 },
                     Part::Separator,
                     mini("63%"),
                     Part::Capsule(0.6),

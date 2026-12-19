@@ -7,6 +7,9 @@ template = "page.html"
 short = "Pomodoro and focus timer"
 blurb = "A countdown and pomodoro rounds next to the clock."
 h1 = "A pomodoro and focus timer in your Mac menu bar"
+llms_title = "Pomodoro and focus timer"
+llms_blurb = "menu bar countdown, rounds, CLI and URL"
+llms_order = 9
 +++
 
 A timer is one of those things you want one click away and never in a separate window. Top Frame has a focus timer and a pomodoro built into the same menu bar app that shows your stats, so there is nothing extra to install.

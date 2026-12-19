@@ -2331,6 +2331,10 @@ svg {
 .desktop-nav a[aria-current]::after { transform: scaleX(1); }
 .palette-open svg { transition: transform 300ms var(--spring); }
 .palette-open:hover svg { transform: scale(1.12) rotate(-8deg); }
+.palette-key[hidden] { display: none; }
+.palette-key { margin-left: .4rem; font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.checksum-hint { align-self: center; font-size: .9rem; }
+.checksum-hint[hidden] { display: none; }
 
 /* Hero */
 .hero h1 { animation: none; perspective: 600px; }

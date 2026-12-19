@@ -7,6 +7,9 @@ template = "page.html"
 short = "Ping and network monitor"
 blurb = "Latency, packet loss, DNS speed and a speed test."
 h1 = "A free ping and network monitor for the Mac menu bar"
+llms_title = "Ping and network monitor"
+llms_blurb = "latency, loss, DNS, speed test"
+llms_order = 5
 +++
 
 When a call stutters or a page hangs, the first question is whether it is the Wi-Fi, the internet line or the site. Top Frame keeps that answer in the menu bar: latency, packet loss and DNS speed at a glance, with more detail one click away.

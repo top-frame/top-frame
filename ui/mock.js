@@ -27,17 +27,17 @@
   // Two demo plugins so the Settings cards and the optional dashboard surfaces have something to show.
   // Kiosk can Open and Guide; Humanizer only Guides (no `open`, no linked dropdown row).
   const pluginList = [
-    { id: "kiosk", name: "Kiosk", enabled: true, refreshSeconds: 60, timeoutSeconds: 5, render: "menu-bar", description: "Shows the kiosk's state without opening it.", guide: "https://example.com/kiosk/readme", open: "https://example.com/kiosk", permissions: { network: false }, envKeys: [] },
+    { id: "kiosk", name: "Kiosk", enabled: true, refreshSeconds: 60, timeoutSeconds: 5, render: "menu-bar", description: "Shows the kiosk's state without opening it.", guide: "https://example.com/kiosk/readme", open: "https://example.com/kiosk", openTarget: "https://example.com/kiosk", permissions: { network: false }, envKeys: [] },
     { id: "humanizer", name: "Humanizer", enabled: true, refreshSeconds: 30, timeoutSeconds: 5, render: "dashboard", description: "Rewrites a draft so it sounds like you.", guide: "https://example.com/humanizer", permissions: { network: false }, envKeys: [] },
   ];
   let settings = { bar: ["cpu", "mem", "ping"], bar_mode: "items", bar_labels: true, bar_interval_s: 2, widgets: { cpu: "line" }, ping_hosts: ["https://1.1.1.1/", "https://8.8.8.8/"], ping_interval_s: 2,
     ping_warn_ms: 200, loss_window: 50, loss_mode: "passive", active_interval_s: 30, active_burst: 5, dns_probe: true, captive_check: true, dns_auto_revert: false, public_ip: false,
     battery_interval_s: 0, bar_text_only: false, hotkeys: {}, menu_hide: [], update_beta: false, loss_warn_pct: 3, loss_bad_pct: 10, sep_opacity: 30, clock_12h: false, timer_sound: true, ui_keep_s: 5, update_check: true, lid: { action: "poweroff", delay_s: 1, when: "any", ignore_external: false, notify: false, dry_run: false, arm_at_launch: false, armed: false, hook_enabled: false, hook: "", hook_timeout_s: 5, cancel_on_open: true, sound: false, page_enabled: false, page_url: "", page_secs: 25 }, paused: false, dock_icon: false, material: "solid", awake: { display: true, notify: true, start_at_launch: false, low_battery: 15, on_power: false, apps: ["Xcode"], wifi: [], battery_above: 0, cpu_above: 0, lid: false, default_minutes: 0, end_action: "none", timer: false, max_temp_c: 0, calls: false, audio: false, schedule: false, schedule_days: [0, 1, 2, 3, 4], schedule_from: 540, schedule_to: 1020 }, clocks: ["America/New_York", "Europe/Berlin", "Asia/Tokyo"],
-    alerts: { enabled: false, cpu_pct: 90, cpu_secs: 30, mem_critical: true, disk_free_pct: 10, battery_low: 20, battery_full: false, temp_c: 95, ping_ms: 0, loss_pct: 20, outage: true, captive: true, cooldown_min: 10, restart_days: 0, quiet_from: 0, quiet_to: 0, data_gb: 0, swap_gb: 0, battery_charged: 0, wifi_change: false, vpn: false, thermal: true, break_min: 0, drain_days: 0, calibrate_months: 0, calibrated_on: "" },
+    alerts: { enabled: false, cpu_pct: 90, cpu_secs: 30, mem_critical: true, disk_free_pct: 10, battery_low: 20, battery_full: false, temp_c: 95, ping_ms: 0, loss_pct: 20, outage: true, captive: true, cooldown_min: 10, restart_days: 0, quiet_from: 0, quiet_to: 0, data_gb: 0, swap_gb: 0, battery_charged: 0, wifi_change: false, vpn: false, thermal: true, break_min: 0, drain_days: 0, calibrate_months: 0, calibrated_on: "", bluetooth_low: false, bluetooth_low_pct: 15, rule_cooldown: {} },
     powerbank: { min_battery: 15, max_temp_c: 85, screen_off: true, slow_updates: true, low_power: true, notify: true },
     schedule: { enabled: false, at: 1380, action: "poweroff", repeat: "daily", warn_s: 60, notify: true, dry_run: false },
     hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], hidden: ["com.getdropbox.dropbox"], show_new: true, always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron", middle_click_all: false },
-    dvr_enabled: false, agent_history: false, leak_hours: 6, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null };
+    dvr_enabled: false, agent_history: false, leak_hours: 6, dvr_days: 2,mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null };
   const defaultSettings = structuredClone(settings);
   let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";
   const toggles = { dark_mode: false, desktop_icons: true, hidden_files: false };
@@ -70,7 +70,9 @@
     battery_history: () => Array.from({ length: 8 }, (_, i) => ({ date: `2026-${String(i + 1).padStart(2, "0")}-01`, health: 96 - i, cycles: 420 + i * 11, avoided_cycles: i * .7, charge_limit: 80 })), disk_history: () => Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, device: "APPLE SSD", status: "Verified", written: i * 4e9, written_delta: 4e9, wear_used_pct: 3 + i * .08 })),
     agent_sessions: () => ({ active: [{ name: "Codex", pid: 2012, started_at: Date.now() - 320000, duration_secs: 320, peak_cpu_pct: 34.2, peak_system_gpu_pct: 12, thermal_throttling_observed: false, working: true }], recent: [{ name: "Claude Code", pid: 4211, started_at: Date.now() - 7200000, duration_secs: 2100, peak_cpu_pct: 78.4, peak_system_gpu_pct: 22, thermal_throttling_observed: true, working: false }] }), mcp_audit: () => [{ ts: Math.floor(Date.now() / 1000) - 30, tool: "system_snapshot", success: true }],
     copy_spec: () => "MacBook-Pro · macOS 27.2.1 · Apple M3 Max · 96 GB memory", screenshot: () => "Screenshot saved to Downloads", quicklook_reset: () => "Quick Look cache cleared",
-    dvr_export: () => "/Downloads/topframe-incident.md",
+    dvr_export: () => "/Downloads/topframe-incident.md", outages_export: () => "/Downloads/topframe-outages.csv",
+    folders_scan: ({ path }) => ({ folders: [{ path: `${path}/Projects`, bytes: 8.4e9 }, { path: `${path}/Library/Caches`, bytes: 3.1e9 }], unreadable: 2, cancelled: false }),
+    folders_cancel: () => true, reveal_path: () => null,
     running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
     launch_app: () => "Opening app", bluetooth_set: ({ on }) => on ? "Bluetooth is on" : "Bluetooth is off",
     plugin_list: () => [...pluginList], plugin_gallery: () => ({ plugins: [], themes: [{ id: "nord-light", name: "Nord Light" }, { id: "matcha", name: "Matcha" }] }), theme_install: ({ source }) => { const r = { id: source, installed_at: Date.now() }; settings.theme_install = r; return r; },
@@ -82,6 +84,7 @@
       const old = pluginList.findIndex((item) => item.id === plugin.id); if (old >= 0) pluginList.splice(old, 1);
       pluginList.push(plugin); return plugin;
     },
+    plugin_code_preview: ({ code }) => ({ id: code, name: code[0].toUpperCase() + code.slice(1), entry: `${code}.sh`, script: "#!/bin/sh\n# bridge\n" }),
     plugin_open: () => null,
     plugin_remove: ({ id }) => { const i = pluginList.findIndex((item) => item.id === id); if (i < 0) return { __error: "unknown plugin" }; pluginList.splice(i, 1); return { removed: id }; },
     plugin_set_enabled: ({ id, enabled }) => { const p = pluginList.find((x) => x.id === id); if (p) p.enabled = !!enabled; return null; },
@@ -100,7 +103,7 @@
     charge_get: () => charge, charge_set: ({ limit }) => Object.assign(charge, { limit }), charge_full: () => charge, wifi_power: () => null, wifi_name_access: () => "asked", update_check: () => ({ latest: "v0.7.0", url: "https://github.com/top-frame/top-frame", newer: false }),
     dns_info: () => ({ servers: ["192.168.1.1"], service: "Wi-Fi", interface: "en0", presets: ["default", "cloudflare", "google", "quad9", "114dns", "dnscrypt-proxy"] }),
     dns_benchmark: () => [{ key: "cloudflare", resolver: "Cloudflare · 1.1.1.1", median_ms: 12.4, samples: 5 }, { key: "google", resolver: "Google · 8.8.8.8", median_ms: 18.8, samples: 5 }, { key: "quad9", resolver: "Quad9 · 9.9.9.9", median_ms: 23.5, samples: 5 }], tls_expiry: () => ({ host: "1.1.1.1", port: 443, expires_unix: 1835769600, days_remaining: 331 }), net_connections: () => [{ pid: 9921, process: "Xcode", protocol: "TCP", local: "192.168.1.24:54002", remote: "104.18.12.123:443", state: "ESTABLISHED" }], proc_signal: () => "Process updated", proc_renice: () => "Process updated",
-    dns_set: ({ preset } = {}) => (preset ? `DNS for Wi-Fi: ${preset}` : { __error: "missing argument `preset`" }), speed_test_cancel: () => null, dns_flush_null: () => null, dns_set_custom: ({ servers }) => `DNS for Wi-Fi: ${servers}`, dns_flush: () => null,
+    dns_set: ({ preset } = {}) => (preset ? `DNS for Wi-Fi: ${preset}` : { __error: "missing argument `preset`" }), speed_test_cancel: () => null, speed_log: () => [], dns_flush_null: () => null, dns_set_custom: ({ servers }) => `DNS for Wi-Fi: ${servers}`, dns_flush: () => null,
     request_input_monitoring: () => ({ supported: true, input_monitoring: true }), hide_status: () => ({ supported: true, input_monitoring: false, active: false, mode: hideMode, backend: "assessment", note: "Experimental: hides the menu bar items of apps you do not keep visible. Uses a private macOS 27 API (same approach as Dimble)." }),
     hide_mode: ({ mode }) => { hideMode = mode; return { supported: true, active: mode !== "all", mode, backend: "assessment", note: "" }; },
     running_apps: () => [{ id: "com.apple.systemuiserver", name: "System extras (Siri, Time Machine, VPN…)" }, { id: "com.apple.Safari", name: "Safari" }, { id: "com.tailscale.ipn.macos", name: "Tailscale" }, { id: "com.spotify.client", name: "Spotify" }],
@@ -118,7 +121,7 @@
     pomodoro_start: ({ work, rest, rounds }) => { pomodoro = { work: work * 60, rest: rest * 60, round: 1, rounds, on_break: false }; timer = Math.floor(Date.now() / 1000) + work * 60; return null; },
     export_file: ({ name }) => "/Users/you/Downloads/" + name,
     hotkeys_default: () => [{ id: "toggle", default: "Alt+Cmd+Comma", what: "Reveal or hide menu bar icons" }, { id: "reveal_all", default: "Ctrl+Alt+Cmd+Comma", what: "Reveal every icon" }, { id: "dashboard", default: "Alt+Cmd+Period", what: "Open the dashboard" }, { id: "find", default: "Alt+Cmd+KeyK", what: "Find a menu bar app" }, { id: "awake", default: "Alt+Cmd+KeyA", what: "Keep awake on or off" }, { id: "pause", default: "Alt+Cmd+KeyP", what: "Pause or resume monitoring" }, { id: "timer", default: "", what: "Start or stop the timer" }],
-    autostart_get: () => false, autostart_set: () => null, open_url: () => null, open_settings: () => null, quit: () => null, open_menubar_settings: () => null, open_activity_monitor: () => null, power_action: () => null, proc_quit: () => "asked to quit",
+    autostart_get: () => false, autostart_set: () => null, open_url: () => null, open_settings: () => null, open_welcome: () => null, quit: () => null, open_menubar_settings: () => null, open_activity_monitor: () => null, power_action: () => null, proc_quit: () => "asked to quit",
   };
   window.__TAURI__ = { core: { invoke: async (name, a) => { const { cmd, args } = a || {}; return api[cmd || name] ? api[cmd || name](args || {}) : null; } } };
 })();

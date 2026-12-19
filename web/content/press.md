@@ -7,6 +7,9 @@ template = "page.html"
 kind = "press"
 short = "Press kit"
 h1 = "Press kit"
+llms_title = "Press kit"
+llms_blurb = "facts, description, icon and screenshots"
+llms_order = 12
 +++
 
 Writing about Top Frame, adding it to a list or making a video? Use anything on this page. No permission needed, and no need to credit beyond the app's name and a link.

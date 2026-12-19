@@ -24,5 +24,6 @@ Hiding menu bar icons is experimental and uses a private macOS API, so results c
 - [Temperature and fan monitor](https://top-frame.github.io/top-frame/mac-temperature-monitor/): CPU, GPU and battery temperatures, fan speeds, heat alerts
 - [Wi-Fi and VPN status](https://top-frame.github.io/top-frame/wifi-vpn-menu-bar/): signal, channel, link speed, VPN on the default route
 - [Pomodoro and focus timer](https://top-frame.github.io/top-frame/pomodoro-timer-menu-bar/): menu bar countdown, rounds, CLI and URL
-- [All guides](https://top-frame.github.io/top-frame/guides/)
+- [topframe command line reference](https://top-frame.github.io/top-frame/cli/): every command with an example
+- [All guides](https://top-frame.github.io/top-frame/guides/): every Top Frame guide in one place
 - [Press kit](https://top-frame.github.io/top-frame/press/): facts, description, icon and screenshots

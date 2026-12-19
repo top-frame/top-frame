@@ -39,7 +39,19 @@ pub struct Engine {
     drain_said: Option<bool>,
     /// The calibration reminder, with the same once-per-due-date rule as `drain_said`.
     calib_said: Option<bool>,
+    /// Consecutive readings with a fan stalled while the CPU is hot.
+    fan_stall_run: u32,
 }
+
+const GB: f64 = 1_073_741_824.0;
+
+/// Today's traffic is over the daily data limit (0 = no limit).
+fn over_data(cfg: &AlertSettings, s: &Snapshot) -> bool {
+    cfg.data_gb > 0 && (s.today_down + s.today_up) as f64 >= f64::from(cfg.data_gb) * GB
+}
+
+/// Readings in a row a fan must read 0 rpm while hot before the alert fires.
+const FAN_STALL_READINGS: u32 = 5;
 
 /// Quiet hours from `from` to `to` (local hours, wrapping past midnight); equal = never quiet.
 pub fn quiet(hour: u32, from: u32, to: u32) -> bool {
@@ -55,10 +67,10 @@ pub fn quiet(hour: u32, from: u32, to: u32) -> bool {
 
 impl Engine {
     /// Emits one low battery alert per connected peripheral until it recovers or disconnects.
-    pub fn evaluate_bluetooth(&mut self, devices: &[(String, u32)]) -> Vec<Alert> {
-        self.bluetooth_low.retain(|name| devices.iter().any(|(n, pct)| n == name && *pct <= 15));
+    pub fn evaluate_bluetooth(&mut self, devices: &[(String, u32)], low_pct: u32) -> Vec<Alert> {
+        self.bluetooth_low.retain(|name| devices.iter().any(|(n, pct)| n == name && *pct <= low_pct));
         let mut out = Vec::new();
-        for (name, percent) in devices.iter().filter(|(_, pct)| *pct <= 15) {
+        for (name, percent) in devices.iter().filter(|(_, pct)| *pct <= low_pct) {
             if self.bluetooth_low.insert(name.clone()) {
                 out.push(Alert { key: "bluetooth_low", title: "Bluetooth battery low".into(), body: format!("{name} is at {percent}%.") });
             }
@@ -81,19 +93,33 @@ impl Engine {
         let mut out = vec![];
         if now.saturating_sub(self.last_eval) > 120 || now < self.last_eval {
             self.cpu_since = None;
+            self.work_since = None;
         }
         self.last_eval = now;
         if !cfg.enabled {
+            // Time with alerts off is not time at the Mac. The edge rules restart from what is true now,
+            // so switching back on fires only for changes made after that.
             self.cpu_since = None;
+            self.work_since = None;
+            self.captive_was_portal = v.captive.state == "portal";
+            self.data_was_over = over_data(cfg, s);
+            self.last_ssid = s.wifi.as_ref().and_then(|w| w.ssid.clone());
+            self.vpn_was = Some(s.vpn.is_some());
+            self.thermal_was = s.thermal;
+            self.fan_stall_run = 0;
             return out;
         }
         let cd = cfg.cooldown_min as u64 * 60;
         // Rules with a timing of their own; added after the others.
         let mut own: Vec<Alert> = vec![];
-        let mut push = |e: &mut Engine, key: &'static str, title: &str, body: String| {
-            if e.cooled(key, now, cd) {
+        // Returns whether the notice went out: a latch must not be set by one the cooldown blocked.
+        let mut push = |e: &mut Engine, key: &'static str, title: &str, body: String| -> bool {
+            let secs = cfg.rule_cooldown.get(key).map_or(cd, |m| u64::from(*m) * 60);
+            let fire = e.cooled(key, now, secs);
+            if fire {
                 out.push(Alert { key, title: title.into(), body });
             }
+            fire
         };
 
         // CPU: sustained, not a spike.
@@ -127,15 +153,34 @@ impl Engine {
             if cfg.battery_low > 0 && on_battery && b.percent <= cfg.battery_low as f32 {
                 push(self, "batt_low", "Battery low", format!("{:.0}% left. Plug in soon.", b.percent));
             }
-            if cfg.battery_full && (b.full || b.percent >= 99.5) && b.plugged && !self.full_sent {
+            if cfg.battery_full
+                && (b.full || b.percent >= 99.5)
+                && b.plugged
+                && !self.full_sent
+                && push(self, "batt_full", "Battery full", "You can unplug the charger.".into())
+            {
                 self.full_sent = true;
-                push(self, "batt_full", "Battery full", "You can unplug the charger.".into());
             }
         }
         if cfg.temp_c > 0 {
             if let Some(t) = s.cpu_temp.filter(|t| *t >= cfg.temp_c as f32) {
                 push(self, "temp", "Mac is running hot", format!("CPU temperature is {t:.0} °C."));
             }
+        }
+        if let Some((rated, draw)) = s.charger_deficit.filter(|_| cfg.charger_short) {
+            push(
+                self,
+                "charger",
+                "Battery is draining on the charger",
+                format!("Charger rated {rated} W, Mac drawing {draw:.0} W, so the battery is draining."),
+            );
+        }
+        // Several readings in a row, so a fan that spins up late does not alarm.
+        let stalled = s.sensors.as_ref().is_some_and(|x| crate::sensors::stalled(&x.fans));
+        let hot = cfg.fan_stall_c > 0 && s.cpu_temp.is_some_and(|t| t >= cfg.fan_stall_c as f32);
+        self.fan_stall_run = if stalled && hot { self.fan_stall_run + 1 } else { 0 };
+        if self.fan_stall_run >= FAN_STALL_READINGS {
+            push(self, "fan", "A fan has stopped", format!("A fan reads 0 rpm while the CPU is at {:.0} °C.", s.cpu_temp.unwrap_or(0.0)));
         }
         if cfg.ping_ms > 0 {
             if let Some(t) = v.targets.iter().filter(|t| t.samples >= 5 && t.avg > 0.0).min_by(|a, b| a.avg.total_cmp(&b.avg)) {
@@ -154,7 +199,7 @@ impl Engine {
                 Some(Event::Started) => {
                     // Each "down" gets its "back": a flapping network otherwise only heard "down".
                     self.fired.remove("outage_end");
-                    push(self, "outage", "Network is down", "No host answers any more.".into())
+                    push(self, "outage", "Network is down", "No host answers any more.".into());
                 }
                 Some(Event::Ended { secs }) => {
                     self.fired.remove("outage");
@@ -170,8 +215,7 @@ impl Engine {
             }
             self.captive_was_portal = portal;
         }
-        const GB: f64 = 1_073_741_824.0;
-        let data_over = cfg.data_gb > 0 && (s.today_down + s.today_up) as f64 >= f64::from(cfg.data_gb) * GB;
+        let data_over = over_data(cfg, s);
         let data_crossed = data_over && !self.data_was_over;
         self.data_was_over = data_over;
         if data_crossed {
@@ -192,9 +236,9 @@ impl Engine {
         if let Some(b) = &s.battery {
             if cfg.battery_charged > 0 && cfg.battery_charged < 100 {
                 if b.plugged && b.percent >= cfg.battery_charged as f32 {
-                    if !self.charged_sent {
+                    if !self.charged_sent && push(self, "charged", "Battery charged", format!("Reached {:.0}%. You can unplug.", b.percent))
+                    {
                         self.charged_sent = true;
-                        push(self, "charged", "Battery charged", format!("Reached {:.0}%. You can unplug.", b.percent));
                     }
                 } else if !b.plugged || b.percent + 5.0 < cfg.battery_charged as f32 {
                     self.charged_sent = false;
@@ -313,23 +357,44 @@ pub fn notify_sound(title: &str, body: &str, sound: bool) {
     notify_named(title, body, if sound { "Sosumi" } else { "" });
 }
 
+/// The last notice macOS refused, with the reason, for the doctor report. Cleared by the next one that goes through.
+static LAST_FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn last_failure() -> Option<String> {
+    LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn delivered(outcome: Result<(), String>) {
+    if let Err(why) = &outcome {
+        eprintln!("notification not delivered: {why}");
+    }
+    *LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = outcome.err();
+}
+
 pub fn notify_named(title: &str, body: &str, sound: &str) {
     let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
     let mut script = format!("display notification \"{}\" with title \"Top Frame\" subtitle \"{}\"", esc(body), esc(title));
     if crate::settings::ALERT_SOUNDS.contains(&sound) {
         script += &format!(" sound name \"{sound}\"");
     }
-    let _ = std::process::Command::new("/usr/bin/osascript")
+    match std::process::Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(script)
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn()
-        .map(|mut c| {
+    {
+        Ok(c) => {
             std::thread::spawn(move || {
-                let _ = c.wait();
-            })
-        });
+                delivered(match c.wait_with_output() {
+                    Ok(out) if out.status.success() => Ok(()),
+                    Ok(out) => Err(format!("{}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim())),
+                    Err(e) => Err(e.to_string()),
+                })
+            });
+        }
+        Err(e) => delivered(Err(e.to_string())),
+    }
 }
 
 #[cfg(test)]
@@ -339,6 +404,30 @@ mod tests {
 
     fn on() -> AlertSettings {
         AlertSettings { enabled: true, ..Default::default() }
+    }
+
+    #[test]
+    fn stalled_fan_while_hot_and_deficit_charger_alert_once_per_cooldown() {
+        use crate::stats::{Fan, Sensors};
+        let (mut e, cfg) = (Engine::default(), AlertSettings { charger_short: true, ..on() });
+        let v = ping::View::default();
+        let hot_stall = Snapshot {
+            cpu_temp: Some(95.0),
+            sensors: Some(Sensors { fans: vec![Fan { rpm: 0.0, min: 1200.0, max: 6000.0 }], ..Default::default() }),
+            ..Default::default()
+        };
+        for t in 0..4 {
+            assert!(!e_keys(&mut e, t, &cfg, &hot_stall, &v).contains(&"fan"), "needs several readings");
+        }
+        assert!(e_keys(&mut e, 4, &cfg, &hot_stall, &v).contains(&"fan"));
+        let cool = Snapshot { cpu_temp: Some(60.0), ..hot_stall.clone() };
+        assert!(!e_keys(&mut e, 5, &cfg, &cool, &v).contains(&"fan"), "a cool Mac is not a stalled fan");
+        let short = Snapshot { charger_deficit: Some((30, 45.0)), ..Default::default() };
+        assert!(e_keys(&mut e, 6, &cfg, &short, &v).contains(&"charger"));
+        assert!(
+            !e_keys(&mut e, 7, &AlertSettings { charger_short: false, ..cfg.clone() }, &short, &v).contains(&"charger"),
+            "the setting silences it"
+        );
     }
 
     #[test]
@@ -472,6 +561,23 @@ mod tests {
     }
 
     #[test]
+    fn battery_full_is_retried_when_the_cooldown_blocked_it() {
+        let mut cfg = on(); // default cooldown, not zero
+        cfg.battery_full = true;
+        let v = ping::View::default();
+        let mut e = Engine::default();
+        let at = |percent: f32, plugged: bool| Snapshot {
+            battery: Some(Battery { percent, plugged, full: percent >= 100.0, ..Default::default() }),
+            ..Default::default()
+        };
+        assert_eq!(e_keys(&mut e, 1, &cfg, &at(100.0, true), &v), ["batt_full"]);
+        e_keys(&mut e, 2, &cfg, &at(90.0, false), &v); // unplugged
+        assert!(e_keys(&mut e, 5, &cfg, &at(100.0, true), &v).is_empty(), "inside the cooldown");
+        assert!(!e.full_sent, "a blocked notice does not use up the charge");
+        assert_eq!(e_keys(&mut e, 700, &cfg, &at(100.0, true), &v), ["batt_full"], "sent once the cooldown ends");
+    }
+
+    #[test]
     fn quiet_hours_wrap_midnight() {
         assert!(!quiet(3, 5, 5));
         assert!(quiet(23, 22, 7) && quiet(3, 22, 7) && !quiet(12, 22, 7) && !quiet(7, 22, 7));
@@ -483,12 +589,38 @@ mod tests {
     fn bluetooth_alert_rearms_after_recovery_or_disconnect() {
         let mut e = Engine::default();
         let low = vec![("Keyboard".into(), 15)];
-        assert_eq!(e.evaluate_bluetooth(&low).len(), 1);
-        assert!(e.evaluate_bluetooth(&low).is_empty());
-        e.evaluate_bluetooth(&[("Keyboard".into(), 16)]);
-        assert_eq!(e.evaluate_bluetooth(&low).len(), 1);
-        e.evaluate_bluetooth(&[]);
-        assert_eq!(e.evaluate_bluetooth(&low).len(), 1);
+        assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
+        assert!(e.evaluate_bluetooth(&low, 15).is_empty());
+        e.evaluate_bluetooth(&[("Keyboard".into(), 16)], 15);
+        assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
+        e.evaluate_bluetooth(&[], 15);
+        assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
+    }
+
+    #[test]
+    fn bluetooth_threshold_is_inclusive_and_configurable() {
+        let mut e = Engine::default();
+        // At the threshold fires; one point above does not.
+        assert!(e.evaluate_bluetooth(&[("Mouse".into(), 21)], 20).is_empty());
+        assert_eq!(e.evaluate_bluetooth(&[("Mouse".into(), 20)], 20).len(), 1);
+        let mut e = Engine::default();
+        assert!(e.evaluate_bluetooth(&[("Mouse".into(), 16)], 15).is_empty());
+        assert_eq!(e.evaluate_bluetooth(&[("Mouse".into(), 15)], 15).len(), 1);
+    }
+
+    #[test]
+    fn a_rule_cooldown_overrides_the_global_one_for_that_rule_only() {
+        let mut cfg = on();
+        cfg.mem_critical = true;
+        cfg.disk_free_pct = 50;
+        cfg.rule_cooldown.insert("mem".into(), 1);
+        let s = Snapshot { mem_pressure: 3, disk_total: 100, disk_used: 90, ..Default::default() };
+        let v = ping::View::default();
+        let mut e = Engine::default();
+        assert_eq!(e_keys(&mut e, 0, &cfg, &s, &v), ["mem", "disk"]);
+        // Two minutes later: mem's own 1-minute cooldown has passed, disk still waits for the global 10.
+        assert_eq!(e_keys(&mut e, 120, &cfg, &s, &v), ["mem"]);
+        assert_eq!(e_keys(&mut e, 620, &cfg, &s, &v), ["mem", "disk"]);
     }
 
     #[test]
@@ -528,14 +660,30 @@ mod tests {
         let mut cfg = on();
         cfg.break_min = 20;
         let (v, s, mut e) = (ping::View::default(), Snapshot::default(), Engine::default());
-        assert!(e_keys(&mut e, 0, &cfg, &s, &v).is_empty());
-        assert!(e_keys(&mut e, 600, &cfg, &s, &v).is_empty());
-        assert_eq!(e_keys(&mut e, 1200, &cfg, &s, &v), ["break"]);
+        assert_eq!(breaks_between(&mut e, 0, 1200, &cfg, &s, &v), [1200]);
         e.idle_s = 400.0; // walked away
-        assert!(e_keys(&mut e, 1300, &cfg, &s, &v).is_empty());
+        assert!(breaks_between(&mut e, 1260, 1260, &cfg, &s, &v).is_empty());
         e.idle_s = 0.0;
-        assert!(e_keys(&mut e, 1400, &cfg, &s, &v).is_empty(), "the clock restarted after the break");
-        assert_eq!(e_keys(&mut e, 2600, &cfg, &s, &v), ["break"]);
+        assert!(breaks_between(&mut e, 1320, 2400, &cfg, &s, &v).is_empty(), "the clock restarted after the break");
+        assert_eq!(breaks_between(&mut e, 2460, 2520, &cfg, &s, &v), [2520]);
+    }
+
+    #[test]
+    fn time_with_alerts_off_is_not_time_at_the_mac() {
+        let mut cfg = on();
+        cfg.break_min = 20;
+        let mut off = cfg.clone();
+        off.enabled = false;
+        let (v, s, mut e) = (ping::View::default(), Snapshot::default(), Engine::default());
+        assert!(e_keys(&mut e, 0, &cfg, &s, &v).is_empty());
+        assert!(e_keys(&mut e, 3600, &off, &s, &v).is_empty());
+        assert!(e_keys(&mut e, 3601, &cfg, &s, &v).is_empty(), "re-enabling starts a fresh break clock");
+        assert_eq!(breaks_between(&mut e, 3661, 4801, &cfg, &s, &v), [4801]);
+    }
+
+    /// The times in `from..=to`, sampled every minute, at which a break reminder fired.
+    fn breaks_between(e: &mut Engine, from: u64, to: u64, cfg: &AlertSettings, s: &Snapshot, v: &ping::View) -> Vec<u64> {
+        (from..=to).step_by(60).filter(|t| e_keys(e, *t, cfg, s, v).contains(&"break")).collect()
     }
 
     #[test]

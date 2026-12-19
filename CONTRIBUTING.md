@@ -5,7 +5,9 @@ CPU.** Ideas are welcome; the smallest version of an idea is the one that ships.
 
 ## Setup
 
-You need **Rust (stable)** and the **Xcode command line tools** on macOS. Windows and Linux build
+You need **Rust (stable)** and the **Xcode command line tools** on macOS. The oldest supported Rust is the
+`rust-version` in `src-tauri/Cargo.toml` (1.92); CI runs `cargo check` on that toolchain, so code that
+needs a newer compiler fails the `msrv` job. Windows and Linux build
 from the same tree; see [docs/PLATFORMS.md](docs/PLATFORMS.md) for what each one supports.
 
 ```bash
@@ -45,6 +47,22 @@ Then open <http://localhost:8000/#mock> (popover), `#mock-settings`, `#mock-welc
 `#mock-net` / `#mock-proc` / `#mock-tools`. The mock backend in `ui/mock.js` returns fake data and is
 never active inside the app.
 
+## Preview the website
+
+The website is built from `web/` with [Zola](https://www.getzola.org/documentation/getting-started/installation/)
+**0.23.6**, the version `.github/workflows/pages.yml` pins. Install that exact version, then serve the
+site with live reload (it listens on <http://127.0.0.1:1111>):
+
+```bash
+zola --root web serve
+zola --root web build        # the same build CI runs; output goes to web/public
+```
+
+Guide and page text lives in [`web/content/`](../web/content/), and templates in `web/templates/`.
+The `/app` demo is not part of `zola serve`: the Pages job copies `ui/` into `web/public/app` after the
+build. To see it locally, run `mkdir -p web/public/app && cp -r ui/. web/public/app/` after `build`.
+Do not commit `web/public`.
+
 ## Layout
 
 | Path | What |
@@ -71,7 +89,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, and
   all three to update themselves, and login items and the cask zap paths depend on them. Do not
   rename them in a normal change: `scripts/check-frozen-identity.sh` fails the build if you do.
 - `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` must pass (CI runs them).
-- `node --check ui/app.js` (and `ui/mock.js` if you touch it).
+- `for f in ui/*.js; do node --check "$f" || break; done` (every UI script).
 
 ## Making a change
 
@@ -82,7 +100,8 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, and
 
 ## Releasing (maintainers)
 
-Merge the version bump, then run the Release workflow on `main`:
+The website is built only from `web/` (Zola, deployed by `pages.yml`). Edit its copy there; there is no
+second landing page to update. Merge the version bump, then run the Release workflow on `main`:
 
 ```sh
 gh workflow run release.yml --ref main

@@ -64,6 +64,7 @@
       const keydown = (event) => {
         if (event.key === "Escape") {
           event.preventDefault();
+          event.stopPropagation(); // dismiss only this dialog; the dashboard's Escape (close window) must not run
           finish(null);
           return;
         }
@@ -87,7 +88,8 @@
       overlay.addEventListener("click", (event) => { if (event.target === overlay) finish(null); });
       document.addEventListener("keydown", keydown, true);
       document.body.append(overlay);
-      (input || cancel).focus();
+      // Return takes whatever has focus: a plain confirm starts on its accept button, a destructive one on Cancel.
+      (input || (danger ? cancel : accept)).focus();
     });
   }
 

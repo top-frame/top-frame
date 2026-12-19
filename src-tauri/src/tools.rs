@@ -12,7 +12,7 @@ use std::{
         atomic::{AtomicBool, Ordering::Relaxed},
         Mutex, MutexGuard,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// GitHub repository the update check looks at.
@@ -26,16 +26,26 @@ pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
 
 /// Like `run_timeout`, but only a command that finished with exit status 0 counts: for actions,
 /// where a refusal or a timeout must not read as done.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub fn run_ok(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     run_child(cmd, args, secs, false).filter(|r| r.code == Some(0)).map(|r| r.stdout)
+}
+
+/// `run_timeout` with the exit status and stderr, for callers that must tell a refusal from an answer.
+pub fn run_ran(cmd: &str, args: &[&str], secs: u64) -> Option<Ran> {
+    run_child(cmd, args, secs, false)
+}
+
+/// The last non-blank line of a command's output, for error messages.
+pub fn last_line(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).rfind(|l| !l.is_empty())
 }
 
 /// What a command printed and how it ended.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Ran {
     pub stdout: String,
-    /// Only kept for the speed test (other callers discard it).
+    /// What the command wrote to stderr.
     pub stderr: String,
     /// Exit code; `None` when killed by a signal, at the deadline or cancelled.
     pub code: Option<i32>,
@@ -53,8 +63,7 @@ fn speed_slot() -> MutexGuard<'static, Option<u32>> {
 
 /// `run_timeout` plus the exit status and stderr. `speed` also records the child for cancelling.
 fn run_child(cmd: &str, args: &[&str], secs: u64, speed: bool) -> Option<Ran> {
-    let stderr = if speed { Stdio::piped() } else { Stdio::null() };
-    let mut child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(stderr).spawn().ok()?;
+    let mut child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     if speed {
         *speed_slot() = Some(child.id());
     }
@@ -135,16 +144,78 @@ pub fn parse_traceroute(text: &str) -> Vec<Hop> {
         .collect()
 }
 
+/// Hops of the traceroute running now (or the last one), so the dashboard can poll them as they arrive.
+static TRACE_HOPS: Mutex<Vec<Hop>> = Mutex::new(Vec::new());
+/// Set by `traceroute_cancel`; the running traceroute is then killed.
+static TRACE_CANCEL: AtomicBool = AtomicBool::new(false);
+
+fn trace_slot() -> MutexGuard<'static, Vec<Hop>> {
+    TRACE_HOPS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Hops received so far by the current (or last) traceroute.
+pub fn traceroute_hops() -> Vec<Hop> {
+    trace_slot().clone()
+}
+
+pub fn traceroute_cancel() {
+    TRACE_CANCEL.store(true, Relaxed);
+}
+
+/// Runs traceroute and records each hop as its line arrives (`traceroute_hops`). Killed after 45 s
+/// or when cancelled; the result is the same list as a whole-output parse.
 pub fn traceroute(host: &str) -> Result<Vec<Hop>, String> {
+    use std::io::BufRead;
     let host = normalize_host(host).ok_or("enter a host name or IP address")?;
-    let out =
-        run_timeout("/usr/sbin/traceroute", &["-n", "-q", "1", "-w", "1", "-m", "24", &host], 45).ok_or("traceroute is not available")?;
-    let hops = parse_traceroute(&out);
-    if hops.is_empty() {
-        Err("no route found".into())
-    } else {
-        Ok(hops)
+    TRACE_CANCEL.store(false, Relaxed);
+    trace_slot().clear();
+    let mut child = Command::new("/usr/sbin/traceroute")
+        .args(["-n", "-q", "1", "-w", "1", "-m", "24", &host])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "traceroute is not available")?;
+    let pid = child.id();
+    let out = child.stdout.take().ok_or("traceroute is not available")?;
+    let done = AtomicBool::new(false);
+    let hops = std::thread::scope(|s| {
+        // Watchdog: kills the child at the time limit or on cancel. The pid is still unreaped here.
+        s.spawn(|| {
+            let t0 = Instant::now();
+            while !done.load(Relaxed) {
+                if TRACE_CANCEL.load(Relaxed) || t0.elapsed() > Duration::from_secs(45) {
+                    crate::platform::proc::kill(pid as i32, crate::platform::proc::SIGKILL);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let mut hops = Vec::new();
+        for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            if let Some(hop) = parse_traceroute(&line).into_iter().next() {
+                trace_slot().push(hop.clone());
+                hops.push(hop);
+            }
+        }
+        done.store(true, Relaxed);
+        hops
+    });
+    let _ = child.wait();
+    if TRACE_CANCEL.swap(false, Relaxed) {
+        return Err("Traceroute cancelled".into());
     }
+    if route_found(&hops) {
+        Ok(hops)
+    } else {
+        Err("no route found".into())
+    }
+}
+
+/// A route needs at least one hop that answered with an address: hops that all timed out (`*`)
+/// are not a route, and neither is empty output.
+fn route_found(hops: &[Hop]) -> bool {
+    hops.iter().any(|h| h.ip.is_some())
 }
 
 // ---------------------------------------------------------------- speed test (Apple networkQuality)
@@ -218,15 +289,16 @@ pub fn parse_speed(json: &str) -> Option<Speed> {
 
 /// Explains the result: is Wi-Fi or the internet line the limit, and does latency explode
 /// when the line is busy (bufferbloat, what makes calls stutter during an upload).
-pub fn verdict(s: &Speed) -> String {
+pub fn verdict(s: &Speed, plan_down: f64, plan_up: f64) -> String {
     let mut out = vec![];
     match (s.kind.as_deref(), s.wifi_link) {
         (Some("wifi"), Some(link)) if link > 0.0 => {
-            if s.wifi_rssi.is_some_and(|r| r < -70) {
-                out.push(format!("Weak Wi-Fi signal ({} dBm) holds this back: move closer to the router.", s.wifi_rssi.unwrap_or(0)));
-            } else if s.down_mbps >= link * 0.55 {
+            // The signal is blamed only for a result below the throughput threshold.
+            if s.down_mbps >= link * 0.55 {
                 let hint = if s.wifi_band == Some(2) { "switch to 5 or 6 GHz" } else { "move closer or use a cable" };
                 out.push(format!("Wi-Fi may be limiting throughput (link {link:.0} Mbit/s): {hint} and test again."));
+            } else if let Some(rssi) = s.wifi_rssi.filter(|r| *r < -70) {
+                out.push(format!("Weak Wi-Fi signal ({rssi} dBm) holds this back: move closer to the router."));
             } else {
                 out.push(format!("Measured throughput is below the Wi-Fi link rate ({link:.0} Mbit/s); the connection, server, VPN, or other traffic may limit it."));
             }
@@ -245,11 +317,31 @@ pub fn verdict(s: &Speed) -> String {
             out.push(format!(
                 "Latency jumps from {rtt:.0} to {ms:.0} ms while {dir} (bufferbloat, grade {g}): calls and games lag when the line is busy. Turn on SQM or Smart Queue in the router."
             ));
-        } else {
+        } else if matches!(g, "A+" | "A") {
             out.push(format!("Latency stays low under load (grade {g})."));
+        } else {
+            let loaded = s.down_lat_ms.into_iter().chain(s.up_lat_ms).fold(rtt, f64::max);
+            out.push(format!("Latency rises by {:.0} ms under load (grade {g}): calls may stutter while the line is busy.", loaded - rtt));
         }
     }
+    // Plan speeds (Mbit/s, 0 = not set) add one sentence each, when the result is known.
+    out.extend(
+        [plan_share("Download", s.down_mbps, plan_down), s.up_mbps.and_then(|up| plan_share("Upload", up, plan_up))].into_iter().flatten(),
+    );
     out.join(" ")
+}
+
+/// Results below this share of the plan are worth a retest or a call to the provider.
+pub const PLAN_RETEST_PCT: f64 = 70.0;
+
+/// One sentence on how much of the plan speed a result reached; `None` when no plan is set.
+fn plan_share(label: &str, got: f64, plan: f64) -> Option<String> {
+    if plan <= 0.0 || got <= 0.0 {
+        return None;
+    }
+    let pct = got / plan * 100.0;
+    let advice = if pct < PLAN_RETEST_PCT { "; worth a retest on a cable or a call to your provider" } else { "" };
+    Some(format!("{label} reached {pct:.0}% of your {plan:.0} Mbit/s plan{advice}."))
 }
 
 /// Wall-clock budget for `networkQuality -s -c`: download and upload saturation on a slow or
@@ -307,7 +399,7 @@ pub fn speed_failure(run: &Ran) -> String {
 
 /// Runs the speed test. The Wi-Fi link is read after the run (macOS only drops it to a power-save
 /// rate while idle), and a run stopped by `speed_test_cancel` reports "cancelled".
-pub fn speed_test() -> Result<Speed, String> {
+pub fn speed_test(plan_down: f64, plan_up: f64) -> Result<Speed, String> {
     SPEED_CANCEL.store(false, Relaxed);
     let run = run_child("/usr/bin/networkQuality", &["-s", "-c"], SPEED_LIMIT_S, true)
         .ok_or("networkQuality is not available (needs macOS 12+)")?;
@@ -321,11 +413,16 @@ pub fn speed_test() -> Result<Speed, String> {
             (s.wifi_link, s.wifi_rssi, s.wifi_band) = (Some(w.tx_rate), Some(w.rssi), Some(w.band));
         }
     }
-    s.verdict = verdict(&s);
+    s.verdict = verdict(&s, plan_down, plan_up);
     Ok(s)
 }
 
 /// Stops a running speed test by killing its `networkQuality`. `false` when none is running.
+/// True while a speed test runs, so a scheduled one waits for it.
+pub fn speed_busy() -> bool {
+    speed_slot().is_some()
+}
+
 pub fn speed_test_cancel() -> bool {
     // The pid is cleared right after the child is reaped; the window between the two is a few
     // microseconds, so a recycled pid is not a practical risk here.
@@ -400,19 +497,83 @@ pub fn parse_wifi_device(text: &str) -> Option<String> {
     None
 }
 
+/// The timed Wi-Fi-off in progress: its generation (a newer one replaces it), the unix time it ends
+/// and the failure to switch back on, if any.
+struct WifiTimer {
+    gen: u64,
+    until: u64,
+    error: Option<String>,
+}
+
+static WIFI_TIMER: Mutex<Option<WifiTimer>> = Mutex::new(None);
+
+fn wifi_timer() -> MutexGuard<'static, Option<WifiTimer>> {
+    WIFI_TIMER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn now_unix() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Seconds left on the timed Wi-Fi-off (0 once it is switching back on) and the last failure to switch on.
+pub fn wifi_timer_status() -> Option<(u64, Option<String>)> {
+    wifi_timer().as_ref().map(|t| (t.until.saturating_sub(now_unix()), t.error.clone()))
+}
+
+/// Turns Wi-Fi off now and on again after `secs` (1 minute to 8 hours). A switch-on that fails is
+/// retried once, then reported by `wifi_timer_status`. Turning Wi-Fi on by hand cancels the timer.
+pub fn wifi_off_for(secs: u64) -> Result<(), String> {
+    let secs = secs.clamp(60, 28_800);
+    wifi_switch(false)?;
+    let gen = wifi_timer().as_ref().map_or(0, |t| t.gen) + 1;
+    *wifi_timer() = Some(WifiTimer { gen, until: now_unix() + secs, error: None });
+    let current = move || wifi_timer().as_ref().is_some_and(|t| t.gen == gen);
+    std::thread::spawn(move || {
+        loop {
+            let left = wifi_timer().as_ref().map_or(0, |t| t.until.saturating_sub(now_unix()));
+            if left == 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(left.min(5)));
+            if !current() {
+                return;
+            }
+        }
+        let result = wifi_switch(true).or_else(|e| {
+            eprintln!("topframe: Wi-Fi did not come back on ({e}); retrying");
+            std::thread::sleep(Duration::from_secs(5));
+            wifi_switch(true)
+        });
+        if current() {
+            *wifi_timer() = result.err().map(|error| WifiTimer { gen, until: 0, error: Some(error) });
+        }
+    });
+    Ok(())
+}
+
+/// Switches Wi-Fi on or off by hand. Turning it on cancels a timed Wi-Fi-off.
 pub fn wifi_power(on: bool) -> Result<(), String> {
+    if on {
+        *wifi_timer() = None;
+    }
+    wifi_switch(on)
+}
+
+fn wifi_switch(on: bool) -> Result<(), String> {
     let ports = run_timeout("/usr/sbin/networksetup", &["-listallhardwareports"], 5).ok_or("networksetup is not available")?;
     let dev = parse_wifi_device(&ports).ok_or("no Wi-Fi interface found")?;
-    let ok = Command::new("/usr/sbin/networksetup")
-        .args(["-setairportpower", &dev, if on { "on" } else { "off" }])
-        .status()
-        .map_err(|e| e.to_string())?
-        .success();
-    if ok {
-        Ok(())
-    } else {
-        Err("could not switch Wi-Fi".into())
+    let run = run_ran("/usr/sbin/networksetup", &["-setairportpower", &dev, if on { "on" } else { "off" }], 5)
+        .ok_or("could not switch Wi-Fi: networksetup is not available")?;
+    if run.code == Some(0) && !run.timed_out {
+        return Ok(());
     }
+    if run.timed_out {
+        return Err("could not switch Wi-Fi: networksetup timed out".into());
+    }
+    Err(match last_line(&run.stderr) {
+        Some(why) => format!("could not switch Wi-Fi: {why}"),
+        None => "could not switch Wi-Fi".into(),
+    })
 }
 
 /// SemVer core and pre-release ordering; build metadata does not affect precedence.
@@ -602,6 +763,16 @@ fn keep_rollback(bundle: &std::path::Path, version: &str) {
     }
 }
 
+/// The newest tag: from the API when it answered, else from the redirect, which only sees stable
+/// releases, so the beta channel gets an error instead.
+fn update_tag(api: Option<String>, beta: bool, redirect: impl FnOnce() -> Option<String>) -> Result<String, String> {
+    match api {
+        Some(tag) => Ok(tag),
+        None if beta => Err(CHECK_FAILED.into()),
+        None => redirect().ok_or_else(|| CHECK_FAILED.into()),
+    }
+}
+
 /// Installs the latest release over `bundle` when it is newer than `current`. `Ok(None)`: up to
 /// date. Nothing is touched unless the download matches the release's SHA-256, passes
 /// `codesign --verify`, and matches the app ID and promised version; the old app is put back if the
@@ -611,7 +782,8 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
     // If the API is rate-limited (403), the redirect still gives the tag and the known release
     // naming gives the download URLs, so updating never depends on the rate-limited API.
     let api = latest_release(&["-q", "-fsSL", "-m", "15"], 20, "").ok();
-    let tag = api.as_ref().map(|(t, _)| t.clone()).or_else(latest_tag_via_redirect).ok_or(CHECK_FAILED)?;
+    let beta = BETA.load(std::sync::atomic::Ordering::Relaxed);
+    let tag = update_tag(api.as_ref().map(|(t, _)| t.clone()), beta, latest_tag_via_redirect)?;
     if !is_newer(&tag, current) {
         return Ok(None);
     }
@@ -641,6 +813,7 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
         return Err("unexpected download name".into());
     }
     let parent = bundle.parent().ok_or("unexpected app location")?;
+    let staged = parent.join(".TopFrame-update.app");
     let dir = std::env::temp_dir().join(format!("topframe-update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -687,7 +860,7 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
             return Err("the download is not the expected Top Frame version".into());
         }
         // Swap in place, next to the old app (same volume, so the renames are atomic).
-        let (staged, old) = (parent.join(".TopFrame-update.app"), parent.join(".TopFrame-previous.app"));
+        let old = parent.join(".TopFrame-previous.app");
         let _ = fs::remove_dir_all(&staged);
         let _ = fs::remove_dir_all(&old);
         if !ok("/usr/bin/ditto", &[new_s, staged.to_str().ok_or("unsupported app location")?]) {
@@ -703,6 +876,10 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
         let _ = fs::remove_dir_all(&old);
         Ok(Some(tag.clone()))
     })();
+    // A failed swap leaves the staged copy behind; drop it while the installed app is still in place.
+    if result.is_err() && bundle.exists() {
+        let _ = fs::remove_dir_all(&staged);
+    }
     let _ = fs::remove_dir_all(&dir);
     result
 }
@@ -731,9 +908,8 @@ pub fn relaunch_after_exit(bundle: &std::path::Path) {
 
 // ---------------------------------------------------------------- keep awake
 
-/// Prevents idle and display sleep for as long as the returned child lives. `-w` makes
-/// `caffeinate` exit on its own when this process does.
-/// `caffeinate` held for as long as this process lives, or `secs` seconds. `display` also keeps the screen on.
+/// Prevents idle sleep for as long as the returned child lives, or for `secs` seconds when given; `display`
+/// also keeps the screen on. `-w` makes `caffeinate` exit on its own when this process does.
 #[cfg(not(target_os = "macos"))]
 pub fn keep_awake(display: bool, secs: Option<u64>) -> std::io::Result<Child> {
     crate::platform::power::keep_awake_child(display, secs)
@@ -803,9 +979,95 @@ pub fn helper_send(cmd: &str) -> bool {
 }
 
 /// Enables or disables macOS Low Power Mode through the power helper (it needs root). Returns false
-/// when the helper is missing, so an older helper simply ignores the feature.
+/// when the helper is missing, so an older helper simply ignores the feature, and when the new state
+/// does not show up: the helper sends no reply, so the state is read back.
 pub fn set_low_power(on: bool) -> bool {
-    helper_send(&format!("lowpowermode {}", u8::from(on)))
+    helper_send(&format!("lowpowermode {}", u8::from(on))) && applied(on, low_power_state)
+}
+
+/// What a Low Power Mode timer does on a tick: keep waiting, restore the previous state when its time
+/// is up, or stop because the user turned the mode off by hand.
+#[derive(Debug, PartialEq)]
+enum LowPowerStep {
+    Wait,
+    Restore,
+    Cancel,
+}
+
+fn low_power_step(now: u64, until: u64, state: Option<bool>) -> LowPowerStep {
+    if state == Some(false) {
+        LowPowerStep::Cancel
+    } else if now < until {
+        LowPowerStep::Wait
+    } else {
+        LowPowerStep::Restore
+    }
+}
+
+/// Timer generation: a new timer or a cancel makes the running watcher stop.
+static LOW_POWER_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Turns Low Power Mode on for `secs` (1 minute to 8 hours), then restores the state it had. The end
+/// time and that state are kept in `file`, so a sleep or a restart picks the timer up again.
+pub fn low_power_for(secs: u64, file: &std::path::Path) -> Result<(), String> {
+    let previous = low_power_state().unwrap_or(false);
+    if !set_low_power(true) {
+        return Err("could not turn on Low Power Mode (the power helper is not installed)".into());
+    }
+    let until = now_unix() + secs.clamp(60, 28_800);
+    std::fs::write(file, serde_json::json!({ "until": until, "previous": previous }).to_string()).map_err(|e| e.to_string())?;
+    watch_low_power(file, until, previous);
+    Ok(())
+}
+
+/// Ends a Low Power Mode timer early: the mode stays as it is, the timer does not restore anything.
+pub fn low_power_cancel(file: &std::path::Path) {
+    LOW_POWER_GEN.fetch_add(1, Relaxed);
+    let _ = std::fs::remove_file(file);
+}
+
+/// Picks up a timer `file` left by an earlier run or by sleep. A broken file is dropped.
+pub fn resume_low_power_timer(file: &std::path::Path) {
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    match serde_json::from_str::<Value>(&text).ok().and_then(|v| Some((v["until"].as_u64()?, v["previous"].as_bool()?))) {
+        Some((until, previous)) => watch_low_power(file, until, previous),
+        None => {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+fn watch_low_power(file: &std::path::Path, until: u64, previous: bool) {
+    let gen = LOW_POWER_GEN.fetch_add(1, Relaxed) + 1;
+    let file = file.to_path_buf();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(5));
+        if LOW_POWER_GEN.load(Relaxed) != gen {
+            return;
+        }
+        match low_power_step(now_unix(), until, low_power_state()) {
+            LowPowerStep::Wait => {}
+            LowPowerStep::Cancel => {
+                let _ = std::fs::remove_file(&file);
+                return;
+            }
+            LowPowerStep::Restore => {
+                if !set_low_power(previous) {
+                    eprintln!("topframe: could not restore Low Power Mode to {previous}");
+                }
+                let _ = std::fs::remove_file(&file);
+                return;
+            }
+        }
+    });
+}
+
+/// Polls `state` for up to 2 s until it reads `on`: the helper applies a change asynchronously.
+fn applied(on: bool, mut state: impl FnMut() -> Option<bool>) -> bool {
+    (0..10).any(|_| {
+        std::thread::sleep(Duration::from_millis(200));
+        state() == Some(on)
+    })
 }
 
 /// Low Power Mode as macOS reports it (`pmset -g` needs no root to read). `None` = could not tell.
@@ -1011,11 +1273,31 @@ pub fn power_now(action: &str) -> Result<&'static str, String> {
     let arg = match action {
         "display" => "displaysleepnow",
         "sleep" => "sleepnow",
+        "lock" => return lock_with("/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession"),
         other => return Err(format!("unknown power action `{other}`")),
     };
-    // `status`, not `spawn`: a spawned child nobody waits for stays a zombie.
-    Command::new("/usr/bin/pmset").arg(arg).stdin(Stdio::null()).stdout(Stdio::null()).status().map_err(|e| e.to_string())?;
-    Ok(arg)
+    pmset_action("/usr/bin/pmset", arg)
+}
+
+/// Locks the session with the command the Apple menu's Lock Screen uses (`CGSession -suspend`).
+fn lock_with(cgsession: &str) -> Result<&'static str, String> {
+    match run_ran(cgsession, &["-suspend"], 5) {
+        Some(r) if r.code == Some(0) && !r.timed_out => Ok("lock"),
+        _ => Err("could not lock the screen".into()),
+    }
+}
+
+/// Runs `pmset <arg>` and reports its exit status. `status`, not `spawn`: a spawned child nobody
+/// waits for stays a zombie.
+fn pmset_action(pmset: &str, arg: &'static str) -> Result<&'static str, String> {
+    let status = Command::new(pmset).arg(arg).stdin(Stdio::null()).stdout(Stdio::null()).status().map_err(|e| e.to_string())?;
+    if status.success() {
+        return Ok(arg);
+    }
+    Err(match status.code() {
+        Some(code) => format!("macOS refused `{arg}` (exit status {code})"),
+        None => format!("`{arg}` was stopped before it finished"),
+    })
 }
 
 #[cfg(test)]
@@ -1179,7 +1461,44 @@ mod tests {
     }
 
     #[test]
+    fn hops_parse_line_by_line_like_the_whole_output() {
+        let text = " 1  10.0.0.1  3.1 ms\n 2  *\n 3  1.1.1.1  9.9 ms\n";
+        let per_line: Vec<Hop> = text.lines().flat_map(parse_traceroute).collect();
+        assert_eq!(per_line, parse_traceroute(text));
+    }
+
+    #[test]
+    fn plan_share_is_added_only_when_a_plan_is_set() {
+        let s = Speed { down_mbps: 300.0, up_mbps: Some(20.0), kind: Some("wired".into()), ..Speed::default() };
+        assert!(!verdict(&s, 0.0, 0.0).contains("plan"), "no plan, no sentence");
+        let v = verdict(&s, 1000.0, 100.0);
+        assert!(v.contains("Download reached 30% of your 1000 Mbit/s plan; worth a retest"), "{v}");
+        assert!(v.contains("Upload reached 20% of your 100 Mbit/s plan; worth a retest"), "{v}");
+        let close = Speed { down_mbps: 950.0, ..Speed::default() };
+        let v = verdict(&close, 1000.0, 0.0);
+        assert!(v.contains("Download reached 95% of your 1000 Mbit/s plan."), "{v}");
+        assert!(!v.contains("retest"), "{v}");
+    }
+
+    #[test]
+    fn lock_fails_as_an_error() {
+        assert_eq!(lock_with("/usr/bin/true"), Ok("lock"));
+        assert!(lock_with("/usr/bin/false").is_err());
+        assert!(lock_with("/no/such/CGSession").is_err());
+    }
+
+    #[test]
+    fn low_power_timer_waits_restores_or_cancels() {
+        assert_eq!(low_power_step(100, 200, Some(true)), LowPowerStep::Wait);
+        assert_eq!(low_power_step(200, 200, Some(true)), LowPowerStep::Restore);
+        assert_eq!(low_power_step(100, 200, Some(false)), LowPowerStep::Cancel, "turned off by hand");
+        assert_eq!(low_power_step(300, 200, None), LowPowerStep::Restore, "due even if the state is unknown");
+    }
+
+    #[test]
     fn traceroute_lines() {
+        assert!(!route_found(&parse_traceroute(" 1  *\n 2  *\n")));
+        assert!(route_found(&parse_traceroute(" 1  *\n 2  10.0.0.1  3.1 ms\n")));
         let t = "traceroute to 1.1.1.1 (1.1.1.1), 24 hops max, 40 byte packets\n 1  192.168.1.1  2.345 ms\n 2  *\n 3  10.0.0.1  15.5 ms\n";
         assert_eq!(
             parse_traceroute(t),
@@ -1211,12 +1530,16 @@ mod tests {
         assert_eq!((s.up_lat_ms.unwrap().round(), s.grade.as_deref(), s.rpm), (656.0, Some("F"), Some(91)));
         assert_eq!(s.data_mb.map(f64::round), Some(1245.0));
         (s.wifi_link, s.wifi_rssi, s.wifi_band) = (Some(1441.0), Some(-50), Some(5));
-        let v = verdict(&s);
+        let v = verdict(&s, 0.0, 0.0);
         assert!(v.contains("below the Wi-Fi link rate") && v.contains("while uploading") && v.contains("grade F"), "{v}");
         (s.wifi_link, s.wifi_band) = (Some(866.0), Some(2));
-        assert!(verdict(&s).contains("5 or 6 GHz"));
+        assert!(verdict(&s, 0.0, 0.0).contains("5 or 6 GHz"));
         s.wifi_rssi = Some(-78);
-        assert!(verdict(&s).starts_with("Weak Wi-Fi"));
+        s.down_mbps = 100.0;
+        assert!(verdict(&s, 0.0, 0.0).starts_with("Weak Wi-Fi"));
+        // A fast result on a weak signal is not held back by the signal.
+        let fast = Speed { down_mbps: 900.0, kind: Some("wifi".into()), wifi_link: Some(1200.0), wifi_rssi: Some(-72), ..Speed::default() };
+        assert!(!verdict(&fast, 0.0, 0.0).contains("holds this back"), "{}", verdict(&fast, 0.0, 0.0));
         assert_eq!((bloat_grade(3.0), bloat_grade(45.0), bloat_grade(500.0)), ("A+", "B", "F"));
     }
 
@@ -1248,17 +1571,23 @@ mod tests {
             ..Speed::default()
         };
         // Above the Wi-Fi threshold: a possible Wi-Fi limit, never a verdict on the line.
-        let v = verdict(&s);
+        let v = verdict(&s, 0.0, 0.0);
         assert!(v.contains("may be limiting") && !v.contains("internet line"), "{v}");
         // Well below the link rate: the cause is not decided here.
         s.down_mbps = 100.0;
-        let v = verdict(&s);
+        let v = verdict(&s, 0.0, 0.0);
         assert!(v.contains("may limit it") && !v.contains("internet line delivers"), "{v}");
+        // Latency that rises under load is stated as a number, and only A+ and A say it stays low.
+        let loaded = Speed { grade: Some("B".into()), rtt_ms: Some(20.0), down_lat_ms: Some(65.0), ..Speed::default() };
+        let v = verdict(&loaded, 0.0, 0.0);
+        assert!(v.contains("rises by 45 ms") && !v.contains("stays low"), "{v}");
+        let a = Speed { grade: Some("A".into()), rtt_ms: Some(20.0), down_lat_ms: Some(30.0), ..Speed::default() };
+        assert!(verdict(&a, 0.0, 0.0).contains("stays low"));
         // Wired and unknown link rate: no Wi-Fi claim at all.
         let wired = Speed { down_mbps: 100.0, kind: Some("wired".into()), ..Speed::default() };
-        assert!(verdict(&wired).starts_with("Wired result") && !verdict(&wired).contains("Wi-Fi"));
+        assert!(verdict(&wired, 0.0, 0.0).starts_with("Wired result") && !verdict(&wired, 0.0, 0.0).contains("Wi-Fi"));
         let no_link = Speed { down_mbps: 100.0, kind: Some("wifi".into()), ..Speed::default() };
-        assert!(!verdict(&no_link).contains("Wi-Fi"));
+        assert!(!verdict(&no_link, 0.0, 0.0).contains("Wi-Fi"));
     }
 
     #[test]
@@ -1370,5 +1699,26 @@ mod tests {
             release_asset_url("v0.19.1", "Top-Frame-0.19.1-macOS.zip"),
             "https://github.com/top-frame/top-frame/releases/download/v0.19.1/Top-Frame-0.19.1-macOS.zip"
         );
+    }
+
+    #[test]
+    fn beta_channel_never_takes_the_stable_redirect() {
+        let stable = || Some("v0.19.1".to_string());
+        assert_eq!(update_tag(None, false, stable), Ok("v0.19.1".to_string()));
+        assert_eq!(update_tag(None, true, stable), Err(CHECK_FAILED.to_string()));
+        assert_eq!(update_tag(Some("v0.20.0-beta.2".into()), true, stable), Ok("v0.20.0-beta.2".to_string()));
+    }
+
+    #[test]
+    fn failing_power_actions_are_errors() {
+        assert_eq!(pmset_action("/usr/bin/true", "sleepnow"), Ok("sleepnow"));
+        assert!(pmset_action("/usr/bin/false", "sleepnow").unwrap_err().contains("exit status 1"));
+    }
+
+    #[test]
+    fn low_power_is_confirmed_by_reading_it_back() {
+        assert!(applied(true, || Some(true)));
+        assert!(!applied(true, || Some(false)));
+        assert_eq!(last_line(" first \n\n second\n  \n"), Some("second"));
     }
 }

@@ -15,10 +15,10 @@ That is the fastest route and needs no account to start.
 
 - **Cloudflare Pages**: create a project, set the build output directory to `site`, no build command.
 - **Vercel**: import the repo, set the output directory to `site`.
-- **GitHub Pages**: in Settings › Pages, choose "Deploy from a branch", branch `main`, folder `/docs`.
-  For that, copy `site/index.html` and `site/assets/` into `docs/` (they sit next to the markdown
-  docs) and the page appears at `https://top-frame.github.io/top-frame/`.
-- **Any static host**: upload the contents of `site/`.
+- **GitHub Pages**: the published site is built from `web/` with Zola by `.github/workflows/pages.yml`,
+  not from this folder. Nothing to copy; edit `web/` instead.
+- **Any static host**: upload the contents of `site/`. This is a standalone copy for drag-and-drop
+  hosts; the Pages workflow does not publish it.
 
 ## Editing
 

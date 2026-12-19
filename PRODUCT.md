@@ -27,7 +27,7 @@ Visitors arrive from GitHub, Homebrew or a link; they want to see what it does, 
 - Features: dashboard with Activity Rings and Simple view tiles, command palette (⌘K), menu bar folders and layouts, modes, plugins + gallery, local MCP bridge, themes, history (DVR), alerts, CLI `topframe`.
 
 ## Brand Commitments
-Name "Top Frame". Logo at `site/assets` / `ui/logo.png`. No invented benchmarks, customers or prices.
+Name "Top Frame". Logo at `ui/logo.png`. No invented benchmarks, customers or prices.
 
 ## Evidence on Hand
 Real screenshots in `docs/screenshots/` (dashboard light/dark, command palette, network, settings). Menu bar strip images are placeholders.

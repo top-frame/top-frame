@@ -164,15 +164,25 @@ fn rails(smc: &mut Smc, keys: &[(&str, &str)], max: f32) -> Vec<Reading> {
     keys.iter().filter_map(|(k, name)| smc.read(k).filter(|v| v.abs() > 0.001 && v.abs() < max).map(|v| (name.to_string(), v))).collect()
 }
 
+/// (min, max) rpm for each of the first `n` fans. All or nothing: one failed read returns `None`,
+/// so a 0-0 range is never cached and the next tick asks again.
+fn fan_limits(n: usize, mut read: impl FnMut(&str) -> Option<f32>) -> Option<Vec<(f32, f32)>> {
+    (0..n.min(4)).map(|i| Some((read(&format!("F{i}Mn"))?, read(&format!("F{i}Mx"))?))).collect()
+}
+
+/// A fan that reads 0 rpm while its cached minimum is above zero has stopped rather than idled.
+pub fn stalled(fans: &[Fan]) -> bool {
+    fans.iter().any(|f| f.rpm == 0.0 && f.min > 0.0)
+}
+
 fn fans(smc: &mut Smc) -> Vec<Fan> {
     let limits = match smc.limits.take() {
         Some(l) => l,
         None => {
             // A failed read is not "no fans": retry next time instead of caching an empty list.
             let Some(n) = smc.read("FNum") else { return vec![] };
-            (0..(n as usize).min(4))
-                .map(|i| (smc.read(&format!("F{i}Mn")).unwrap_or(0.0), smc.read(&format!("F{i}Mx")).unwrap_or(0.0)))
-                .collect()
+            let Some(l) = fan_limits(n as usize, |k| smc.read(k)) else { return vec![] };
+            l
         }
     };
     let out = limits
@@ -438,10 +448,20 @@ fn report_kept(last: Option<std::time::Instant>, now: std::time::Instant) -> boo
     last.is_some_and(|t| now.saturating_duration_since(t) < REPORT_IDLE)
 }
 
+/// How long a failed SMC open waits before it is tried again.
+const SMC_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Whether an SMC open that failed at `failed` may be tried again at `now`.
+fn smc_retry_due(failed: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    failed.is_none_or(|t| now.saturating_duration_since(t) >= SMC_RETRY)
+}
+
 /// Keeps the SMC connection and IOReport subscription open between readings.
 #[derive(Default)]
 pub struct Reader {
-    smc: Option<Option<Smc>>,
+    smc: Option<Smc>,
+    /// When the last SMC open failed; `None` while connected or before the first try.
+    smc_failed: Option<std::time::Instant>,
     report: Option<Option<Report>>,
     /// Last full read; the subscription is dropped once it has been unused for `REPORT_IDLE`.
     full_at: Option<std::time::Instant>,
@@ -452,7 +472,13 @@ impl Reader {
     /// items show, fan speeds and the system total (three SMC reads, well under 1 ms).
     pub fn read(&mut self, full: bool) -> Sensors {
         let mut out = Sensors::default();
-        if let Some(smc) = self.smc.get_or_insert_with(Smc::open).as_mut() {
+        if self.smc.is_none() && smc_retry_due(self.smc_failed, std::time::Instant::now()) {
+            match Smc::open() {
+                Some(smc) => (self.smc, self.smc_failed) = (Some(smc), None),
+                None => self.smc_failed = Some(std::time::Instant::now()),
+            }
+        }
+        if let Some(smc) = self.smc.as_mut() {
             out.fans = fans(smc);
             if full {
                 out.power = rails(smc, &POWER, 500.0);
@@ -477,7 +503,7 @@ impl Reader {
 
     /// Drops the connection and subscription (dashboard closed).
     pub fn close(&mut self) {
-        (self.smc, self.report, self.full_at) = (None, None, None);
+        (self.smc, self.smc_failed, self.report, self.full_at) = (None, None, None, None);
     }
 }
 
@@ -492,6 +518,34 @@ mod tests {
         assert!(report_kept(Some(mins(1)), now), "a light read right after a dashboard read keeps it");
         assert!(!report_kept(Some(mins(11)), now), "unused for 10 minutes: dropped");
         assert!(!report_kept(None, now));
+    }
+
+    #[test]
+    fn failed_smc_open_is_retried_after_the_interval() {
+        let now = std::time::Instant::now();
+        let ago = |s: u64| now.checked_sub(std::time::Duration::from_secs(s)).unwrap_or(now);
+        assert!(smc_retry_due(None, now), "never tried");
+        assert!(!smc_retry_due(Some(ago(5)), now), "too soon after a failure");
+        assert!(smc_retry_due(Some(ago(31)), now));
+    }
+
+    #[test]
+    fn fan_limits_are_all_or_nothing() {
+        let table = |k: &str| match k {
+            "F0Mn" => Some(1200.0),
+            "F0Mx" => Some(6000.0),
+            "F1Mn" => Some(1000.0),
+            "F1Mx" => Some(5500.0),
+            _ => None,
+        };
+        assert_eq!(fan_limits(2, table), Some(vec![(1200.0, 6000.0), (1000.0, 5500.0)]));
+        let one_fails = |k: &str| if k == "F1Mx" { None } else { table(k) };
+        assert_eq!(fan_limits(2, one_fails), None, "a failed read keeps the limits unknown");
+        assert_eq!(fan_limits(0, table), Some(vec![]));
+        let fan = |rpm, min| Fan { rpm, min, max: 6000.0 };
+        assert!(stalled(&[fan(0.0, 1200.0)]), "0 rpm with a known minimum");
+        assert!(!stalled(&[fan(900.0, 1200.0)]), "a fan above zero is running");
+        assert!(!stalled(&[fan(0.0, 0.0)]), "no known minimum: the fan may be idle by design");
     }
 
     #[test]

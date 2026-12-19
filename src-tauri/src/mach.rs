@@ -10,12 +10,43 @@ pub struct Breakdown {
     pub compressed: u64,
     pub cached: u64,
     pub free: u64,
+    /// Cumulative page counters since boot, for `Paging::between`.
+    pub compressions: u64,
+    pub decompressions: u64,
+    pub swap_ins: u64,
+    pub swap_outs: u64,
 }
 
 impl Breakdown {
     /// "Memory Used" in Activity Monitor.
     pub fn used(&self) -> u64 {
         self.app + self.wired + self.compressed
+    }
+}
+
+/// Pages per second moving through the compressor and swap.
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Paging {
+    pub compress: f64,
+    pub decompress: f64,
+    pub swap_in: f64,
+    pub swap_out: f64,
+}
+
+impl Paging {
+    /// Rates over `secs` between two reads. A counter that went down (a reset) or a gap too long to
+    /// compare (the Mac slept, or the sampler paused) gives 0, not a spike.
+    pub fn between(prev: &Breakdown, cur: &Breakdown, secs: f64) -> Self {
+        if !(secs > 0.0 && secs <= 120.0) {
+            return Self::default();
+        }
+        let rate = |p: u64, c: u64| if c < p { 0.0 } else { (c - p) as f64 / secs };
+        Self {
+            compress: rate(prev.compressions, cur.compressions),
+            decompress: rate(prev.decompressions, cur.decompressions),
+            swap_in: rate(prev.swap_ins, cur.swap_ins),
+            swap_out: rate(prev.swap_outs, cur.swap_outs),
+        }
     }
 }
 
@@ -68,15 +99,18 @@ mod imp {
     #[derive(Default)]
     pub struct NetBytes {
         buf: Vec<u8>,
-        /// Interface index to (counted, bytes in, bytes out at the previous read). macOS never
+        /// Interface index to (counted, bytes in, bytes out at the previous read, name). macOS never
         /// reuses an index while it is up, so each name is looked up once.
-        seen: std::collections::HashMap<u16, (bool, u64, u64)>,
+        seen: std::collections::HashMap<u16, (bool, u64, u64, String)>,
         live: Vec<u16>,
+        /// (name, received, sent) of each counted interface in the last `delta` call.
+        pub per_iface: Vec<(String, u64, u64)>,
     }
 
     impl NetBytes {
         /// (received, sent) since the previous call; 0 for an interface seen the first time.
         pub fn delta(&mut self, keep: fn(&str) -> bool) -> (u64, u64) {
+            self.per_iface.clear();
             // SAFETY: `sysctl` writes at most `len` bytes into `buf` (null only asks for the size).
             let iflist = |buf: *mut u8, len: &mut usize| unsafe {
                 let mut mib = [libc::CTL_NET, libc::PF_ROUTE, 0, 0, libc::NET_RT_IFLIST2, 0];
@@ -108,12 +142,15 @@ mod imp {
                         // SAFETY: `name` is IF_NAMESIZE bytes, as if_indextoname requires.
                         let p = unsafe { libc::if_indextoname(idx as _, name.as_mut_ptr()) };
                         // SAFETY: on success `p` is the NUL-terminated `name`.
-                        let counted = !p.is_null() && unsafe { std::ffi::CStr::from_ptr(p) }.to_str().is_ok_and(keep);
-                        (counted, rx, tx)
+                        let text = if p.is_null() { None } else { unsafe { std::ffi::CStr::from_ptr(p) }.to_str().ok() };
+                        let counted = text.is_some_and(keep);
+                        (counted, rx, tx, text.unwrap_or_default().to_string())
                     });
                     if e.0 {
-                        down += rx.saturating_sub(e.1);
-                        up += tx.saturating_sub(e.2);
+                        let (dr, dt) = (rx.saturating_sub(e.1), tx.saturating_sub(e.2));
+                        down += dr;
+                        up += dt;
+                        self.per_iface.push((e.3.clone(), dr, dt));
                     }
                     (e.1, e.2) = (rx, tx);
                     self.live.push(idx);
@@ -168,6 +205,10 @@ mod imp {
             compressed: vm.compressor_page_count as u64 * page,
             cached: (vm.external_page_count as u64 + purgeable) * page,
             free: vm.free_count as u64 * page,
+            compressions: vm.compressions,
+            decompressions: vm.decompressions,
+            swap_ins: vm.swapins,
+            swap_outs: vm.swapouts,
         })
     }
 
@@ -192,9 +233,12 @@ mod imp {
 mod imp {
     use super::*;
     #[derive(Default)]
-    pub struct NetBytes;
+    pub struct NetBytes {
+        pub per_iface: Vec<(String, u64, u64)>,
+    }
     impl NetBytes {
         pub fn delta(&mut self, _: fn(&str) -> bool) -> (u64, u64) {
+            self.per_iface.clear();
             (0, 0)
         }
     }
@@ -230,6 +274,16 @@ mod tests {
         assert_eq!(load_between(&vec![[1, 1, 1, 1]], &vec![[1, 1, 1, 1]]).idle, 0.0);
     }
 
+    #[test]
+    fn paging_rates_skip_resets_and_long_gaps() {
+        let at = |compressions, swap_outs| Breakdown { compressions, swap_outs, ..Breakdown::default() };
+        let r = Paging::between(&at(100, 10), &at(300, 40), 2.0);
+        assert_eq!((r.compress, r.swap_out, r.swap_in), (100.0, 15.0, 0.0));
+        assert_eq!(Paging::between(&at(500, 0), &at(20, 0), 1.0).compress, 0.0, "a counter reset is no spike");
+        assert_eq!(Paging::between(&at(0, 0), &at(9_000, 0), 3600.0), Paging::default(), "a sleep gap is not compared");
+        assert_eq!(Paging::between(&at(0, 0), &at(9, 0), 0.0), Paging::default());
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn real_host_numbers_are_plausible() {
@@ -259,5 +313,7 @@ mod tests {
         let theirs: u64 = nets.iter().filter(|(k, _)| keep(&k.to_string_lossy())).map(|(_, d)| d.total_received()).sum();
         assert!(down >= 100_000 && up >= 100_000, "{down} {up}");
         assert!(theirs >= down, "sysinfo total {theirs}");
+        let per_iface: u64 = n.per_iface.iter().map(|(_, d, _)| d).sum();
+        assert_eq!(per_iface, down, "the per-interface rows add up to the total");
     }
 }

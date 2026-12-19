@@ -188,6 +188,11 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match version $version"; exit 1
           fi
+          # An exact "## <version>" heading is required; an empty section would publish notes with no changes.
+          changes="$(awk -v v="$version" '$0 == "## " v {f=1; next} /^## / {f=0} f' CHANGELOG.md)"
+          if [ -z "$(printf '%s' "$changes" | tr -d '[:space:]')" ]; then
+            echo "::error::CHANGELOG.md has no section headed exactly '## $version'"; exit 1
+          fi
           {
             echo "Download **${APP_NAME// /-}-$version-macOS.dmg**, open it and drag $APP_NAME to Applications."
             echo
@@ -197,7 +202,7 @@ jobs:
             echo "open **System Settings > Privacy & Security** and click **Open Anyway**, or run"
             printf '`xattr -dr com.apple.quarantine "/Applications/%s.app"` once.\n' "$APP_NAME"
             echo
-            awk -v v="$version" '$0 == "## " v {f=1; next} /^## / {f=0} f' CHANGELOG.md
+            printf '%s\n' "$changes"
             echo
             echo "---"
             echo
@@ -238,9 +243,10 @@ jobs:
 
   # Windows and Linux packages join the release once they are built, so the Mac release (and the
   # Homebrew cask) does not wait for the slower Windows build.
+  # Runs even when a platform build failed, so the Mac release still gets the packages that did build.
   attach:
     needs: [release, windows, linux]
-    if: github.ref_type == 'tag' || inputs.publish
+    if: always() && needs.release.result == 'success' && (github.ref_type == 'tag' || inputs.publish)
     runs-on: ubuntu-latest
     permissions:
       contents: write

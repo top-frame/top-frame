@@ -14,6 +14,7 @@ use tauri::async_runtime::{spawn, JoinHandle};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{lookup_host, TcpStream, UdpSocket},
+    sync::Notify,
     time::{sleep, timeout},
 };
 
@@ -39,6 +40,8 @@ pub struct Target {
     pub burst: VecDeque<bool>,
     /// ICMP is blocked (some VPNs, ProtonVPN) and the probes fell back to TCP port 443.
     pub via_tcp: bool,
+    /// Why the latest probe got no reply; `None` after a reply.
+    pub last_fail: Option<Fail>,
     cap: usize,
 }
 
@@ -57,6 +60,7 @@ impl Target {
             times: VecDeque::with_capacity(cap),
             burst: VecDeque::new(),
             via_tcp: false,
+            last_fail: None,
             cap,
         }
     }
@@ -108,6 +112,8 @@ pub struct Summary {
     pub hist_times: Vec<u64>,
     /// Measured over TCP port 443 because ICMP gets no answer.
     pub via_tcp: bool,
+    /// Reason for the latest lost probe, e.g. "connection refused".
+    pub fail: Option<&'static str>,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -164,6 +170,7 @@ impl Shared {
                 .iter()
                 .map(|t| Summary {
                     via_tcp: t.via_tcp,
+                    fail: t.last_fail.map(Fail::label),
                     hist_times: t.times.iter().rev().take(SPARK).rev().copied().collect(),
                     ..summarize_with(&t.host, &t.window, self.loss_active.then_some(&t.burst))
                 })
@@ -184,35 +191,146 @@ fn client_for(addr: IpAddr) -> Option<&'static Client> {
     cell.get_or_init(|| Client::new(&Config::builder().kind(kind).build()).ok()).as_ref()
 }
 
-async fn make_pinger(host: &str, ident: u16) -> Option<surge_ping::Pinger> {
-    let addr = timeout(Duration::from_secs(3), lookup_host((host, 0))).await.ok()?.ok()?.next()?.ip();
-    let mut p = client_for(addr)?.pinger(addr, PingIdentifier(ident)).await;
+async fn make_pinger(host: &str, ident: u16, family: Option<u8>) -> Result<surge_ping::Pinger, Fail> {
+    let list: Vec<SocketAddr> =
+        timeout(Duration::from_secs(3), lookup_host((host, 0))).await.map_err(|_| Fail::Dns)?.map_err(|_| Fail::Dns)?.collect();
+    let addr = pick_addr(&list, family).ok_or_else(|| no_address(&list))?.ip();
+    let mut p = client_for(addr).ok_or(Fail::Timeout)?.pinger(addr, PingIdentifier(ident)).await;
     p.timeout(Duration::from_millis(1500));
-    Some(p)
+    Ok(p)
 }
 
 /// Port an ICMP target falls back to when ICMP is blocked.
 const FALLBACK_PORT: u16 = 443;
+
+/// Why a probe got no reply.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub enum Fail {
+    /// The name does not resolve, or has no address of the chosen family.
+    Dns,
+    /// The TCP port actively refused the connection.
+    Refused,
+    /// No answer in time (or ICMP silent with no fallback).
+    Timeout,
+    /// The HTTP probe failed or answered with an error status.
+    Http,
+    /// The host has no address of the family chosen with `@v4` or `@v6`.
+    Family,
+}
+
+impl Fail {
+    pub fn label(self) -> &'static str {
+        match self {
+            Fail::Dns => "name does not resolve",
+            Fail::Refused => "connection refused",
+            Fail::Timeout => "no reply",
+            Fail::Http => "HTTP error",
+            Fail::Family => "no address of the chosen IP version",
+        }
+    }
+}
+
+/// The first address of `family` (4 or 6; `None` = any) in the order the resolver gave them.
+pub fn pick_addr(addrs: &[SocketAddr], family: Option<u8>) -> Option<SocketAddr> {
+    addrs.iter().copied().find(|a| family.is_none_or(|f| a.is_ipv4() == (f == 4)))
+}
+
+/// Why a lookup that yielded `addrs` has no usable address: no name at all, or none of the chosen family.
+fn no_address(addrs: &[SocketAddr]) -> Fail {
+    if addrs.is_empty() {
+        Fail::Dns
+    } else {
+        Fail::Family
+    }
+}
+
+/// `host@v4`, `host@v6` or `host@port`: the address family or the TCP fallback port of an ICMP target.
+fn split_icmp(spec: &str) -> (String, Option<u8>, u16) {
+    match spec.split_once('@') {
+        Some((h, "v4")) => (h.into(), Some(4), FALLBACK_PORT),
+        Some((h, "v6")) => (h.into(), Some(6), FALLBACK_PORT),
+        Some((h, p)) => (h.into(), None, p.parse().unwrap_or(FALLBACK_PORT)),
+        None => (spec.into(), None, FALLBACK_PORT),
+    }
+}
+
+/// Probe interval: twice as long on battery or in Low Power Mode, when `stretch` is on.
+pub fn probe_every(base: Duration, stretch: bool, on_battery: bool, low_power: bool) -> Duration {
+    if stretch && (on_battery || low_power) {
+        base * 2
+    } else {
+        base
+    }
+}
 /// ICMP failures in a row before the TCP fallback is tried.
 const FALLBACK_AFTER: u32 = 3;
 /// While on the fallback, ICMP is tried again every this many probes.
 const ICMP_RETRY_EVERY: u32 = 30;
 
-/// Milliseconds to open a TCP connection, `None` when it does not open within 1.5 s.
-async fn tcp_rtt(host: &str, port: u16) -> Option<f32> {
+/// Milliseconds to open a TCP connection to `addr`, `None` when it does not open within 1.5 s.
+async fn tcp_rtt(addr: SocketAddr) -> Result<f32, Fail> {
     let t0 = Instant::now();
-    let stream = timeout(Duration::from_millis(1500), TcpStream::connect((host, port))).await.ok()?.ok()?;
+    let stream = timeout(Duration::from_millis(1500), TcpStream::connect(addr)).await.map_err(|_| Fail::Timeout)?.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::ConnectionRefused {
+            Fail::Refused
+        } else {
+            Fail::Timeout
+        }
+    })?;
     drop(stream);
-    Some(t0.elapsed().as_secs_f32() * 1000.0)
+    Ok(t0.elapsed().as_secs_f32() * 1000.0)
+}
+
+/// Connect time to `host:port`. The name is resolved once and the address kept, so the timer covers
+/// only the handshake. A failed connect drops the address, so the next probe looks the name up again.
+async fn tcp_target(host: &str, port: u16, addr: &mut Option<SocketAddr>, family: Option<u8>) -> Result<f32, Fail> {
+    if addr.is_none() {
+        let list: Vec<SocketAddr> =
+            timeout(Duration::from_secs(3), lookup_host((host, port))).await.map_err(|_| Fail::Dns)?.map_err(|_| Fail::Dns)?.collect();
+        *addr = Some(pick_addr(&list, family).ok_or_else(|| no_address(&list))?);
+    }
+    let rtt = tcp_rtt((*addr).ok_or(Fail::Dns)?).await;
+    if rtt.is_err() {
+        *addr = None;
+    }
+    rtt
+}
+
+/// One missed connect on the fallback. The fallback ends only after `FALLBACK_AFTER` misses in a row.
+fn fallback_missed(tcp: &mut bool, miss: &mut u32, fails: &mut u32) {
+    *miss += 1;
+    if *miss >= FALLBACK_AFTER {
+        (*tcp, *miss, *fails) = (false, 0, 0);
+    }
 }
 
 /// One reachability probe: an ICMP echo, or the time to open a TCP connection for
 /// `tcp:host:port` targets. An ICMP target whose echoes go unanswered while TCP port 443 opens
 /// (VPNs and networks that block ICMP) is measured over TCP instead of showing as offline.
 enum Prober {
-    Icmp { host: String, ident: u16, pinger: Option<surge_ping::Pinger>, seq: u16, fails: u32, tcp: bool, since: u32, port: u16 },
-    Tcp { host: String, port: u16 },
-    Http { url: String },
+    Icmp {
+        host: String,
+        ident: u16,
+        pinger: Option<surge_ping::Pinger>,
+        seq: u16,
+        fails: u32,
+        tcp: bool,
+        since: u32,
+        port: u16,
+        addr: Option<SocketAddr>,
+        /// Missed connects in a row while on the fallback.
+        miss: u32,
+        /// `Some(4)` or `Some(6)` when the target is pinned to one address family.
+        family: Option<u8>,
+    },
+    Tcp {
+        host: String,
+        port: u16,
+        addr: Option<SocketAddr>,
+    },
+    Http {
+        url: String,
+    },
 }
 
 /// `curl -w '%{http_code} %{time_starttransfer}'`: milliseconds to the first byte of the reply,
@@ -241,11 +359,14 @@ impl Prober {
         }
         match spec.strip_prefix("tcp:").and_then(|r| r.rsplit_once(':')) {
             // `tcp:[2606:4700::1111]:443`: the brackets are URL syntax, not part of the address.
-            Some((h, p)) => {
-                Prober::Tcp { host: h.trim_start_matches('[').trim_end_matches(']').to_string(), port: p.parse().unwrap_or(443) }
-            }
+            Some((h, p)) => Prober::Tcp {
+                host: h.trim_start_matches('[').trim_end_matches(']').to_string(),
+                port: p.parse().unwrap_or(443),
+                addr: None,
+            },
             None => {
-                Prober::Icmp { host: spec.to_string(), ident, pinger: None, seq: 0, fails: 0, tcp: false, since: 0, port: FALLBACK_PORT }
+                let (host, family, port) = split_icmp(spec);
+                Prober::Icmp { host, ident, pinger: None, seq: 0, fails: 0, tcp: false, since: 0, port, addr: None, miss: 0, family }
             }
         }
     }
@@ -255,10 +376,10 @@ impl Prober {
         matches!(self, Prober::Icmp { tcp: true, .. })
     }
 
-    /// Round-trip time in milliseconds, `None` when nothing came back.
-    async fn probe(&mut self) -> Option<f32> {
+    /// Round-trip time in milliseconds, or why nothing came back.
+    async fn probe(&mut self) -> Result<f32, Fail> {
         match self {
-            Prober::Tcp { host, port } => tcp_rtt(host, *port).await,
+            Prober::Tcp { host, port, addr } => tcp_target(host, *port, addr, None).await,
             Prober::Http { url } => {
                 // curl does TLS the way the system does; `-q` ignores any ~/.curlrc, `--proto`
                 // refuses anything but HTTP(S), and no shell is involved.
@@ -285,24 +406,34 @@ impl Prober {
                         .output(),
                 )
                 .await
-                .ok()?
-                .ok()?;
-                parse_http(&String::from_utf8_lossy(&out.stdout))
+                .map_err(|_| Fail::Timeout)?
+                .map_err(|_| Fail::Http)?;
+                parse_http(&String::from_utf8_lossy(&out.stdout)).ok_or(Fail::Http)
             }
-            Prober::Icmp { host, ident, pinger, seq, fails, tcp, since, port } => {
+            Prober::Icmp { host, ident, pinger, seq, fails, tcp, since, port, addr, miss, family } => {
                 // On the fallback, stay on TCP and only now and then see whether ICMP is back.
-                let mut tcp_failed = false;
                 if *tcp {
                     *since += 1;
                     if *since % ICMP_RETRY_EVERY != 0 {
-                        if let Some(r) = tcp_rtt(host, *port).await {
-                            return Some(r);
-                        }
-                        tcp_failed = true;
+                        return match tcp_target(host, *port, addr, *family).await {
+                            Ok(r) => {
+                                *miss = 0;
+                                Ok(r)
+                            }
+                            // No ICMP wait after a missed connect: the sample is lost and that is all.
+                            Err(e) => {
+                                fallback_missed(tcp, miss, fails);
+                                Err(e)
+                            }
+                        };
                     }
                 }
+                let mut why = Fail::Timeout;
                 if pinger.is_none() {
-                    *pinger = make_pinger(host, *ident).await;
+                    match make_pinger(host, *ident, *family).await {
+                        Ok(p) => *pinger = Some(p),
+                        Err(e) => why = e,
+                    }
                 }
                 let rtt = match pinger.as_mut() {
                     Some(p) => {
@@ -311,22 +442,29 @@ impl Prober {
                     }
                     None => None,
                 };
-                if rtt.is_some() {
-                    (*fails, *tcp) = (0, false);
-                    return rtt;
+                if let Some(r) = rtt {
+                    (*fails, *tcp, *miss) = (0, false, 0);
+                    return Ok(r);
                 }
                 *fails += 1;
                 // ICMP silent: if TCP 443 answers, the host is up and only ICMP is blocked.
                 if *tcp || *fails >= FALLBACK_AFTER {
                     // Not a second 1.5 s connect in one probe: it slowed sampling (and outage
                     // detection) by half while a host on the fallback was down.
-                    let r = if tcp_failed { None } else { tcp_rtt(host, *port).await };
-                    if r.is_some() && !*tcp {
-                        (*tcp, *since) = (true, 0);
-                    }
-                    *tcp = r.is_some();
-                    if r.is_some() {
-                        return r;
+                    match tcp_target(host, *port, addr, *family).await {
+                        Ok(r) => {
+                            if !*tcp {
+                                (*tcp, *since) = (true, 0);
+                            }
+                            *miss = 0;
+                            return Ok(r);
+                        }
+                        Err(e) => {
+                            if *tcp {
+                                fallback_missed(tcp, miss, fails);
+                            }
+                            why = e;
+                        }
                     }
                 }
                 // Re-resolve after a run of failures: covers network changes and VPN switches.
@@ -334,7 +472,7 @@ impl Prober {
                     *pinger = None;
                     *fails = 0;
                 }
-                None
+                Err(why)
             }
         }
     }
@@ -344,18 +482,25 @@ fn ident(idx: usize) -> u16 {
     (std::process::id() as u16).wrapping_add(idx as u16)
 }
 
-async fn ping_loop(shared: Arc<Mutex<Shared>>, idx: usize, spec: String, every: Duration) {
+async fn ping_loop(shared: Arc<Mutex<Shared>>, idx: usize, spec: String, every: Duration, stretch: bool) {
     let every = interval_for(&spec, every);
     let mut prober = Prober::new(&spec, ident(idx));
     loop {
         let t0 = Instant::now();
         let rtt = prober.probe().await;
         if let Some(t) = lock(&shared).targets.get_mut(idx) {
-            t.push(rtt);
+            t.push(rtt.as_ref().ok().copied());
+            t.last_fail = rtt.err();
             t.via_tcp = prober.via_tcp();
         }
-        sleep(every.saturating_sub(t0.elapsed())).await;
+        let (on_battery, low_power) = (stretch && on_battery(), stretch && crate::system::thermal().1);
+        sleep(probe_every(every, stretch, on_battery, low_power).saturating_sub(t0.elapsed())).await;
     }
+}
+
+/// Not on AC power and not charging (the same test the battery alerts use).
+fn on_battery() -> bool {
+    crate::iokit::battery().is_some_and(|b| !b.on_ac && !b.charging)
 }
 
 /// PingBar's "active" loss mode: every `every` a quick burst of `n` probes.
@@ -364,7 +509,7 @@ async fn burst_loop(shared: Arc<Mutex<Shared>>, idx: usize, spec: String, every:
     loop {
         sleep(every).await;
         for _ in 0..n {
-            let ok = prober.probe().await.is_some();
+            let ok = prober.probe().await.is_ok();
             if let Some(t) = lock(&shared).targets.get_mut(idx) {
                 t.push_burst(ok);
             }
@@ -521,39 +666,121 @@ async fn http_get(host: &str, path: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Apple's captive-portal probe answers `Success`; anything else on the wire is a portal.
+/// Apple's captive-portal probe page, without its headers.
+const PROBE_BODY: &str = "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>";
+
+/// Apple's captive-portal probe answers `Success`. A redirect or any other page is a portal; a server
+/// error on the probe host says nothing about the network, so it is `unknown`.
 pub fn classify_captive(resp: Option<&str>) -> Captive {
     let Some(r) = resp.filter(|r| r.starts_with("HTTP/")) else {
         return Captive { state: "offline".into(), url: None };
     };
     let (head, body) = r.split_once("\r\n\r\n").unwrap_or((r, ""));
-    if head.lines().next().is_some_and(|l| l.contains(" 200")) && body.contains("Success") {
+    let code: u16 = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    if code == 200 && body.trim() == PROBE_BODY {
         return Captive { state: "ok".into(), url: None };
     }
+    let state = match code {
+        200 | 300..=399 => "portal",
+        _ => "unknown",
+    };
     let url = head
         .lines()
         .find_map(|l| l.strip_prefix("Location:").or_else(|| l.strip_prefix("location:")))
         .map(|u| u.trim().to_string())
         .filter(|u| u.starts_with("http://") || u.starts_with("https://"));
-    Captive { state: "portal".into(), url }
+    Captive { state: state.into(), url: url.filter(|_| state == "portal") }
 }
 
-async fn captive_loop(shared: Arc<Mutex<Shared>>) {
+async fn captive_loop(shared: Arc<Mutex<Shared>>, net: Arc<Notify>) {
     loop {
         let c = classify_captive(http_get("captive.apple.com", "/hotspot-detect.html").await.as_deref());
         lock(&shared).captive = c;
-        sleep(Duration::from_secs(60)).await;
+        tokio::select! {
+            _ = sleep(Duration::from_secs(60)) => {}
+            _ = net.notified() => {}
+        }
     }
 }
 
-async fn ip_loop(shared: Arc<Mutex<Shared>>) {
+/// Tracks the device of the default route. `observe` is true once for each move to another device;
+/// a failed read says nothing, so it never counts as a change.
+#[derive(Default)]
+pub struct NetWatch {
+    last: Option<String>,
+}
+
+impl NetWatch {
+    pub fn observe(&mut self, dev: Option<String>) -> bool {
+        match dev {
+            None => false,
+            Some(d) if self.last.as_ref() == Some(&d) => false,
+            Some(d) => self.last.replace(d).is_some(),
+        }
+    }
+}
+
+/// Polls the default route every five seconds and wakes the network checks when it moves.
+async fn route_watch(net: Arc<Notify>) {
+    let mut watch = NetWatch::default();
     loop {
-        let ip = http_get("api.ipify.org", "/")
-            .await
-            .and_then(|r| r.split_once("\r\n\r\n").map(|(_, b)| b.trim().to_string()))
-            .filter(|b| b.parse::<IpAddr>().is_ok());
-        lock(&shared).public_ip = ip;
-        sleep(Duration::from_secs(600)).await;
+        if watch.observe(default_device()) {
+            net.notify_one();
+        }
+        sleep(Duration::from_secs(5)).await;
+    }
+}
+
+/// The public address over HTTPS (curl, as the web probes use), so a network on the path cannot fake it.
+async fn public_ip() -> Option<String> {
+    let out = timeout(
+        Duration::from_secs(7),
+        tokio::process::Command::new(if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" })
+            .args(["-q", "-s", "--proto", "=https", "--max-time", "6", "-A", "TopFrame", "--", "https://api.ipify.org/"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let body = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    body.parse::<IpAddr>().is_ok().then_some(body)
+}
+
+/// Keeps the last good public address when a lookup fails (`None`).
+fn apply_ip(slot: &mut Option<String>, ip: Option<String>) {
+    if ip.is_some() {
+        *slot = ip;
+    }
+}
+
+/// Device of the default route (`en0`, or `utun4` under a full-tunnel VPN), to notice a network change.
+fn default_device() -> Option<String> {
+    crate::dns::parse_default_interface(&crate::tools::run_timeout("/sbin/route", &["-n", "get", "default"], 3)?)
+}
+
+/// Looked up every ten minutes. A change of default route clears the address and looks again at once,
+/// so a stale address does not stay on screen after switching networks.
+async fn ip_loop(shared: Arc<Mutex<Shared>>, wake: Arc<Notify>) {
+    let (mut net, mut due) = (None, Instant::now());
+    loop {
+        let now_net = default_device();
+        if now_net != net {
+            net = now_net;
+            lock(&shared).public_ip = None;
+            due = Instant::now();
+        }
+        if Instant::now() >= due {
+            let ip = public_ip().await;
+            apply_ip(&mut lock(&shared).public_ip, ip);
+            due = Instant::now() + Duration::from_secs(600);
+        }
+        tokio::select! {
+            _ = sleep(Duration::from_secs(30)) => {}
+            _ = wake.notified() => {}
+        }
     }
 }
 
@@ -568,8 +795,11 @@ pub fn start(shared: &Arc<Mutex<Shared>>, cfg: &Settings) -> Vec<JoinHandle<()>>
         g.public_ip = None;
     }
     let every = Duration::from_secs(cfg.ping_interval_s as u64);
+    let stretch = cfg.slow_probes_on_battery;
     let mut tasks: Vec<JoinHandle<()>> =
-        cfg.ping_hosts.iter().enumerate().map(|(i, h)| spawn(ping_loop(shared.clone(), i, h.clone(), every))).collect();
+        cfg.ping_hosts.iter().enumerate().map(|(i, h)| spawn(ping_loop(shared.clone(), i, h.clone(), every, stretch))).collect();
+    // A change of default route wakes the captive and public IP checks at once.
+    let net = Arc::new(Notify::new());
     if cfg.loss_mode == "active" {
         let every = Duration::from_secs(cfg.active_interval_s as u64);
         // No bursts at web servers: one HEAD every few seconds is plenty.
@@ -580,11 +810,14 @@ pub fn start(shared: &Arc<Mutex<Shared>>, cfg: &Settings) -> Vec<JoinHandle<()>>
     if cfg.dns_probe {
         tasks.push(spawn(dns_loop(shared.clone())));
     }
+    if cfg.captive_check || cfg.public_ip {
+        tasks.push(spawn(route_watch(net.clone())));
+    }
     if cfg.captive_check {
-        tasks.push(spawn(captive_loop(shared.clone())));
+        tasks.push(spawn(captive_loop(shared.clone(), net.clone())));
     }
     if cfg.public_ip {
-        tasks.push(spawn(ip_loop(shared.clone())));
+        tasks.push(spawn(ip_loop(shared.clone(), net)));
     }
     tasks
 }
@@ -633,21 +866,95 @@ mod tests {
             }
         });
         // A target already on the fallback keeps measuring over TCP.
-        let mut p =
-            Prober::Icmp { host: "127.0.0.1".into(), ident: 7, pinger: None, seq: 0, fails: FALLBACK_AFTER, tcp: true, since: 0, port };
-        assert!(p.probe().await.is_some(), "TCP answers while on the fallback");
+        let mut p = Prober::Icmp {
+            host: "127.0.0.1".into(),
+            ident: 7,
+            pinger: None,
+            seq: 0,
+            fails: FALLBACK_AFTER,
+            tcp: true,
+            since: 0,
+            port,
+            addr: None,
+            miss: 0,
+            family: None,
+        };
+        assert!(p.probe().await.is_ok(), "TCP answers while on the fallback");
         assert!(p.via_tcp());
-        // Nothing listens: neither ICMP-less TCP nor the fallback answers, so it is down.
-        let mut q = Prober::Icmp { host: "127.0.0.1".into(), ident: 8, pinger: None, seq: 0, fails: 0, tcp: true, since: 0, port: 1 };
-        if q.probe().await.is_none() {
-            assert!(!q.via_tcp(), "a dead fallback is dropped");
+        // Nothing listens: the fallback is kept through a miss or two, then dropped.
+        let mut q = Prober::Icmp {
+            host: "127.0.0.1".into(),
+            ident: 8,
+            pinger: None,
+            seq: 0,
+            fails: 0,
+            tcp: true,
+            since: 0,
+            port: 1,
+            addr: None,
+            miss: 0,
+            family: None,
+        };
+        assert!(q.probe().await.is_err());
+        assert!(q.via_tcp(), "one missed connect is one lost sample");
+        for _ in 1..FALLBACK_AFTER {
+            let _ = q.probe().await;
         }
+        assert!(!q.via_tcp(), "a run of misses drops the fallback");
+    }
+
+    #[tokio::test]
+    async fn one_missed_connect_keeps_the_fallback() {
+        // Bind, then drop the listener: the port refuses connections.
+        let port = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+        let mut p = Prober::Icmp {
+            host: "127.0.0.1".into(),
+            ident: 9,
+            pinger: None,
+            seq: 0,
+            fails: FALLBACK_AFTER,
+            tcp: true,
+            since: 0,
+            port,
+            addr: None,
+            miss: 0,
+            family: None,
+        };
+        assert!(p.probe().await.is_err(), "the missed probe is lost");
+        assert!(p.via_tcp(), "the flag survives a single miss");
+    }
+
+    #[tokio::test]
+    async fn tcp_target_resolves_once_and_reads_the_handshake() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = l.accept().await {
+                drop(s);
+            }
+        });
+        let mut addr = None;
+        let first = tcp_target("127.0.0.1", port, &mut addr, None).await.expect("the listener answers");
+        assert_eq!(addr, Some(SocketAddr::from(([127, 0, 0, 1], port))), "the address is kept for the next probe");
+        assert!(first < 1000.0, "a local handshake takes milliseconds");
+        assert!(tcp_target("127.0.0.1", port, &mut addr, None).await.is_ok());
+    }
+
+    #[test]
+    fn a_failed_lookup_keeps_the_public_address() {
+        let mut slot = Some("203.0.113.7".to_string());
+        apply_ip(&mut slot, None);
+        assert_eq!(slot.as_deref(), Some("203.0.113.7"));
+        apply_ip(&mut slot, Some("198.51.100.2".into()));
+        assert_eq!(slot.as_deref(), Some("198.51.100.2"));
     }
 
     #[test]
     fn prober_specs() {
         assert!(matches!(Prober::new("tcp:example.com:443", 1), Prober::Tcp { port: 443, .. }));
-        assert!(matches!(Prober::new("tcp:[2606:4700::1111]:443", 1), Prober::Tcp { ref host, port: 443 } if host == "2606:4700::1111"));
+        assert!(
+            matches!(Prober::new("tcp:[2606:4700::1111]:443", 1), Prober::Tcp { ref host, port: 443, .. } if host == "2606:4700::1111")
+        );
         assert!(matches!(Prober::new("1.1.1.1", 1), Prober::Icmp { .. }));
         assert!(matches!(Prober::new("https://example.com/", 1), Prober::Http { .. }));
         assert_eq!(parse_http("200 0.042"), Some(42.0));
@@ -657,6 +964,57 @@ mod tests {
         assert_eq!(parse_http(""), None);
         assert_eq!(interval_for("https://x/", Duration::from_secs(2)), Duration::from_secs(5));
         assert_eq!(interval_for("1.1.1.1", Duration::from_secs(2)), Duration::from_secs(2));
+    }
+
+    #[test]
+    fn icmp_suffix_picks_family_or_port() {
+        assert_eq!(split_icmp("1.1.1.1@v4"), ("1.1.1.1".into(), Some(4), 443));
+        assert_eq!(split_icmp("example.com@v6"), ("example.com".into(), Some(6), 443));
+        assert_eq!(split_icmp("mail.example.com@587"), ("mail.example.com".into(), None, 587));
+        assert_eq!(split_icmp("1.1.1.1"), ("1.1.1.1".into(), None, 443));
+        assert!(matches!(Prober::new("mail.example.com@587", 1), Prober::Icmp { port: 587, family: None, .. }));
+        assert!(matches!(Prober::new("example.com@v6", 1), Prober::Icmp { port: 443, family: Some(6), .. }));
+    }
+
+    #[test]
+    fn family_filter_takes_the_first_address_of_that_family() {
+        let v4: SocketAddr = "192.0.2.1:0".parse().unwrap();
+        let v6: SocketAddr = "[2001:db8::1]:0".parse().unwrap();
+        let both = [v6, v4];
+        assert_eq!(pick_addr(&both, None), Some(v6), "no suffix keeps the resolver order");
+        assert_eq!(pick_addr(&both, Some(4)), Some(v4));
+        assert_eq!(pick_addr(&both, Some(6)), Some(v6));
+        assert_eq!(pick_addr(&[v6], Some(4)), None, "no IPv4 address");
+        assert_eq!(no_address(&[v6]), Fail::Family);
+        assert_eq!(no_address(&[]), Fail::Dns);
+    }
+
+    #[test]
+    fn power_stretches_the_probe_interval() {
+        let base = Duration::from_secs(2);
+        assert_eq!(probe_every(base, true, false, false), base, "on the adapter");
+        assert_eq!(probe_every(base, true, true, false), base * 2, "on battery");
+        assert_eq!(probe_every(base, true, false, true), base * 2, "Low Power Mode");
+        assert_eq!(probe_every(base, false, true, true), base, "setting switched off");
+    }
+
+    #[test]
+    fn route_change_triggers_once_and_a_failed_read_is_not_a_change() {
+        let mut w = NetWatch::default();
+        let dev = |d: &str| Some(d.to_string());
+        let triggers = [dev("en0"), dev("en0"), None, dev("en0"), dev("utun4"), dev("utun4"), None, dev("utun4"), dev("en0")]
+            .into_iter()
+            .filter(|d| w.observe(d.clone()))
+            .count();
+        assert_eq!(triggers, 2, "en0 to utun4 and back, and nothing else");
+    }
+
+    #[tokio::test]
+    async fn refused_and_unresolvable_targets_say_why() {
+        let port = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+        assert_eq!(tcp_target("127.0.0.1", port, &mut None, None).await, Err(Fail::Refused));
+        assert_eq!(tcp_target("no-such-host.invalid", 443, &mut None, None).await, Err(Fail::Dns));
+        assert_eq!(Fail::Refused.label(), "connection refused");
     }
 
     #[test]
@@ -719,12 +1077,21 @@ DNS configuration (for scoped queries)\n\nresolver #1\n  nameserver[0] : 10.8.0.
 
     #[test]
     fn captive_classification() {
-        let ok = "HTTP/1.0 200 OK\r\n\r\n<HTML><BODY>Success</BODY></HTML>";
-        assert_eq!(classify_captive(Some(ok)).state, "ok");
+        let ok = format!("HTTP/1.0 200 OK\r\n\r\n{PROBE_BODY}");
+        assert_eq!(classify_captive(Some(ok.as_str())).state, "ok");
         let portal = "HTTP/1.1 302 Found\r\nLocation: http://login.example/x\r\n\r\n";
         let c = classify_captive(Some(portal));
         assert_eq!((c.state.as_str(), c.url.as_deref()), ("portal", Some("http://login.example/x")));
         assert_eq!(classify_captive(None).state, "offline");
         assert_eq!(classify_captive(Some("garbage")).state, "offline");
+    }
+
+    #[test]
+    fn captive_needs_the_exact_probe_body_and_ignores_server_errors() {
+        let banner = "HTTP/1.0 200 OK\r\n\r\n<html><body><div>Success! Sign in to use this network.</div></body></html>";
+        assert_eq!(classify_captive(Some(banner)).state, "portal", "the word alone is not the probe page");
+        let down = "HTTP/1.1 503 Service Unavailable\r\n\r\n";
+        assert_eq!(classify_captive(Some(down)).state, "unknown", "a failure on the probe host is not a portal");
+        assert_eq!(classify_captive(Some("HTTP/1.1 404 Not Found\r\n\r\n")).state, "unknown");
     }
 }

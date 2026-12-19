@@ -58,6 +58,32 @@ pub struct Status {
     pub note: String,
     /// Input Monitoring granted. Without it hover, click-away and middle-click never fire (#114).
     pub input_monitoring: bool,
+    /// What the bar holds back right now, the numbers macOS is told.
+    pub counts: Counts,
+}
+
+/// Running apps and system items the bar shows or holds back, from `allowlist` (see `counts`).
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Running apps whose icons stay on the bar (Visible, unsorted when they are shown, or revealed).
+    pub apps_shown: usize,
+    /// Running apps held back in Hidden or Always Hidden, or unsorted while new apps are hidden.
+    pub apps_hidden: usize,
+    /// Allowed system items, of the nine.
+    pub system_shown: usize,
+    /// System items held back, of the nine.
+    pub system_hidden: usize,
+}
+
+/// Counts for `mode` over the `running` apps. Nothing is held back when hiding is off, not live, or
+/// the mode shows everything. Our own item is never counted.
+pub fn counts(cfg: &HideSettings, own: &str, mode: Mode, active: bool, running: &[String], known: &[String]) -> Counts {
+    let running: Vec<&String> = running.iter().filter(|id| id.as_str() != own).collect();
+    let hiding = active && cfg.enabled && mode != Mode::All;
+    let (system, ids) = if hiding { allowlist(cfg, own, mode, known) } else { (ALL_SYSTEM_ITEMS.to_vec(), vec![]) };
+    let system_shown = system.iter().filter(|i| ALL_SYSTEM_ITEMS.contains(i)).count();
+    let apps_shown = running.iter().filter(|id| !hiding || ids.contains(id)).count();
+    Counts { apps_shown, apps_hidden: running.len() - apps_shown, system_shown, system_hidden: ALL_SYSTEM_ITEMS.len() - system_shown }
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -163,20 +189,35 @@ pub fn same_list(a: &(Vec<i32>, Vec<String>), b: &(Vec<i32>, Vec<String>)) -> bo
 /// - Otherwise the assertion is swapped for one with the new list, also when it only adds an app
 ///   that is not running: left out, that app would start hidden and flash back on a release later.
 fn put(list: (Vec<i32>, Vec<String>), force: bool) -> Result<Applied, String> {
-    if is_active() {
-        if let Some(live) = imp::applied() {
-            let running = running_ids();
-            if brings_back(&live, &list, &running) {
-                imp::deactivate();
-                RELEASED_AT.with(|r| r.set(Some(Instant::now())));
-                return Ok(Applied::Released);
-            }
-            if !force && same_list(&list, &live) {
-                return Ok(Applied::Done);
-            }
+    let live = if is_active() { imp::applied() } else { None };
+    let running = if live.is_some() { running_ids() } else { vec![] };
+    match decide(live.as_ref(), &list, &running, force) {
+        Action::Release => {
+            imp::deactivate();
+            RELEASED_AT.with(|r| r.set(Some(Instant::now())));
+            Ok(Applied::Released)
         }
+        Action::Keep => Ok(Applied::Done),
+        Action::Swap => activate(&list.0, &list.1).map(|_| Applied::Done),
     }
-    activate(&list.0, &list.1).map(|_| Applied::Done)
+}
+
+/// What `put` does with the live assertion.
+#[derive(Debug, PartialEq, Eq)]
+enum Action {
+    Release,
+    Keep,
+    Swap,
+}
+
+/// The choice `put` makes, pure so every platform can test it. `live` is the allow-list of the
+/// live assertion, `None` when nothing is held.
+fn decide(live: Option<&(Vec<i32>, Vec<String>)>, list: &(Vec<i32>, Vec<String>), running: &[String], force: bool) -> Action {
+    match live {
+        Some(live) if brings_back(live, list, running) => Action::Release,
+        Some(live) if !force && same_list(list, live) => Action::Keep,
+        _ => Action::Swap,
+    }
 }
 
 /// Switches the menu bar to `mode`. `force` re-applies an unchanged list (see `put`). Main thread only.
@@ -211,10 +252,18 @@ pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, Str
     put(allowlist(cfg, OWN_ID, mode, &known()), force)
 }
 
-/// Meeting mode's bare menu bar: the clock and Top Frame only, whatever the hide settings say.
-/// Leaves `mode()` alone, so leaving the meeting goes back to it. Main thread only.
-pub fn meeting() -> Result<Applied, String> {
-    put((vec![0], vec![OWN_ID.to_string()]), false)
+/// Meeting mode's menu bar: the clock and Top Frame, plus the apps of its own Visible list (empty by
+/// default, which is the bare bar).
+pub fn meeting_list(cfg: &HideSettings, own: &str) -> (Vec<i32>, Vec<String>) {
+    let mut ids = vec![own.to_string()];
+    ids.extend(cfg.meeting_visible.iter().filter(|id| *id != own).cloned());
+    (vec![0], ids)
+}
+
+/// Meeting mode's menu bar (see `meeting_list`). Leaves `mode()` alone, so leaving the meeting goes
+/// back to it. Main thread only.
+pub fn meeting(cfg: &HideSettings) -> Result<Applied, String> {
+    put(meeting_list(cfg, OWN_ID), false)
 }
 
 /// Hiding is on but nothing is picked to hide: unsorted apps stay visible, no app is in Hidden or
@@ -226,25 +275,37 @@ pub fn hides_nothing(cfg: &HideSettings) -> bool {
         && cfg.system_items.len() == ALL_SYSTEM_ITEMS.len()
 }
 
+/// How often the installed apps are read again, so an app installed while Top Frame runs is allowed
+/// before it starts (#297).
+const KNOWN_RESCAN: Duration = Duration::from_secs(30);
+
 thread_local! {
     /// Bundle ids of every installed app and every app seen running since start. Allowing them all
     /// up front means an app that launches later is already on the list, so its icon shows without
     /// a release (and the flash of hidden icons that comes with it).
     static KNOWN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// When the installed apps were last read.
+    static SCANNED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Adds `ids` to `known` without duplicates. Ids are never removed, so a rescan cannot drop an app.
+fn merge(known: &mut Vec<String>, ids: impl IntoIterator<Item = String>) {
+    for id in ids {
+        if !known.contains(&id) {
+            known.push(id);
+        }
+    }
 }
 
 /// Installed and seen apps (see `KNOWN`), with the running ones added. Main thread only.
 pub fn known() -> Vec<String> {
     KNOWN.with(|k| {
         let mut k = k.borrow_mut();
-        if k.is_empty() {
-            *k = imp::installed_ids();
+        if SCANNED_AT.with(|t| t.get().is_none_or(|at| at.elapsed() >= KNOWN_RESCAN)) {
+            SCANNED_AT.with(|t| t.set(Some(Instant::now())));
+            merge(&mut k, imp::installed_ids());
         }
-        for id in running_ids() {
-            if !k.contains(&id) {
-                k.push(id);
-            }
-        }
+        merge(&mut k, running_ids());
         k.clone()
     })
 }
@@ -287,7 +348,8 @@ pub fn always_running(cfg: &HideSettings, running: &[String]) -> bool {
 }
 
 /// After a reveal: hides the running Always Hidden apps again, keeping everything else visible.
-/// Does nothing when none of them runs. Main thread only.
+/// When none of them runs, a live assertion is released so every icon shows, and with no assertion
+/// live it does nothing. Main thread only.
 pub fn rehide_always(cfg: &HideSettings) -> Result<Applied, String> {
     if mode() != Mode::Revealed || !cfg.enabled {
         return Ok(Applied::Done);
@@ -305,9 +367,17 @@ pub fn rehide_always(cfg: &HideSettings) -> Result<Applied, String> {
     Ok(r)
 }
 
-pub fn status() -> Status {
+/// What the bar holds back right now: `counts` over the running apps. Only running apps are counted,
+/// and each one is known once it runs, so `running` serves as `known` (`known()` reads the app folders).
+pub fn hidden_now(cfg: &HideSettings) -> Counts {
+    let running = running_ids();
+    counts(cfg, OWN_ID, mode(), imp::is_active(), &running, &running)
+}
+
+pub fn status(cfg: &HideSettings) -> Status {
     let supported = imp::supported();
     Status {
+        counts: hidden_now(cfg),
         supported,
         active: imp::is_active(),
         mode: mode(),
@@ -369,6 +439,31 @@ impl AppWatch {
     }
 }
 
+/// The `.app` bundles directly in `dir`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn apps_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(dir)
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "app")).collect())
+        .unwrap_or_default()
+}
+
+/// The `.app` bundles in `dir` and one folder down, where vendors keep suites (`/Applications/Suite`).
+/// Bundles are never entered, and nothing deeper is read.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn bundles_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let folders = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir() && !is_bundle(p));
+    let mut out = apps_in(dir);
+    for folder in folders {
+        out.extend(apps_in(&folder));
+    }
+    out
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn is_bundle(p: &std::path::Path) -> bool {
+    p.extension().is_some_and(|e| e == "app")
+}
+
 pub use imp::{activate, is_active, running_apps, running_ids, supported};
 
 /// Brings every icon back. Main thread only. Safe to call when nothing is hidden.
@@ -414,14 +509,15 @@ mod imp {
     /// apps often run as a login item in `Contents/Library/LoginItems`). Include Apple apps too:
     /// their app-owned items are not necessarily covered by the system-item switches.
     pub fn installed_ids() -> Vec<String> {
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
-        let dirs = [
-            "/Applications".into(),
-            "/Applications/Utilities".into(),
-            "/System/Applications".into(),
-            "/System/Applications/Utilities".into(),
-            home.join("Applications"),
-        ];
+        let mut dirs: Vec<std::path::PathBuf> =
+            ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities"]
+                .into_iter()
+                .map(std::path::PathBuf::from)
+                .collect();
+        // Without HOME the per-user folder is skipped: an empty base would scan a relative path (#298).
+        if let Some(home) = std::env::var_os("HOME") {
+            dirs.push(std::path::PathBuf::from(home).join("Applications"));
+        }
         let mut out = vec![];
         let mut add = |app: &std::path::Path| {
             if let Some(id) = bundle_id(app).filter(|id| !out.contains(id)) {
@@ -429,7 +525,7 @@ mod imp {
             }
         };
         for dir in dirs {
-            for app in apps_in(&dir) {
+            for app in bundles_in(&dir) {
                 add(&app);
                 for sub in ["Contents/Library/LoginItems", "Contents/Helpers", "Contents/Library/Helpers"] {
                     apps_in(&app.join(sub)).iter().for_each(|h| add(h));
@@ -437,12 +533,6 @@ mod imp {
             }
         }
         out
-    }
-
-    fn apps_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-        std::fs::read_dir(dir)
-            .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "app")).collect())
-            .unwrap_or_default()
     }
 
     fn bundle_id(app: &std::path::Path) -> Option<String> {
@@ -518,11 +608,12 @@ mod imp {
                     eprintln!("topframe: menu bar assertion active");
                 }
             });
+            // Set before the call: the completion may run first and clear it on failure (#299).
+            ACTIVE.store(true, Relaxed);
             let _: () = msg_send![&*assertion, activateWithConfiguration: &*config, completionHandler: &*done];
             ASSERTION.with(|a| *a.borrow_mut() = Some(assertion));
             APPLIED.with(|a| *a.borrow_mut() = Some((system_items.to_vec(), bundle_ids.to_vec())));
         }
-        ACTIVE.store(true, Relaxed);
         Ok(())
     }
 
@@ -714,6 +805,35 @@ mod tests {
     }
 
     #[test]
+    fn put_picks_release_keep_or_swap() {
+        let l = |items: &[i32], ids: &[&str]| (items.to_vec(), ids.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let live = l(&[2, 8], &["own", "a"]);
+        let running = ["a".to_string()];
+        let same = l(&[8, 2], &["a", "own"]);
+        assert_eq!(decide(None, &same, &running, false), Action::Swap, "nothing live: activate");
+        assert_eq!(decide(Some(&live), &same, &running, false), Action::Keep, "same list keeps the assertion");
+        assert_eq!(decide(Some(&live), &same, &running, true), Action::Swap, "force re-applies an unchanged list");
+        assert_eq!(decide(Some(&live), &l(&[2, 8], &["own", "a", "b"]), &running, false), Action::Swap, "a closed app is a swap");
+        let both = ["a".to_string(), "b".to_string()];
+        assert_eq!(decide(Some(&live), &l(&[2, 8], &["own", "a", "b"]), &both, false), Action::Release, "a running app comes back");
+        assert_eq!(decide(Some(&live), &l(&[2], &["own", "a"]), &running, false), Action::Swap, "hiding more is a swap");
+        assert_eq!(
+            decide(Some(&live), &l(&[2, 8, 6], &["own", "a"]), &running, true),
+            Action::Release,
+            "a system item comes back, even forced"
+        );
+    }
+
+    #[test]
+    fn known_apps_merge_never_drops_one() {
+        let mut known = vec!["a".to_string(), "running".into()];
+        merge(&mut known, ["a".to_string(), "new".into()]);
+        assert_eq!(known, ["a", "running", "new"]);
+        merge(&mut known, Vec::<String>::new());
+        assert_eq!(known.len(), 3, "a rescan that lists nothing keeps every app");
+    }
+
+    #[test]
     fn folder_apps_stay_out_of_a_reveal() {
         let cfg = HideSettings {
             visible: vec!["com.folder".into()],
@@ -774,6 +894,54 @@ mod tests {
         assert!(slept(Duration::from_secs(2), Duration::from_secs(600)));
         assert!(!slept(Duration::from_secs(2), Duration::from_secs(4)), "normal tick");
         assert!(!slept(Duration::from_secs(600), Duration::from_secs(602)), "both clocks ran");
+    }
+
+    #[test]
+    fn counts_follow_the_allow_list() {
+        let cfg = HideSettings {
+            enabled: true,
+            show_new: Some(false),
+            visible: vec!["com.a.safari".into()],
+            hidden: vec!["com.b.drop".into()],
+            always_hidden: vec!["com.c.spot".into()],
+            system_items: vec![0, 1, 2],
+            ..HideSettings::default()
+        };
+        let running: Vec<String> = ["com.a.safari", "com.b.drop", "com.c.spot", "com.d.new", OWN_ID].map(String::from).to_vec();
+        let n = |apps_shown, apps_hidden, system_shown, system_hidden| Counts { apps_shown, apps_hidden, system_shown, system_hidden };
+        // Hidden: only Visible (and our own item) stay; the unsorted app is held back while new apps are hidden.
+        assert_eq!(counts(&cfg, OWN_ID, Mode::Hidden, true, &running, &running), n(1, 3, 3, 6));
+        // Revealed: everything but Always Hidden, and every system item.
+        assert_eq!(counts(&cfg, OWN_ID, Mode::Revealed, true, &running, &running), n(3, 1, 9, 0));
+        // All, or hiding not live: nothing is held back.
+        assert_eq!(counts(&cfg, OWN_ID, Mode::All, true, &running, &running), n(4, 0, 9, 0));
+        assert_eq!(counts(&cfg, OWN_ID, Mode::Hidden, false, &running, &running), n(4, 0, 9, 0));
+        assert_eq!(counts(&HideSettings { enabled: false, ..cfg }, OWN_ID, Mode::Hidden, true, &running, &running), n(4, 0, 9, 0));
+    }
+
+    #[test]
+    fn meeting_is_the_bare_bar_unless_apps_are_listed() {
+        assert_eq!(meeting_list(&HideSettings::default(), OWN_ID), (vec![0], vec![OWN_ID.to_string()]), "empty list: the bare bar");
+        let cfg = HideSettings { meeting_visible: vec!["com.chat.app".into(), OWN_ID.into()], ..HideSettings::default() };
+        assert_eq!(meeting_list(&cfg, OWN_ID).1, vec![OWN_ID.to_string(), "com.chat.app".to_string()], "our own id is not repeated");
+    }
+
+    #[test]
+    fn suite_folders_are_scanned_one_level_without_entering_bundles() {
+        let root = std::env::temp_dir().join(format!("topframe-apps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for p in ["Plain.app/Contents/Helpers/Tool.app", "Suite/Vendor.app", "Suite/Nested/Deep.app", "Notes.txt"] {
+            std::fs::create_dir_all(root.join(p).parent().unwrap()).unwrap();
+            if p.ends_with(".txt") {
+                std::fs::write(root.join(p), "").unwrap();
+            } else {
+                std::fs::create_dir_all(root.join(p)).unwrap();
+            }
+        }
+        let mut found: Vec<String> = bundles_in(&root).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        found.sort();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(found, ["Plain.app", "Vendor.app"]);
     }
 
     #[test]

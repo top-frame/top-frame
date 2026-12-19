@@ -7,6 +7,9 @@ template = "page.html"
 short = "Free Bartender alternative"
 blurb = "Hide the menu bar icons you pick on macOS 27."
 h1 = "A free Bartender alternative for your Mac menu bar"
+llms_title = "Free Bartender alternative"
+llms_blurb = "hide menu bar icons on macOS 27"
+llms_order = 1
 +++
 
 People look for a Bartender alternative mostly to declutter a crowded menu bar without paying for a licence. Top Frame can do that job, with one important limit up front: **hiding icons is experimental and works on macOS 27 only.** On macOS 12 to 26 Top Frame still runs, but it does not hide other apps' icons.

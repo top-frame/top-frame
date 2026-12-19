@@ -143,7 +143,12 @@ pub fn parse_gateway(text: &str) -> Option<String> {
 /// The first VPN tunnel with an IPv4 address: (interface, address). macOS keeps a few `utun`
 /// interfaces of its own, but those carry only link-local IPv6 (already filtered out).
 pub fn vpn(ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
-    vpn_on_route(ifaces, default_iface(ifaces_key(ifaces)).as_deref())
+    vpn_on_route(ifaces, route_iface(ifaces).as_deref())
+}
+
+/// The default route's interface for these interfaces (cached; see `default_iface`).
+pub fn route_iface(ifaces: &[crate::stats::Iface]) -> Option<String> {
+    default_iface(ifaces_key(ifaces))
 }
 
 /// A fingerprint of the interfaces and their addresses: a tunnel coming up or going down, or a
@@ -249,6 +254,21 @@ pub struct Backup {
 /// `tmutil status` (no Full Disk Access needed).
 pub fn time_machine() -> Option<Backup> {
     Some(parse_tmutil(&run_timeout("/usr/bin/tmutil", &["status"], 3)?))
+}
+
+/// Whether a Time Machine backup is running. `tmutil` is asked at most every 30 s, because the
+/// keep-awake triggers are checked on every sampler tick.
+pub fn backup_running() -> bool {
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    match *last {
+        Some((at, running)) if at.elapsed() < std::time::Duration::from_secs(30) => running,
+        _ => {
+            let running = time_machine().is_some_and(|b| b.running);
+            *last = Some((std::time::Instant::now(), running));
+            running
+        }
+    }
 }
 
 pub fn parse_tmutil(text: &str) -> Backup {
@@ -449,6 +469,14 @@ mod tests {
         assert_ne!(base, ifaces_key(&[en0.clone(), tun]), "a tunnel coming up re-reads the route");
         let moved = crate::stats::Iface { ips: vec!["10.0.0.5".into()], ..en0 };
         assert_ne!(base, ifaces_key(&[moved]), "a new address re-reads the route");
+    }
+
+    #[test]
+    fn backup_trigger_starts_while_running_and_ends_when_it_stops() {
+        let running = parse_tmutil("Backup session status:\n{\n    BackupPhase = Copying;\n    Percent = \"0.42\";\n    Running = 1;\n}");
+        let stopped = parse_tmutil("{\n    Running = 0;\n}");
+        assert!(running.running && running.phase == "Copying");
+        assert!(!stopped.running);
     }
 
     #[test]

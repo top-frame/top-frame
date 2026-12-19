@@ -28,6 +28,7 @@ pub struct AgentView {
     pub name: String,
     pub pid: i32,
     pub working: bool,
+    pub quiet_secs: Option<u64>,
     pub started_at: u64,
     pub duration_secs: u64,
     pub peak_cpu_pct: f64,

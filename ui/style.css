@@ -333,7 +333,7 @@ body.settings-body { background: var(--bg); }
 .li:hover .qb, .li .qb.armed { opacity: 1; }
 .qb.armed { background: var(--bad); color: #fff; }
 .app > .toast { position: absolute; left: 50%; bottom: 78px; z-index: 3; transform: translate(-50%, 8px) scale(.96); padding: 7px 15px; border-radius: 99px; background: var(--glass-solid); box-shadow: var(--rim), var(--lift); font-weight: 650; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .3s cubic-bezier(.3, 1.3, .4, 1); }
-.app > .toast.on { opacity: 1; transform: translate(-50%, 0); }
+.app > .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 
 [hidden] { display: none !important; }
 
@@ -726,3 +726,14 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .group .kv + .sub { margin-top: 8px; }
 .battbar.small { height: 6px; margin-top: 10px; }
 .battbar.small > i { background: var(--batt-b, #ff9f0a); }
+
+/* Finder keyboard highlight, the persistent save error, a column for a field with its note, and the
+   searchable app picker in folder lanes. */
+.list.applist button.approw.hi { background: rgba(10, 132, 255, .16); box-shadow: inset 0 0 0 2px var(--accent); }
+.applist .approw:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.save-fail { position: fixed; left: 22px; bottom: 20px; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-radius: 14px; background: var(--glass-solid); box-shadow: var(--rim), var(--lift); color: var(--bad); font-size: 12.5px; font-weight: 600; }
+.save-fail:empty { display: none; }
+.field-col { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; max-width: 100%; }
+.field-col .msg { margin-top: 0; }
+.app-pick { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.app-pick input[type=search] { max-width: 260px; }

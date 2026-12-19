@@ -65,7 +65,6 @@ document.addEventListener('pointerdown', e => disclosures.forEach(d => { if (d.o
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   disclosures.forEach(d => { if (d.open) { d.open = false; $('summary', d).focus({ preventScroll: true }); } });
-  closeCpu();
 });
 disclosures.forEach(d => $('.popover', d).addEventListener('click', e => { if (e.target.closest('a')) d.open = false; }));
 
@@ -73,7 +72,8 @@ disclosures.forEach(d => $('.popover', d).addEventListener('click', e => { if (e
 const radios = $$('.platform-options input');
 const pill = $('.platform-pill');
 const ua = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent).toLowerCase();
-const visitor = ua.includes('win') ? 'windows' : ua.includes('linux') && !ua.includes('android') ? 'linux' : 'macos';
+const phone = navigator.userAgentData?.mobile || /iphone|ipod|android/.test(ua);
+const visitor = phone ? 'phone' : ua.includes('win') ? 'windows' : ua.includes('linux') && !ua.includes('android') ? 'linux' : 'macos';
 function movePill() {
   const label = radios.find(r => r.checked)?.closest('label');
   if (!label || !pill) return;
@@ -97,6 +97,12 @@ const primary = {
 }[visitor];
 const macButton = $('.mac-download');
 const closingButton = $('[data-dl]');
+// iPhone and Android: the Mac app is not offered as their download; the note says so instead.
+if (phone) {
+  macButton.parentElement.hidden = true;
+  closingButton.hidden = true;
+  $$('.phone-note').forEach(n => { n.hidden = false; });
+}
 if (primary) {
   for (const a of [macButton, closingButton]) {
     a.href = a.href.replace('macOS.dmg', primary[1]);
@@ -109,8 +115,10 @@ if (primary) {
     }
     a.removeAttribute('aria-haspopup');
   }
+  $(`[data-checksum="${visitor}"]`).hidden = false;
 }
-const showHelp = e => { if (!primary && plainClick(e)) setTimeout(() => $('#install-help').showModal(), 350); };
+// Each platform's first-run dialog; macOS keeps #install-help.
+const showHelp = e => { if (plainClick(e)) setTimeout(() => $(primary ? `#${visitor}-install-help` : '#install-help').showModal(), 350); };
 macButton.addEventListener('click', showHelp);
 closingButton.addEventListener('click', showHelp);
 
@@ -188,7 +196,7 @@ const gallery = $('#gallery');
 const gImg = $('.gallery-viewport img', gallery);
 const dots = $('.gallery-dots', gallery);
 dots.innerHTML = '<li></li>'.repeat(SHOTS.length);
-let gIndex = 0;
+let gIndex = 0, stepSeq = 0, enterAnim = null;
 function paint() {
   const [id, title] = SHOTS[gIndex];
   show(gImg, id);
@@ -198,14 +206,18 @@ function paint() {
   $$('li', dots).forEach((li, i) => li.classList.toggle('on', i === gIndex));
 }
 async function step(dir, from = 0) {
+  const seq = ++stepSeq;
   gIndex = (gIndex + dir + SHOTS.length) % SHOTS.length;
   const quick = calm.matches;
   const out = gImg.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${from - dir * 80}px)`, opacity: 0 }],
     { duration: quick ? 0 : 170, easing: 'ease-in', fill: 'forwards' });
   await Promise.all([ready(src(SHOTS[gIndex][0])), out.finished]);
+  // A newer step has taken over: it paints its own image and animates in.
+  if (seq !== stepSeq) { out.cancel(); return; }
   paint();
   out.cancel();
-  if (!quick) gImg.animate([{ transform: `translateX(${dir * 80}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+  if (enterAnim) enterAnim.cancel();
+  if (!quick) enterAnim = gImg.animate([{ transform: `translateX(${dir * 80}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
     { duration: 380, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 }
 function openGallery(id) {
@@ -298,22 +310,27 @@ const palette = $('#palette');
 const pInput = $('input', palette);
 const pList = $('#palette-list');
 const go = hash => { $(hash)?.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' }); history.replaceState(null, '', hash); };
+const openExternal = url => window.open(url, '_blank', 'noopener');
 const ACTIONS = [
   ['Features', 'Section', () => go('#features')],
   ['Menu bar demo', 'Section', () => go('#menu-bar')],
   ['Platforms', 'Section', () => go('#platforms')],
   ['Download', 'Section', () => go('#download')],
+  ['Download for macOS', 'Download', () => { choose('macos'); go('#download'); }],
+  ['Download for Windows', 'Download', () => { choose('windows'); go('#download'); }],
+  ['Download for Linux', 'Download', () => { choose('linux'); go('#download'); }],
   ['Homebrew install', 'macOS', () => { openTerminal(); go('#terminal'); }],
   ['Privacy & performance', 'Section', () => go('#privacy')],
   ['FAQ', 'Section', () => go('#faq')],
   ['Feedback', 'Section', () => go('#feedback')],
-  ['Report a bug', 'GitHub', () => { location.href = 'https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml'; }],
-  ['Suggest a feature', 'GitHub', () => { location.href = 'https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml'; }],
-  ['Ask a question', 'GitHub', () => { location.href = 'https://github.com/top-frame/top-frame/discussions'; }],
+  // GitHub links open in a new tab so the landing page stays where the visitor left it.
+  ['Report a bug', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml')],
+  ['Suggest a feature', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml')],
+  ['Ask a question', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/discussions')],
   ['Screenshots', 'Gallery', () => openGallery(mainShot())],
   ['Switch theme', 'Appearance', () => $('.theme-toggle').click()],
-  ['Source code', 'GitHub', () => { location.href = 'https://github.com/top-frame/top-frame'; }],
-  ['Changelog', 'GitHub', () => { location.href = 'https://github.com/top-frame/top-frame/blob/main/CHANGELOG.md'; }],
+  ['Source code', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame')],
+  ['Changelog', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/blob/main/CHANGELOG.md')],
 ];
 let pItems = ACTIONS, pSel = 0;
 function select(i) {
@@ -334,12 +351,23 @@ function runPalette(i) { const a = pItems[i]; if (!a) return; palette.close(); a
 function openPalette() { pInput.value = ''; renderPalette(); palette.showModal(); pInput.focus(); }
 pInput.addEventListener('input', renderPalette);
 pInput.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229) return; // IME: Enter and arrows edit the composition
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && pItems.length) { e.preventDefault(); select(pSel + (e.key === 'ArrowDown' ? 1 : -1)); }
   if (e.key === 'Enter') { e.preventDefault(); runPalette(pSel); }
 });
 pList.addEventListener('click', e => { const li = e.target.closest('li[role=option]'); if (li) runPalette(+li.id.slice(4)); });
 palette.addEventListener('click', e => { if (e.target === palette) palette.close(); });
-$('.palette-open').addEventListener('click', openPalette);
+// The shortcut label shows only where a hardware keyboard is likely (a fine pointer), so touch visitors never see it.
+const paletteBtn = $('.palette-open');
+const paletteKey = ua.includes('mac') ? 'Cmd+K' : 'Ctrl+K';
+if (fine.matches) {
+  const keyLabel = $('.palette-key', paletteBtn);
+  keyLabel.textContent = paletteKey;
+  keyLabel.hidden = false;
+  paletteBtn.setAttribute('aria-label', `Quick navigation, ${paletteKey}`);
+  paletteBtn.title = `Quick navigation (${paletteKey})`;
+}
+paletteBtn.addEventListener('click', openPalette);
 document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette.open ? palette.close() : openPalette(); }
 });
