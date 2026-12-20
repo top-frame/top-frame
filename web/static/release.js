@@ -135,6 +135,38 @@
       });
     });
 
+    // --- the Christmas Eve countdown -----------------------------------------------------------
+    const xmas = document.querySelector(".rel-count[data-xmas]");
+    if (xmas) {
+      const target = new Date(xmas.dataset.xmas);
+      const clock = xmas.querySelector(".rel-clock");
+      const cells = {};
+      xmas.querySelectorAll("[data-cd]").forEach((el) => { cells[el.dataset.cd] = el; });
+      const pad = (n) => String(n).padStart(2, "0");
+      const tick = () => {
+        const ms = target.getTime() - Date.now();
+        if (!(ms > 0)) { xmas.classList.remove("is-ready"); xmas.classList.add("is-out"); if (clock) clock.hidden = true; return true; }
+        const s = Math.floor(ms / 1000);
+        const v = { d: Math.floor(s / 86400), h: Math.floor(s / 3600) % 24, m: Math.floor(s / 60) % 60, s: s % 60 };
+        for (const k in v) if (cells[k]) cells[k].textContent = pad(v[k]);
+        xmas.classList.add("is-ready");
+        if (clock) clock.hidden = false;
+        return false;
+      };
+      if (!tick()) setInterval(tick, 1000);
+    }
+
+    // --- the demo iframe is the real 440x720 popover; Settings widens the frame to its 900 window
+    const demo = document.querySelector(".rel-demo");
+    const demoFrame = document.getElementById("live-frame");
+    if (demo && demoFrame) {
+      const fit = () => {
+        try { demo.classList.toggle("is-settings", demoFrame.contentWindow.location.hash.indexOf("#mock-settings") === 0); } catch (_) { /* not same-origin */ }
+      };
+      demoFrame.addEventListener("load", fit);
+      fit();
+    }
+
     // --- smooth in-page links ------------------------------------------------------------------
     document.querySelectorAll('.rel-actions a[href^="#"], .rel-scroll a[href^="#"]').forEach((a) => {
       a.addEventListener("click", (ev) => {

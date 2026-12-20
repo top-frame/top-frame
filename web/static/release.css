@@ -61,6 +61,53 @@
     radial-gradient(46% 52% at 92% 22%, color-mix(in srgb, #ff7ab5 17%, transparent), transparent 66%),
     linear-gradient(180deg, color-mix(in srgb, var(--surface) 82%, transparent), transparent 92%);
 }
+
+/* the Christmas Eve launch hero: hanging lights, snowfall, a huge 5.0 and the countdown */
+.rel-xmas { padding-top: clamp(3.6rem, 7vw, 5.4rem); }
+.rel-xmas::before {
+  background:
+    radial-gradient(62% 54% at 50% 0%, color-mix(in srgb, #ffd479 24%, transparent), transparent 66%),
+    radial-gradient(42% 46% at 5% 25%, color-mix(in srgb, #ff6b6b 17%, transparent), transparent 68%),
+    radial-gradient(42% 46% at 95% 21%, color-mix(in srgb, #3ac57c 16%, transparent), transparent 68%),
+    radial-gradient(72% 62% at 50% 60%, color-mix(in srgb, #6a8cff 15%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface) 84%, transparent), transparent 93%);
+}
+.rel-lights { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; height: clamp(3rem, 7vw, 4.6rem); padding: 0 clamp(.3rem, 2.6vw, 2.4rem); z-index: -1; pointer-events: none; overflow: hidden; }
+.rel-lights i { position: relative; flex: none; width: .56rem; height: .82rem; margin-top: var(--h, 1.4rem); border-radius: 50% 50% 46% 46%;
+  background: radial-gradient(circle at 34% 28%, rgb(255 255 255 / .75), transparent 46%), var(--c, #ffd166);
+  box-shadow: 0 0 12px 2px color-mix(in srgb, var(--c, #ffd166) 70%, transparent), 0 0 28px 8px color-mix(in srgb, var(--c, #ffd166) 26%, transparent);
+  animation: relTwinkle 2.8s ease-in-out infinite; animation-delay: var(--dl, 0s); }
+.rel-lights i::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 1px; height: var(--h, 1.4rem); background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--muted) 42%, transparent)); }
+.rel-lights i:nth-child(5n+1) { --c: #ff5d5d; }
+.rel-lights i:nth-child(5n+2) { --c: #ffd166; }
+.rel-lights i:nth-child(5n+3) { --c: #43d17a; }
+.rel-lights i:nth-child(5n+4) { --c: #63b3ff; }
+.rel-lights i:nth-child(5n+5) { --c: #ff7ab8; }
+.rel-lights i:nth-child(4n+1) { --h: 1.1rem; --dl: -.4s; }
+.rel-lights i:nth-child(4n+2) { --h: 2.3rem; --dl: -1.3s; }
+.rel-lights i:nth-child(4n+3) { --h: 1.6rem; --dl: -2s; }
+.rel-lights i:nth-child(4n+4) { --h: 2.9rem; --dl: -.9s; }
+@keyframes relTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: .42; } }
+
+.rel-snow { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.rel-snow span { position: absolute; top: -6%; font-size: .9rem; line-height: 1; color: color-mix(in srgb, var(--rel-g1) 55%, #fff); opacity: 0; animation: relSnowFall 11s linear infinite; animation-delay: var(--dl, 0s); }
+.rel-snow span:nth-child(1) { left: 4%; animation-duration: 12s; --dl: -2s; font-size: 1.05rem; --dx: 26px; }
+.rel-snow span:nth-child(2) { left: 11%; animation-duration: 15s; --dl: -7s; --dx: -18px; }
+.rel-snow span:nth-child(3) { left: 18%; animation-duration: 10s; --dl: -4s; font-size: .66rem; --dx: 22px; }
+.rel-snow span:nth-child(4) { left: 25%; animation-duration: 16s; --dl: -11s; --dx: -30px; }
+.rel-snow span:nth-child(5) { left: 32%; animation-duration: 13s; --dl: -6s; font-size: 1.1rem; --dx: 16px; }
+.rel-snow span:nth-child(6) { left: 39%; animation-duration: 9.5s; --dl: -1s; --dx: -20px; }
+.rel-snow span:nth-child(7) { left: 46%; animation-duration: 17s; --dl: -13s; font-size: .72rem; --dx: 28px; }
+.rel-snow span:nth-child(8) { left: 53%; animation-duration: 12.5s; --dl: -8s; --dx: -24px; }
+.rel-snow span:nth-child(9) { left: 60%; animation-duration: 14s; --dl: -3s; font-size: 1rem; --dx: 18px; }
+.rel-snow span:nth-child(10) { left: 67%; animation-duration: 10.5s; --dl: -6.5s; --dx: -16px; }
+.rel-snow span:nth-child(11) { left: 74%; animation-duration: 15.5s; --dl: -12s; font-size: .68rem; --dx: 24px; }
+.rel-snow span:nth-child(12) { left: 81%; animation-duration: 11.5s; --dl: -2.5s; --dx: -22px; }
+.rel-snow span:nth-child(13) { left: 87%; animation-duration: 16.5s; --dl: -9.5s; font-size: 1.08rem; --dx: 20px; }
+.rel-snow span:nth-child(14) { left: 92%; animation-duration: 12s; --dl: -5s; --dx: -26px; }
+.rel-snow span:nth-child(15) { left: 96%; animation-duration: 14.5s; --dl: -10s; font-size: .7rem; --dx: 14px; }
+.rel-snow span:nth-child(16) { left: 1%; animation-duration: 13.5s; --dl: -11.5s; --dx: 20px; }
+@keyframes relSnowFall { 0% { transform: translate3d(0, -10px, 0) rotate(0deg); opacity: 0; } 10% { opacity: .78; } 85% { opacity: .5; } 100% { transform: translate3d(var(--dx, 20px), 980px, 0) rotate(200deg); opacity: 0; } }
 .rel-orbs { position: absolute; inset: -22% 0 auto; height: 120%; z-index: -1; pointer-events: none; overflow: hidden; }
 /* Perf: soft orbs from the gradient alone. A 44px blur filter on three drifting 30vmax layers kept the
    GPU busy for as long as the page was open; they now sit still (no endless drift either). */
@@ -74,18 +121,51 @@
 @keyframes relDrift3 { to { transform: translate3d(3vmax, -5vmax, 0) scale(.9); } }
 
 .rel-hero-in { position: relative; width: min(92%, 58rem); margin-inline: auto; }
-.rel-kicker { display: inline-flex; align-items: center; gap: .55rem; margin: 0 0 .35rem; font-size: .8125rem; font-weight: 620; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); animation: relUp .55s cubic-bezier(.2, .7, .2, 1) both; }
-.rel-ver { display: inline-block; padding: .2rem .6rem; border-radius: 999px; letter-spacing: .04em; color: #fff; background: linear-gradient(120deg, var(--rel-g1), var(--rel-g2) 60%, var(--rel-g3)); animation: relGlow 3.6s ease-in-out infinite alternate; }
-@keyframes relGlow { from { box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--rel-g1) 80%, transparent); } to { box-shadow: 0 10px 28px -8px color-mix(in srgb, var(--rel-g3) 70%, transparent); } }
+.rel-kicker-xmas { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .45rem .5rem; margin: 0 0 .4rem; padding: .28rem .3rem .28rem .78rem; border-radius: 999px;
+  background: color-mix(in srgb, var(--paper) 76%, transparent); box-shadow: inset 0 0 0 1px var(--rel-card-line), 0 12px 28px -20px rgb(12 24 60 / .45);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  font-size: .78rem; font-weight: 630; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+  animation: relUp .55s cubic-bezier(.2, .7, .2, 1) both; }
+.rel-xmas-tag { display: inline-flex; align-items: center; gap: .42rem; color: var(--ink); }
+.rel-xmas-tag > span { font-size: 1rem; letter-spacing: 0; text-transform: none; }
+.rel-xmas-date { padding: .22rem .66rem; border-radius: 999px; letter-spacing: .04em; color: #fff; background: linear-gradient(115deg, #d92e57, #f2623b 48%, #f6b73c); box-shadow: 0 10px 20px -12px rgb(217 46 87 / .8); }
 
-.rel-hero h1 { margin: .35rem auto .85rem; max-width: 19ch; text-wrap: balance; font-size: clamp(2.5rem, 6.8vw, 4.35rem); line-height: 1.03; letter-spacing: -.042em; font-weight: 700; color: var(--ink); animation: relUp .62s cubic-bezier(.2, .7, .2, 1) 60ms both; }
+/* the huge 5.0 lockup — this is the page's <h1> */
+.rel-launch { display: flex; flex-direction: column; align-items: center; margin: .1rem auto .7rem; color: var(--ink); }
+.rel-launch-brand { font-size: clamp(.92rem, 1.6vw, 1.18rem); font-weight: 660; letter-spacing: .46em; padding-left: .46em; text-transform: uppercase; color: var(--muted); animation: relUp .55s cubic-bezier(.2, .7, .2, 1) 40ms both; }
+.rel-launch-five { display: block; padding: .03em .09em .09em; margin: -.04em 0; font-size: clamp(6.4rem, 24vw, 14rem); line-height: .82; font-weight: 800; letter-spacing: -.055em; color: var(--ink); animation: relUp .66s cubic-bezier(.2, .7, .2, 1) 70ms both; }
+.rel-launch-tag { margin-top: .5rem; font-size: clamp(1.8rem, 4.6vw, 3.3rem); line-height: 1.08; letter-spacing: -.035em; font-weight: 720; text-wrap: balance; color: var(--ink); animation: relUp .62s cubic-bezier(.2, .7, .2, 1) 110ms both; }
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
-  .rel-hero h1 { background: linear-gradient(100deg, var(--ink) 8%, var(--rel-g1) 34%, var(--rel-g2) 52%, var(--rel-g3) 70%, var(--ink) 96%); background-size: 230% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; animation: relUp .62s cubic-bezier(.2, .7, .2, 1) 60ms both, relHue 10s ease-in-out 1s infinite alternate; }
+  .rel-launch-five { background: linear-gradient(112deg, #2f6bff 0%, #7c3aed 28%, #e0447c 52%, #ffb23e 76%, #2f6bff 100%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; animation: relUp .66s cubic-bezier(.2, .7, .2, 1) 70ms both, relHue 9s ease-in-out 1s infinite alternate; }
+  .rel-launch-ever { background: linear-gradient(100deg, #e0447c, #ff9d3c 60%, #f5c04a); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
 }
 @keyframes relHue { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 .rel-sub { max-width: 44rem; margin: 0 auto; color: var(--muted); font-size: clamp(1.05rem, 1.7vw, 1.22rem); line-height: 1.55; text-wrap: pretty; animation: relUp .62s cubic-bezier(.2, .7, .2, 1) 120ms both; }
 
-.rel-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .65rem .75rem; margin-top: 1.7rem; animation: relUp .62s cubic-bezier(.2, .7, .2, 1) 180ms both; }
+/* the Christmas Eve countdown */
+.rel-count { margin: clamp(1.25rem, 3vw, 1.8rem) auto 0; animation: relUp .62s cubic-bezier(.2, .7, .2, 1) 150ms both; }
+.rel-count-cap { margin: 0 0 .55rem; font-size: .8rem; font-weight: 640; letter-spacing: .11em; text-transform: uppercase; color: var(--muted); }
+.rel-count-tail { display: none; }
+.rel-count.is-ready .rel-count-tail { display: inline; }
+.rel-count-out { display: none; }
+.rel-count.is-out .rel-count-out { display: inline; font-size: .95rem; letter-spacing: .02em; text-transform: none; color: var(--ink); }
+.rel-count.is-out .rel-count-pre, .rel-count.is-out .rel-count-tail, .rel-count.is-out .rel-clock { display: none; }
+.rel-clock { display: flex; align-items: stretch; justify-content: center; gap: clamp(.4rem, 1.4vw, .7rem); }
+.rel-clock[hidden] { display: none; }
+.rel-unit { position: relative; display: flex; flex-direction: column; align-items: center; gap: .2rem; min-width: clamp(4.1rem, 11vw, 5.6rem); padding: .68rem .5rem .55rem; border-radius: 1.15rem; overflow: hidden;
+  background: color-mix(in srgb, var(--paper) 70%, transparent); box-shadow: inset 0 0 0 1px var(--rel-card-line), 0 20px 40px -28px rgb(12 24 60 / .55);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.rel-unit::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: linear-gradient(90deg, transparent, var(--c, var(--rel-g2)), transparent); }
+.rel-unit b { font-size: clamp(2rem, 5.2vw, 3.15rem); line-height: 1; font-weight: 770; letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.rel-unit span { font-size: .67rem; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.rel-unit:nth-child(1) { --c: #e0447c; }
+.rel-unit:nth-child(2) { --c: #ffb23e; }
+.rel-unit:nth-child(3) { --c: #35bf77; }
+.rel-unit:nth-child(4) { --c: #5a8dff; }
+.rel-beta-note { margin: .9rem 0 0; font-size: .82rem; color: var(--muted); animation: relUp .62s cubic-bezier(.2, .7, .2, 1) 210ms both; }
+.rel-beta-note a { color: var(--blue); font-weight: 560; }
+
+.rel-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .65rem .75rem; margin-top: 1.05rem; animation: relUp .62s cubic-bezier(.2, .7, .2, 1) 180ms both; }
 .rel-actions .button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border-radius: 999px; }
 .rel-actions .button-dark { color: var(--control-text); }
 .rel-actions .button-outline { color: var(--ink); }
@@ -155,14 +235,11 @@
 .rel-pills li { display: inline-flex; align-items: center; gap: .36rem; padding: .3rem .72rem; border-radius: 999px; font-size: .82rem; font-weight: 560; background: var(--surface); box-shadow: inset 0 0 0 1px var(--rel-card-line); }
 .rel-pills li::before { content: ""; width: .4rem; height: .4rem; border-radius: 50%; background: linear-gradient(140deg, var(--rel-g1), var(--rel-g2)); }
 
-/* ---------- live demo frame ---------- */
-.rel-demo { position: relative; margin: 0 0 .8rem; border-radius: 1.3rem; overflow: hidden; background: var(--surface); scroll-margin-top: 5.5rem;
-  box-shadow: inset 0 0 0 1px var(--rel-card-line), 0 34px 70px -38px rgb(8 18 45 / .5);
-  }
-@keyframes relDemoShadow {
-  from { box-shadow: inset 0 0 0 1px var(--rel-card-line), 0 34px 70px -38px rgb(8 18 45 / .5); }
-  to { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rel-g2) 38%, var(--rel-card-line)), 0 38px 74px -34px color-mix(in srgb, var(--rel-g2) 42%, transparent); }
-}
+/* ---------- live demo frame: the real menu bar popover (440 x 720), widening to the Settings window (900) ---------- */
+.rel-demo { position: relative; width: 100%; max-width: 27.5rem; margin: 0 auto .85rem; border-radius: 26px; overflow: hidden; background: var(--bg); scroll-margin-top: 5.5rem;
+  box-shadow: inset 0 0 0 1px var(--rel-card-line), 0 44px 90px -44px rgb(8 18 45 / .55), 0 18px 36px -24px rgb(8 18 45 / .28);
+  transition: max-width .55s cubic-bezier(.2, .7, .2, 1); }
+.rel-demo.is-settings { max-width: 56.25rem; }
 .rel-demo-bar { display: flex; align-items: center; gap: .6rem; padding: .55rem .75rem; background: color-mix(in srgb, var(--paper) 72%, var(--surface)); border-bottom: 1px solid var(--rel-card-line); font-size: .8125rem; color: var(--muted); }
 .rel-demo-dots { display: flex; gap: .34rem; flex: none; }
 .rel-demo-dots i { width: .62rem; height: .62rem; border-radius: 50%; background: #ff5f57; }
@@ -172,7 +249,7 @@
 .rel-demo-live { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: #28c840; box-shadow: 0 0 0 0 rgb(40 200 64 / .55); animation: relPing 2.4s ease-out infinite; }
 .rel-demo-open { flex: none; padding: .3rem .55rem; border-radius: 99px; font-size: .78rem; font-weight: 600; color: var(--blue); text-decoration: none; white-space: nowrap; }
 .rel-demo-open:hover { background: var(--surface); text-decoration: underline; text-underline-offset: .18em; }
-.rel-demo iframe { display: block; width: 100% !important; height: 640px; border: 0 !important; border-radius: 0 !important; margin: 0 !important; background: var(--surface) !important; }
+.rel-demo iframe { display: block; width: 100% !important; height: 720px; border: 0 !important; border-radius: 0 !important; margin: 0 !important; background: var(--bg) !important; }
 .rel-demo-note { margin: 0; text-align: center; font-size: .86rem; color: var(--muted); }
 
 /* ---------- feature showcase: copy + art ---------- */
@@ -307,17 +384,25 @@ html.rel-anim [data-reveal].in { opacity: 1; transform: none; transition: opacit
 @media (max-width: 40rem) {
   .rel-demo-url { justify-content: flex-start; }
   .rel-ribbon span { font-size: .76rem; }
+  .rel-demo-dots { display: none; }
+  .rel-demo-url { font-size: .72rem; }
+}
+@media (max-width: 30rem) {
+  .rel-launch-five { font-size: clamp(5.4rem, 31vw, 9rem); }
+  .rel-unit { min-width: 3.6rem; padding: .55rem .3rem .45rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   html.rel-anim [data-reveal] { opacity: 1 !important; transform: none !important; }
   html.rel-anim .rel-reveal .ring-fg, html.rel-anim .rel-reveal .g-line, html.rel-anim .rel-reveal .ins-bar b { stroke-dashoffset: 62.83; transform: none; }
   html.rel-anim .rel-reveal .g-line { stroke-dashoffset: 0; }
   html.rel-anim .rel-reveal .ins-bar b { transform: none; }
-  .rel-orbs, .thm-snow { display: none; }
+  .rel-orbs, .thm-snow, .rel-snow { display: none; }
+  .rel-lights i, .rel-kicker-xmas, .rel-launch-brand, .rel-launch-five, .rel-launch-tag, .rel-count, .rel-actions, .rel-beta-note { animation: none !important; }
+  .rel-demo { transition: none; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .rel-orbs, .thm-snow { display: none; }
-  .rel-stat, .rel-mb { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .rel-orbs, .thm-snow, .rel-snow { display: none; }
+  .rel-stat, .rel-mb, .rel-unit, .rel-kicker-xmas { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* Perf: endless motion runs only in the section on screen (release.js toggles .rel-off). */

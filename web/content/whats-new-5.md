@@ -1,13 +1,13 @@
 +++
-title = "What's new in Top Frame 5.0 — every feature in the biggest update yet"
+title = "What's new in Top Frame 5.0 — the biggest update ever, unwrapping Christmas Eve"
 description = "Everything Top Frame 5.0 adds: new menu bar modules, battery and system insight packs, the rules engine with webhooks, 33 verified plugins with a store, Overview drag-and-drop, 40 themes, and more."
-updated = 2026-12-19
+updated = 2026-12-20
 template = "whatsnew.html"
 [extra]
 kind = "release"
 short = "What's new in 5.0"
 blurb = "Everything Top Frame 5.0 adds, with the live demo of it."
-h1 = "Everything new in Top Frame 5.0"
+h1 = "Top Frame 5.0 — the biggest update ever"
 llms_title = "What's new in Top Frame 5.0"
 llms_blurb = "every feature 5.0 adds: modules, insight packs, rules, webhooks, the plugin store, themes, and the live demo"
 llms_order = 13

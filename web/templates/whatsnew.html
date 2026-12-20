@@ -55,17 +55,33 @@
 </header>
 
 <!-- ───────────────────────────── hero ───────────────────────────── -->
-<section class="rel-hero" aria-labelledby="rel-title">
+<section class="rel-hero rel-xmas" aria-labelledby="rel-title">
+<div class="rel-lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="rel-snow" aria-hidden="true"><span>❄</span><span>❅</span><span>❆</span><span>❄</span><span>❅</span><span>❄</span><span>❆</span><span>❅</span><span>❄</span><span>❆</span><span>❅</span><span>❄</span><span>❅</span><span>❆</span><span>❄</span><span>❅</span></div>
 <div class="rel-orbs" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i></div>
 <div class="rel-hero-in">
-<p class="rel-kicker"><span class="rel-ver">5.0</span><span>Top Frame release</span></p>
-<h1 id="rel-title">{{ page.extra.h1 }}</h1>
+<p class="rel-kicker rel-kicker-xmas"><span class="rel-xmas-tag"><span aria-hidden="true">🎄</span> The Christmas Eve release</span><span class="rel-xmas-date">December 24, 2026</span></p>
+<h1 id="rel-title" class="rel-launch">
+<span class="rel-launch-brand">Top Frame</span>
+<span class="rel-launch-five">5.0</span>
+<span class="rel-launch-tag">The biggest update <span class="rel-launch-ever">ever</span>.</span>
+</h1>
 <p class="rel-sub">{{ page.description }}</p>
+<div class="rel-count" data-xmas="2026-12-24T00:00:00">
+<p class="rel-count-cap"><span class="rel-count-pre">Unwrapping on Christmas Eve</span><span class="rel-count-tail">&nbsp;— in</span><span class="rel-count-out">🎁 Out now — Merry Christmas from Top Frame</span></p>
+<div class="rel-clock" role="timer" aria-label="Time until Top Frame 5.0 lands on Christmas Eve" hidden>
+<div class="rel-unit"><b data-cd="d">00</b><span>days</span></div>
+<div class="rel-unit"><b data-cd="h">00</b><span>hours</span></div>
+<div class="rel-unit"><b data-cd="m">00</b><span>minutes</span></div>
+<div class="rel-unit"><b data-cd="s">00</b><span>seconds</span></div>
+</div>
+</div>
 <div class="rel-actions">
 <a class="button button-dark" href="#live-demo">Try the live demo</a>
 <a class="button button-outline" href="#download">Download for macOS</a>
 <a class="rel-ghost" href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Full changelog <span aria-hidden="true">→</span></a>
 </div>
+<p class="rel-beta-note">In public beta today — the final 5.0 unwraps on Christmas Eve. <a href="{{ config.extra.repo }}/releases">Get the beta</a></p>
 
 <div class="rel-mb" role="img" aria-label="The Top Frame menu bar: weather, CPU, memory, battery, ping and VPN items, the numbers updating live">
 <span class="rel-mb-brand" aria-hidden="true"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="16" height="16" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="16" height="16" class="night-only"></span>
@@ -99,18 +115,18 @@
 <section class="rel-sec rel-demo-sec" id="live-demo" aria-labelledby="demo-title">
 <div class="rel-sec-head" data-reveal>
 <p class="rel-eyebrow">Try it right now</p>
-<h2 id="demo-title">The real dashboard, live in your browser</h2>
-<p class="rel-lead">This is the 5.0 interface itself — the very code the Mac app runs — on sample data. Click around: switch tabs, open <b>Settings</b>, press <kbd>⌘K</kbd> for the command palette, drag a tile. No install, no account.</p>
+<h2 id="demo-title">The real menu bar popover, live in your browser</h2>
+<p class="rel-lead">This is the 5.0 popover itself — the very code the Mac app runs — at its actual size, on sample data. Click around: switch tabs, open <b>Settings</b>, press <kbd>⌘K</kbd> for the command palette, drag a tile. No install, no account.</p>
 </div>
 <div class="rel-demo" data-reveal>
 <div class="rel-demo-bar">
 <span class="rel-demo-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-<span class="rel-demo-url"><span class="rel-demo-live" aria-hidden="true"></span>Top Frame 5.0 — live demo, running on sample data</span>
+<span class="rel-demo-url"><span class="rel-demo-live" aria-hidden="true"></span>Top Frame 5.0 — live demo</span>
 <a class="rel-demo-open" href="../app/index.html#mock" target="_blank" rel="noopener">Open full page ↗</a>
 </div>
-<iframe id="live-frame" src="../app/index.html#mock" title="Top Frame 5.0's dashboard, live in your browser, on sample data" loading="lazy" height="640"></iframe>
+<iframe id="live-frame" src="../app/index.html#mock" title="Top Frame 5.0's menu bar popover, live in your browser, on sample data" loading="lazy" height="720"></iframe>
 </div>
-<p class="rel-demo-note" data-reveal>The demo is the real 5.0 dashboard, filling the window like the app's wide layout. Its <b>Settings</b> button opens the Settings window in place, with a button back to the dashboard.</p>
+<p class="rel-demo-note" data-reveal>This is the real menu bar popover at its true 440 × 720 — the vertical drop-down the app shows under its menu bar icon. Its <b>Settings</b> button opens the 5.0 Settings window in place (the frame widens to it), with a button back to the popover.</p>
 </section>
 
 <!-- ───────────────────────────── 1. automation ───────────────────────────── -->
@@ -268,8 +284,8 @@
 
 <!-- ───────────────────────────── download ───────────────────────────── -->
 <section class="cta rel-cta" id="download" aria-labelledby="download-title" data-reveal>
-<h2 id="download-title">Download Top Frame {{ v }}</h2>
-<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27).</p>
+<h2 id="download-title">🎁 Top Frame 5.0 lands on Christmas Eve</h2>
+<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27). The buttons below fetch the latest published release — Top Frame {{ v }}.</p>
 <div class="actions">
 <a class="button button-dark" href="{{ dl }}">Download for macOS (.dmg)</a>
 <a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">All downloads</a>
