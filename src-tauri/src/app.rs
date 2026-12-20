@@ -5767,6 +5767,9 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json("Magic packet sent")
         }
         "time_machine" => to_json(blocking(system::time_machine).await?),
+        "startup_items" => to_json(blocking(crate::startup::launch_items).await?),
+        "login_items" => to_json(blocking(crate::startup::login_items).await??),
+        "open_login_settings" => open_with_system("x-apple.systempreferences:com.apple.LoginItems-Settings.extension"),
         "now_playing" => to_json(blocking(system::now_playing).await?),
         "media" => {
             let (a, act) = (str_arg(&args, "app")?.to_string(), str_arg(&args, "action")?.to_string());

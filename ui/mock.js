@@ -117,6 +117,8 @@
     net_extra: () => ({ gateway: "192.168.1.1", vpn: ["utun4", "100.88.12.4"], thermal: "Fair", low_power: false }),
     port_check: ({ port }) => (port === 22 ? { __error: "Connection refused" } : 18.4), dns_lookup: () => ({ ips: ["93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"], ms: 12.7 }),
     wake_on_lan: () => "Magic packet sent", time_machine: () => ({ running: true, phase: "Copying", percent: 42 }),
+    startup_items: () => [{ name: "TopFrame", path: "/Users/you/Library/LaunchAgents/TopFrame.plist", kind: "Launch agent (you)", program: "/Applications/Top Frame.app/Contents/MacOS/barwatch", enabled: true, own: true }, { name: "com.example.updater", path: "/Library/LaunchAgents/com.example.updater.plist", kind: "Launch agent (all users)", program: "/Library/Application Support/Example/updater", enabled: false, own: false }],
+    login_items: () => [{ name: "Dropbox", path: "/Applications/Dropbox.app/", kind: "Login item", program: null, enabled: true, own: false }], open_login_settings: () => null,
     now_playing: () => ({ app: "Spotify", state: "playing", track: "Midnight City", artist: "M83" }), media: () => null,
     pomodoro_start: ({ work, rest, rounds }) => { pomodoro = { work: work * 60, rest: rest * 60, round: 1, rounds, on_break: false }; timer = Math.floor(Date.now() / 1000) + work * 60; return null; },
     export_file: ({ name }) => "/Users/you/Downloads/" + name,

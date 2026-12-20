@@ -454,7 +454,7 @@
     const c = tpl(`<section class="card" style="--a:var(${a});--b:var(${b});--c:var(${a})"><div class="ch">${badge(ico, a, b)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
     $(".ct", c).textContent = title; nameCard(c); const r = refs(c); if (right != null) r.cv.textContent = right; c.cv = r.cv;
     // Cards that only exist on macOS: hidden on a portable build (see `.portable [data-mac]`).
-    if (["Charge limit", "Lid action", "Mac", "Now playing"].includes(title)) c.dataset.mac = "1";
+    if (["Charge limit", "Lid action", "Mac", "Now playing", "Starts at login"].includes(title)) c.dataset.mac = "1";
     return c;
   };
   /** A card that starts hidden with one empty div as its body (filled by swap()). */
@@ -1599,6 +1599,20 @@
     };
     mac.append(togs, tmLine, macMsg);
 
+    // What starts at login (#508): read-only; changes stay in System Settings.
+    const su = card("Starts at login", "wrench", "--misc-a", "--misc-b"), suList = el("div", "list"), suMsg = el("div", "msg");
+    const suRows = (items) => items.map((x) => {
+      const li = liRow(`${x.name}${x.own ? " · Top Frame (this app)" : ""}${x.enabled ? "" : " · disabled"}`, [x.kind, x.program || x.path].filter(Boolean).join(" · "));
+      if (x.path && x.path.startsWith("/")) li.append(btn("Reveal", async () => { const r = await call("reveal_path", { path: x.path }); if (!ok(r)) toast(errText(r), true); }, "mini"));
+      return li;
+    });
+    const suRow = el("div", "pill");
+    suRow.append(
+      btn("List launch agents", async (b) => { b.disabled = true; const r = await call("startup_items"); b.disabled = false; const rows = ok(r) && Array.isArray(r) ? r : []; suList.replaceChildren(...suRows(rows)); say(suMsg, r, ok(r) ? `${rows.length} launch agents and daemons` : ""); }),
+      btn("List login items", async (b) => { b.disabled = true; const r = await call("login_items"); b.disabled = false; const rows = ok(r) && Array.isArray(r) ? r : []; suList.replaceChildren(...suRows(rows)); say(suMsg, r, ok(r) ? `${rows.length} login items` : ""); }),
+      btn("Login Items settings", async () => { const r = await call("open_login_settings"); if (!ok(r)) toast(errText(r), true); }));
+    su.append(suRow, el("div", "sub", "Read-only: nothing is changed here. Login items are read through System Events, so macOS asks once for permission."), suList, suMsg);
+
     // Now playing (Music or Spotify, whichever plays; neither is ever launched).
     const np = card("Now playing", "music", "--gpu-a", "--gpu-b"), npInfo = el("div", "grow"), npRow = el("div", "np");
     let npApp = "";
@@ -1721,7 +1735,7 @@
     // Everyday controls here; the network tools sit with the rest of the network on its tab.
     tools.sec.focus.append(awake, timer, np);
     tools.sec.power.append(chg, lidC, power);
-    tools.sec.bar.append(tools.hide, mac, quick, more);
+    tools.sec.bar.append(tools.hide, mac, su, quick, more);
     buildToolsPlugins();
     $("#p-net").append(speed, tr, nt);
   }

@@ -64,6 +64,7 @@ mod schedule;
 #[cfg(target_os = "macos")]
 mod sensors;
 mod settings;
+mod startup;
 mod stats;
 #[cfg(target_os = "macos")]
 mod system;
