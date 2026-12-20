@@ -446,6 +446,45 @@ pub fn notify_named(title: &str, body: &str, sound: &str) {
     }
 }
 
+/// Posts a notice to the user's webhook from a thread, so a slow or dead endpoint never holds up sampling.
+pub fn post_webhook(url: &str, title: &str, text: &str, time: u64) {
+    if url.is_empty() {
+        return;
+    }
+    let (url, title, text) = (url.to_string(), title.to_string(), text.to_string());
+    std::thread::spawn(move || {
+        if let Err(why) = webhook_send(&url, &title, &text, time) {
+            eprintln!("alert webhook not delivered: {why}");
+        }
+    });
+}
+
+/// POSTs `{title, text, time}` as JSON with curl. The body goes on stdin, so it never shows in the
+/// process list; only the address does. Fails on an HTTP error or after ten seconds.
+pub fn webhook_send(url: &str, title: &str, text: &str, time: u64) -> Result<(), String> {
+    use std::io::Write;
+    let body = serde_json::json!({ "title": title, "text": text, "time": time }).to_string();
+    let curl = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
+    let mut child = std::process::Command::new(curl)
+        .args(["-q", "-sS", "-f", "--proto", "=https", "--max-time", "10", "-X", "POST", "-H", "Content-Type: application/json"])
+        .args(["--data-binary", "@-", url])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // A curl that exits early closes the pipe; its own exit status says why, so this error is not reported.
+        let _ = stdin.write_all(body.as_bytes());
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!("{}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

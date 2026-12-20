@@ -2925,6 +2925,7 @@ fn spawn_sampler(app: AppHandle) {
                                 for name in std::mem::take(&mut pending_leaks) {
                                     show_alert(
                                         &st,
+                                        &cfg,
                                         now,
                                         "leak",
                                         "Possible memory leak",
@@ -2935,6 +2936,7 @@ fn spawn_sampler(app: AppHandle) {
                                 for quota in std::mem::take(&mut pending_quotas) {
                                     show_alert(
                                         &st,
+                                        &cfg,
                                         now,
                                         "quota",
                                         "App network quota reached",
@@ -2945,6 +2947,7 @@ fn spawn_sampler(app: AppHandle) {
                                 if pending_ssd_wear.swap(false, Relaxed) {
                                     show_alert(
                                         &st,
+                                        &cfg,
                                         now,
                                         "ssd_wear",
                                         "SSD wear increased",
@@ -3012,6 +3015,7 @@ fn spawn_sampler(app: AppHandle) {
                                     if show {
                                         show_alert(
                                             &st,
+                                            &cfg,
                                             now,
                                             al.key,
                                             &al.title,
@@ -3136,9 +3140,10 @@ fn mode_allows(groups: &std::collections::BTreeMap<String, Vec<String>>, mode: O
 }
 
 /// Shows an alert rule's notice and records it as shown. Callers have checked the gates already.
-fn show_alert(st: &AppState, at: u64, key: &'static str, title: &str, body: &str, sound: &str) {
+fn show_alert(st: &AppState, cfg: &Settings, at: u64, key: &'static str, title: &str, body: &str, sound: &str) {
     lock(&st.alert_log).record(at, key, title, alerts::Outcome::Shown, "");
     alerts::notify_named(title, body, sound);
+    alerts::post_webhook(&cfg.alerts.webhook_url, title, body, at);
 }
 
 fn notifiable(cfg: &Settings, mode: Option<modes::Mode>, hour: u32) -> bool {
@@ -5468,6 +5473,16 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "dvr" => {
             let days = u64::from(lock(&st.cfg).dvr_days);
             dvr_json(st.data_dir.clone(), args["minutes"].as_u64().unwrap_or(1440), days).await
+        }
+        // Sends one sample to the saved webhook and reports the result (the page saves first).
+        "alert_webhook_test" => {
+            let url = lock(&st.cfg).alerts.webhook_url.clone();
+            if url.is_empty() {
+                return Err("Enter an https:// address first.".into());
+            }
+            let at = history::unix_now();
+            blocking(move || alerts::webhook_send(&url, "Top Frame test", "Your alert webhook works.", at)).await??;
+            to_json(Value::Null)
         }
         "alert_history" => to_json(lock(&st.alert_log).newest_first()),
         "alert_history_clear" => {
