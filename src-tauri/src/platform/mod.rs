@@ -216,7 +216,8 @@ mod tests {
         } else {
             assert!(!c.native);
             assert!(c.system_stats && c.battery && c.keep_awake, "the portable core is on Windows and Linux");
-            assert!(!c.sensors && !c.icon_hiding && !c.charge_limit && !c.bar_layout_control && !c.call_audio_triggers);
+            // Sensors depend on the machine on Linux (hwmon), so only the always-missing ones are checked.
+            assert!(!c.icon_hiding && !c.charge_limit && !c.bar_layout_control && !c.call_audio_triggers);
             assert!(c.missing().contains(&"menu bar spacing"), "{:?}", c.missing());
             assert!(c.summary().contains("Not available yet"));
         }
