@@ -452,6 +452,13 @@ pub struct AlertSettings {
     pub rule_cooldown: std::collections::BTreeMap<String, u32>,
     /// Each shown notice is also POSTed as JSON to this `https://` address; empty is off.
     pub webhook_url: String,
+    /// A weekly summary (uptime, outages, battery health) at `weekly_day` (0 = Monday) and `weekly_hour`.
+    pub weekly_summary: bool,
+    pub weekly_day: u32,
+    pub weekly_hour: u32,
+    /// The slot last sent or first seen, `YYYY-MM-DDTHH` (local); empty until the first look. Kept in the
+    /// settings so it survives a restart, and it is what makes a summary due once per week.
+    pub weekly_sent: String,
 }
 
 /// A webhook address Top Frame will post to: https only, no spaces or control characters, a sane length.
@@ -538,6 +545,10 @@ impl Default for AlertSettings {
             bluetooth_low_pct: 15,
             rule_cooldown: Default::default(),
             webhook_url: String::new(),
+            weekly_summary: false,
+            weekly_day: 0,
+            weekly_hour: 9,
+            weekly_sent: String::new(),
         }
     }
 }
@@ -984,6 +995,11 @@ impl Settings {
         });
         a.fan_stall_c = if a.fan_stall_c == 0 { 0 } else { a.fan_stall_c.clamp(50, 120) };
         a.bluetooth_low_pct = a.bluetooth_low_pct.clamp(5, 50);
+        a.weekly_day = a.weekly_day.min(6);
+        a.weekly_hour = a.weekly_hour.min(23);
+        if chrono::NaiveDateTime::parse_from_str(&format!("{}:00:00", a.weekly_sent), "%Y-%m-%dT%H:%M:%S").is_err() {
+            a.weekly_sent.clear();
+        }
         a.webhook_url = a.webhook_url.trim().to_string();
         if !a.webhook_url.is_empty() && !valid_webhook(&a.webhook_url) {
             a.webhook_url.clear();

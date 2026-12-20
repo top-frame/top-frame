@@ -2958,9 +2958,12 @@ fn spawn_sampler(app: AppHandle) {
                             }
                         }
                         if cfg.alerts.enabled {
+                            // Before the engine lock: the summary reads the outage log and the battery file.
+                            let weekly = if cfg.alerts.weekly_summary { weekly_summary(&st, &cfg, now) } else { None };
                             let mut engine = lock(&st.alerts);
                             engine.idle_s = if cfg.alerts.break_min > 0 { system::idle_secs() } else { 0.0 };
                             let mut fired = engine.evaluate(now, &cfg.alerts, &snap, &view, event.as_ref());
+                            fired.extend(weekly);
                             if bluetooth_due {
                                 bluetooth_at = Some(Instant::now());
                                 let devices = snap.bluetooth.iter().map(|d| (d.id.clone(), d.name.clone(), d.percent)).collect::<Vec<_>>();
@@ -3137,6 +3140,41 @@ fn mode_allows(groups: &std::collections::BTreeMap<String, Vec<String>>, mode: O
         Some(allowed) => allowed.iter().any(|g| g == group),
         None => true,
     }
+}
+
+/// The weekly summary, once per week: uptime, outages and battery health over the last seven days.
+/// The slot is saved before anything else, so a late or failed send is never repeated. The first look
+/// after turning it on only records the slot: enabling it never sends at once.
+fn weekly_summary(st: &AppState, cfg: &Settings, now: u64) -> Option<alerts::Alert> {
+    const WEEK: u64 = 7 * 86_400;
+    let a = &cfg.alerts;
+    let key = alerts::weekly_due(chrono::Local::now().naive_local(), a.weekly_day, a.weekly_hour, &a.weekly_sent)?;
+    let first = a.weekly_sent.is_empty();
+    // The in-memory value is set even when the file cannot be written, so this session still sends once.
+    let _ = update_cfg(st, |c| c.alerts.weekly_sent = key);
+    if first {
+        return None;
+    }
+    let (uptime, outages) = {
+        let o = lock(&st.outages);
+        (o.up_pct(now, WEEK), history::outages_since(&o.log, now.saturating_sub(WEEK), now))
+    };
+    let health = dvr::battery(&st.data_dir)
+        .ok()
+        .and_then(|days| dvr::health_between(&days, &history::local_date(now.saturating_sub(WEEK)), &history::local_date(now)));
+    Some(alerts::Alert { key: "weekly", title: "Weekly summary".into(), body: weekly_lines(uptime, outages, health) })
+}
+
+/// The summary's three lines. `outages` is (count, longest seconds); `health` is battery health (from, to) in percent.
+fn weekly_lines(uptime: f64, (count, longest): (usize, u64), health: Option<(f32, f32)>) -> String {
+    let outages = match count {
+        0 => "No outages this week.".to_string(),
+        n => format!("{n} outage{}, the longest {}.", if n == 1 { "" } else { "s" }, span(longest)),
+    };
+    let battery = health.map_or("Battery health: no reading this week.".to_string(), |(from, to)| {
+        format!("Battery health {from:.0}% → {to:.0}% this week.")
+    });
+    format!("Network up {uptime:.1}% of the week.\n{outages}\n{battery}")
 }
 
 /// Shows an alert rule's notice and records it as shown. Callers have checked the gates already.
@@ -6536,6 +6574,18 @@ mod tests {
         let (secs, title, body) = pomo_next(&mut p).unwrap();
         assert_eq!((secs, title.as_str(), body.as_str()), (1500, "Break over", "Focus round 2 of 2."));
         assert!(!p.on_break && p.round == 2);
+    }
+
+    #[test]
+    fn weekly_summary_has_three_lines() {
+        assert_eq!(
+            weekly_lines(98.6, (2, 754), Some((94.0, 93.0))),
+            "Network up 98.6% of the week.\n2 outages, the longest 13 min.\nBattery health 94% → 93% this week."
+        );
+        assert_eq!(
+            weekly_lines(100.0, (0, 0), None),
+            "Network up 100.0% of the week.\nNo outages this week.\nBattery health: no reading this week."
+        );
     }
 
     #[test]

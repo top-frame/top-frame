@@ -113,6 +113,23 @@ pub fn quiet(hour: u32, from: u32, to: u32) -> bool {
     }
 }
 
+/// The weekly summary's slot at or before `now`: the latest `day` (0 = Monday) at `hour`, as `YYYY-MM-DDTHH`.
+pub fn weekly_key(now: chrono::NaiveDateTime, day: u32, hour: u32) -> String {
+    use chrono::{Datelike, Duration};
+    let back = (i64::from(now.weekday().num_days_from_monday()) - i64::from(day)).rem_euclid(7);
+    let mut slot = (now.date() - Duration::days(back)).and_hms_opt(hour.min(23), 0, 0).unwrap_or(now);
+    if slot > now {
+        slot -= Duration::days(7);
+    }
+    slot.format("%Y-%m-%dT%H").to_string()
+}
+
+/// The slot to send now, when it differs from the one last sent (or first seen); `None` when this week is done.
+pub fn weekly_due(now: chrono::NaiveDateTime, day: u32, hour: u32, last_sent: &str) -> Option<String> {
+    let key = weekly_key(now, day, hour);
+    (key != last_sent).then_some(key)
+}
+
 impl Engine {
     /// Emits one low battery alert per connected peripheral until it recovers or disconnects.
     /// Each device is keyed by its `id`; the name is only for the text, since two can share one.
@@ -787,6 +804,21 @@ mod tests {
     /// The times in `from..=to`, sampled every minute, at which a break reminder fired.
     fn breaks_between(e: &mut Engine, from: u64, to: u64, cfg: &AlertSettings, s: &Snapshot, v: &ping::View) -> Vec<u64> {
         (from..=to).step_by(60).filter(|t| e_keys(e, *t, cfg, s, v).contains(&"break")).collect()
+    }
+
+    #[test]
+    fn weekly_summary_slot_is_the_latest_one_passed() {
+        // 2026-12-20 is a Sunday; the summary is due on Sundays (6) at 09:00.
+        let at = |d: &str, h: u32| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap().and_hms_opt(h, 0, 0).unwrap();
+        assert_eq!(weekly_key(at("2026-12-20", 10), 6, 9), "2026-12-20T09", "passed today");
+        assert_eq!(weekly_key(at("2026-12-20", 8), 6, 9), "2026-12-13T09", "not yet today: last week's");
+        assert_eq!(weekly_key(at("2026-12-23", 12), 6, 9), "2026-12-20T09", "a Wednesday");
+        assert_eq!(weekly_key(at("2026-12-21", 3), 0, 9), "2026-12-14T09", "a Monday slot seen on Monday morning");
+        assert_eq!(weekly_due(at("2026-12-23", 12), 6, 9, "2026-12-13T09"), Some("2026-12-20T09".into()));
+        assert_eq!(weekly_due(at("2026-12-23", 12), 6, 9, "2026-12-20T09"), None, "already sent this week");
+        // A Mac asleep through the slot: due on the first look after waking, and then only once.
+        assert_eq!(weekly_due(at("2027-01-04", 15), 6, 9, "2026-12-20T09"), Some("2027-01-03T09".into()));
+        assert_eq!(weekly_due(at("2027-01-04", 16), 6, 9, "2027-01-03T09"), None);
     }
 
     #[test]
