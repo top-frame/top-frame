@@ -20,7 +20,7 @@ your machine" until you have run it.
 | CPU, memory, disk, network totals and rates | yes | yes (sysinfo) | yes (sysinfo) |
 | Default gateway, interface addresses, VPN tunnel | yes | yes (`route print`, sysinfo addresses; a tunnel must have a tunnel name prefix such as `wg`, `tun` or `ppp`) | yes (`/proc/net/route`, sysinfo addresses; `wg`, `tun`, `tap`, `ppp` names) |
 | Battery and power source | yes | yes (`GetSystemPowerStatus`) | yes (`/sys/class/power_supply`) |
-| Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd) |
+| Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd; with "keep the display on" and GNOME, `gnome-session-inhibit` instead, which also stops the screensaver) |
 | Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
 | Idle time (breaks reset after idle) | yes | yes (`GetLastInputInfo`) | yes where logind reports `IdleHint` (GNOME, KDE and most desktops); otherwise 0, so breaks need a manual reset |
 | Per-app network, Wi-Fi details | yes | no | no |
@@ -83,7 +83,10 @@ shows both.
   connection must send the token first. See
   `docs/SECURITY_ARCHITECTURE.md`.
 - **Keep awake.** On Windows the sleep block is held by a copy of the app started with
-  `--keep-awake`, which ends when the app stops it. On Linux it is `systemd-inhibit` around `sleep`.
+  `--keep-awake`, which ends when the app stops it. On Linux it is `systemd-inhibit` around `sleep`. Linux
+  keeps the display on only when `gnome-session-inhibit` is on the PATH (GNOME); there the session is
+  held by that one process instead, which blocks idle blanking but not a manual suspend. On other
+  desktops the display may still sleep, and the status does not show the display block yet.
 - **Build flags.** The Windows GUI build does not own a console. `topframe <command>` attaches to
   the terminal it was started from, so its output shows in `cmd` and PowerShell.
 

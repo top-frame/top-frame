@@ -11,6 +11,12 @@
 use crate::iokit::Battery;
 use std::{io, process::Child};
 
+/// Whether `name` is an executable file somewhere on PATH.
+#[cfg(target_os = "linux")]
+fn on_path(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
+}
+
 fn quiet(c: &mut std::process::Command) -> &mut std::process::Command {
     c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
 }
@@ -28,10 +34,19 @@ pub fn battery() -> Option<Battery> {
 /// Starts a block on idle sleep for `secs` seconds (or until the child is killed). `display` is
 /// only honoured where the platform can block display sleep too.
 pub fn keep_awake_child(display: bool, secs: Option<u64>) -> io::Result<Child> {
-    let _ = display;
     #[cfg(target_os = "linux")]
     {
         let duration = secs.map_or_else(|| "infinity".to_string(), |s| s.to_string());
+        // GNOME's inhibitor blocks the screensaver and idle blanking as well. It takes the place of
+        // systemd-inhibit for this session (one child, so ending it ends the block). Without it the
+        // display may sleep, and the sleep block is the systemd one as before.
+        if display && on_path("gnome-session-inhibit") {
+            let mut c = std::process::Command::new("gnome-session-inhibit");
+            c.args(["--app-id=Top Frame", "--reason=Keep awake", "--inhibit=idle", "sleep", &duration]);
+            if let Ok(child) = quiet(&mut c).spawn() {
+                return Ok(child);
+            }
+        }
         let mut c = std::process::Command::new("systemd-inhibit");
         c.args(["--what=idle:sleep", "--who=Top Frame", "--why=Keep awake", "--mode=block", "sleep", &duration]);
         quiet(&mut c).spawn()
@@ -51,7 +66,7 @@ pub fn keep_awake_child(display: bool, secs: Option<u64>) -> io::Result<Child> {
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
-        let _ = secs;
+        let _ = (secs, display);
         Err(io::Error::other("keep awake is not available on this platform"))
     }
 }
