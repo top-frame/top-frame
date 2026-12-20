@@ -137,6 +137,51 @@ pub struct Scan {
     pub name_access: &'static str,
     /// Strongest signal first.
     pub networks: Vec<Neighbour>,
+    /// Networks per channel, for the channels that have any.
+    pub channels: Vec<ChannelLoad>,
+    /// The least used channels of 2.4 GHz and then 5 GHz.
+    pub least: Vec<ChannelLoad>,
+}
+
+/// How many nearby networks sit on one channel of one band.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ChannelLoad {
+    pub band: u8,
+    pub channel: u32,
+    pub count: u32,
+}
+
+/// Networks per channel, ordered by band then channel. Only channels with a network are listed.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn channel_load(nets: &[Neighbour]) -> Vec<ChannelLoad> {
+    let mut out: Vec<ChannelLoad> = Vec::new();
+    for n in nets {
+        match out.iter_mut().find(|c| c.band == n.band && c.channel == n.channel) {
+            Some(c) => c.count += 1,
+            None => out.push(ChannelLoad { band: n.band, channel: n.channel, count: 1 }),
+        }
+    }
+    out.sort_by_key(|c| (c.band, c.channel));
+    out
+}
+
+/// The `take` least crowded channels of `band`, among the ones a router is normally set to (1, 6
+/// and 11 at 2.4 GHz; the common 5 GHz ones). Fewest networks first, lower channel on a tie.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn least_crowded(nets: &[Neighbour], band: u8, take: usize) -> Vec<ChannelLoad> {
+    let usual: &[u32] = match band {
+        2 => &[1, 6, 11],
+        5 => &[36, 40, 44, 48, 149, 153, 157, 161, 165],
+        _ => &[],
+    };
+    let mut out: Vec<ChannelLoad> = usual
+        .iter()
+        .map(|&channel| ChannelLoad { band, channel, count: nets.iter().filter(|n| n.band == band && n.channel == channel).count() as u32 })
+        .collect();
+    out.sort_by_key(|c| (c.count, c.channel));
+    out.truncate(take);
+    out
 }
 
 /// A successful scan is handed back for this long, so repeated presses do not scan again.
@@ -198,7 +243,9 @@ fn scan_now() -> Result<Scan, String> {
             })
             .collect();
         sort_by_signal(&mut networks);
-        Ok(Scan { at: crate::history::unix_now(), name_access: location::status(), networks })
+        let channels = channel_load(&networks);
+        let least = [2, 5].into_iter().flat_map(|b| least_crowded(&networks, b, 3)).collect();
+        Ok(Scan { at: crate::history::unix_now(), name_access: location::status(), networks, channels, least })
     })
 }
 
@@ -354,6 +401,18 @@ mod tests {
         for n in &s.networks {
             println!("{n:?}");
         }
+    }
+
+    #[test]
+    fn channel_counts_and_least_crowded_channels() {
+        let n = |band, channel| Neighbour { ssid: None, rssi: -60, channel, band, security: "WPA2", joined: false };
+        let nets = [n(2, 1), n(2, 1), n(2, 6), n(5, 149)];
+        let pairs = |v: Vec<ChannelLoad>| v.iter().map(|c| (c.band, c.channel, c.count)).collect::<Vec<_>>();
+        assert_eq!(pairs(channel_load(&nets)), vec![(2, 1, 2), (2, 6, 1), (5, 149, 1)]);
+        // 11 has no network at all, so it comes first; ties keep the lower channel.
+        assert_eq!(pairs(least_crowded(&nets, 2, 3)), vec![(2, 11, 0), (2, 6, 1), (2, 1, 2)]);
+        assert_eq!(pairs(least_crowded(&nets, 5, 2)), vec![(5, 36, 0), (5, 40, 0)]);
+        assert!(least_crowded(&nets, 6, 3).is_empty(), "no channel list for 6 GHz yet");
     }
 
     #[test]

@@ -1133,9 +1133,9 @@
   };
   /** Nearby networks: a scan runs only when the button is pressed (the backend never scans on the sampling tick). */
   function scanPanel() {
-    const box = el("div"), row = el("div", "pill"), msg = el("div", "sub"), list = el("div", "list");
+    const box = el("div"), row = el("div", "pill"), msg = el("div", "sub"), list = el("div", "list"), crowd = el("div", "sub");
     const drawScan = (r) => {
-      if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); list.replaceChildren(); return; }
+      if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); list.replaceChildren(); crowd.textContent = ""; return; }
       msg.className = "sub";
       const hidden = r.networks.filter((n) => !n.ssid).length, when = new Date(r.at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
       msg.textContent = `${r.networks.length} network${r.networks.length === 1 ? "" : "s"} found at ${when}`;
@@ -1145,13 +1145,17 @@
         msg.append(why);
       } else if (hidden) msg.append(el("div", "sub", "Hidden networks do not broadcast their name."));
       list.replaceChildren(...(r.networks.length ? r.networks.map((n) => liRow(`${n.ssid || "Hidden or needs Location access"}${n.joined ? " (joined)" : ""}`, `${bandText(n.band)} · ch ${n.channel} · ${n.rssi} dBm · ${n.security}`)) : [el("div", "sub", "No networks found.")]));
+      // Congestion: how many networks share each channel, and the emptiest usual channels per band.
+      const least = r.least.map((c) => `${bandText(c.band)} ch ${c.channel} (${c.count})`).join(" · ");
+      const perChannel = r.channels.map((c) => `${bandText(c.band)} ch ${c.channel}: ${c.count}`).join(" · ");
+      crowd.replaceChildren(el("div", "", `Least crowded: ${least}`), el("div", "", `Networks per channel: ${perChannel || "none"}`));
     };
     const scanBtn = btn("Scan nearby networks", async (b) => {
-      b.disabled = true; msg.className = "sub"; msg.textContent = "Scanning…"; list.replaceChildren();
+      b.disabled = true; msg.className = "sub"; msg.textContent = "Scanning…"; list.replaceChildren(); crowd.textContent = "";
       const r = await call("wifi_scan"); b.disabled = false; drawScan(r);
     }, "", "wifi");
     row.append(scanBtn);
-    box.append(row, msg, list);
+    box.append(row, msg, list, crowd);
     return box;
   }
   function updateWifi(w) {
