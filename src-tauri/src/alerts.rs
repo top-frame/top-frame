@@ -3,13 +3,61 @@
 //! center; delivery goes through `osascript`, which needs no bundle, entitlement or helper.
 
 use crate::{history::Event, ping, settings::AlertSettings, stats::Snapshot};
-use std::collections::{HashMap, HashSet};
+use serde::Serialize;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Alert {
     pub key: &'static str,
     pub title: String,
     pub body: String,
+}
+
+/// What became of a notice: shown, kept back for later, or dropped by the mode.
+#[derive(Serialize, Debug, PartialEq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Shown,
+    Held,
+    BlockedByMode,
+}
+
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct Entry {
+    /// Unix seconds.
+    pub at: u64,
+    pub key: &'static str,
+    pub title: String,
+    pub outcome: Outcome,
+    /// Why it was held or blocked; empty when shown.
+    pub reason: String,
+}
+
+/// Most entries kept; the oldest go first.
+pub const HISTORY_MAX: usize = 50;
+
+/// The recent notices, in memory only (nothing is written to disk).
+#[derive(Default)]
+pub struct History {
+    entries: VecDeque<Entry>,
+}
+
+impl History {
+    pub fn record(&mut self, at: u64, key: &'static str, title: &str, outcome: Outcome, reason: &str) {
+        if self.entries.len() == HISTORY_MAX {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(Entry { at, key, title: title.into(), outcome, reason: reason.into() });
+    }
+
+    /// Newest first.
+    pub fn newest_first(&self) -> Vec<Entry> {
+        self.entries.iter().rev().cloned().collect()
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
 }
 
 #[derive(Default)]
@@ -700,6 +748,23 @@ mod tests {
     /// The times in `from..=to`, sampled every minute, at which a break reminder fired.
     fn breaks_between(e: &mut Engine, from: u64, to: u64, cfg: &AlertSettings, s: &Snapshot, v: &ping::View) -> Vec<u64> {
         (from..=to).step_by(60).filter(|t| e_keys(e, *t, cfg, s, v).contains(&"break")).collect()
+    }
+
+    #[test]
+    fn history_keeps_the_newest_fifty_newest_first() {
+        let mut h = History::default();
+        for i in 0..(HISTORY_MAX as u64 + 3) {
+            h.record(i, "cpu", "High CPU load", Outcome::Shown, "");
+        }
+        let all = h.newest_first();
+        assert_eq!(all.len(), HISTORY_MAX);
+        assert_eq!(all[0].at, HISTORY_MAX as u64 + 2, "newest first");
+        assert_eq!(all.last().unwrap().at, 3, "the three oldest were dropped");
+        assert!(all.windows(2).all(|w| w[0].at > w[1].at));
+        h.record(0, "mem", "Memory pressure is critical", Outcome::Held, "quiet hours");
+        assert_eq!(h.newest_first()[0].reason, "quiet hours");
+        h.clear();
+        assert!(h.newest_first().is_empty());
     }
 
     #[test]

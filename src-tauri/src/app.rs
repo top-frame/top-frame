@@ -163,6 +163,8 @@ pub struct AppState {
     nosleep: Mutex<Option<(bool, Instant)>>,
     helper_starting: AtomicBool,
     alerts: Mutex<alerts::Engine>,
+    /// Recent notices and what became of them (memory only).
+    alert_log: Mutex<alerts::History>,
     outages: Mutex<history::Outages>,
     dns_applied: Mutex<Option<String>>,
     dns_restore: Mutex<Option<String>>,
@@ -2684,7 +2686,8 @@ fn spawn_sampler(app: AppHandle) {
             let mut pending_leaks = BTreeSet::new();
             let mut pending_quotas = Vec::new();
             // Each held notice keeps the time it was held, so a stale one is dropped when the gate opens.
-            let mut pending_alerts: Vec<(Instant, alerts::Alert)> = Vec::new();
+            // The flag: its outcome is already in the alert history (so a mode block is logged once).
+            let mut pending_alerts: Vec<(Instant, alerts::Alert, bool)> = Vec::new();
             let mut pending_quota_date = String::new();
             let pending_ssd_wear = Arc::new(AtomicBool::new(false));
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
@@ -2920,19 +2923,34 @@ fn spawn_sampler(app: AppHandle) {
                             pending_quotas.retain(|quota| cfg.app_quotas_mb.contains_key(&quota.app));
                             if alert_allowed {
                                 for name in std::mem::take(&mut pending_leaks) {
-                                    alerts::notify(
+                                    show_alert(
+                                        &st,
+                                        now,
+                                        "leak",
                                         "Possible memory leak",
                                         &format!("{name} grew continuously for {} hours.", cfg.leak_hours),
+                                        "",
                                     );
                                 }
                                 for quota in std::mem::take(&mut pending_quotas) {
-                                    alerts::notify(
+                                    show_alert(
+                                        &st,
+                                        now,
+                                        "quota",
                                         "App network quota reached",
                                         &format!("{} used {} of {} today.", quota.app, fmt::gb(quota.used), fmt::gb(quota.limit)),
+                                        "",
                                     );
                                 }
                                 if pending_ssd_wear.swap(false, Relaxed) {
-                                    alerts::notify("SSD wear increased", "SMART reported a higher percentage of life used.");
+                                    show_alert(
+                                        &st,
+                                        now,
+                                        "ssd_wear",
+                                        "SSD wear increased",
+                                        "SMART reported a higher percentage of life used.",
+                                        "",
+                                    );
                                 }
                             }
                         }
@@ -2948,16 +2966,33 @@ fn spawn_sampler(app: AppHandle) {
                             drop(engine);
                             // The engine keeps its books while quiet or in Meeting mode. Hold
                             // newly fired notices until the shared gate opens instead of losing them.
+                            // Why a notice waits now, if it does: the gate is shut.
+                            let hold = if alert_allowed {
+                                None
+                            } else if muted {
+                                Some("muted")
+                            } else if mode == Some(modes::Mode::Meeting) {
+                                Some("Meeting mode")
+                            } else {
+                                Some("quiet hours")
+                            };
                             for al in fired {
+                                let logged = match hold {
+                                    Some(why) => {
+                                        lock(&st.alert_log).record(now, al.key, &al.title, alerts::Outcome::Held, why);
+                                        true
+                                    }
+                                    None => false,
+                                };
                                 if let Some(index) = pending_alerts.iter().position(|old| old.1.key == al.key) {
-                                    pending_alerts[index] = (Instant::now(), al);
+                                    pending_alerts[index] = (Instant::now(), al, logged);
                                 } else {
-                                    pending_alerts.push((Instant::now(), al));
+                                    pending_alerts.push((Instant::now(), al, logged));
                                 }
                             }
                             if alert_allowed {
                                 let mut remaining = Vec::new();
-                                for (held_at, al) in pending_alerts.drain(..) {
+                                for (held_at, al, logged) in pending_alerts.drain(..) {
                                     if !still_relevant(held_at, Instant::now()) {
                                         continue;
                                     }
@@ -2975,9 +3010,20 @@ fn spawn_sampler(app: AppHandle) {
                                     let kind = if group.is_empty() { "other" } else { group };
                                     let show = mode_allows(&cfg.alerts.mode_groups, mode, kind);
                                     if show {
-                                        alerts::notify_named(&al.title, &al.body, cfg.alert_sounds.get(group).map_or("", String::as_str));
+                                        show_alert(
+                                            &st,
+                                            now,
+                                            al.key,
+                                            &al.title,
+                                            &al.body,
+                                            cfg.alert_sounds.get(group).map_or("", String::as_str),
+                                        );
                                     } else {
-                                        remaining.push((held_at, al));
+                                        if !logged {
+                                            let why = format!("{} mode hides {kind} notices", mode.map_or("", |m| m.label()));
+                                            lock(&st.alert_log).record(now, al.key, &al.title, alerts::Outcome::BlockedByMode, &why);
+                                        }
+                                        remaining.push((held_at, al, true));
                                     }
                                 }
                                 pending_alerts = remaining;
@@ -3087,6 +3133,12 @@ fn mode_allows(groups: &std::collections::BTreeMap<String, Vec<String>>, mode: O
         Some(allowed) => allowed.iter().any(|g| g == group),
         None => true,
     }
+}
+
+/// Shows an alert rule's notice and records it as shown. Callers have checked the gates already.
+fn show_alert(st: &AppState, at: u64, key: &'static str, title: &str, body: &str, sound: &str) {
+    lock(&st.alert_log).record(at, key, title, alerts::Outcome::Shown, "");
+    alerts::notify_named(title, body, sound);
 }
 
 fn notifiable(cfg: &Settings, mode: Option<modes::Mode>, hour: u32) -> bool {
@@ -5417,6 +5469,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let days = u64::from(lock(&st.cfg).dvr_days);
             dvr_json(st.data_dir.clone(), args["minutes"].as_u64().unwrap_or(1440), days).await
         }
+        "alert_history" => to_json(lock(&st.alert_log).newest_first()),
+        "alert_history_clear" => {
+            lock(&st.alert_log).clear();
+            to_json(Value::Null)
+        }
         "outages_export" => {
             let text = history::outages_csv(&lock(&st.outages).log, history::unix_now());
             to_json(blocking(move || save_export("topframe-outages.csv", &text)).await??)
@@ -6233,6 +6290,7 @@ pub fn run() {
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
                 alerts: Mutex::new(alerts::Engine::default()),
+                alert_log: Mutex::new(alerts::History::default()),
                 outages: Mutex::new(history::Outages::load(&data_dir.join("outages.json"))),
                 dns_applied: Mutex::new(None),
                 dns_restore: Mutex::new(None),
