@@ -217,6 +217,9 @@ pub struct Snapshot {
     pub low_power: bool,
     /// A VPN tunnel with an IPv4 address: (interface, address).
     pub vpn: Option<(String, String)>,
+    /// Per-process energy when the adapter last came off (for "since unplugged"); not sent to the UI.
+    #[serde(skip)]
+    pub unplugged: Option<Arc<crate::energy::Unplug>>,
 }
 
 /// Bytes per second between two readings of (read, written) byte counters taken `secs` apart. A
@@ -290,6 +293,10 @@ pub struct Sampler {
     /// All physical disks: the last rate, and the last byte totals with when they were read.
     disk_all: Option<(f64, f64)>,
     disk_all_last: Option<((u64, u64), Instant)>,
+    /// Whether the last battery reading was on the adapter, and the energy snapshot kept since it
+    /// came off.
+    on_ac_seen: Option<bool>,
+    unplug: Option<Arc<crate::energy::Unplug>>,
     /// Last memory read and when it was taken, for the paging rates.
     vm_prev: Option<(Instant, mach::Breakdown)>,
     deficit: iokit::Deficit,
@@ -562,6 +569,8 @@ impl Sampler {
             disk_at: Instant::now(),
             disk_all: None,
             disk_all_last: None,
+            on_ac_seen: None,
+            unplug: None,
             vm_prev: None,
             deficit: iokit::Deficit::default(),
             detail: false,
@@ -837,7 +846,18 @@ impl Sampler {
             if let Some(b) = self.batt.as_ref() {
                 self.cycles.observe(b, history::unix_now());
             }
+            if let Some(on_ac) = self.batt.as_ref().map(|b| b.on_ac) {
+                // Off the adapter: keep every process's billed energy as the "since unplugged" baseline.
+                // Read on a battery read, so it can lag the unplug by up to the battery interval.
+                if self.on_ac_seen == Some(true) && !on_ac {
+                    self.unplug = Some(Arc::new(crate::energy::Unplug { at: history::unix_now(), totals: crate::energy::totals() }));
+                } else if on_ac {
+                    self.unplug = None;
+                }
+                self.on_ac_seen = Some(on_ac);
+            }
         }
+        s.unplugged = self.unplug.clone();
         s.cycles = self.cycles.report(history::unix_now());
         if want.temps || want.detail {
             // About 45 ms (a round trip per sensor to the system's HID service) for values that

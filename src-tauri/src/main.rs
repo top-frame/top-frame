@@ -23,6 +23,7 @@ mod dock;
 #[path = "platform/stubs/dock.rs"]
 mod dock;
 mod dvr;
+mod energy;
 #[cfg(target_os = "macos")]
 mod extras;
 #[cfg(not(target_os = "macos"))]

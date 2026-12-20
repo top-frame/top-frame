@@ -3023,6 +3023,21 @@
     };
     limMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawLimit);
 
+    // What is using energy: the kernel's per-process billed energy, measured for one second on each press.
+    const energyList = el("div", "list"), energyMsg = el("div", "msg"), energyRow = el("div", "pill");
+    const drawEnergy = (r) => {
+      energyList.replaceChildren(); energyMsg.className = "msg"; energyMsg.textContent = "";
+      if (!ok(r)) { say(energyMsg, r); return; }
+      const rowsOf = (rows) => (rows.length ? rows.map((x) => liRow(clean(x.name), `${x.share.toFixed(0)}%`)) : [el("div", "sub", "Nothing measurable")]);
+      energyList.append(el("div", "sub", "Share of the energy used in the last second"), ...rowsOf(r.top));
+      if (r.since_unplugged) {
+        const mins = Math.max(1, Math.round((Date.now() / 1000 - r.unplugged_at) / 60));
+        energyList.append(el("div", "sub", `Since you unplugged, about ${mins} min ago`), ...rowsOf(r.since_unplugged));
+      }
+    };
+    energyRow.append(btn("Measure", async (b) => { b.disabled = true; energyMsg.className = "msg"; energyMsg.textContent = "Measuring for a second…"; const r = await call("energy_top"); b.disabled = false; drawEnergy(r); }, "", "bolt"));
+    const energy = group("Using energy", energyRow, energyMsg, energyList, el("div", "sub", "Energy the kernel bills to each app. Press Measure to look; nothing is measured in the background."));
+
     // Calibration (#274): a log of the last full cycle and an opt-in reminder (Alerts). Advice only.
     const calRows = el("div", "kv");
     const drawCal = () => { const day = S.alerts.calibrated_on; calRows.replaceChildren(...kvEl([["Last calibrated", day ? new Date(day + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Not logged yet"]]).childNodes); };
@@ -3120,7 +3135,7 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, health, savings, ac, limit, calib];
+    return [charge, health, savings, ac, limit, energy, calib];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.
