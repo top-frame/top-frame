@@ -3028,31 +3028,36 @@ svg {
 
 /* 5.0 launch bar at the top of the hero: live Christmas Eve countdown + the link to /whats-new-5/ */
 .hero-new { display: flex; justify-content: center; margin: 0 0 1.1rem; animation: .6s cubic-bezier(.2, .74, .3, 1) both enter; }
-.hero-launch { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem .7rem; width: fit-content; max-width: 100%; padding: .55rem .7rem .55rem .6rem; border-radius: 1.15rem; color: #fff; text-align: left; line-height: 1.2; background: rgb(14 18 40 / 52%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 36%), 0 14px 34px -18px rgb(20 26 78 / .6); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-.hero-launch-50 { flex: none; display: grid; place-items: center; padding: .36rem .55rem .4rem; border-radius: .7rem; font-size: 1.05rem; font-weight: 800; letter-spacing: -.02em; line-height: 1; color: #fff; background: linear-gradient(120deg, #2f6bff, #7c3aed 55%, #e0447c); box-shadow: 0 8px 18px -10px rgb(60 60 220 / .8), inset 0 0 0 1px rgb(255 255 255 / .22); }
-.hero-launch-copy { display: flex; flex-direction: column; gap: .16rem; min-width: 0; }
-.hero-launch-copy b { font-size: .92rem; font-weight: 670; letter-spacing: -.01em; white-space: nowrap; }
-.hero-launch-copy small { display: block; font-size: .76rem; font-weight: 500; color: rgb(255 255 255 / .84); }
+.hero-launch { display: flex; flex-direction: column; align-items: center; gap: .75rem; width: fit-content; max-width: 100%; margin-inline: auto; padding: 1rem 1.3rem 1.05rem; border-radius: 1.7rem; color: #fff; text-align: left; line-height: 1.2; background: rgb(14 18 40 / 54%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 40%), 0 28px 64px -26px rgb(20 26 78 / .72); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.hero-launch-top { display: flex; align-items: center; justify-content: center; gap: clamp(.7rem, 1.6vw, 1.15rem); }
+.hero-launch-bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .65rem .8rem; }
+.hero-launch-50 { flex: none; display: grid; place-items: center; padding: .5rem .82rem .55rem; border-radius: .95rem; font-size: clamp(1.55rem, 2.9vw, 2.1rem); font-weight: 800; letter-spacing: -.03em; line-height: 1; color: #fff; background: linear-gradient(120deg, #2f6bff, #7c3aed 55%, #e0447c); box-shadow: 0 14px 28px -12px rgb(60 60 220 / .85), inset 0 0 0 1px rgb(255 255 255 / .26); }
+.hero-launch-copy { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.hero-launch-copy b { font-size: clamp(1.08rem, 2.15vw, 1.62rem); font-weight: 710; letter-spacing: -.022em; line-height: 1.1; white-space: nowrap; }
+.hero-launch-copy small { display: block; font-size: clamp(.84rem, 1.25vw, 1.04rem); font-weight: 520; letter-spacing: .005em; color: rgb(255 255 255 / .86); }
 .hero-launch-tail { display: none; }
 .hero-launch.is-ready .hero-launch-tail { display: inline; }
 .hero-launch-out { display: none; }
 .hero-launch.is-out .hero-launch-out { display: inline; }
 .hero-launch.is-out .hero-launch-pre, .hero-launch.is-out .hero-launch-tail, .hero-launch.is-out .hero-launch-clock { display: none; }
-.hero-launch-clock { display: inline-flex; align-items: stretch; gap: .32rem; }
+.hero-launch-clock { display: inline-flex; align-items: stretch; gap: .4rem; }
 .hero-launch-clock[hidden] { display: none; }
-.hero-launch-u { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .05rem; min-width: 2.65rem; padding: .3rem .34rem .24rem; border-radius: .62rem; background: rgb(255 255 255 / 14%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%); }
-.hero-launch-u b { font-size: 1.02rem; font-weight: 780; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.hero-launch-u i { font-style: normal; font-size: .52rem; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; opacity: .78; }
-.hero-launch-link { flex: none; display: inline-flex; align-items: center; gap: .3rem; padding: .46rem .78rem; border-radius: 999px; font-size: .8rem; font-weight: 690; color: #10142a; background: #fff; text-decoration: none; box-shadow: 0 8px 18px -12px rgb(10 14 40 / .6); transition: transform .18s, box-shadow .18s; }
-.hero-launch-link:hover { transform: translateY(-1px); box-shadow: 0 12px 22px -12px rgb(10 14 40 / .7); }
+.hero-launch-u { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; min-width: clamp(3.3rem, 5.6vw, 4.35rem); padding: .5rem .55rem .42rem; border-radius: .9rem; background: rgb(255 255 255 / 16%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .26); }
+.hero-launch-u b { font-size: clamp(1.35rem, 2.6vw, 1.95rem); font-weight: 790; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.hero-launch-u i { font-style: normal; font-size: .56rem; font-weight: 660; letter-spacing: .1em; text-transform: uppercase; opacity: .8; }
+.hero-launch-link { flex: none; display: inline-flex; align-items: center; gap: .4rem; padding: .78rem 1.3rem; border-radius: 999px; font-size: clamp(.9rem, 1.35vw, 1.06rem); font-weight: 710; white-space: nowrap; color: #10142a; background: #fff; text-decoration: none; box-shadow: 0 12px 26px -14px rgb(10 14 40 / .65); transition: transform .18s, box-shadow .18s; }
+.hero-launch-link:hover { transform: translateY(-2px); box-shadow: 0 16px 30px -14px rgb(10 14 40 / .75); }
 .hero-launch-link:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 @media (max-width: 40rem) {
-  .hero-launch { width: 100%; gap: .45rem .5rem; padding: .5rem .5rem .55rem; }
-  .hero-launch-50 { order: 1; }
-  .hero-launch-copy { order: 2; flex: 1; min-width: 0; }
-  .hero-launch-copy b { white-space: normal; font-size: .86rem; }
-  .hero-launch-clock { order: 3; width: 100%; justify-content: center; }
-  .hero-launch-link { order: 4; width: 100%; justify-content: center; }
+  .hero-launch { width: 100%; gap: .6rem; padding: .75rem .65rem .7rem; border-radius: 1.3rem; }
+  .hero-launch-top { gap: .55rem; }
+  .hero-launch-50 { font-size: 1.5rem; padding: .42rem .62rem .46rem; border-radius: .8rem; }
+  .hero-launch-copy b { white-space: normal; font-size: 1.02rem; }
+  .hero-launch-copy small { font-size: .78rem; }
+  .hero-launch-clock { width: 100%; justify-content: center; gap: .34rem; }
+  .hero-launch-u { flex: 1 1 0; min-width: 0; max-width: 4.6rem; padding: .42rem .3rem .36rem; }
+  .hero-launch-u b { font-size: 1.5rem; }
+  .hero-launch-link { width: 100%; justify-content: center; padding: .72rem 1rem; font-size: .95rem; }
 }
 @media (prefers-reduced-motion: reduce) { .hero-new { animation: none; } .hero-launch-link { transition: none; } }
 
