@@ -268,26 +268,32 @@
 </a>
 </div>
 </div>
-<div class="hero-stage">
-<div class="hero-desk">
-{% set mb_pop = "hero-pop" %}{% set mb_cls = "hero-bar" %}{% include "menubar.html" %}
-<div class="hero-pop is-open" id="hero-pop">
-<picture class="hero-poster">
-<source media="(prefers-color-scheme: dark)" type="image/avif" srcset="shots/overview-dark.avif">
-<source type="image/avif" srcset="shots/overview-light.avif">
-<img src="shots/overview-dark.webp" width="792" height="1512" fetchpriority="high" alt="The Top Frame dropdown: activity rings for CPU, memory, disk and battery, then the CPU card, on sample data">
-</picture>
-<iframe class="mac-app" data-src="app/index.html#mock" title="Top Frame's menu bar dropdown, live in your browser, on sample data"></iframe>
-</div>
+<a class="product-preview" href="shots/wide-dark.webp" aria-haspopup="dialog">
+<figure class="tilt">
+<img class="hero-back" src="shots/network-dark.avif" alt="" width="792" height="1512" decoding="async" aria-hidden="true">
 <span class="hero-chip" aria-hidden="true"><i></i>Menu bar process · about 20 MB at idle</span>
-<p class="hero-try js-only" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h13M12 6l6 6-6 6"/></svg><span>It's live. Click the readings, press <b>«</b>, or drag an icon across it.</span></p>
-</div>
-<a class="shot-caption" href="shots/wide-dark.webp" aria-haspopup="dialog">
-<span>The real app, in your browser <span class="middot">·</span> Sample data</span>
-<span class="sr-only">Open the screenshot gallery</span>
-<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"></path><path d="m21 3-7 7"></path><path d="m3 21 7-7"></path><path d="M9 21H3v-6"></path></svg>
+<picture class="product-window">
+<source media="(max-width: 40rem)" type="image/avif" srcset="shots/overview-dark.avif" width="792" height="1512"/>
+<source media="(max-width: 40rem)" srcset="shots/overview-dark.webp" width="792" height="1512"/>
+<source type="image/avif" srcset="shots/wide-dark.avif" width="2112" height="1432"/>
+<img src="shots/wide-dark.webp" width="2112" height="1432" fetchpriority="high" alt="Top Frame dashboard showing activity rings, CPU and memory readings"/>
+</picture>
+<figcaption class="shot-caption">
+<span>Detailed view <span class="middot">·</span> Sample data</span>
+<span class="sr-only">Open screenshot gallery</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize-2" aria-hidden="true">
+<path d="M15 3h6v6">
+</path>
+<path d="m21 3-7 7">
+</path>
+<path d="m3 21 7-7">
+</path>
+<path d="M9 21H3v-6">
+</path>
+</svg>
+</figcaption>
+</figure>
 </a>
-</div>
 </section>
 <div class="ticker" aria-label="Modules in Top Frame">
 <ul class="ticker-track">
@@ -323,12 +329,7 @@
 <div class="agents-shot" data-reveal style="--i:2">
 <figure>
 <div class="agents-phone">
-<iframe class="agents-app" src="app/index.html#mock-tools" title="Top Frame's dashboard, live in your browser, on sample data" loading="lazy"></iframe>
-</div>
-<div class="agents-term js-only" aria-hidden="true" data-state="work">
-<div class="term-bar"><span class="mac-lights"><i></i><i></i><i></i></span><span>~/project — claude</span></div>
-<pre class="term-body"></pre>
-<p class="term-status"><i></i><span data-term-status>Agent working · Top Frame keeps the Mac awake</span></p>
+<iframe class="agents-app" src="app/index.html#mock" title="Top Frame's dashboard, live in your browser, on sample data" loading="lazy"></iframe>
 </div>
 <figcaption class="shot-caption">
 <span>Keep awake <span class="middot">·</span> Claude Code working</span>
@@ -336,6 +337,19 @@
 </figcaption>
 </figure>
 </div>
+</div>
+</section>
+<section class="feedback page-section" id="feedback" aria-labelledby="feedback-title">
+<div class="content-wrap feedback-layout">
+<p class="eyebrow" data-reveal><span class="dot" aria-hidden="true"></span>Built in the open</p>
+<h2 id="feedback-title" class="section-title" data-reveal style="--i:1">Help shape Top Frame.</h2>
+<p class="section-intro feedback-lead" data-reveal style="--i:2">This is a small app with a short wish list, and it is built from what people actually ask for. Reporting a bug or suggesting a feature takes about a minute — each one opens a short form on GitHub.</p>
+<div class="feedback-actions" data-reveal style="--i:3">
+<a class="button button-dark" href="https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"></path><path d="M14.12 3.88 16 2"></path><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"></path><path d="M12 20v-9"></path><path d="M6.53 9C4.6 8.8 3 7.1 3 5"></path><path d="M6 13H2"></path><path d="M3 21c0-2.1 1.7-3.9 3.8-4"></path><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"></path><path d="M22 13h-4"></path><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"></path></svg> Report a bug</a>
+<a class="button button-outline" href="https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path><path d="M9 18h6"></path><path d="M10 22h4"></path></svg> Suggest a feature</a>
+<a class="button button-outline" href="https://github.com/top-frame/top-frame/discussions"><svg width="20" height="20" aria-hidden="true"><use href="#i-chat"></use></svg> Ask a question</a>
+</div>
+<p class="feedback-note" data-reveal style="--i:4">Half an idea is plenty — start a thread in <a class="text-link" href="https://github.com/top-frame/top-frame/discussions">Discussions</a>. Want to build it yourself? Browse the <a class="text-link" href="https://github.com/top-frame/top-frame/labels/good%20first%20issue">good first issues</a> or read the <a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/ROADMAP.md">roadmap</a>.</p>
 </div>
 </section>
 <section class="bar-demo page-section" id="menu-bar" aria-labelledby="bar-title">
@@ -348,7 +362,28 @@
 <source type="image/webp" srcset="images/desk.webp">
 <img src="images/desk.jpg" alt="" width="1280" height="800" loading="lazy" decoding="async">
 </picture>
-{% set mb_pop = "mac-pop" %}{% set mb_cls = "" %}{% include "menubar.html" %}
+<div class="mac-menubar">
+<div class="mb-left" aria-hidden="true">
+<svg class="mb-apple" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><use href="images/marks.svg#apple"></use></svg>
+<b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
+</div>
+<div class="mb-right">
+<button class="mb-topframe" type="button" aria-expanded="false" aria-controls="mac-pop" aria-label="Top Frame — show or hide the menu bar dropdown">
+<span class="mb-chev" aria-hidden="true"><svg><use href="#i-collapse"></use></svg></span>
+<span class="mb-stat"><span>CPU</span><b>14%</b></span>
+<span class="mb-stat"><span>RAM</span><b>68%</b></span>
+<span class="mb-stat"><span>PING</span><b>21ms</b></span>
+</button>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-mark"></use></svg></span>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-shieldck"></use></svg></span>
+<span class="mb-ico mb-akey" aria-hidden="true">A</span>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-tint"></use></svg></span>
+<span class="mb-ico mb-bat" aria-hidden="true"><svg><use href="#i-battery"></use></svg></span>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-wifi"></use></svg></span>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-cc"></use></svg></span>
+<span class="mb-clock" aria-hidden="true">Tue Dec 15 11:37 AM</span>
+</div>
+</div>
 <div class="mac-widgets" aria-hidden="true">
 <div class="mw mw-cal">
 <b>DECEMBER</b>
@@ -389,14 +424,7 @@
 <img src="images/dock.webp" alt="" width="1065" height="56" loading="lazy" decoding="async">
 </picture>
 </div>
-<div class="mb-styles js-only" role="group" aria-labelledby="mbs-title">
-<p id="mbs-title" class="mbs-title"><b>Make it yours.</b> Each reading can draw itself the way the app offers. Pick one and watch the menu bars on this page change.</p>
-<fieldset class="mbs-row"><legend>CPU</legend><label><input type="radio" name="mbs-cpu" value="text" checked><span>Number</span></label><label><input type="radio" name="mbs-cpu" value="gauge"><span>Bar</span></label><label><input type="radio" name="mbs-cpu" value="ring"><span>Ring</span></label><label><input type="radio" name="mbs-cpu" value="pie"><span>Pie</span></label><label><input type="radio" name="mbs-cpu" value="bars"><span>History bars</span></label><label><input type="radio" name="mbs-cpu" value="line"><span>History line</span></label></fieldset>
-<fieldset class="mbs-row"><legend>RAM</legend><label><input type="radio" name="mbs-mem" value="text" checked><span>Number</span></label><label><input type="radio" name="mbs-mem" value="gauge"><span>Bar</span></label><label><input type="radio" name="mbs-mem" value="ring"><span>Ring</span></label><label><input type="radio" name="mbs-mem" value="pie"><span>Pie</span></label><label><input type="radio" name="mbs-mem" value="bars"><span>History bars</span></label><label><input type="radio" name="mbs-mem" value="line"><span>History line</span></label></fieldset>
-<fieldset class="mbs-row"><legend>Ping</legend><label><input type="radio" name="mbs-ping" value="text" checked><span>Number</span></label><label><input type="radio" name="mbs-ping" value="gauge"><span>Bar</span></label><label><input type="radio" name="mbs-ping" value="ring"><span>Ring</span></label><label><input type="radio" name="mbs-ping" value="pie"><span>Pie</span></label><label><input type="radio" name="mbs-ping" value="bars"><span>History bars</span></label><label><input type="radio" name="mbs-ping" value="line"><span>History line</span></label><label><input type="radio" name="mbs-ping" value="status"><span>Status dot</span></label></fieldset>
-</div>
-<p class="app-note"><b>Top Frame, live in your browser.</b> The very code the Mac app runs, on a sample desktop. Click <b>«</b> to tuck icons away, hover it to peek or press <kbd>⌥⌘,</kbd>; drag an icon across it to choose what hides. The readings drop the menu down, and the window is the app's <b>Settings</b>. Nothing leaves your browser.</p>
-<p class="sr-only" id="mb-live" aria-live="polite"></p>
+<p class="app-note"><b>Top Frame, live in your browser.</b> The real interface — the very code the Mac app runs — on a sample desktop. It works: the window is the app's <b>Settings</b> — step through the sections in its sidebar — click the chevron to drop the menu bar down and switch its tabs, and close the window with the red dot. Nothing leaves your browser.</p>
 </div>
 </div>
 </section>
@@ -1026,19 +1054,6 @@ brew install --cask top-frame/top-frame/top-frame</code>
 </div>
 </details>
 </div>
-</div>
-</section>
-<section class="feedback page-section" id="feedback" aria-labelledby="feedback-title">
-<div class="content-wrap feedback-layout">
-<p class="eyebrow" data-reveal><span class="dot" aria-hidden="true"></span>Built in the open</p>
-<h2 id="feedback-title" class="section-title" data-reveal style="--i:1">Help shape Top Frame.</h2>
-<p class="section-intro feedback-lead" data-reveal style="--i:2">This is a small app with a short wish list, and it is built from what people actually ask for. Reporting a bug or suggesting a feature takes about a minute — each one opens a short form on GitHub.</p>
-<div class="feedback-actions" data-reveal style="--i:3">
-<a class="button button-dark" href="https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"></path><path d="M14.12 3.88 16 2"></path><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"></path><path d="M12 20v-9"></path><path d="M6.53 9C4.6 8.8 3 7.1 3 5"></path><path d="M6 13H2"></path><path d="M3 21c0-2.1 1.7-3.9 3.8-4"></path><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"></path><path d="M22 13h-4"></path><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"></path></svg> Report a bug</a>
-<a class="button button-outline" href="https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path><path d="M9 18h6"></path><path d="M10 22h4"></path></svg> Suggest a feature</a>
-<a class="button button-outline" href="https://github.com/top-frame/top-frame/discussions"><svg width="20" height="20" aria-hidden="true"><use href="#i-chat"></use></svg> Ask a question</a>
-</div>
-<p class="feedback-note" data-reveal style="--i:4">Half an idea is plenty — start a thread in <a class="text-link" href="https://github.com/top-frame/top-frame/discussions">Discussions</a>. Want to build it yourself? Browse the <a class="text-link" href="https://github.com/top-frame/top-frame/labels/good%20first%20issue">good first issues</a> or read the <a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/ROADMAP.md">roadmap</a>.</p>
 </div>
 </section>
 <section class="closing" aria-labelledby="closing-title">
