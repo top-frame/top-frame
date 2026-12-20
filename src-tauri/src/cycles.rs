@@ -50,12 +50,14 @@ const MAX_GAP_S: u64 = 24 * 3600;
 /// Battery readings arrive every few seconds while the dashboard is open; accumulate at most
 /// this often. The controller updates its counters in batches of about a minute anyway.
 const MIN_INTERVAL_S: u64 = 20;
-/// "Parked" for the let-it-drain nudge: on the adapter at or above this charge.
-pub const PARK_PCT: f32 = 95.0;
 /// Write the totals at most this often (plus immediately on a power-source or day change).
 const SAVE_EVERY: Duration = Duration::from_secs(120);
 /// Days of per-day history kept in the file (about 40 KB at the cap).
 pub const KEEP_DAYS: usize = 400;
+/// A pack parked at or above this percentage on AC accrues "let it drain" time (#279).
+pub const HIGH_SOC_ON: f32 = 95.0;
+/// Falling below this ends the stretch: the nudge re-arms only after a real dip, so it cannot nag (#279).
+pub const HIGH_SOC_RESET: f32 = 90.0;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
@@ -92,9 +94,9 @@ pub struct State {
     /// Σ over AC time of `2^((T−25)/9) × share of SoC above 50 %` × seconds: the calendar-wear
     /// stress the pack took beyond what a 50 % reference would have. Streamed; O(1) memory.
     pub high_soc_s: f64,
-    /// Seconds on AC at or above `PARK_PCT` since the charge last fell below it. Survives restarts;
-    /// only a real drop below the level starts it over.
-    pub parked_s: f64,
+    /// Seconds of the current stretch the pack has spent at or above `HIGH_SOC_ON` on AC (#279).
+    /// Reset to zero once the SoC falls below `HIGH_SOC_RESET`, so only a real stretch counts.
+    pub high_ac_s: f64,
     pub days: BTreeMap<String, Day>,
     /// The pack has ever reported controller energy (`AccumulatedSystemEnergyConsumed`). False on
     /// platforms that give no such counter, so "0 saved" is not shown as a measurement.
@@ -127,6 +129,8 @@ pub struct Report {
     pub voltage_source: String,
     pub energy_wh: f64,
     pub ac_hours: f64,
+    /// Seconds in the current stretch at or above `HIGH_SOC_ON` on AC (#279); 0 when not parked.
+    pub high_ac_s: f64,
     /// Average hours per tracked day spent on AC, measured; no 8 h/day assumption.
     pub ac_hours_per_day: f64,
     pub avg_ac_w: f64,
@@ -137,8 +141,6 @@ pub struct Report {
     pub since: String,
     pub samples: u64,
     pub reset_gaps: u32,
-    /// Hours parked on the adapter at 95 % or more since the charge last fell below it.
-    pub parked_hours: f64,
     /// Design capacity used for the figures (mAh), and where each design value came from:
     /// "pack" when the battery reported it, "fallback" when a built-in value stands in.
     pub design_mah: u32,
@@ -146,32 +148,6 @@ pub struct Report {
     pub cycles_source: String,
     /// False when the platform gives no AC energy counter, so the avoided figures are not measured.
     pub energy_measured: bool,
-    /// The one advice line for the Battery page, see `advice`. Set by the sampler, not the tracker.
-    pub advice: Option<String>,
-}
-
-/// Hours at 95% or more on the adapter before the advice line appears: a day, not a passing top-up.
-const ADVICE_AFTER_H: f64 = 24.0;
-
-/// The advice line for the Battery page, from data already tracked: how long the pack has sat near
-/// full on AC, the current charge and pack temperature, and whether a charge limit is available
-/// (`supported`) and set (`limit`, 0 = none). Advice only; `None` until the streak is long enough.
-pub fn advice(parked_h: f64, batt: Option<&Battery>, supported: bool, limit: u32) -> Option<String> {
-    let b = batt?;
-    if parked_h < ADVICE_AFTER_H {
-        return None;
-    }
-    let temp = b.temp_c.map_or(String::new(), |t| format!(" at {t:.0} °C"));
-    let state = format!("Plugged in at {:.0}%{temp} for {parked_h:.0} h", b.percent);
-    Some(if !supported {
-        format!("{state}. This Mac has no charge limit, so unplug it once it is full and run it on battery now and then.")
-    } else if limit == 80 {
-        format!("{state}. The 80% limit is set, and a stretch on battery spares the pack too.")
-    } else if (81..100).contains(&limit) {
-        format!("{state} with the limit at {limit}%. Lowering it to 80% spares the pack most.")
-    } else {
-        format!("{state}. A charge limit of 80% in the Charge limit card would spare the pack.")
-    })
 }
 
 /// Calendar-stress weight of one AC interval: time × 2^((T−25)/9) × the share of the SoC range
@@ -272,9 +248,10 @@ impl Tracker {
         }
         let on_ac = b.on_ac;
         let day = crate::history::local_date(now);
-        if b.percent < PARK_PCT && self.state.parked_s > 0.0 {
-            self.state.parked_s = 0.0;
-            self.dirty = true;
+        // A real dip below the reset level ends the "let it drain" stretch (#279). Done even on a
+        // fresh baseline, so a restart cannot keep a stretch the pack has already left.
+        if b.percent < HIGH_SOC_RESET {
+            self.state.high_ac_s = 0.0;
         }
 
         if self.state.last_seen == 0 || self.fresh {
@@ -304,15 +281,15 @@ impl Tracker {
             (energy, covered) = self.interval_energy(b, dt);
         }
 
-        if dt <= MAX_GAP_S as f64 && on_ac && b.percent >= PARK_PCT {
-            self.state.parked_s += dt;
-        }
         if dt <= MAX_GAP_S as f64 && !reset {
             let bucket = self.state.days.entry(day.clone()).or_default();
             if on_ac {
                 self.state.ac_s += dt;
                 bucket.ac_s += dt;
                 self.state.high_soc_s += calendar_stress(b.percent, b.temp_c, dt);
+                if b.percent >= HIGH_SOC_ON {
+                    self.state.high_ac_s += dt;
+                }
             } else {
                 self.state.batt_s += dt;
                 bucket.batt_s += dt;
@@ -478,6 +455,7 @@ impl Tracker {
             voltage_source: if voltage.is_some() { "pack" } else { "fallback" }.into(),
             energy_wh: self.state.energy_wh,
             ac_hours,
+            high_ac_s: self.state.high_ac_s,
             ac_hours_per_day,
             avg_ac_w,
             per_30d,
@@ -486,12 +464,10 @@ impl Tracker {
             since: crate::history::local_date(self.state.first_seen),
             samples: self.state.samples,
             reset_gaps: self.state.reset_gaps,
-            parked_hours: self.state.parked_s / 3600.0,
             design_mah,
             capacity_source: capacity_source.into(),
             cycles_source: cycles_source.into(),
             energy_measured: self.state.seen_acc_energy,
-            advice: None,
         })
     }
 }
@@ -704,25 +680,6 @@ mod tests {
     }
 
     #[test]
-    fn parked_time_counts_on_ac_at_95_and_restarts_only_after_a_real_drop() {
-        let mut t = tracker("parked");
-        let at = |pct: f32, ac: bool| Battery { percent: pct, ..batt(Some(10_000_000), Some(150_000_000), Some(1000), ac) };
-        t.observe(&at(97.0, true), T0);
-        t.observe(&at(97.0, true), T0 + 600);
-        t.observe(&at(98.0, true), T0 + 1200);
-        assert!((t.state.parked_s - 1200.0).abs() < 1e-9, "{}", t.state.parked_s);
-        // Unplugged but still near full: the streak pauses, it does not reset.
-        t.observe(&at(96.0, false), T0 + 1800);
-        assert!((t.state.parked_s - 1200.0).abs() < 1e-9);
-        // A restart keeps it: only a drop below 95 % starts over.
-        drop(t);
-        let mut t = Tracker::new(&std::env::temp_dir().join(format!("topframe-cycles-{}-parked", std::process::id())));
-        assert!((t.report(T0 + 1800).unwrap().parked_hours - 1200.0 / 3600.0).abs() < 1e-9);
-        t.observe(&at(90.0, false), T0 + 2400);
-        assert_eq!(t.state.parked_s, 0.0);
-    }
-
-    #[test]
     fn calendar_stress_accrues_only_on_ac_above_half_charge() {
         let mut t = tracker("stress");
         let mut hi = batt(Some(10_000_000), Some(150_000_000), Some(1000), true);
@@ -858,24 +815,6 @@ mod tests {
         assert!(html.contains("@page") && html.contains(&r.since));
     }
 
-    #[test]
-    fn advice_waits_for_a_real_streak_and_is_honest_about_the_mac() {
-        let b = Battery { percent: 97.0, temp_c: Some(34.2), ..Battery::default() };
-        // Under a day at 95%+: nothing to say. No battery reading: nothing either.
-        assert_eq!(advice(23.9, Some(&b), true, 0), None);
-        assert_eq!(advice(100.0, None, true, 0), None);
-        // A Mac with no charge limit gets the habit, never a limit it cannot set.
-        let no_limit = advice(41.0, Some(&b), false, 0).unwrap();
-        assert!(no_limit.starts_with("Plugged in at 97% at 34 °C for 41 h"), "{no_limit}");
-        assert!(no_limit.contains("no charge limit") && !no_limit.contains("80%"), "{no_limit}");
-        // Limit available but unset: point at 80%.
-        assert!(advice(41.0, Some(&b), true, 0).unwrap().contains("charge limit of 80%"));
-        // Limit set above 80%: the lower one is the advice.
-        assert!(advice(41.0, Some(&b), true, 90).unwrap().contains("Lowering it to 80%"));
-        // No temperature reported: the sentence leaves it out.
-        let cool = Battery { temp_c: None, ..b };
-        assert!(!advice(41.0, Some(&cool), true, 0).unwrap().contains("°C"));
-    }
 
     #[test]
     fn fast_readings_are_ignored() {
@@ -885,5 +824,36 @@ mod tests {
         let r = t.report(T0 + 5).unwrap();
         assert_eq!(r.samples, 1);
         assert_eq!(r.energy_wh, 0.0);
+    }
+
+    #[test]
+    fn high_soc_stretch_persists_and_ends_below_the_reset_level() {
+        let mut t = tracker("highac");
+        let mut hi = batt(Some(10_000_000), Some(150_000_000), Some(1000), true);
+        hi.percent = 98.0;
+        t.observe(&hi, T0); // baseline: no time counted yet
+        let mut hi2 = batt(Some(11_250_000), Some(154_500_000), Some(1300), true);
+        hi2.percent = 98.0;
+        t.observe(&hi2, T0 + 300);
+        assert!((t.report(T0 + 300).unwrap().high_ac_s - 300.0).abs() < 1e-9);
+        // On AC but below 95%: it is not a "parked at full" stretch.
+        let mut mid = batt(Some(12_500_000), Some(159_000_000), Some(1600), true);
+        mid.percent = 92.0;
+        t.observe(&mid, T0 + 600);
+        assert!((t.report(T0 + 600).unwrap().high_ac_s - 300.0).abs() < 1e-9);
+        // The count is persisted, so a restart cannot hide an existing stretch.
+        t.save().unwrap();
+        let dir = t.path().parent().unwrap().to_path_buf();
+        drop(t);
+        let mut again = Tracker::new(&dir);
+        let mut hi3 = batt(Some(13_750_000), Some(163_500_000), Some(1900), true);
+        hi3.percent = 97.0;
+        again.observe(&hi3, T0 + 3600);
+        assert!((again.report(T0 + 3600).unwrap().high_ac_s - 300.0).abs() < 1e-9);
+        // Only a real dip below ~90% clears it.
+        let mut low = batt(Some(14_000_000), Some(164_000_000), Some(1950), true);
+        low.percent = 88.0;
+        again.observe(&low, T0 + 3900);
+        assert_eq!(again.report(T0 + 3900).unwrap().high_ac_s, 0.0);
     }
 }

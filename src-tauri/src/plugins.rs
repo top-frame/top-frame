@@ -64,7 +64,24 @@ pub struct Manifest {
     /// `href` is used. http(s), or the one scheme this plugin declared in `urlScheme`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<String>,
+    /// Store metadata: how well the plugin works out of the box, 1–5 (5 = a local read with
+    /// nothing to set up). Shown in Settings › Plugins so a choice is informed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<u8>,
+    /// Store metadata: peak memory one run adds, in MB, measured from `/usr/bin/time -l`. A plugin
+    /// is a short script that exits; it keeps no process alive, so it adds no RAM between runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ram_mb: Option<u32>,
+    /// Store metadata: a short emoji or symbol drawn as the store tile (at most 8 characters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Store metadata: one of `CATEGORIES`, used for the store's category chips.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
 }
+
+/// Store categories, in the order the store shows them.
+pub const CATEGORIES: [&str; 7] = ["system", "battery", "network", "developer", "security", "data", "ai"];
 fn default_refresh() -> u32 {
     60
 }
@@ -78,6 +95,11 @@ fn default_render() -> String {
 pub struct Permissions {
     #[serde(default)]
     pub network: bool,
+    /// Read-only access to the app's own data directory (settings, recorded history).
+    /// Off by default, and never a write: a plugin that could rewrite the recordings would make
+    /// every reading in the app untrustworthy, so the sandbox opens `file-read*` for it only.
+    #[serde(default)]
+    pub data: bool,
 }
 
 fn root(base: &Path) -> &Path {
@@ -126,6 +148,16 @@ fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
     if !matches!(m.render.as_str(), "menu-bar" | "dashboard" | "both") {
         return Err("render must be menu-bar, dashboard, or both".into());
     }
+    m.quality = m.quality.map(|q| q.clamp(1, 5));
+    m.ram_mb = m.ram_mb.map(|mb| mb.min(2048));
+    if let Some(icon) = m.icon.take() {
+        let trimmed = icon.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 8 || trimmed.chars().any(char::is_control) {
+            return Err("icon must be 1-8 characters and a single line".into());
+        }
+        m.icon = Some(trimmed.to_string());
+    }
+    m.category = m.category.take().map(|c| c.trim().to_ascii_lowercase()).filter(|c| CATEGORIES.contains(&c.as_str()));
     if m.environment.len() > 32 || m.environment.iter().any(|k| !valid_env_key(k)) {
         return Err("environment must list at most 32 safe variable names".into());
     }
@@ -185,6 +217,7 @@ fn blocked_env_key(key: &str) -> bool {
             | "TMP"
             | "TEMP"
             | "TOPFRAME_CACHE"
+            | "TOPFRAME_CONFIG_DIR"
             | "XDG_CACHE_HOME"
     ) || key.starts_with("DYLD_")
         || key.starts_with("LD_")
@@ -396,8 +429,8 @@ fn validate_gallery(bytes: &[u8]) -> Result<Value, String> {
         let mut manifest: Manifest =
             serde_json::from_value(p["manifest"].clone()).map_err(|e| format!("invalid gallery plugin manifest: {e}"))?;
         validate_manifest(&mut manifest)?;
-        if manifest.id != id || manifest.entry != file || manifest.permissions.network {
-            return Err("gallery plugin manifest does not match pinned asset or requests network".into());
+        if manifest.id != id || manifest.entry != file || manifest.permissions.network || manifest.permissions.data {
+            return Err("gallery plugin manifest does not match pinned asset or asks for network/recordings".into());
         }
         if p["license"].as_str().is_none_or(|l| l.is_empty() || l.len() > 64) {
             return Err("gallery plugin needs a license badge".into());
@@ -422,12 +455,36 @@ fn embedded_gallery() -> Result<Value, String> {
     validate_gallery(EMBEDDED_GALLERY)
 }
 
-/// Fetches the pinned index on demand; remote bytes must equal the embedded, SHA-pinned index.
+/// How long a failed gallery fetch is remembered before the next attempt. A good answer is kept
+/// for the life of the process (the index is byte-pinned); a failure is retried after this.
+const GALLERY_RETRY: std::time::Duration = std::time::Duration::from_secs(300);
+type GalleryCache = std::sync::OnceLock<std::sync::Mutex<Option<(std::time::Instant, Result<Value, String>)>>>;
+static GALLERY_CACHE: GalleryCache = std::sync::OnceLock::new();
+
+/// The pinned index. The fetch is a network round trip (and used to run on every call, which made
+/// opening Settings lag for as long as curl took), so the result is cached: a success forever, a
+/// failure for `GALLERY_RETRY`. Remote bytes must equal the embedded, SHA-pinned index.
 pub fn gallery() -> Result<Value, String> {
     // The pinned check and the download use /usr/bin/shasum and /usr/bin/curl, which only macOS has.
     if !cfg!(target_os = "macos") {
         return Err(GALLERY_MACOS_ONLY.into());
     }
+    let cache = GALLERY_CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    let now = std::time::Instant::now();
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, result)) = guard.as_ref() {
+            if result.is_ok() || now.duration_since(*at) < GALLERY_RETRY {
+                return result.clone();
+            }
+        }
+    }
+    let fresh = fetch_gallery();
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((now, fresh.clone()));
+    fresh
+}
+
+fn fetch_gallery() -> Result<Value, String> {
     let local_hash = sha256_bytes(EMBEDDED_GALLERY)?;
     if local_hash != GALLERY_INDEX_SHA256 {
         return Err("embedded gallery SHA-256 mismatch".into());
@@ -488,7 +545,11 @@ pub fn resolve_theme(source: &str) -> Result<Value, String> {
 }
 
 /// Install by gallery id or exact allowlisted HTTPS asset URL. Verify bytes before staging; never run.
+/// A bundled plugin id installs from the copy that ships with the app: no download at all.
 pub fn install_gallery(base: &Path, source: &str) -> Result<Value, String> {
+    if let Some(result) = install_bundled(base, source) {
+        return result;
+    }
     let (manifest, code) = gallery_parts(source)?;
     stage_and_install(base, &manifest, &code, "plugin-stage")
 }
@@ -685,6 +746,10 @@ fn code_parts(code: &str) -> Result<(Manifest, String), String> {
         description: None,
         guide: None,
         open: None,
+        quality: None,
+        ram_mb: None,
+        icon: None,
+        category: None,
     };
     validate_manifest(&mut manifest)?;
     Ok((manifest, bridge_script(&code, &name)))
@@ -760,8 +825,10 @@ fn paste_parts(text: &str) -> Result<(Manifest, String, Vec<String>), String> {
     }
     let mut manifest: Manifest = serde_json::from_value(v).map_err(|e| format!("invalid plugin manifest: {e}"))?;
     validate_manifest(&mut manifest)?;
-    if manifest.permissions.network {
-        return Err("a pasted plugin cannot ask for network access; install a folder if you need it".into());
+    // A pasted blob is code from somewhere else, so it gets the same refusal as the gallery: it can
+    // never be handed the recordings, which are the evidence every reading in the app rests on.
+    if manifest.permissions.network || manifest.permissions.data {
+        return Err("a pasted plugin cannot ask for network access or to read your recordings; install a folder if you need it".into());
     }
     Ok((manifest, script, warnings))
 }
@@ -829,10 +896,350 @@ fn env_saved(p: &Path, m: &Manifest) -> Vec<String> {
 }
 fn record(p: &Path, m: &Manifest) -> Value {
     let s = state(p);
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"openTarget":open_url(m, &s["items"]),"permissions":{"network":m.permissions.network},"envKeys":m.environment,"envSaved":env_saved(p, m),"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"order":s["order"],"truncated":s["truncated"].as_bool().unwrap_or(false),"droppedBytes":s["droppedBytes"],"droppedLines":s["droppedLines"]})
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"openTarget":open_url(m, &s["items"]),"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"envSaved":env_saved(p, m),"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"order":s["order"],"truncated":s["truncated"].as_bool().unwrap_or(false),"droppedBytes":s["droppedBytes"],"droppedLines":s["droppedLines"],"cacheBytes":cache_bytes(&p.join("cache"))})
 }
+/// Where the plugins that ship with Top Frame are read from. `TOPFRAME_PLUGINS_DIR` overrides it
+/// (the sandbox and tests use that); a bundled app keeps them in Contents/Resources/plugins, and a
+/// development build reads the repo's own `plugins/` folder.
+pub fn bundled_dir() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("TOPFRAME_PLUGINS_DIR") {
+        let p = PathBuf::from(p);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        // Top Frame.app/Contents/MacOS/barwatch -> Contents/Resources/plugins
+        if let Some(contents) = exe.parent().and_then(|p| p.parent()) {
+            let p = contents.join("Resources").join("plugins");
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+    }
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+    repo.is_dir().then_some(repo)
+}
+
+fn bundled_manifests() -> Vec<(PathBuf, Manifest)> {
+    let Some(dir) = bundled_dir() else { return vec![] };
+    let Ok(rd) = fs::read_dir(&dir) else { return vec![] };
+    let mut out: Vec<(PathBuf, Manifest)> = rd
+        .flatten()
+        .map(|ent| ent.path())
+        .filter(|p| p.is_dir() && !p.is_symlink())
+        .filter_map(|p| checked_manifest(&p).ok().map(|m| (p, m)))
+        .collect();
+    out.sort_by_key(|a| a.1.name.to_lowercase());
+    out
+}
+
+fn store_entry(m: &Manifest) -> Value {
+    json!({
+        "id": m.id, "name": m.name, "description": m.description, "render": m.render,
+        "refreshSeconds": m.refresh_seconds, "timeoutSeconds": m.timeout_seconds,
+        "permissions": {"network": m.permissions.network, "data": m.permissions.data},
+        "envKeys": m.environment, "guide": m.guide, "open": m.open,
+        "quality": m.quality, "ramMb": m.ram_mb, "icon": m.icon, "category": m.category,
+    })
+}
+
+/// The store's entries are built once per bundled folder (33 manifests + READMEs + 33 SVG
+/// previews takes tens of milliseconds with debug assertions on, and every Plugins open asked for
+/// them again). The folder only changes when the app is updated, so a path-keyed cache is enough.
+static STORE_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, Value)>>> = std::sync::OnceLock::new();
+
+/// The plugin store: every plugin that ships with Top Frame. No network is touched here: each
+/// entry comes from the bundled copy's manifest, its README and a preview drawn from the README's
+/// sample output. Legacy checksum-pinned gallery entries stay available through `gallery()`.
+pub fn store_entries() -> Value {
+    let key = bundled_dir().unwrap_or_default();
+    let cache = STORE_CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((dir, value)) = guard.as_ref() {
+            if *dir == key {
+                return value.clone();
+            }
+        }
+    }
+    let value = build_store_entries();
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, value.clone()));
+    value
+}
+
+fn build_store_entries() -> Value {
+    let out: Vec<Value> = bundled_manifests()
+        .into_iter()
+        .map(|(dir, m)| {
+            let readme = read_readme(&dir);
+            let mut e = store_entry(&m);
+            e["bundled"] = json!(true);
+            // The store lists only plugins that ship with the app and pass `scripts/plugin-lint.sh`
+            // in CI, so every entry is verified; folders, pasted JSON and gallery ids installed by
+            // hand are not. A plugin is a short-lived child process and adds nothing to the app's
+            // own memory; `ramMb` stays the measured peak of one run.
+            e["verified"] = json!(true);
+            e["addsRamMb"] = json!(0);
+            e["license"] = json!("GPL-3.0-or-later");
+            e["preview"] = json!(preview_svg(&m, &sample_output(&readme)));
+            e
+        })
+        .collect();
+    Value::Array(out)
+}
+
+/// The README of a bundled plugin (for the store's detail page). At most 48 KiB of text; missing
+/// files answer an empty string rather than an error, so a plugin without a README still opens.
+pub fn readme(id: &str) -> Result<Value, String> {
+    if id.is_empty() || id.contains('/') || id.contains('\\') {
+        return Err("invalid plugin id".into());
+    }
+    let (dir, _) = bundled_manifests().into_iter().find(|(_, m)| m.id == id).ok_or("no bundled plugin with that id")?;
+    Ok(json!({"id": id, "text": read_readme(&dir)}))
+}
+
+fn read_readme(dir: &Path) -> String {
+    let Ok(bytes) = fs::read(dir.join("README.md")) else { return String::new() };
+    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(48 * 1024)]).to_string();
+    text.replace("\r\n", "\n")
+}
+
+/// The first fenced block under a `## Sample output` heading in a README. Empty when there is one.
+pub fn sample_output(readme: &str) -> Vec<String> {
+    let mut after_heading = false;
+    let mut in_block = false;
+    let mut lines = Vec::new();
+    for line in readme.lines() {
+        let t = line.trim_start();
+        if !in_block {
+            if t.starts_with("## Sample output") {
+                after_heading = true;
+            } else if after_heading && t.starts_with("```") {
+                in_block = true;
+            } else if after_heading && t.starts_with("## ") {
+                break;
+            }
+        } else if t.starts_with("```") {
+            break;
+        } else {
+            lines.push(line.trim_end().to_string());
+        }
+    }
+    lines.truncate(8);
+    lines
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+}
+
+/// A small preview image for the store, as SVG: the first sample line as the menu bar chip and the
+/// next rows as dashboard rows. Purely illustrative of what the plugin prints, from its own README.
+pub fn preview_svg(m: &Manifest, sample: &[String]) -> String {
+    let bar_raw = sample.first().map(String::as_str).unwrap_or(&m.name);
+    let bar: String =
+        if bar_raw.chars().count() > 24 { bar_raw.chars().take(23).collect::<String>() + "\u{2026}" } else { bar_raw.to_string() };
+    let chip_w = 26 + bar.chars().count() as i32 * 7;
+    let chip_x = 616 - chip_w;
+    let mut rows = String::new();
+    for (i, line) in sample.iter().skip(1).filter(|l| l.trim() != "---" && !l.trim().is_empty()).take(5).enumerate() {
+        let text: String = if line.chars().count() > 64 { line.chars().take(63).collect::<String>() + "\u{2026}" } else { line.clone() };
+        let y = 132 + i as i32 * 30;
+        rows.push_str(&format!(
+            r##"<circle cx="48" cy="{ry}" r="3" fill="#5aa8ff"/><text x="62" y="{y}" font-family="ui-monospace,Menlo,monospace" font-size="14" fill="#e7e9ee">{t}</text>"##,
+            ry = y - 4,
+            y = y,
+            t = xml_escape(&text)
+        ));
+    }
+    let icon = xml_escape(m.icon.as_deref().unwrap_or("🧩"));
+    let stars = "★".repeat(m.quality.unwrap_or(0) as usize);
+    let foot = [if stars.is_empty() { None } else { Some(stars) }, m.category.clone(), m.ram_mb.map(|mb| format!("~{mb} MB per run"))]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+    let name = xml_escape(&m.name);
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380" role="img" aria-label="{name} preview"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f232b"/><stop offset="1" stop-color="#111318"/></linearGradient><linearGradient id="ac" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5aa8ff"/><stop offset="1" stop-color="#7c6cff"/></linearGradient></defs><rect width="640" height="380" rx="20" fill="url(#bg)"/><rect x="1" y="1" width="638" height="378" rx="19" fill="none" stroke="#ffffff22"/><rect x="20" y="18" width="600" height="34" rx="12" fill="#ffffff0d"/><text x="38" y="40" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="12" fill="#aab1bd">{icon}  Top Frame</text><rect x="{chip_x}" y="24" width="{chip_w}" height="22" rx="7" fill="url(#ac)"/><text x="{chip_tx}" y="39" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#0b1220">{bar}</text><rect x="20" y="66" width="600" height="252" rx="14" fill="#ffffff08" stroke="#ffffff14"/><text x="40" y="96" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" letter-spacing="1.5" fill="#8b93a1">DASHBOARD ROWS</text>{rows}<text x="24" y="348" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#e7e9ee">{name}</text><text x="24" y="366" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" fill="#8b93a1">{foot}</text><text x="616" y="348" text-anchor="end" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" fill="#8b93a1">topframe plugin</text></svg>"##,
+        name = name,
+        icon = icon,
+        chip_x = chip_x,
+        chip_w = chip_w,
+        chip_tx = chip_x + 13,
+        bar = xml_escape(&bar),
+        rows = rows,
+        foot = xml_escape(&foot),
+    )
+}
+
+/// Installs a bundled plugin by id from the copy that ships with the app; `None` when the id is not
+/// one of them, so the caller can fall through to the pinned gallery index. Installing over an
+/// existing copy is a reinstall: the files are replaced by the app's, but the user's saved env
+/// values and run state are carried across, so a reinstall does not forget their settings.
+fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
+    if id.is_empty() || id.contains('/') || id.contains('\\') || id == "." || id == ".." {
+        return None;
+    }
+    let (path, _) = bundled_manifests().into_iter().find(|(_, m)| m.id == id)?;
+    let dst = base.join(id);
+    if !dst.is_dir() {
+        return Some(install_dir(base, &path));
+    }
+    let keep: Vec<(String, Vec<u8>)> = [".env.json", ".topframe-state.json"]
+        .iter()
+        .filter_map(|name| fs::read(dst.join(name)).ok().map(|bytes| ((*name).to_string(), bytes)))
+        .collect();
+    // Reinstall without destroying the working copy first (Astra F4): build the replacement in a
+    // staging folder beside it, restore the user's saved env/state there, then swap. Any failed
+    // copy or write leaves the installed plugin and its settings untouched.
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tag = format!("{}-{nanos}", std::process::id());
+    let stage = base.join(format!(".reinstall-{id}-{tag}"));
+    let _ = fs::remove_dir_all(&stage);
+    if let Err(e) = fs::create_dir_all(&stage) {
+        return Some(Err(e.to_string()));
+    }
+    let result = (|| -> Result<(), String> {
+        install_dir(&stage, &path)?;
+        let staged = stage.join(id);
+        for (name, bytes) in &keep {
+            let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create(true).truncate(true), 0o600)
+                .open(staged.join(name))
+                .map_err(|e| e.to_string())?;
+            f.write_all(bytes).map_err(|e| e.to_string())?;
+        }
+        let old = base.join(format!(".previous-{id}-{tag}"));
+        let _ = fs::remove_dir_all(&old);
+        fs::rename(&dst, &old).map_err(|e| e.to_string())?;
+        if let Err(e) = fs::rename(&staged, &dst) {
+            let _ = fs::rename(&old, &dst);
+            return Err(e.to_string());
+        }
+        let _ = fs::remove_dir_all(&old);
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&stage);
+    // Re-read the record after restoring the files, so the reply already shows the kept state.
+    Some(match result {
+        Ok(()) => checked_manifest(&dst).map(|m| record(&dst, &m)),
+        Err(e) => Err(e),
+    })
+}
+
 pub fn list(base: &Path) -> Result<Value, String> {
-    Ok(Value::Array(dirs(base)?.iter().map(|(p, m)| record(p, m)).collect()))
+    let mut out: Vec<Value> = dirs(base)?.iter().map(|(p, m)| record(p, m)).collect();
+    out.extend(broken_entries(base));
+    Ok(Value::Array(out))
+}
+
+/// Plugin folders whose manifest or entry is unreadable (#B17). They are listed with `broken: true`
+/// and the reason, so an installed plugin that goes bad stays visible with its Remove button
+/// instead of quietly disappearing from the store.
+fn broken_entries(base: &Path) -> Vec<Value> {
+    let Ok(rd) = fs::read_dir(root(base)) else { return vec![] };
+    let mut out = vec![];
+    for ent in rd.flatten() {
+        let p = ent.path();
+        if !ent.file_type().map(|t| t.is_dir() && !t.is_symlink()).unwrap_or(false) {
+            continue;
+        }
+        if let Err(e) = checked_manifest(&p) {
+            let id = ent.file_name().to_string_lossy().to_string();
+            out.push(json!({"id": id, "name": id, "broken": true, "error": e, "enabled": false, "output": null, "items": [], "cacheBytes": cache_bytes(&p.join("cache"))}));
+        }
+    }
+    out.sort_by(|a, b| a["id"].as_str().unwrap_or("").cmp(b["id"].as_str().unwrap_or("")));
+    out
+}
+
+/// Bytes held by a plugin's cache folder. Symlinks are not followed and never counted, so a link
+/// planted inside the cache cannot make the size (or a clear) reach outside it.
+pub fn cache_bytes(dir: &Path) -> u64 {
+    let Ok(rd) = fs::read_dir(dir) else { return 0 };
+    let mut total = 0;
+    for ent in rd.flatten() {
+        let Ok(meta) = fs::symlink_metadata(ent.path()) else { continue };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            total += cache_bytes(&ent.path());
+        } else if meta.is_file() {
+            total += meta.len();
+        }
+    }
+    total
+}
+
+/// What a plugin's cache may hold before the next run trims it. Plugin output is capped at 64 KiB,
+/// so 16 MiB is plenty for any plugin that caches responses; past it, the oldest files go first.
+pub const CACHE_CAP: u64 = 16 * 1024 * 1024;
+
+/// Keeps the cache under `CACHE_CAP` by deleting its oldest files first. Called before every run;
+/// returns the bytes removed. Errors are swallowed: a cache that cannot be trimmed must not stop
+/// the plugin from running.
+fn trim_cache(dir: &Path) -> u64 {
+    fn walk(d: &Path, out: &mut Vec<(std::time::SystemTime, u64, PathBuf)>) {
+        if let Ok(rd) = fs::read_dir(d) {
+            for ent in rd.flatten() {
+                let Ok(meta) = fs::symlink_metadata(ent.path()) else { continue };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_dir() {
+                    walk(&ent.path(), out);
+                } else if meta.is_file() {
+                    out.push((meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len(), ent.path()));
+                }
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(dir, &mut files);
+    let mut total: u64 = files.iter().map(|(_, n, _)| *n).sum();
+    let mut removed = 0u64;
+    if total > CACHE_CAP {
+        files.sort_by_key(|(t, _, _)| *t);
+        for (_, n, path) in files {
+            if total <= CACHE_CAP {
+                break;
+            }
+            if fs::remove_file(&path).is_ok() {
+                total = total.saturating_sub(n);
+                removed += n;
+            }
+        }
+    }
+    removed
+}
+
+/// Unticks the cache of one plugin (#B7): the button beside the plugin's cache size in the store.
+/// Refuses symlinks inside the cache, the same as `run`.
+pub fn clear_cache(base: &Path, id: &str) -> Result<Value, String> {
+    if !valid_id(id) {
+        return Err("invalid plugin id".into());
+    }
+    let p = root(base).join(id);
+    if !p.is_dir() {
+        return Err("plugin not found".into());
+    }
+    if p.join(".running").exists() {
+        return Err("wait for plugin run to finish before clearing its cache".into());
+    }
+    let cache = p.join("cache");
+    if fs::symlink_metadata(&cache).is_ok_and(|m| m.file_type().is_symlink() || !m.is_dir()) {
+        return Err("plugin cache path is not a regular directory".into());
+    }
+    let before = cache_bytes(&cache);
+    if cache.is_dir() {
+        fs::remove_dir_all(&cache).map_err(|e| e.to_string())?;
+    }
+    // Put the empty folder back with the same private mode `run` gives it.
+    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+    crate::platform::proc::set_mode(&cache, 0o700).map_err(|e| e.to_string())?;
+    Ok(json!({"id": id, "cleared_bytes": before}))
 }
 /// Move a menu bar plugin one place up or down among the menu bar plugins. Every plugin's position
 /// is then stored as `order` in its state file, so the new order survives a restart.
@@ -855,11 +1262,13 @@ pub fn move_plugin(base: &Path, id: &str, up: bool) -> Result<Value, String> {
     Ok(json!({"id":id,"moved":true}))
 }
 pub fn remove(base: &Path, id: &str) -> Result<Value, String> {
-    if !valid_id(id) {
+    // A broken plugin can carry a folder name that is not a valid id (#B17); any one path component
+    // is removable, never a path that could leave `plugins/`.
+    if !valid_id(id) && (id.is_empty() || id.len() > 64 || id == "." || id == ".." || id.contains(['/', '\\']) || id.contains('\0')) {
         return Err("invalid plugin id".into());
     }
     let p = root(base).join(id);
-    if !p.exists() {
+    if !p.is_dir() {
         return Err("plugin not found".into());
     }
     if p.join(".running").exists() {
@@ -1090,19 +1499,29 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
     }
     fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     crate::platform::proc::set_mode(&cache, 0o700).map_err(|e| e.to_string())?;
+    let _ = trim_cache(&cache);
     let quote_path = |path: &Path| path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
     let cache_profile_path = quote_path(&cache);
     let plugin_profile_path = quote_path(&p);
+    // The recordings live in the app's data directory, one level above `plugins/` (see the callers
+    // in app.rs). A plugin that declared the data permission may read them; the profile adds no
+    // write rule, so the history it reads is still the history the user recorded.
+    let data_dir = m.permissions.data.then(|| {
+        let parent = base.parent().unwrap_or(base);
+        fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
+    });
+    let read_data = data_dir.as_ref().map(|d| format!("(allow file-read* (subpath \"{}\"))", quote_path(d))).unwrap_or_default();
     let profile = format!(
         "(version 1)(deny default)\
-        (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (subpath \"/private/etc/ssl\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\"))\
+        (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/private/var/db/timezone\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (subpath \"/private/etc/ssl\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\") (literal \"/private/etc/localtime\"))\
         (allow file-read-metadata)\
         (allow file-write* (literal \"/dev/null\") (subpath \"{}\"))\
         (allow sysctl-read)\
         (allow process-fork)\
-        (allow process-exec){}",
+        (allow process-exec){}{}",
         plugin_profile_path, cache_profile_path,
-        if m.permissions.network { "(allow network*)" } else { "" }
+        if m.permissions.network { "(allow network*)" } else { "" },
+        read_data
     );
     let entry = p.join(&m.entry);
     let mut cmd = Command::new(sandbox);
@@ -1118,6 +1537,11 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
         .env("XDG_CACHE_HOME", &cache)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Set here rather than left to the manifest: a plugin must not be able to point the app's
+    // recordings somewhere it chose. `blocked_env_key` also refuses the key from a manifest.
+    if let Some(d) = &data_dir {
+        cmd.env("TOPFRAME_CONFIG_DIR", d);
+    }
     let env_values: Value = fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}));
     for key in &m.environment {
         if let Some(v) = env_values.get(key).and_then(Value::as_str) {
@@ -1446,7 +1870,11 @@ pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
             Ok::<(), tauri::Error>(())
         })?;
     } else {
+        // tray_parts() just registered every dropdown link above; reset_trays() clears that map
+        // along with the old trays, so put the freshly built links back after it (Astra F18).
+        let fresh_links = PLUGIN_LINK_TARGETS.with(|links| links.borrow().clone());
         reset_trays(app);
+        PLUGIN_LINK_TARGETS.with(|links| *links.borrow_mut() = fresh_links);
         let mut built = Vec::new();
         for (id, (name, menu, icon, template)) in wanted.into_iter().rev() {
             let builder = TrayIconBuilder::with_id(format!("plugin-{id}"));
@@ -1616,6 +2044,25 @@ mod tests {
 
     // Plugins run inside macOS's sandbox-exec. Elsewhere they refuse to run, by design.
     #[cfg(target_os = "macos")]
+    /// The read allowlist must include the timezone database, or every plugin sees UTC.
+    #[test]
+    fn plugins_see_the_host_time_zone_not_utc() {
+        let host = std::process::Command::new("/bin/date").arg("+%z").output().unwrap();
+        let host = String::from_utf8_lossy(&host.stdout).trim().to_owned();
+        if host == "+0000" {
+            return; // the host is UTC, so there is nothing to distinguish
+        }
+        let (root, source) = fixture(5, &[], "#!/bin/sh\n/bin/date +%z\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        set_enabled(&base, "runner-test", true).unwrap();
+        let output = run(&base, "runner-test").expect("installed script should run inside sandbox");
+        let output = output["output"].as_str().unwrap();
+        assert!(output.contains(&host), "plugin clock is not on the host timezone: got {output:?}, host offset {host}");
+    }
+
+    // `serve_once` is macOS-only, so this test only builds where the sandbox helper exists.
+    #[cfg(target_os = "macos")]
     #[test]
     fn installed_script_runs_with_isolated_environment_and_private_outputs() {
         let (port, hit, server) = serve_once();
@@ -1686,6 +2133,34 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
         let _ = fs::remove_dir_all(root);
     }
 
+    // "Ask my Mac" reads the recordings the app already writes, so a plugin has to be able to reach
+    // them — but only to read. A plugin that could rewrite `battery_history.jsonl` would make every
+    // reading the app shows untrustworthy, so the permission opens `file-read*` and nothing else.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_granted_data_permission_reads_the_recordings_and_cannot_rewrite_them() {
+        let script = "#!/bin/sh\n\
+if /bin/cat \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" > \"$TOPFRAME_CACHE/probe\" 2>/dev/null; then printf 'DATA_READ_OK '; else printf 'DATA_READ_BLOCKED '; fi\n\
+if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; then printf 'DATA_WRITE_ALLOWED '; else printf 'DATA_WRITE_BLOCKED '; fi\n";
+        let (root, source) = fixture(9, &[], script);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join("plugin.json")).unwrap()).unwrap();
+        manifest["permissions"] = json!({"data": true});
+        fs::write(source.join("plugin.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let base = root.join("store");
+        // `base` is `<data_dir>/plugins`, so the data directory the permission opens is `root`.
+        let history = root.join("battery_history.jsonl");
+        fs::write(&history, "{\"day\":\"2026-12-17\"}\n").unwrap();
+        install(&base, source.to_str().unwrap()).unwrap();
+        assert!(list(&base).unwrap()[0]["permissions"]["data"].as_bool().unwrap());
+        set_enabled(&base, "runner-test", true).unwrap();
+        let output = run(&base, "runner-test").expect("installed script should run inside sandbox");
+        let output = output["output"].as_str().unwrap().to_owned();
+        assert!(output.contains("DATA_READ_OK"), "the granted data permission did not open the recordings: {output}");
+        assert!(output.contains("DATA_WRITE_BLOCKED"), "a plugin rewrote the recordings: {output}");
+        assert_eq!(fs::read_to_string(&history).unwrap(), "{\"day\":\"2026-12-17\"}\n", "the recordings changed");
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn env_null_clears_a_saved_value_and_blank_keeps_it() {
@@ -1746,6 +2221,10 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
             description: None,
             guide: None,
             open: None,
+            quality: None,
+            ram_mb: None,
+            icon: None,
+            category: None,
         };
         validate_manifest(&mut good).unwrap();
         assert_eq!(good.url_scheme.as_deref(), Some("kiosk"), "scheme is lowercased");
@@ -1781,6 +2260,10 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
             description: Some("  Kiosk launcher  ".into()),
             guide: Some("https://example.com/guide".into()),
             open: Some("kiosk://open".into()),
+            quality: None,
+            ram_mb: None,
+            icon: None,
+            category: None,
         };
         validate_manifest(&mut m).unwrap();
         assert_eq!(m.description.as_deref(), Some("Kiosk launcher"), "description is trimmed");
@@ -2038,6 +2521,191 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
         // The same blob through `install`, which is what the CLI and the UI call.
         assert!(install(&base, blob.to_string().as_str()).is_err(), "id already taken");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    // ---- B7: cache cap and clear cache ------------------------------------------------
+
+    #[test]
+    fn the_cache_cap_drops_the_oldest_files_first() {
+        let dir = std::env::temp_dir().join(format!("topframe-plugin-cachecap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Three 8 MiB files: 24 MiB, over the 16 MiB cap. The oldest two go, leaving 8 MiB.
+        for (i, name) in ["a.bin", "b.bin", "c.bin"].iter().enumerate() {
+            let path = dir.join(name);
+            fs::write(&path, vec![0u8; 8 * 1024 * 1024]).unwrap();
+            // Modified times an hour apart, oldest first: the filesystem may have a coarse clock.
+            let t = std::time::SystemTime::now() - std::time::Duration::from_secs(3600 * (3 - i as u64));
+            let f = fs::OpenOptions::new().write(true).open(&path).unwrap();
+            let _ = f.set_modified(t);
+        }
+        assert_eq!(cache_bytes(&dir), 24 * 1024 * 1024);
+        let removed = trim_cache(&dir);
+        assert!(removed >= 8 * 1024 * 1024, "removed {removed}");
+        assert!(cache_bytes(&dir) <= CACHE_CAP, "under the cap now");
+        assert!(dir.join("c.bin").exists(), "the newest file is kept");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_cache_empties_the_folder_and_reports_the_bytes() {
+        let (root, source) = fixture(10, &[], "#!/bin/sh\nprintf ok\n");
+        let store = root.join("store");
+        let rec = install_dir(&store, &source).unwrap();
+        let id = rec["id"].as_str().unwrap();
+        let cache = store.join(id).join("cache");
+        fs::create_dir_all(cache.join("sub")).unwrap();
+        fs::write(cache.join("one.bin"), vec![0u8; 5000]).unwrap();
+        fs::write(cache.join("sub/two.bin"), vec![0u8; 7000]).unwrap();
+        let listed = list(&store).unwrap();
+        assert_eq!(listed[0]["cacheBytes"], 12000);
+        let out = clear_cache(&store, id).unwrap();
+        assert_eq!(out["cleared_bytes"], 12000);
+        assert_eq!(cache_bytes(&cache), 0);
+        assert!(cache.exists(), "the cache folder itself is recreated by the next run");
+        // Unknown id and traversal attempts are refused.
+        assert!(clear_cache(&store, "no-such").is_err());
+        assert!(clear_cache(&store, "../store").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // ---- B17: a corrupt plugin stays visible -------------------------------------------
+
+    #[test]
+    fn a_plugin_with_a_broken_manifest_is_listed_and_removable() {
+        let (root, source) = fixture(10, &[], "#!/bin/sh\nprintf ok\n");
+        let store = root.join("store");
+        install_dir(&store, &source).unwrap();
+        // A second folder whose plugin.json is not JSON at all.
+        let bad = store.join("half-installed");
+        fs::create_dir_all(&bad).unwrap();
+        fs::write(bad.join("plugin.json"), "{ not json").unwrap();
+        let listed = list(&store).unwrap();
+        let arr = listed.as_array().unwrap();
+        let broken = arr.iter().find(|r| r["id"] == "half-installed").expect("the broken plugin is listed");
+        assert_eq!(broken["broken"], true);
+        assert!(broken["error"].as_str().unwrap().contains("plugin.json"), "{broken}");
+        // It can be removed by its folder name, even though that name is not a manifest id.
+        remove(&store, "half-installed").unwrap();
+        assert!(!bad.exists());
+        // ...and remove still refuses anything that could leave the store.
+        assert!(remove(&store, "../store").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_store_lists_every_bundled_plugin_with_a_preview_icon_category_and_readme() {
+        let entries = store_entries();
+        let arr = entries.as_array().unwrap();
+        assert!(arr.len() >= 30, "the repo's plugins/ folder is the store: {}", arr.len());
+        let mut seen = std::collections::HashSet::new();
+        for e in arr {
+            let id = e["id"].as_str().unwrap();
+            assert!(seen.insert(id), "{id} appears once: ids are unique so plugins can be installed side by side");
+            assert_eq!(e["bundled"], true, "{id}");
+            assert_eq!(e["verified"], true, "{id} is a verified store plugin");
+            assert_eq!(e["addsRamMb"], 0, "{id} adds 0 MB to Top Frame (a run is a short child process)");
+            assert!(e["icon"].as_str().is_some_and(|i| !i.is_empty()), "{id} has an icon");
+            assert!(e["category"].as_str().is_some(), "{id} has a category");
+            assert!(e["quality"].as_u64().is_some_and(|q| (1..=5).contains(&q)), "{id} has a quality 1-5");
+            assert!(e["ramMb"].as_u64().is_some(), "{id} has a measured RAM figure");
+            assert!(e["preview"].as_str().is_some_and(|p| p.starts_with("<svg") && p.ends_with("</svg>")), "{id} has an SVG preview");
+        }
+        // The detail page reads the plugin's own README; path-like or unknown ids are refused.
+        let text = readme("thermal").unwrap();
+        assert!(text["text"].as_str().is_some_and(|t| t.starts_with("# ")), "README text: {text}");
+        assert!(readme("../etc").is_err());
+        assert!(readme("no-such-plugin").is_err());
+    }
+
+    #[test]
+    fn a_preview_truncates_long_lines_and_escapes_xml() {
+        let mut m = Manifest {
+            id: "x".into(),
+            name: "A & B <tag>".into(),
+            entry: "x.sh".into(),
+            refresh_seconds: 60,
+            timeout_seconds: 5,
+            environment: vec![],
+            permissions: Permissions::default(),
+            render: "menu-bar".into(),
+            url_scheme: None,
+            description: None,
+            guide: None,
+            open: None,
+            quality: Some(3),
+            ram_mb: Some(4),
+            icon: Some("🧩".into()),
+            category: Some("system".into()),
+        };
+        let sample =
+            sample_output("# X\n\n## Sample output\n\n```text\nfirst\n---\nsecond & <third>\n```\n\n## After\n\nnot in the sample\n");
+        assert_eq!(sample, vec!["first", "---", "second & <third>"]);
+        let svg = preview_svg(&m, &sample);
+        assert!(svg.contains("second &amp; &lt;third&gt;"), "the sample is escaped: {svg}");
+        assert!(!svg.contains("not in the sample"));
+        assert!(svg.contains("A &amp; B &lt;tag&gt;"));
+        // Long lines are clipped with an ellipsis instead of running out of the card.
+        assert!(preview_svg(&m, &["x".repeat(200)]).contains('…'));
+        // A manifest without store metadata still draws: fallback icon, no stars or RAM.
+        m.icon = None;
+        m.quality = None;
+        m.ram_mb = None;
+        let bare = preview_svg(&m, &[]);
+        assert!(bare.contains("🧩") && bare.ends_with("</svg>"));
+    }
+
+    #[test]
+    fn reinstalling_a_bundled_plugin_keeps_its_state_and_saved_env_values() {
+        let root = std::env::temp_dir().join(format!("topframe-reinstall-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let base = root.join("store");
+        fs::create_dir_all(&base).unwrap();
+        let first = install_bundled(&base, "thermal").expect("thermal is a bundled plugin").unwrap();
+        assert_eq!(first["id"], "thermal");
+        set_enabled(&base, "thermal", true).unwrap();
+        let dir = base.join("thermal");
+        fs::write(dir.join(".env.json"), "{\"X\":\"1\"}").unwrap();
+        // A plain install refuses a second copy...
+        assert!(install_dir(&base, &dir).is_err());
+        // ...but the store's reinstall replaces the files and keeps the user's state.
+        let again = install_bundled(&base, "thermal").unwrap().unwrap();
+        assert_eq!(again["enabled"], true, "it stays enabled after a reinstall");
+        assert_eq!(fs::read_to_string(dir.join(".env.json")).unwrap(), "{\"X\":\"1\"}");
+        assert!(install_bundled(&base, "no-such-plugin").is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The store's promise, checked in one test: every bundled plugin installs beside the rest
+    /// without colliding, is listed unbroken, and can be removed again leaving nothing behind.
+    #[test]
+    fn every_bundled_plugin_installs_side_by_side_and_removes_cleanly() {
+        let root = std::env::temp_dir().join(format!("topframe-store-all-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let base = root.join("store");
+        fs::create_dir_all(&base).unwrap();
+        let entries = store_entries();
+        let ids: Vec<String> = entries.as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap().to_string()).collect();
+        assert!(ids.len() >= 30, "the repo's plugins/ folder is the store: {}", ids.len());
+        for id in &ids {
+            let rec = install_bundled(&base, id)
+                .unwrap_or_else(|| panic!("{id} is in the store but has no bundled copy"))
+                .unwrap_or_else(|e| panic!("{id} failed to install: {e}"));
+            assert_eq!(rec["id"].as_str(), Some(id.as_str()), "{id} installed under its own id");
+            assert_eq!(rec["enabled"], false, "{id} installs switched off");
+        }
+        let listed = list(&base).unwrap();
+        let listed = listed.as_array().unwrap();
+        assert_eq!(listed.len(), ids.len(), "every plugin is listed once: ids do not collide");
+        for p in listed {
+            assert!(p["broken"].is_null(), "{} is broken right after install: {}", p["id"], p["error"]);
+        }
+        assert!(list(&base).unwrap().as_array().unwrap().iter().all(|p| p["id"].as_str().is_some()));
+        for id in &ids {
+            remove(&base, id).unwrap_or_else(|e| panic!("{id} could not be removed: {e}"));
+        }
+        assert!(list(&base).unwrap().as_array().unwrap().is_empty(), "removing every plugin leaves the store empty");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(target_os = "macos")]

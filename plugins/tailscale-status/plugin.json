@@ -1,0 +1,17 @@
+{
+  "id": "tailscale-status",
+  "name": "Tailscale",
+  "description": "Whether Tailscale is up, with online and offline peer counts and the tailnet name.",
+  "entry": "tailscale-status.sh",
+  "refreshSeconds": 60,
+  "timeoutSeconds": 8,
+  "environment": [],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 4,
+  "ramMb": 5,
+  "icon": "🔗",
+  "category": "network"
+}

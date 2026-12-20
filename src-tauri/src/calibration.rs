@@ -1,170 +1,319 @@
-//! Battery calibration detected from the battery's own readings: the pack runs down to 2% on
-//! battery, then charges to 100% on the adapter without a break. Top Frame never discharges on
-//! purpose; a run that happens to do this is logged, with the start charge, the cycle count and how
-//! long it took. The log is a JSON line per run, next to the battery history.
+//! Battery calibration: a log, a manual stamp and an optional reminder.
+//!
+//! A charge limit keeps the pack away from 100%, so the fuel gauge can drift. An occasional full
+//! cycle — discharge to the floor, then one uninterrupted charge to 100% — keeps it honest. This
+//! is optional: modern Macs manage battery health themselves, so the wording here never pushes it.
+//!
+//! The log is one JSONL file next to the other history files (the same append-only pattern as
+//! `dvr.rs`). One row per completed cycle or manual stamp.
 
-use crate::{history, iokit::Battery};
+use crate::history;
+use crate::iokit::Battery;
 use serde::{Deserialize, Serialize};
-use std::{
-    fs::{self, OpenOptions},
-    io::Write,
-    path::Path,
-};
+use std::{fs, io, io::Write, path::Path};
 
-/// A run counts as bottomed once the pack reaches this charge on battery.
-pub const BOTTOM_PCT: f32 = 2.0;
-/// Readings further apart than this (asleep, app closed) break the run: time not seen is not counted.
-const MAX_GAP_S: u64 = 600;
-const FILE: &str = "battery_calibrations.jsonl";
+/// File name, beside the app's other data files.
+pub const FILE: &str = "battery_calibration.jsonl";
+/// A discharge counts as "down to the floor" at or below this.
+const LOW_PCT: f32 = 10.0;
+/// A charge counts as full at or above this (macOS briefly reports 99% at the top).
+const FULL_PCT: f32 = 99.0;
+const DAY: u64 = 86_400;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Stage {
-    #[default]
-    Idle,
-    /// On battery since `since`, from `start` %. `bottomed` once it has reached `BOTTOM_PCT`.
-    Draining { start: f32, since: u64, bottomed: bool },
-    /// Charging on the adapter after a bottomed discharge that began at `start` % at `since`.
-    Charging { start: f32, since: u64 },
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Watch {
-    pub stage: Stage,
-    /// Unix seconds of the last reading, for the gap rule.
-    pub last: u64,
-}
-
-/// One logged calibration: when it finished, the charge it started from, the cycle count then, and
-/// the minutes from the start of the discharge to the full charge.
+/// One calibration. `start_pct`/`end_pct` are 0 when unknown (a manual stamp). `secs` is the
+/// charge time, 0 when unknown; `cycles` is the pack's cycle count when the entry was written.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Entry {
+    /// Local calendar date, `YYYY-MM-DD`.
+    pub date: String,
+    /// Unix seconds.
     pub ts: u64,
-    pub start_pct: f32,
+    pub start_pct: u32,
+    pub end_pct: u32,
     pub cycles: Option<u32>,
-    pub minutes: u64,
+    pub secs: u64,
+    /// Recorded by hand ("I calibrated today") rather than detected.
+    pub manual: bool,
+    /// The Mac left the adapter (or the charge stopped) somewhere in the cycle.
+    pub interrupted: bool,
 }
 
-/// One reading of the state machine. Returns the next state and, when this reading completes a run,
-/// the entry to log. Any break (back on battery while charging, plugged in before the bottom,
-/// a gap in readings) restarts the watch rather than counting the run.
-pub fn step(w: Watch, now: u64, b: &Battery) -> (Watch, Option<Entry>) {
-    let gap = w.last != 0 && (now < w.last || now - w.last > MAX_GAP_S);
-    let stage = if gap { Stage::Idle } else { w.stage };
-    let keep = |stage| (Watch { stage, last: now }, None);
-    let unplugged = |now: u64| Stage::Draining { start: b.percent, since: now, bottomed: false };
-    match stage {
-        Stage::Idle => keep(if b.on_ac { Stage::Idle } else { unplugged(now) }),
-        Stage::Draining { start, since, bottomed } if b.on_ac => {
-            keep(if bottomed { Stage::Charging { start, since } } else { Stage::Idle })
-        }
-        Stage::Draining { start, since, bottomed } => keep(Stage::Draining { start, since, bottomed: bottomed || b.percent <= BOTTOM_PCT }),
-        Stage::Charging { .. } if !b.on_ac => keep(unplugged(now)),
-        Stage::Charging { start, since } if b.percent >= 100.0 || b.full => (
-            Watch { stage: Stage::Idle, last: now },
-            Some(Entry { ts: now, start_pct: start, cycles: b.cycles, minutes: now.saturating_sub(since) / 60 }),
-        ),
-        Stage::Charging { start, since } => keep(Stage::Charging { start, since }),
-    }
+fn rows(path: &Path) -> io::Result<Vec<Entry>> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Ok(Vec::new());
+    };
+    Ok(text.lines().filter_map(|line| serde_json::from_str(line.trim()).ok()).collect())
 }
 
-/// Appends one run to the log in `dir`.
-pub fn append(dir: &Path, e: &Entry) -> std::io::Result<()> {
+fn append(dir: &Path, entry: &Entry) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let mut line = serde_json::to_vec(e)?;
-    line.push(b'\n');
-    let mut f = crate::platform::proc::with_mode(OpenOptions::new().append(true).create(true), 0o600).open(dir.join(FILE))?;
-    f.write_all(&line)
+    let mut bytes = serde_json::to_vec(entry).map_err(io::Error::other)?;
+    bytes.push(b'\n');
+    let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().append(true).create(true), 0o600).open(dir.join(FILE))?;
+    f.write_all(&bytes)
 }
 
-/// Every logged run, oldest first. A missing file is an empty log; a bad line is skipped.
-pub fn log(dir: &Path) -> Vec<Entry> {
-    let text = fs::read_to_string(dir.join(FILE)).unwrap_or_default();
-    text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+/// The whole log, oldest first.
+pub fn history(dir: &Path) -> io::Result<Vec<Entry>> {
+    rows(&dir.join(FILE))
 }
 
-/// The log as CSV, for a spreadsheet or the record.
-pub fn csv(entries: &[Entry]) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::from("date,start_percent,cycles,minutes\n");
-    for e in entries {
-        let cycles = e.cycles.map_or(String::new(), |c| c.to_string());
-        let _ = writeln!(out, "{},{},{},{}", history::local_date(e.ts), e.start_pct, cycles, e.minutes);
+/// The most recent entry, whatever wrote it.
+pub fn last(dir: &Path) -> io::Result<Option<Entry>> {
+    Ok(history(dir)?.into_iter().max_by_key(|e| e.ts))
+}
+
+/// Records "I calibrated today". The pack's start and end charge are not known from a stamp, so
+/// they are left at 0; the date and the manual flag are the point.
+pub fn stamp(dir: &Path, now: u64) -> io::Result<Entry> {
+    let entry = Entry { date: history::local_date(now), ts: now, manual: true, ..Default::default() };
+    append(dir, &entry)?;
+    Ok(entry)
+}
+
+/// Whether a calibration is due. `days == 0` is off; nothing logged yet is due once a cadence is
+/// chosen, so the first reminder is not silent until the app has seen a cycle.
+pub fn due(last: Option<&Entry>, days: u32, now: u64) -> bool {
+    if days == 0 {
+        return false;
     }
-    out
+    match last {
+        None => true,
+        Some(e) => now.saturating_sub(e.ts) >= u64::from(days) * DAY,
+    }
+}
+
+/// The log as JSON (pretty) or CSV. CSV uses empty cells for unknown values.
+pub fn export(entries: &[Entry], format: &str) -> Result<String, String> {
+    match format {
+        "csv" => {
+            let mut out = String::from("date,ts,start_pct,end_pct,cycles,secs,manual,interrupted\n");
+            for e in entries {
+                out.push_str(&format!(
+                    "{},{},{},{},{},{},{},{}\n",
+                    e.date,
+                    e.ts,
+                    e.start_pct,
+                    e.end_pct,
+                    e.cycles.map_or_else(String::new, |c| c.to_string()),
+                    e.secs,
+                    e.manual,
+                    e.interrupted
+                ));
+            }
+            Ok(out)
+        }
+        "json" => serde_json::to_string_pretty(entries).map_err(|e| e.to_string()),
+        _ => Err("use JSON or CSV".into()),
+    }
+}
+
+/// Wording for the reminder. Calibration is optional and modern Macs manage health themselves.
+pub fn due_message(days: u32) -> String {
+    format!(
+        "For fuel-gauge accuracy, optional: it has been about {days} days. Run the pack down to the floor, then charge to 100% without unplugging. Lift the charge limit first. Modern Macs manage battery health on their own."
+    )
+}
+
+/// Wording for the notification when a cycle was logged automatically.
+pub fn done_message(e: &Entry) -> String {
+    format!(
+        "Full cycle logged: {}% to {}%{} in {}. This keeps the gauge honest; it does not change battery health.",
+        e.start_pct,
+        e.end_pct,
+        if e.interrupted { " (interrupted)" } else { "" },
+        duration_text(e.secs)
+    )
+}
+
+fn duration_text(secs: u64) -> String {
+    let minutes = secs / 60;
+    if minutes < 60 {
+        format!("{minutes} min")
+    } else {
+        format!("{} h {} min", minutes / 60, minutes % 60)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    Idle,
+    Down,
+    Charging,
+}
+
+/// Watches battery samples for a discharge to the floor followed by a full uninterrupted charge.
+/// State is in memory only: a cycle that spans an app restart is missed, never guessed.
+pub struct Tracker {
+    phase: Phase,
+    start_pct: u32,
+    charge_at: u64,
+    interrupted: bool,
+}
+
+impl Default for Tracker {
+    fn default() -> Self {
+        Self { phase: Phase::Idle, start_pct: 0, charge_at: 0, interrupted: false }
+    }
+}
+
+impl Tracker {
+    /// Feeds one battery sample. Appends and returns a completed entry when this sample finished
+    /// a cycle; returns `None` otherwise.
+    pub fn observe(&mut self, dir: &Path, b: &Battery, now: u64) -> Option<Entry> {
+        let pct = b.percent;
+        let floor = pct <= LOW_PCT && !b.charging;
+        match self.phase {
+            Phase::Idle => {
+                if floor {
+                    self.phase = Phase::Down;
+                    self.start_pct = pct.round() as u32;
+                    self.interrupted = false;
+                }
+            }
+            Phase::Down => {
+                if b.charging || b.on_ac {
+                    self.phase = Phase::Charging;
+                    self.charge_at = now;
+                    self.interrupted = false;
+                } else if pct < self.start_pct as f32 {
+                    self.start_pct = pct.round() as u32;
+                }
+            }
+            Phase::Charging => {
+                // Leaving the adapter mid-charge is exactly what makes a calibration invalid.
+                if !b.on_ac && !b.charging {
+                    self.interrupted = true;
+                }
+                if pct >= FULL_PCT && (b.charging || b.full || b.on_ac) {
+                    let entry = Entry {
+                        date: history::local_date(now),
+                        ts: now,
+                        start_pct: self.start_pct,
+                        end_pct: pct.round() as u32,
+                        cycles: b.cycles,
+                        secs: now.saturating_sub(self.charge_at),
+                        manual: false,
+                        interrupted: self.interrupted,
+                    };
+                    self.phase = Phase::Idle;
+                    let _ = append(dir, &entry);
+                    return Some(entry);
+                }
+                // Fell back to the floor off the adapter: this is a new discharge, not this cycle.
+                if floor {
+                    self.phase = Phase::Down;
+                    self.start_pct = pct.round() as u32;
+                    self.interrupted = false;
+                }
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn at(pct: f32, on_ac: bool) -> Battery {
-        Battery { percent: pct, on_ac, cycles: Some(120), ..Battery::default() }
+    fn dir(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("topframe-calibration-{}-{tag}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        d
     }
 
-    /// Feeds readings one minute apart from `t0`; returns the watch and every entry logged.
-    fn run(w: &mut Watch, t0: u64, readings: &[Battery]) -> Vec<Entry> {
-        let mut done = Vec::new();
-        for (i, b) in readings.iter().enumerate() {
-            let (next, e) = step(*w, t0 + 60 * i as u64, b);
-            *w = next;
-            done.extend(e);
-        }
-        done
+    fn batt(percent: f32, charging: bool, on_ac: bool) -> Battery {
+        Battery { percent, charging, plugged: on_ac, on_ac, cycles: Some(64), ..Battery::default() }
+    }
+
+    const T0: u64 = 1_800_000_000;
+
+    #[test]
+    fn due_uses_the_cadence_and_is_off_at_zero() {
+        let last = Entry { ts: T0, ..Default::default() };
+        assert!(!due(Some(&last), 0, T0 + 10 * DAY), "0 days is off");
+        assert!(!due(Some(&last), 90, T0 + 89 * DAY), "not yet");
+        assert!(due(Some(&last), 90, T0 + 90 * DAY), "exactly due");
+        assert!(due(Some(&last), 90, T0 + 200 * DAY));
+        assert!(due(None, 90, T0), "never logged is due once a cadence is set");
+        assert!(!due(None, 0, T0), "off stays off with no history");
     }
 
     #[test]
-    fn a_full_run_is_logged_with_start_cycles_and_duration() {
-        let mut w = Watch::default();
-        // Plugged in at 100, unplugged, down to 2 %, plugged in, up to 100 over the next readings.
-        let mut seq = vec![at(100.0, true), at(99.0, false), at(50.0, false), at(2.0, false)];
-        seq.extend([at(3.0, true), at(40.0, true), at(100.0, true)]);
-        let done = run(&mut w, 1_000_000, &seq);
-        assert_eq!(done.len(), 1);
-        let e = &done[0];
-        // The discharge began at the second reading (minute 1) and the charge completed at minute 6.
-        assert_eq!((e.start_pct, e.cycles, e.minutes), (99.0, Some(120), 5), "{e:?}");
-        assert_eq!(w.stage, Stage::Idle, "after logging the watch waits for the next run");
+    fn log_round_trips_through_jsonl() {
+        let d = dir("roundtrip");
+        assert!(last(&d).unwrap().is_none(), "missing file reads as empty");
+        let manual = stamp(&d, T0).unwrap();
+        assert!(manual.manual && manual.date.len() == 10 && manual.end_pct == 0, "an unknown end is 0, like start");
+        let auto = Entry {
+            date: "2026-01-02".into(),
+            ts: T0 + 100,
+            start_pct: 3,
+            end_pct: 100,
+            cycles: Some(64),
+            secs: 3600,
+            ..Default::default()
+        };
+        append(&d, &auto).unwrap();
+        let all = history(&d).unwrap();
+        assert_eq!(all, vec![manual.clone(), auto.clone()]);
+        assert_eq!(last(&d).unwrap().unwrap(), auto, "latest by timestamp");
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
-    fn a_plug_in_before_the_bottom_is_not_a_calibration() {
-        let mut w = Watch::default();
-        let done = run(&mut w, 1_000_000, &[at(100.0, true), at(60.0, false), at(30.0, true), at(100.0, true)]);
-        assert!(done.is_empty());
-        assert_eq!(w.stage, Stage::Idle);
+    fn full_uninterrupted_cycle_is_logged() {
+        let d = dir("cycle");
+        let mut t = Tracker::default();
+        assert!(t.observe(&d, &batt(8.0, false, false), T0).is_none(), "discharge begins");
+        assert!(t.observe(&d, &batt(20.0, true, true), T0 + 600).is_none(), "charging begins");
+        assert!(t.observe(&d, &batt(60.0, true, true), T0 + 1800).is_none());
+        let e = t.observe(&d, &batt(100.0, true, true), T0 + 3600).expect("completed");
+        assert_eq!((e.start_pct, e.end_pct, e.secs, e.interrupted), (8, 100, 3000, false));
+        assert!(!e.manual && e.cycles == Some(64));
+        assert_eq!(history(&d).unwrap().len(), 1);
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
-    fn unplugging_while_charging_breaks_the_run_and_starts_a_new_discharge() {
-        let mut w = Watch::default();
-        let done = run(&mut w, 1_000_000, &[at(50.0, false), at(2.0, false), at(20.0, true), at(40.0, false)]);
-        assert!(done.is_empty());
-        assert_eq!(w.stage, Stage::Draining { start: 40.0, since: 1_000_000 + 180, bottomed: false });
+    fn unplugging_mid_charge_marks_it_interrupted() {
+        let d = dir("interrupted");
+        let mut t = Tracker::default();
+        t.observe(&d, &batt(5.0, false, false), T0);
+        t.observe(&d, &batt(30.0, true, true), T0 + 600);
+        t.observe(&d, &batt(40.0, false, false), T0 + 900); // unplugged
+        let e = t.observe(&d, &batt(100.0, true, true), T0 + 7200).expect("completed");
+        assert!(e.interrupted);
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
-    fn a_gap_in_readings_restarts_the_watch() {
-        let mut w = Watch::default();
-        run(&mut w, 1_000_000, &[at(50.0, false), at(2.0, false)]);
-        // Asleep or quit for an hour: the time between is not counted, so the run does not complete.
-        let (next, e) = step(w, 1_000_000 + 3600, &at(100.0, true));
-        assert!(e.is_none());
-        assert_eq!(next.stage, Stage::Idle);
+    fn reaching_full_without_a_discharge_logs_nothing() {
+        let d = dir("noop");
+        let mut t = Tracker::default();
+        t.observe(&d, &batt(80.0, true, true), T0);
+        assert!(t.observe(&d, &batt(100.0, true, true), T0 + 600).is_none());
+        assert!(history(&d).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&d); // the dir is never created when nothing was logged
     }
 
     #[test]
-    fn the_log_round_trips_and_exports_csv() {
-        let dir = std::env::temp_dir().join(format!("topframe-calibration-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        assert!(log(&dir).is_empty());
-        let e = Entry { ts: 1_800_000_000, start_pct: 98.0, cycles: None, minutes: 355 };
-        append(&dir, &e).unwrap();
-        append(&dir, &e).unwrap();
-        assert_eq!(log(&dir), vec![e.clone(), e.clone()]);
-        let text = csv(&[e]);
-        assert!(text.starts_with("date,start_percent,cycles,minutes\n"));
-        assert!(text.trim_end().ends_with(",98,,355"), "{text}");
-        let _ = fs::remove_dir_all(&dir);
+    fn export_writes_csv_and_json() {
+        let e = Entry {
+            date: "2026-01-02".into(),
+            ts: T0,
+            start_pct: 3,
+            end_pct: 100,
+            cycles: None,
+            secs: 3600,
+            manual: false,
+            interrupted: true,
+        };
+        let csv = export(std::slice::from_ref(&e), "csv").unwrap();
+        assert_eq!(csv.lines().count(), 2);
+        assert_eq!(csv.lines().nth(1).unwrap(), "2026-01-02,1800000000,3,100,,3600,false,true");
+        assert!(export(&[e], "json").unwrap().contains("\"end_pct\": 100"));
+        assert!(export(&[], "xml").is_err());
     }
 }

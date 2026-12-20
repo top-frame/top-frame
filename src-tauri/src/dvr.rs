@@ -109,6 +109,9 @@ pub struct Recorder {
     capped_day: Option<u64>,
     date: Option<String>,
     pruned_day: Option<u64>,
+    /// Days of recordings to keep, today included (#B6). 0 means the default 2 (48 h); the sampler
+    /// copies `settings.dvr_keep_days` here every tick.
+    pub keep_days: u64,
     marks: u8,
     /// Rising edges seen since the last written sample. Kept across buckets so a condition that
     /// starts between two samples is still marked on the next one (#115).
@@ -116,13 +119,42 @@ pub struct Recorder {
     pub charge_limit: Option<u8>,
     pub top: Option<TopProcs>,
     pub leak_tracker: LeakTracker,
-    /// Days of segments kept, counting today. Set from the settings before each record; 0 means two.
-    pub keep_days: u64,
 }
 
 impl Recorder {
     pub fn due(&self, now: u64) -> bool {
         self.bucket != Some(now / 10)
+    }
+
+    /// Whether today's battery-health row still has to be written.
+    pub fn battery_day_due(&self, now: u64) -> bool {
+        self.date.as_deref() != Some(history::local_date(now).as_str())
+    }
+
+    /// One battery-health row per local day. Split out of `record` so the months-long trend
+    /// accrues even when the full DVR recorder is off — battery health is a battery feature (#266).
+    pub fn record_battery_day(&mut self, dir: &Path, now: u64, s: &Snapshot) -> io::Result<()> {
+        let Some(b) = s.battery.as_ref() else { return Ok(()) };
+        let date = history::local_date(now);
+        if self.date.as_deref() == Some(date.as_str()) {
+            return Ok(());
+        }
+        fs::create_dir_all(dir)?;
+        let path = dir.join("battery_history.jsonl");
+        if rows::<BatteryDay>(&path)?.last().is_none_or(|last| last.date != date) {
+            append(
+                &path,
+                &BatteryDay {
+                    date: date.clone(),
+                    health: b.health,
+                    cycles: b.cycles,
+                    avoided_cycles: s.cycles.as_ref().map(|c| c.saved_cycles),
+                    charge_limit: self.charge_limit,
+                },
+            )?;
+        }
+        self.date = Some(date);
+        Ok(())
     }
 
     pub fn record(&mut self, dir: &Path, now: u64, s: &Snapshot, outage: bool) -> io::Result<()> {
@@ -186,29 +218,13 @@ impl Recorder {
                 }
             }
         }
-        if let Some(b) = battery {
-            let date = history::local_date(now);
-            if self.date.as_deref() != Some(date.as_str()) {
-                let path = dir.join("battery_history.jsonl");
-                if rows::<BatteryDay>(&path)?.last().is_none_or(|last| last.date != date) {
-                    append(
-                        &path,
-                        &BatteryDay {
-                            date: date.clone(),
-                            health: b.health,
-                            cycles: b.cycles,
-                            avoided_cycles: s.cycles.as_ref().map(|c| c.saved_cycles),
-                            charge_limit: self.charge_limit,
-                        },
-                    )?;
-                }
-                self.date = Some(date);
-            }
-        }
+        self.record_battery_day(dir, now, s)?;
         if self.pruned_day != Some(day) {
             self.pruned_day = Some(day);
             history::remove_stale_staging(dir);
-            let keep = if self.keep_days == 0 { 2 } else { self.keep_days };
+            // Keep `keep_days` days including today: with the default 2 that drops anything
+            // older than yesterday, the same 48 h as before.
+            let keep = if self.keep_days == 0 { 2 } else { self.keep_days.clamp(1, 30) };
             if let Ok(files) = fs::read_dir(dir) {
                 for file in files.flatten() {
                     if let Some(file_day) = file
@@ -435,6 +451,19 @@ pub fn incident(dir: &Path, now: u64, ts: u64, span: u64, kind: &str, days: u64)
     Ok(report)
 }
 
+/// Bytes the DVR segments hold in `dir` (#B6), so Settings can show "using 3.1 MB".
+pub fn usage_bytes(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with("dvr-") && n.ends_with(".jsonl")))
+                .filter_map(|e| e.metadata().ok())
+                .map(|m| m.len())
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
 pub fn battery(dir: &Path) -> io::Result<Vec<BatteryDay>> {
     rows(&dir.join("battery_history.jsonl"))
 }
@@ -523,6 +552,30 @@ mod tests {
     }
 
     #[test]
+    fn battery_day_accrues_without_the_dvr() {
+        let dir = std::env::temp_dir().join(format!("topframe-dvr-battery-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let s = Snapshot {
+            battery: Some(crate::iokit::Battery { health: Some(91.0), cycles: Some(123), ..Default::default() }),
+            ..Snapshot::default()
+        };
+        let mut r = Recorder::default();
+        assert!(r.battery_day_due(0));
+        // The daily row is written by its own call; `record` (the heavy DVR sampler) is never used.
+        r.record_battery_day(&dir, 0, &s).unwrap();
+        let days = battery(&dir).unwrap();
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].health, Some(91.0));
+        assert_eq!(days[0].cycles, Some(123));
+        // A second call the same day adds nothing; the next day does.
+        r.record_battery_day(&dir, 60, &s).unwrap();
+        assert_eq!(battery(&dir).unwrap().len(), 1);
+        r.record_battery_day(&dir, DAY, &s).unwrap();
+        assert_eq!(battery(&dir).unwrap().len(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn one_sample_per_bucket_and_rolling_query() {
         let dir = std::env::temp_dir().join(format!("topframe-dvr-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -535,6 +588,45 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[1]["marks"][0], "Network outage");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_keep_days_setting_decides_which_segments_survive() {
+        let dir = std::env::temp_dir().join(format!("topframe-dvr-keepdays-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let now = 10 * DAY + 5;
+        // Segments for day 3 (7 days old), day 8 (2 days old) and today.
+        for d in [3u64, 8, 10] {
+            fs::write(dir.join(format!("dvr-{d}.jsonl")), b"").unwrap();
+        }
+        // Default 2 days keeps today and yesterday: day 8 is 2 days old (8 + 2 <= 10), so it goes.
+        let mut recorder = Recorder::default();
+        recorder.record(&dir, now, &Snapshot::default(), false).unwrap();
+        assert!(!dir.join("dvr-3.jsonl").exists());
+        assert!(!dir.join("dvr-8.jsonl").exists(), "10 - 8 = 2 days back is dropped with keep_days 2");
+        assert!(dir.join("dvr-10.jsonl").exists());
+
+        // keep_days 7 keeps day 8 (only 2 days old) while day 3 (7 days old) is at the edge: 3 + 7 = 10.
+        let dir2 = std::env::temp_dir().join(format!("topframe-dvr-keepdays7-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir2);
+        fs::create_dir_all(&dir2).unwrap();
+        for d in [2u64, 4, 8, 10] {
+            fs::write(dir2.join(format!("dvr-{d}.jsonl")), b"").unwrap();
+        }
+        let mut r7 = Recorder { keep_days: 7, ..Recorder::default() };
+        r7.record(&dir2, now, &Snapshot::default(), false).unwrap();
+        assert!(!dir2.join("dvr-2.jsonl").exists(), "8 days old is past a 7-day keep");
+        assert!(dir2.join("dvr-4.jsonl").exists(), "6 days old is inside a 7-day keep");
+        assert!(dir2.join("dvr-8.jsonl").exists());
+        // The usage figure is the size of the dvr-*.jsonl segments only.
+        let base = usage_bytes(&dir2);
+        assert!(base > 0, "today's segment has a sample in it");
+        fs::write(dir2.join("dvr-9.jsonl"), b"12345").unwrap();
+        fs::write(dir2.join("battery_history.jsonl"), b"xx").unwrap();
+        assert_eq!(usage_bytes(&dir2), base + 5, "other files are not counted");
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(dir2);
     }
 
     fn proc(pid: u32, mem: u64) -> Proc {

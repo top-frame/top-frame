@@ -103,7 +103,7 @@ accessibility and reach. Each one is an issue you can follow or help with.
       Retire the "Top Frame is damaged" dialog and the `xattr` line for good.
 - [ ] **Move the power helper to `SMAppService`** — [**#263**](https://github.com/top-frame/top-frame/issues/263).
       The one root helper becomes something macOS itself shows and manages.
-- [ ] **Finish the accessibility pass** — [**#264**](https://github.com/top-frame/top-frame/issues/264).
+- [x] **Finish the accessibility pass** — [**#264**](https://github.com/top-frame/top-frame/issues/264).
       A VoiceOver sweep, full keyboard reach, Reduce Motion / Increase Contrast / 200 % text.
 - [ ] **Per-display hide / reveal** — [**#265**](https://github.com/top-frame/top-frame/issues/265).
       Follow the display you are looking at.

@@ -69,6 +69,12 @@ pub enum Part {
         style: String,
         open: bool,
     },
+    /// F13: a custom module icon — an SF Symbol (`symbol`, drawn as a black template macOS tints)
+    /// or an emoji/glyph drawn as coloured text.
+    Icon {
+        text: String,
+        symbol: bool,
+    },
     Separator,
 }
 

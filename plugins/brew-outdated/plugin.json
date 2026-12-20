@@ -1,0 +1,17 @@
+{
+  "id": "brew-outdated",
+  "name": "Outdated Homebrew formulae",
+  "description": "How many Homebrew formulae are behind, served from a 6-hour cache because brew is slow.",
+  "entry": "brew-outdated.sh",
+  "refreshSeconds": 21600,
+  "timeoutSeconds": 15,
+  "environment": [],
+  "permissions": {
+    "network": false
+  },
+  "render": "both",
+  "quality": 4,
+  "ramMb": 297,
+  "icon": "📦",
+  "category": "developer"
+}

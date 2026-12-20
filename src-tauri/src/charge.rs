@@ -221,6 +221,85 @@ pub fn parse(out: &str) -> Result<Info, String> {
     serde_json::from_value(v).map_err(|e| e.to_string())
 }
 
+// ------------------------------------------------------------------- smart charging
+//
+// macOS only accepts 80, 85, 90, 95 or 100, so 80 % is the floor: this layer can hold at
+// 80-100 and ADD a one-off top-up, but it can never hold the pack below 80. The rules of that
+// automation are pure functions here, away from the private framework, so they can be tested.
+
+/// macOS's floor: no limit below this exists.
+pub const MIN_LIMIT: u8 = 80;
+/// Above this pack temperature (°C) a top-up is paused: fast-charging a hot pack ages it.
+pub const HOT_PAUSE_C: f32 = 35.0;
+/// Resume once the pack is below this. A little under the pause point, so a pack hovering at
+/// the boundary does not flap between charging and not.
+pub const HOT_RESUME_C: f32 = 33.0;
+/// Start a top-up this many minutes before its deadline (an 80→100 % top-up takes about 45 min).
+pub const TOPUP_LEAD_MIN: u32 = 45;
+
+/// Whether a top-up for a `full_by` deadline should begin now. Both times are minutes after
+/// midnight; the window is `lead` minutes wide and wraps past midnight (07:30 is 450). It is
+/// never due once the deadline has passed, so a missed morning is not topped up late.
+pub fn due(now: u32, full_by: u32, lead: u32) -> bool {
+    let until = (full_by + 1440 - now % 1440) % 1440;
+    until > 0 && until <= lead.min(1439)
+}
+
+/// What the hot-pack rule asks for on one check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heat {
+    /// Leave the top-up as it is.
+    Keep,
+    /// Stop it: the pack is too warm.
+    Pause,
+    /// Let it run again: it has cooled.
+    Resume,
+}
+
+/// A running top-up pauses at `HOT_PAUSE_C` and resumes below `HOT_RESUME_C`; `paused` says
+/// whether the last check stopped it.
+pub fn heat(paused: bool, temp_c: f32) -> Heat {
+    match (paused, temp_c) {
+        (true, t) if t < HOT_RESUME_C => Heat::Resume,
+        (false, t) if t >= HOT_PAUSE_C => Heat::Pause,
+        _ => Heat::Keep,
+    }
+}
+
+/// Ready-made setups: `(value, label, smart, full_by minutes, hot_pause)`. Only convenience
+/// combinations of the three settings, nothing the UI could not set by hand.
+pub const PRESETS: &[(&str, &str, bool, u32, bool)] = &[
+    ("hold", "Just hold at the limit", false, 7 * 60, true),
+    ("morning", "Full by 07:00", true, 7 * 60, true),
+    ("early", "Full by 05:30", true, 5 * 60 + 30, true),
+    ("chill", "Full by 07:00, never while hot", true, 7 * 60, true),
+];
+
+/// The preset with this value as `(label, smart, full_by, hot_pause)`, or `None`.
+pub fn preset(name: &str) -> Option<(&'static str, bool, u32, bool)> {
+    PRESETS.iter().find(|p| p.0 == name).map(|p| (p.1, p.2, p.3, p.4))
+}
+
+/// What the automation remembers between checks, so a top-up starts once a day and a pause
+/// survives the next tick. Kept in the app state so `charge_status` can report it too.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rt {
+    /// Local date (`%Y-%m-%d`) of the top-up already started; `None` when none has run.
+    pub day: Option<String>,
+    /// A top-up has started and has not reached 100 %.
+    pub topping: bool,
+    /// It is paused because the pack was hot.
+    pub paused: bool,
+    /// The limit to fall back to while paused: re-asserting it cancels the one-off top-up.
+    pub hold: u8,
+}
+
+impl Default for Rt {
+    fn default() -> Self {
+        Self { day: None, topping: false, paused: false, hold: MIN_LIMIT }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,5 +362,45 @@ mod tests {
             Ok(i) if i.supported => assert!((80..=100).contains(&i.limit) && !i.limits.is_empty(), "{i:?}"),
             other => eprintln!("no charge limit here: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_top_up_starts_in_the_window_before_its_deadline() {
+        // Full by 07:30 (450), 45 minutes of lead.
+        assert!(!due(6 * 60, 450, TOPUP_LEAD_MIN)); // 06:00, too early
+        assert!(!due(6 * 60 + 44, 450, TOPUP_LEAD_MIN)); // 06:44, the window opens the next minute
+        assert!(due(6 * 60 + 45, 450, TOPUP_LEAD_MIN)); // 06:45, the first minute of it
+        assert!(due(7 * 60 + 29, 450, TOPUP_LEAD_MIN)); // 07:29, still before the deadline
+        assert!(!due(450, 450, TOPUP_LEAD_MIN)); // 07:30, starting now is too late
+        assert!(!due(8 * 60, 450, TOPUP_LEAD_MIN)); // 08:00, the window has gone
+    }
+
+    #[test]
+    fn the_window_wraps_past_midnight() {
+        // Full by 00:30 (30), 45 minutes of lead: the window opens at 23:45 the night before.
+        assert!(!due(23 * 60 + 44, 30, TOPUP_LEAD_MIN)); // 23:44, too early
+        assert!(due(23 * 60 + 45, 30, TOPUP_LEAD_MIN)); // 23:45
+        assert!(due(0, 30, TOPUP_LEAD_MIN)); // 00:00
+        assert!(!due(30, 30, TOPUP_LEAD_MIN)); // 00:30, the deadline itself is too late
+    }
+
+    #[test]
+    fn a_hot_pack_pauses_and_a_cool_one_resumes() {
+        assert_eq!(heat(false, 34.0), Heat::Keep);
+        assert_eq!(heat(false, HOT_PAUSE_C), Heat::Pause); // 35 °C exactly
+        assert_eq!(heat(false, 36.5), Heat::Pause);
+        assert_eq!(heat(true, 34.0), Heat::Keep); // above the resume point: still paused
+        assert_eq!(heat(true, HOT_RESUME_C), Heat::Keep); // 33 °C is not below it
+        assert_eq!(heat(true, 32.9), Heat::Resume);
+    }
+
+    #[test]
+    fn presets_are_real_setups() {
+        assert!(PRESETS.len() >= 3);
+        for &(value, _, _, by, _) in PRESETS {
+            assert!(by < 1440, "{value}");
+        }
+        assert_eq!(preset("hold").map(|p| p.1), Some(false));
+        assert!(preset("churn").is_none());
     }
 }

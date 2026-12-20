@@ -168,6 +168,7 @@ fn part_width(p: &Part, f: &Fonts) -> f64 {
         Part::Battery { .. } => 21.0 * S,
         Part::Signal(_) => 15.0 * S,
         Part::Glyph { .. } => 18.0 * S,
+        Part::Icon { .. } => 18.0 * S,
         Part::Separator => 1.0 * S,
     }
 }
@@ -382,7 +383,9 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
                 "line" => {
                     // A slim bar that leans when revealed.
                     let (top, bottom) = if *open { (12.5, 5.5) } else { (9.0, 9.0) };
-                    stroke(&polyline(&[(x + 9.0 * S - (top - 9.0) * S, 15.0 * S), (x + 9.0 * S + (bottom - 9.0) * S, 3.0 * S)]), 2.6, 1.0);
+                    // x of the two ends: both 9 when closed (a vertical bar); 12.5 top / 5.5 bottom
+                    // when revealed, so the bar actually leans instead of translating (Astra F61/F31).
+                    stroke(&polyline(&[(x + top * S, 15.0 * S), (x + bottom * S, 3.0 * S)]), 2.6, 1.0);
                 }
                 "circle" => {
                     let ring = NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
@@ -447,6 +450,27 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
             }
         }
         Part::Separator => fill_rrect(x, mid - 5.0 * S, 1.0, 10.0 * S, 0.5, 0.28),
+        Part::Icon { text, symbol } => {
+            let size = 14.0 * S;
+            let origin = NSPoint::new(x + (18.0 * S - size) / 2.0, mid - size / 2.0);
+            // AppKit looks the symbol up by name; nil for a name it does not know.
+            let image =
+                symbol.then(|| NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(text), None)).flatten();
+            if let Some(img) = image {
+                img.setSize(NSSize::new(size, size));
+                let to = NSRect::new(origin, NSSize::new(size, size));
+                let all = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
+                // SAFETY: drawing a live NSImage into the current bitmap context.
+                unsafe {
+                    let _: () = objc2::msg_send![&*img, drawInRect: to, fromRect: all, operation: NSCompositingOperation::SourceOver, fraction: 1.0f64];
+                }
+            } else if *symbol {
+                // A name AppKit does not know: a plain rounded square, so the item is never blank.
+                stroke(&rrect(origin.x, origin.y, size, size, 2.5 * S), 2.0, 0.7);
+            } else {
+                f.single.draw(text, origin.x, mid - f.single.cap() / 2.0);
+            }
+        }
     }
 }
 
@@ -514,7 +538,7 @@ fn compose_with(parts: &[Part], f: &Fonts) -> Img {
     };
     let total: f64 = widths.iter().sum::<f64>() + (0..parts.len()).map(gaps).sum::<f64>();
     let w = total.ceil().max(2.0) as usize;
-    let colour = parts.iter().any(|p| matches!(p, Part::Status { .. }));
+    let colour = parts.iter().any(|p| matches!(p, Part::Status { .. }) || matches!(p, Part::Icon { symbol: false, .. }));
     render(w, colour, |_| {
         let mut x = 0.0;
         for (i, p) in parts.iter().enumerate() {
@@ -641,6 +665,8 @@ mod tests {
             Part::Signal(3),
             Part::Glyph { style: "chevron".into(), open: false },
             Part::Glyph { style: "eye".into(), open: true },
+            Part::Icon { text: "bolt.fill".into(), symbol: true },
+            Part::Icon { text: "🔥".into(), symbol: false },
             Part::Separator,
             Part::Pie(0.3),
             Part::Rule(60),
@@ -693,6 +719,18 @@ mod tests {
         assert!(
             alpha_sum(&compose(&[Part::Ring(f32::NAN), Part::Bars { vals: std::sync::Arc::from([f32::NAN]), max: 0.0, cols: 12 }])) > 0
         );
+    }
+
+    #[test]
+    fn icon_is_a_template_for_symbols_and_coloured_for_emoji() {
+        let symbol = compose(&[Part::Icon { text: "bolt.fill".into(), symbol: true }]);
+        assert!(symbol.template, "an SF Symbol stays a black template macOS tints");
+        assert!(alpha_sum(&symbol) > 0);
+        let emoji = compose(&[Part::Icon { text: "🔥".into(), symbol: false }]);
+        assert!(!emoji.template, "an emoji keeps its colour");
+        assert!(alpha_sum(&emoji) > 0);
+        // An unknown symbol name still draws (the fallback square), so the item is never blank.
+        assert!(alpha_sum(&compose(&[Part::Icon { text: "no.such.symbol.xyz".into(), symbol: true }])) > 0);
     }
 
     #[test]

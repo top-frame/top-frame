@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Top Frame",
   "mainBinaryName": "barwatch",
-  "version": "2.9.0",
+  "version": "5.0.0",
   "identifier": "io.github.ollama123.barwatch",
   "build": {
     "frontendDist": "../ui"
@@ -17,7 +17,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "category": "Utility",
     "shortDescription": "Hide menu bar icons, monitor every stat, and watch your network.",
     "longDescription": "Top Frame is one tiny native menu bar app: hide menu bar icons on macOS 27, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping your hosts, keep the Mac awake, cap battery charge and act on lid close. A Rust plus AppKit menu bar process keeps no web view at idle; the Tauri dashboard is created on demand and freed when closed.",
@@ -35,6 +38,9 @@
     "macOS": {
       "minimumSystemVersion": "12.0",
       "signingIdentity": "-"
+    },
+    "resources": {
+      "../plugins": "plugins"
     }
   }
 }

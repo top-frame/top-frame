@@ -70,7 +70,10 @@ previews — is in [the changelog](CHANGELOG.md).
 
 Create menu bar folders and display-triggered layout snapshots under **Settings → Hide Icons**.
 Use **Tools → Modes** or `topframe mode` for temporary monitoring and power presets. **Settings › Plugins**
-manages [locally installed plugins and app bridges](docs/PLUGINS.md), and **Settings › System history**
+opens with a store of **verified** plugins that ship with the app — checked by `scripts/plugin-lint.sh`
+in CI, run under the app's sandbox, tested with each other, **+0 MB to Top Frame** and one click to
+install or remove — and also manages [locally installed plugins and app bridges](docs/PLUGINS.md)
+(those you add yourself are not verified). **Settings › System history**
 shows recorded system history once you turn it on.
 
 The local bridge is available through `topframe mcp`. The default five tools read machine status
@@ -331,11 +334,11 @@ Any web page can open a `topframe://` link, so links cannot arm the lid action o
 </details>
 
 <details>
-<summary><b>The 33 themes</b></summary>
+<summary><b>The 40 themes</b></summary>
 
-Settings › Appearance ships **33 themes**: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen, Midnight Gold, String Lights, Nord Light, Gruvbox Light, Synthwave ’84, Kanagawa, Everforest, Ayu Mirage, Solar Flare, OLED Pure Black, Matcha and Blueprint. Each recolours the dashboard and settings (cards, rings, graphs and chips), and each has a `Theme: …` command in the palette.
+Settings › Appearance ships **40 themes** — fifteen in its theme grid (System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean) and the other twenty-five behind its **More themes** button, with the theme in use always shown in the grid. All forty: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen, Midnight Gold, String Lights, Nord Light, Gruvbox Light, Synthwave ’84, Kanagawa, Everforest, Ayu Mirage, Solar Flare, OLED Pure Black, Matcha, Blueprint, Bubbly, Sunrise, Sakura, Aurora, Cocoa, Gingerbread and Frosted. Each recolours the dashboard and settings (cards, rings, graphs and chips), and each has a `Theme: …` command in the palette.
 
-There is also an accent colour (nine swatches or any colour), text size (90–125%), a compact density, custom themes you export/edit/apply as JSON, and **Christmas lights** — a switchable string of twinkling bulbs across the top of the window, off by default.
+There is also an accent colour (nine swatches or any colour), text size (90–125%), a compact density, custom themes you export/edit/apply as JSON, **Christmas lights** — a switchable string of twinkling bulbs across the top of the window — and **Snow** — a switchable, compositor-only snowfall across the window; both off by default.
 
 Every theme, palette by palette: **[docs/THEMES.md](docs/THEMES.md)**.
 
@@ -399,7 +402,7 @@ Settings and recorded history stay on your Mac. Top Frame has no telemetry or ac
 - `api.ipify.org` over HTTPS every 10 minutes **only if** you turn on "Show public IP";
 - `ipinfo.io` for the VPN exit IP and approximate city/country every 15 minutes while a VPN is connected and VPN location is enabled (on by default; switch it off in Settings);
 - `api.github.com` every 6 hours while automatic update checks are enabled (on by default), and when you check for updates manually. Turn off automatic checks in Settings to stop the scheduled requests; `github.com` serves a release download only when you choose to install an available update.
-- `raw.githubusercontent.com` when you open the plugin gallery or install an item from it; gallery entries are pinned and verified.
+- `raw.githubusercontent.com` when you open the plugin gallery or install an item from it; gallery entries are checksum-pinned, not verified. The plugins in the store ship with the app and are verified: checked, sandboxed, tested with each other, and they add 0 MB to Top Frame.
 - your own **alert webhook** (https only, off by default): each notice Top Frame shows is posted there as JSON with its title, text and time. The address is passed to `curl` on stdin, never on the command line.
 - A plugin whose manifest grants `permissions.network` can make network requests while it runs; enabled plugins run at their configured interval, even when the dashboard is closed. Plugins have no network access by default.
 
@@ -445,7 +448,7 @@ Step-by-step guides live on the website: [hide menu bar icons](https://top-frame
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The two-process design, sampling and status items |
 | [docs/RAM.md](docs/RAM.md) | Memory and CPU numbers, and how to reproduce them |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Feature-by-feature parity with the apps it replaces |
-| [docs/THEMES.md](docs/THEMES.md) | All 33 themes, palette by palette |
+| [docs/THEMES.md](docs/THEMES.md) | All 40 themes, palette by palette |
 | [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Privilege model, IPC socket and the root helper |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | macOS, Windows and Linux: what is portable, the boundary contract, and the state of the port |
 | [docs/PLUGINS.md](docs/PLUGINS.md) | The plugin format, and installing one by pasting JSON |

@@ -1,0 +1,18 @@
+{
+  "id": "iostat-disk",
+  "name": "Disk throughput",
+  "description": "Live read/write throughput for the boot disk, sampled over one second with iostat.",
+  "entry": "iostat-disk.sh",
+  "refreshSeconds": 30,
+  "timeoutSeconds": 8,
+  "environment": [],
+  "permissions": {
+    "network": false,
+    "data": false
+  },
+  "render": "both",
+  "quality": 5,
+  "ramMb": 3,
+  "icon": "💽",
+  "category": "system"
+}

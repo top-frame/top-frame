@@ -3001,3 +3001,18 @@ svg {
   .mobile-nav { display: block; }
 }
 
+
+/* 5.0 announcement pill at the top of the hero (links to /whats-new-5/) */
+.hero-new { display: flex; justify-content: center; margin: 0 0 1.1rem; animation: .6s cubic-bezier(.2, .74, .3, 1) both enter; }
+.new-pill { position: relative; overflow: hidden; display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: .5rem; padding: .42rem .95rem .42rem .48rem; border-radius: 999px; font-size: .9375rem; font-weight: 560; line-height: 1.25; text-align: center; color: #fff; background: rgb(14 18 40 / 46%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 36%); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); text-decoration: none; transition: background-color .18s, transform .18s; }
+.new-pill:hover { background: rgb(14 18 40 / 64%); transform: translateY(-1px); }
+.new-pill:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.new-tag { display: inline-block; padding: .12rem .52rem; border-radius: 999px; font-size: .72rem; font-weight: 680; letter-spacing: .06em; text-transform: uppercase; background: #fff; color: #10142a; }
+.new-arrow { transition: transform .18s; }
+.new-pill:hover .new-arrow { transform: translateX(3px); }
+/* a light sweep across the 5.0 pill every few seconds, and a soft glow pulse */
+.new-pill::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(105deg, transparent 34%, rgb(255 255 255 / 40%) 50%, transparent 66%); background-size: 260% 100%; background-position: 140% 0; animation: newPillShine 6s ease-in-out infinite; }
+@keyframes newPillShine { 0%, 60% { background-position: 140% 0; } 100% { background-position: -70% 0; } }
+.new-pill { animation: newPillGlow 3.8s ease-in-out infinite alternate; }
+@keyframes newPillGlow { from { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 36%), 0 6px 18px -10px rgb(20 40 90 / .3); } to { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 52%), 0 10px 28px -10px rgb(60 60 180 / .55); } }
+@media (prefers-reduced-motion: reduce) { .hero-new { animation: none; } .new-pill, .new-arrow { transition: none; animation: none; } .new-pill::after { display: none; } }

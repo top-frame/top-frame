@@ -144,8 +144,8 @@
         <p>Timers and triggers, including while an AI coding agent works. Let the display sleep, not the Mac.</p></div>
       <div class="card"><div class="ico">🔋</div><h3>Charge &amp; lid</h3>
         <p>Cap the battery at a level, charge to full once, or act when you close the lid.</p></div>
-      <div class="card"><div class="ico">🎄</div><h3>33 themes</h3>
-        <p>33 palettes, from Nord and Dracula to Candy Cane, plus twinkling Christmas lights you can toggle.</p></div>
+      <div class="card"><div class="ico">🎄</div><h3>40 themes</h3>
+        <p>40 palettes, from Nord and Dracula to Gingerbread, Frosted and Candy Cane — 15 featured in the grid and the rest under More themes — plus twinkling Christmas lights and snowfall you can toggle.</p></div>
     </div>
   </div>
 </section>
@@ -230,9 +230,15 @@ document.querySelectorAll('.copybtn').forEach(function(b){
   b.addEventListener('click', function(){
     var el=document.getElementById(b.dataset.copy);
     if(!el) return;
+    var t=b.textContent;
+    function fail(){
+      b.textContent='Copy failed — select the text'; setTimeout(function(){b.textContent=t},1600);
+      try { var r=document.createRange(); r.selectNodeContents(el); var sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch(_) {}
+    }
+    if(!navigator.clipboard||!navigator.clipboard.writeText){ fail(); return; }
     navigator.clipboard.writeText(el.innerText.trim()).then(function(){
-      var t=b.textContent; b.textContent='Copied'; setTimeout(function(){b.textContent=t},1200);
-    });
+      b.textContent='Copied'; setTimeout(function(){b.textContent=t},1200);
+    }).catch(fail);
   });
 });
 </script>

@@ -77,7 +77,8 @@ def sample_light():
         return {"t": datetime.datetime.now().isoformat(timespec="seconds"),
                 "powerbank": bool((rpc("dash").get("ok") or {}).get("powerbank"))}
     except Exception:  # noqa: BLE001
-        return {"t": datetime.datetime.now().isoformat(timespec="seconds"), "powerbank": False}
+        # Unknown, not "off": a single timeout must not end a running session (Astra F34).
+        return {"t": datetime.datetime.now().isoformat(timespec="seconds"), "powerbank": None}
 
 
 def sample():
@@ -162,6 +163,11 @@ def main():
     while time.time() < deadline:
         probe = sample_light()
         checks += 1
+        if probe["powerbank"] is None:
+            if checks % 20 == 0:
+                print(f"{probe['t']}  probe failed, retrying… {checks} checks", flush=True)
+            time.sleep(a.interval)
+            continue
         if probe["powerbank"]:
             if not seen_on:
                 seen_on = True

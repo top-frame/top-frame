@@ -1,0 +1,305 @@
+{%- set v = config.extra.version -%}
+{%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v ~ "-macOS.dmg" -%}
+{%- set home = get_url(path='/') -%}
+{%- set hub = get_url(path='@/guides.md') -%}
+{%- set url = page.permalink -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ page.title }} | Top Frame</title>
+<meta name="description" content="{{ page.description }}">
+<link rel="canonical" href="{{ url }}">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d14" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Top Frame">
+<meta property="og:title" content="{{ page.title }}">
+<meta property="og:description" content="{{ page.description }}">
+<meta property="og:url" content="{{ url }}">
+<meta property="og:image" content="{{ get_url(path='images/social.png') }}">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Top Frame menu bar app for Mac on an alpine landscape">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ page.title }}">
+<meta name="twitter:description" content="{{ page.description }}">
+<meta name="twitter:image" content="{{ get_url(path='images/social.png') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ get_url(path='icons/icon-32.png') }}">
+<link rel="icon" type="image/png" sizes="48x48" href="{{ get_url(path='icons/icon-48.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ get_url(path='icons/icon-180.png') }}">
+<link rel="manifest" href="{{ get_url(path='site.webmanifest') }}">
+<link rel="preload" href="{{ get_url(path='fonts/inter.woff2') }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ get_url(path='css/site.css', cachebust=true) }}">
+<link rel="stylesheet" href="{{ get_url(path='release.css', cachebust=true) }}">
+<script>try{var t=localStorage.getItem('top-frame-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":{{ page.extra.h1 | json_encode() | safe }},"description":{{ page.description | json_encode() | safe }},"mainEntityOfPage":"{{ url }}","inLanguage":"en","dateModified":"{{ page.updated | default(value='2026-12-19') }}","author":{"@type":"Organization","name":"Top Frame","url":"{{ config.extra.repo }}"},"publisher":{"@type":"Organization","name":"Top Frame","logo":{"@type":"ImageObject","url":"{{ get_url(path='images/top-frame.png') }}"}},"image":"{{ get_url(path='images/social.png') }}"}</script>
+</head>
+<body class="rel-page">
+<a href="#main" class="skip-link">Skip to content</a>
+<div class="rel-progress" aria-hidden="true"><i></i></div>
+
+<header class="lp-head">
+<div class="lp-head-in">
+<a class="brand" href="{{ home }}" aria-label="Top Frame home"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="32" height="32" class="night-only">Top Frame</a>
+<nav aria-label="Main">
+<a class="hide-sm" href="{{ home }}#features">Features</a>
+<a class="hide-sm" href="{{ home }}#faq">FAQ</a>
+<a class="hide-sm" href="{{ hub }}">Guides</a>
+<a href="{{ config.extra.repo }}">GitHub</a>
+<a class="button button-dark" href="#download">Download</a>
+</nav>
+</div>
+</header>
+
+<!-- ───────────────────────────── hero ───────────────────────────── -->
+<section class="rel-hero" aria-labelledby="rel-title">
+<div class="rel-orbs" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i></div>
+<div class="rel-hero-in">
+<p class="rel-kicker"><span class="rel-ver">5.0</span><span>Top Frame release</span></p>
+<h1 id="rel-title">{{ page.extra.h1 }}</h1>
+<p class="rel-sub">{{ page.description }}</p>
+<div class="rel-actions">
+<a class="button button-dark" href="#live-demo">Try the live demo</a>
+<a class="button button-outline" href="#download">Download for macOS</a>
+<a class="rel-ghost" href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Full changelog <span aria-hidden="true">→</span></a>
+</div>
+
+<div class="rel-mb" role="img" aria-label="The Top Frame menu bar: weather, CPU, memory, battery, ping and VPN items, the numbers updating live">
+<span class="rel-mb-brand" aria-hidden="true"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="16" height="16" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="16" height="16" class="night-only"></span>
+<span class="rel-mb-i" aria-hidden="true">🌤 8°</span>
+<span class="rel-mb-i" aria-hidden="true"><i class="rel-mb-dot"></i>CPU <b data-live="cpu">24%</b></span>
+<span class="rel-mb-i" aria-hidden="true">Memory <b data-live="mem">43%</b></span>
+<span class="rel-mb-i" aria-hidden="true">🔋 83%</span>
+<span class="rel-mb-i" aria-hidden="true"><i class="rel-mb-dot g"></i><b data-live="ping">14 ms</b></span>
+<span class="rel-mb-i" aria-hidden="true">VPN</span>
+</div>
+
+<div class="rel-stats" role="list" aria-label="Release highlights">
+<div class="rel-stat" role="listitem"><b data-count="33">33</b><span>verified plugins</span></div>
+<div class="rel-stat" role="listitem"><b data-count="40">40</b><span>built-in themes</span></div>
+<div class="rel-stat" role="listitem"><b data-count="2">2</b><span>insight packs</span></div>
+<div class="rel-stat" role="listitem"><b data-count="8">8</b><span>rule templates</span></div>
+<div class="rel-stat" role="listitem"><b data-count="0">0</b><span>telemetry</span></div>
+</div>
+<p class="rel-scroll"><a href="#main" aria-label="Jump to what's new"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a></p>
+</div>
+</section>
+
+<div class="rel-ribbon" aria-hidden="true"><div class="rel-ribbon-track">
+<span>Rules v2</span><i></i><span>Webhooks</span><i></i><span>Battery insights</span><i></i><span>Smart charging</span><i></i><span>33 verified plugins</span><i></i><span>System insights</span><i></i><span>40 themes</span><i></i><span>Snow</span><i></i><span>Overview drag &amp; drop</span><i></i><span>Energy attribution</span><i></i><span>Timeline replay</span><i></i><span>Focus profiles</span><i></i><span>Icon designer</span><i></i><span>Clipboard history</span><i></i><span>Time Machine</span><i></i><span>Weather + AQI</span><i></i>
+<span>Rules v2</span><i></i><span>Webhooks</span><i></i><span>Battery insights</span><i></i><span>Smart charging</span><i></i><span>33 verified plugins</span><i></i><span>System insights</span><i></i><span>40 themes</span><i></i><span>Snow</span><i></i><span>Overview drag &amp; drop</span><i></i><span>Energy attribution</span><i></i><span>Timeline replay</span><i></i><span>Focus profiles</span><i></i><span>Icon designer</span><i></i><span>Clipboard history</span><i></i><span>Time Machine</span><i></i><span>Weather + AQI</span><i></i>
+</div></div>
+
+<main id="main" class="rel-main">
+
+<!-- ───────────────────────────── live demo ───────────────────────────── -->
+<section class="rel-sec rel-demo-sec" id="live-demo" aria-labelledby="demo-title">
+<div class="rel-sec-head" data-reveal>
+<p class="rel-eyebrow">Try it right now</p>
+<h2 id="demo-title">The real dashboard, live in your browser</h2>
+<p class="rel-lead">This is the 5.0 interface itself — the very code the Mac app runs — on sample data. Click around: switch tabs, open <b>Settings</b>, press <kbd>⌘K</kbd> for the command palette, drag a tile. No install, no account.</p>
+</div>
+<div class="rel-demo" data-reveal>
+<div class="rel-demo-bar">
+<span class="rel-demo-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+<span class="rel-demo-url"><span class="rel-demo-live" aria-hidden="true"></span>Top Frame 5.0 — live demo, running on sample data</span>
+<a class="rel-demo-open" href="../app/index.html#mock" target="_blank" rel="noopener">Open full page ↗</a>
+</div>
+<iframe id="live-frame" src="../app/index.html#mock" title="Top Frame 5.0's dashboard, live in your browser, on sample data" loading="lazy" height="640"></iframe>
+</div>
+<p class="rel-demo-note" data-reveal>The demo shows the real menu bar popover (440×720). Its <b>Settings</b> button opens the 5.0 Settings window in place, with a button back to the dashboard.</p>
+</section>
+
+<!-- ───────────────────────────── 1. automation ───────────────────────────── -->
+<section class="rel-sec rel-feat" id="automation" aria-labelledby="f-auto-title">
+<div class="rel-feat-copy" data-reveal>
+<p class="rel-eyebrow">Automation</p>
+<h2 id="f-auto-title">Rules that act for you</h2>
+<p class="rel-lead">If a metric crosses a line for a sustained stretch, Top Frame can notify, run a Shortcut or shell command (double opt-in), set a charge limit or switch DNS. Conditions make a rule aware of the day, the time, the power source and the network — so “at the office, on weekdays” means exactly that.</p>
+<ul class="rel-pills">
+<li>Rules v2 conditions</li><li>8 starter templates</li><li>Per-rule cooldowns</li><li>Outgoing webhooks</li><li>HMAC-SHA256 signing</li><li>3 attempts with backoff</li>
+</ul>
+</div>
+<div class="rel-feat-art art-flow" data-reveal aria-hidden="true">
+<div class="flow-line"><span class="flow-dot"></span></div>
+<div class="flow-node"><small>IF</small><b>CPU &gt; 90%</b><span>for 60 s</span></div>
+<div class="flow-node"><small>WHEN</small><b>Weekdays</b><span>on battery · Wi-Fi “Office”</span></div>
+<div class="flow-node go"><small>THEN</small><b>Notify + webhook</b><span>at most every 30 min</span></div>
+</div>
+</section>
+
+<!-- ───────────────────────────── 2. battery ───────────────────────────── -->
+<section class="rel-sec rel-feat rev" id="battery" aria-labelledby="f-batt-title">
+<div class="rel-feat-copy" data-reveal>
+<p class="rel-eyebrow">Battery</p>
+<h2 id="f-batt-title">Understood, and looked after</h2>
+<p class="rel-lead">A full battery insight pack: charger wattage, a live charge-rate graph, why the Mac woke, the overnight drain and an aging forecast. Smart charging holds at your limit and tops up once before the time you pick; calibration keeps the gauge honest; and when the pack sits at 95% for days, Top Frame quietly suggests a stretch on battery.</p>
+<ul class="rel-pills">
+<li>Charge-rate graph</li><li>Overnight drain report</li><li>Aging forecast</li><li>Smart top-up</li><li>Calibration log</li><li>Heat-aware pause</li>
+</ul>
+</div>
+<div class="rel-feat-art art-batt" data-reveal aria-hidden="true">
+<div class="batt-top">
+<svg class="batt-ring" viewBox="0 0 120 120" width="132" height="132">
+<circle cx="60" cy="60" r="50" class="ring-bg"/>
+<circle cx="60" cy="60" r="50" class="ring-fg"/>
+</svg>
+<div class="batt-mid"><b>80%</b><span>limit</span></div>
+</div>
+<svg class="batt-graph" viewBox="0 0 240 90" width="100%" height="90" preserveAspectRatio="none">
+<defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+<path class="g-area" d="M0,70 C30,66 42,58 64,54 C92,48 104,50 128,36 C152,24 168,30 190,18 C212,10 226,12 240,6 L240,90 L0,90 Z" fill="url(#bg1)"/>
+<path class="g-line" d="M0,70 C30,66 42,58 64,54 C92,48 104,50 128,36 C152,24 168,30 190,18 C212,10 226,12 240,6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+</svg>
+<div class="batt-chips"><span>38.6 W in</span><span>to 100% by 07:00</span><span>forecast: 91% at 12 mo</span></div>
+</div>
+</section>
+
+<!-- ───────────────────────────── 3. system insight ───────────────────────────── -->
+<section class="rel-sec rel-feat" id="insights" aria-labelledby="f-ins-title">
+<div class="rel-feat-copy" data-reveal>
+<p class="rel-eyebrow">System insight</p>
+<h2 id="f-ins-title">The whole Mac, in plain words</h2>
+<p class="rel-lead">A disk fill forecast and the biggest growers, a plain-words SMART verdict, thermal history, a memory-leak hunter, a crash digest and listening ports. Plus which apps are draining the battery, live per-app network use, one-click Performance / Silent / Battery profiles, scrubbable timeline replay and the SMAppService power helper.</p>
+<ul class="rel-pills">
+<li>Disk fill forecast</li><li>Leak hunter</li><li>Crash digest</li><li>Listening ports</li><li>Energy attribution</li><li>Timeline replay</li>
+</ul>
+</div>
+<div class="rel-feat-art art-ins" data-reveal aria-hidden="true">
+<div class="ins-row"><span>Disk fill</span><i class="ins-bar"><b style="--w:82%"></b></i><em>38 days</em></div>
+<div class="ins-row"><span>SMART</span><i class="ins-bar"><b style="--w:97%"></b></i><em>Healthy</em></div>
+<div class="ins-row"><span>Memory leak</span><i class="ins-bar warn"><b style="--w:64%"></b></i><em>1 app</em></div>
+<div class="ins-row"><span>Thermal</span><i class="ins-bar"><b style="--w:24%"></b></i><em>4 events</em></div>
+<svg class="ins-spark" viewBox="0 0 240 46" width="100%" height="46" preserveAspectRatio="none">
+<path d="M0,36 L20,33 L40,35 L60,28 L80,30 L100,22 L120,24 L140,18 L160,21 L180,12 L200,15 L220,8 L240,10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle class="ins-dot" cx="240" cy="10" r="4"/>
+</svg>
+</div>
+</section>
+
+<!-- ───────────────────────────── 4. plugins ───────────────────────────── -->
+<section class="rel-sec rel-feat rev" id="plugins" aria-labelledby="f-plug-title">
+<div class="rel-feat-copy" data-reveal>
+<p class="rel-eyebrow">Plugins</p>
+<h2 id="f-plug-title">33 plugins, verified, one click</h2>
+<p class="rel-lead">A real store in Settings: search, install, enable, run, remove and clear cache. Every bundled plugin is sandboxed, local and verified — checked by the plugin lint in CI, run under the app’s sandbox, with a read-only <code>data</code> permission and a “+0 MB RAM” promise. A little authoring kit lets you make your own.</p>
+<ul class="rel-pills">
+<li>33 bundled plugins</li><li>✓ Verified badge</li><li>Search &amp; categories</li><li>Detail page with README</li><li>Cache cap 16 MiB</li><li>Authoring kit + lint</li>
+</ul>
+</div>
+<div class="rel-feat-art art-plug" data-reveal aria-hidden="true">
+<div class="plug-grid">
+<span class="plug">🔋<small>battery</small></span><span class="plug">🌡<small>thermal</small></span><span class="plug">💽<small>disk</small></span><span class="plug">🌀<small>fan</small></span>
+<span class="plug">🧠<small>memory</small></span><span class="plug">🔐<small>firewall</small></span><span class="plug">🛰<small>public ip</small></span><span class="plug">🔒<small>tls expiry</small></span>
+<span class="plug">📰<small>hackernews</small></span><span class="plug">🍺<small>brew</small></span><span class="plug">💰<small>crypto</small></span><span class="plug">💬<small>ask my mac</small></span>
+</div>
+<p class="plug-more">+ 21 more · all verified · all local</p>
+</div>
+</section>
+
+<!-- ───────────────────────────── 5. overview ───────────────────────────── -->
+<section class="rel-sec rel-feat" id="overview" aria-labelledby="f-ov-title">
+<div class="rel-feat-copy" data-reveal>
+<p class="rel-eyebrow">Overview</p>
+<h2 id="f-ov-title">Make the Overview yours</h2>
+<p class="rel-lead">Drag a card by its header or a tile across the grid — or move it with the arrow keys. <b>Customize</b> turns every tile and card into a chip, without leaving the page. Click a tile for its figures in a pop-out sheet; press <kbd>⌘F</kbd> to find a card; save whole arrangements as presets; pin your favourite palette commands.</p>
+<ul class="rel-pills">
+<li>Drag &amp; keyboard reorder</li><li>Customize panel</li><li>Stats pop-outs</li><li>Find a card · ⌘F</li><li>Layout presets</li><li>Pinned commands</li>
+</ul>
+</div>
+<div class="rel-feat-art art-ov" data-reveal aria-hidden="true">
+<div class="ov-board" id="ov-board">
+<span class="ov-tile" data-ov="0"><i>◉</i><b>CPU</b><em>24%</em><small class="ov-grip">⋮⋮</small></span>
+<span class="ov-tile" data-ov="1"><i>▤</i><b>Memory</b><em>43%</em><small class="ov-grip">⋮⋮</small></span>
+<span class="ov-tile" data-ov="2"><i>◍</i><b>Disk</b><em>29%</em><small class="ov-grip">⋮⋮</small></span>
+<span class="ov-tile" data-ov="3"><i>▮</i><b>Battery</b><em>83%</em><small class="ov-grip">⋮⋮</small></span>
+</div>
+<p class="ov-hint">They move live under the pointer, and the order is saved.</p>
+</div>
+</section>
+
+<!-- ───────────────────────────── 6. themes ───────────────────────────── -->
+<section class="rel-sec rel-feat rev" id="themes" aria-labelledby="f-thm-title">
+<div class="rel-feat-copy" data-reveal>
+<p class="rel-eyebrow">Themes &amp; snow</p>
+<h2 id="f-thm-title">Forty themes — and a little snow</h2>
+<p class="rel-lead">Five new themes plus two winter ones (Gingerbread and Frosted), a shorter grid with the fifteen featured and a “More themes (25)” sheet, a theme that follows your Focus, Appearance on a schedule, and snow that drifts down the window. One palette command turns Snow and the Christmas lights on together.</p>
+<ul class="rel-pills">
+<li>40 built in</li><li>Focus theme</li><li>Scheduled light/dark</li><li>Snow · compositor-only</li><li>Festive mode</li><li>More-themes sheet</li>
+</ul>
+</div>
+<div class="rel-feat-art art-thm" data-reveal aria-hidden="true">
+<div class="thm-stage"><span class="thm-badge">Theme: Gingerbread</span></div>
+<div class="thm-sw wool"><i style="--c1:#ff7eb3;--c2:#ffb86b"></i><i style="--c1:#7fd3ff;--c2:#7c6cff"></i><i style="--c1:#ff9ac1;--c2:#ffd1e8"></i><i style="--c1:#39d98a;--c2:#2f6fff"></i><i style="--c1:#b07b4f;--c2:#ffd9a0"></i><i style="--c1:#ffb15e;--c2:#ff6f61"></i><i style="--c1:#9fd8ff;--c2:#e6f4ff"></i><i style="--c1:#0f172a;--c2:#3b82f6"></i></div>
+<div class="thm-snow"><span>❄</span><span>❆</span><span>❄</span><span>❅</span><span>❆</span><span>❄</span><span>❅</span><span>❆</span></div>
+</div>
+</section>
+
+<!-- ───────────────────────────── also new ───────────────────────────── -->
+<section class="rel-sec rel-also" aria-labelledby="also-title">
+<div class="rel-sec-head" data-reveal>
+<p class="rel-eyebrow">Also new</p>
+<h2 id="also-title">Everything else that landed in 5.0</h2>
+</div>
+<div class="also-grid">
+<article data-reveal><b>Weather &amp; air quality</b><span>In the bar and popover, via Open-Meteo — temperature, hourly forecast and PM2.5 / AQI, no key needed.</span></article>
+<article data-reveal><b>Time Machine</b><span>Last backup, live progress and a “stale” warning, right in the menu bar.</span></article>
+<article data-reveal><b>VPN &amp; Wi-Fi detail</b><span>Interface, exit location, MTU and session bytes; signal, noise, link speed, channel, band, PHY and a roaming log.</span></article>
+<article data-reveal><b>Bluetooth &amp; audio</b><span>Peripheral battery levels for AirPods, mice and keyboards, plus the current audio output and volume.</span></article>
+<article data-reveal><b>Meetings, reminders, Focus</b><span>Opt-in modules, each asking only for its own macOS permission.</span></article>
+<article data-reveal><b>Clipboard, scratchpad, countdowns</b><span>Opt-in clipboard history with pin and search, a local note file, and “days until” items.</span></article>
+<article data-reveal><b>Icon designer &amp; overflow</b><span>Pick an SF Symbol or emoji and a width per module; low-priority modules collapse behind a chevron.</span></article>
+<article data-reveal><b>Per-app network</b><span>Live bytes per app and per-connection “Other”, plus 7-day per-app bandwidth history (opt-in).</span></article>
+<article data-reveal><b>Per-display bars</b><span>Choose which menu bar modules each display shows.</span></article>
+<article data-reveal><b>Power helper via SMAppService</b><span>With the LaunchDaemon fallback; Settings says which backend is in use and whether it is current.</span></article>
+<article data-reveal><b>CLI &amp; topframe:// verbs</b><span><code>topframe rules</code>, <code>webhooks</code>, <code>insights</code>, <code>battery-insights</code>, <code>bar-rects</code>, plugin cache clearing — and the missing commands are registered.</span></article>
+<article data-reveal><b>Accessibility pass</b><span>VoiceOver and keyboard pass across the dashboard, WAI-ARIA tabs, Reduce Motion and Increase Contrast, text size up to 200%.</span></article>
+<article data-reveal><b>Hardened by review</b><span>A two-batch independent source review of the Rust backend, UI, plugins and scripts — dozens of bugs fixed before release, plus everything from 3.1.0 and 3.1.1.</span></article>
+<article data-reveal><b>Settings › About › What’s new</b><span>The bundled changelog opens right in the window; section resets say what they reset.</span></article>
+</div>
+<div class="rel-changelog" data-reveal>
+<p>Want every line, issue by issue?</p>
+<a class="button button-outline" href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Read the full changelog</a>
+</div>
+</section>
+
+<!-- ───────────────────────────── download ───────────────────────────── -->
+<section class="cta rel-cta" id="download" aria-labelledby="download-title" data-reveal>
+<h2 id="download-title">Download Top Frame {{ v }}</h2>
+<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27).</p>
+<div class="actions">
+<a class="button button-dark" href="{{ dl }}">Download for macOS (.dmg)</a>
+<a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">All downloads</a>
+</div>
+<p class="small">Or install with Homebrew. Add the project tap first; Homebrew 7 also asks you to trust a third-party tap once:</p>
+<div class="commands">
+<pre><code>brew tap top-frame/top-frame https://github.com/top-frame/top-frame
+brew trust top-frame/top-frame
+brew install --cask top-frame/top-frame/top-frame</code></pre>
+<button type="button" class="icon-button copy-brew" aria-label="Copy Homebrew commands" title="Copy Homebrew commands" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+<span class="copy-feedback" role="status"></span>
+</div>
+<p class="small">The cask clears the download quarantine. Prefer not to trust the tap? <a href="{{ config.extra.repo }}/releases/latest">Download and verify the DMG from Releases</a>.</p>
+</section>
+</main>
+
+<footer class="lp-foot">
+<div class="lp-foot-in">
+<ul>
+<li><a href="{{ home }}">Home</a></li>
+<li><a href="{{ hub }}">Guides</a></li>
+<li><a href="{{ get_url(path='@/press.md') }}">Press kit</a></li>
+<li><a href="{{ config.extra.repo }}">Source code</a></li>
+<li><a href="{{ config.extra.repo }}/releases">Releases</a></li>
+<li><a href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Changelog</a></li>
+<li><a href="{{ config.extra.repo }}/issues/new/choose">Report a bug</a></li>
+</ul>
+Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ config.extra.repo }}/blob/main/docs/COMPARISON.md">feature comparison</a>.
+</div>
+</footer>
+<script defer src="{{ get_url(path='release.js', cachebust=true) }}"></script>
+</body>
+</html>

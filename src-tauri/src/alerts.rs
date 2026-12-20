@@ -73,6 +73,9 @@ pub struct Engine {
     data_was_over: bool,
     full_sent: bool,
     charged_sent: bool,
+    /// The "let it drain" nudge was shown for the current stretch at 95%+ on AC (#279): stays
+    /// quiet until the pack actually dips (`cycles::HIGH_SOC_RESET`) and the stretch ends.
+    drain_sent: bool,
     last_ssid: Option<String>,
     /// VPN up at the last look; `None` before the first.
     vpn_was: Option<bool>,
@@ -82,11 +85,6 @@ pub struct Engine {
     /// When the current stretch at the Mac began (break reminder).
     work_since: Option<u64>,
     bluetooth_low: HashSet<String>,
-    /// The let-it-drain nudge: `None` until the first look after launch, then whether this
-    /// high-charge streak was already mentioned (or already over the threshold at launch).
-    drain_said: Option<bool>,
-    /// The calibration reminder, with the same once-per-due-date rule as `drain_said`.
-    calib_said: Option<bool>,
     /// Consecutive readings with a fan stalled while the CPU is hot.
     fan_stall_run: u32,
 }
@@ -113,6 +111,22 @@ pub fn quiet(hour: u32, from: u32, to: u32) -> bool {
     }
 }
 
+/// "3½ days", "1 day", "20 hours": how long a stretch at high charge has lasted, in the roundest
+/// unit that reads naturally in one line of advice (#279).
+fn stretch_span(secs: f64) -> String {
+    let days = secs / 86_400.0;
+    if days < 1.0 {
+        let h = (secs / 3600.0).round().max(1.0) as u64;
+        return format!("{h} hour{}", if h == 1 { "" } else { "s" });
+    }
+    let (n, half) = if (days.fract() - 0.5).abs() < 0.25 { (days.floor() as u64, true) } else { (days.round() as u64, false) };
+    if half {
+        format!("{n}½ days")
+    } else {
+        format!("{n} day{}", if n == 1 { "" } else { "s" })
+    }
+}
+
 /// The weekly summary's slot at or before `now`: the latest `day` (0 = Monday) at `hour`, as `YYYY-MM-DDTHH`.
 pub fn weekly_key(now: chrono::NaiveDateTime, day: u32, hour: u32) -> String {
     use chrono::{Datelike, Duration};
@@ -135,13 +149,21 @@ impl Engine {
     /// Each device is keyed by its `id`; the name is only for the text, since two can share one.
     pub fn evaluate_bluetooth(&mut self, devices: &[(String, String, u32)], low_pct: u32) -> Vec<Alert> {
         self.bluetooth_low.retain(|id| devices.iter().any(|(i, _, pct)| i == id && *pct <= low_pct));
-        let mut out = Vec::new();
+        // One combined alert for everything that newly dropped low: the delivery queue dedupes by
+        // `key`, so separate alerts with the same key would overwrite one another and lose a
+        // warning the latch would not repeat (Astra F31/F24).
+        let mut fresh: Vec<String> = Vec::new();
         for (id, name, percent) in devices.iter().filter(|(_, _, pct)| *pct <= low_pct) {
             if self.bluetooth_low.insert(id.clone()) {
-                out.push(Alert { key: "bluetooth_low", title: "Bluetooth battery low".into(), body: format!("{name} is at {percent}%.") });
+                fresh.push(format!("{name} is at {percent}%"));
             }
         }
-        out
+        if fresh.is_empty() {
+            return Vec::new();
+        }
+        let body =
+            if fresh.len() == 1 { format!("{}.", fresh[0]) } else { format!("{} devices are low: {}.", fresh.len(), fresh.join(", ")) };
+        vec![Alert { key: "bluetooth_low", title: "Bluetooth battery low".into(), body }]
     }
 
     fn cooled(&mut self, key: &'static str, now: u64, cooldown_s: u64) -> bool {
@@ -311,6 +333,25 @@ impl Engine {
                 }
             }
         }
+        // #279: a pack parked at 95%+ on AC for days. One quiet suggestion, and only a dip
+        // below the reset level re-arms it. Advice, not a badge or a sound.
+        if let Some(c) = &s.cycles {
+            if c.high_ac_s <= 0.0 {
+                self.drain_sent = false;
+            } else if cfg.battery_high_days > 0 && !self.drain_sent && c.high_ac_s >= f64::from(cfg.battery_high_days) * 86_400.0 {
+                self.drain_sent = true;
+                let percent = s.battery.as_ref().map_or(0.0, |b| b.percent);
+                push(
+                    self,
+                    "drain",
+                    "Let the battery drain a little",
+                    format!(
+                        "Plugged in at {percent:.0}% for the last {}. A stretch on battery helps the pack more than sitting at full.",
+                        stretch_span(c.high_ac_s)
+                    ),
+                );
+            }
+        }
         if let Some(ssid) = s.wifi.as_ref().and_then(|w| w.ssid.clone()) {
             if cfg.wifi_change && self.last_ssid.as_ref().is_some_and(|l| *l != ssid) {
                 self.fired.remove("wifi");
@@ -357,49 +398,6 @@ impl Engine {
             self.work_since = None;
         }
         out.extend(own);
-        // Let it drain: once per streak at 95 %+ on the adapter, never at launch, never repeated.
-        if let Some(c) = &s.cycles {
-            let over = cfg.drain_days > 0 && c.parked_hours >= f64::from(cfg.drain_days) * 24.0;
-            let said = self.drain_said.get_or_insert(over);
-            if c.parked_hours == 0.0 {
-                *said = false;
-            } else if over && !*said {
-                *said = true;
-                let days = c.parked_hours / 24.0;
-                let pct = s.battery.as_ref().map_or(String::new(), |b| format!(" at {:.0}%", b.percent));
-                out.push(Alert {
-                    key: "drain",
-                    title: "Time for a stretch on battery".into(),
-                    body: format!(
-                        "Plugged in{pct} for the last {}. A stretch on battery helps the pack more than sitting at full.",
-                        if days >= 2.0 { format!("{days:.1} days") } else { format!("{:.0} hours", c.parked_hours) }
-                    ),
-                });
-            }
-        }
-        // Calibration: once when the logged date plus the cadence passes, never at launch.
-        let last = chrono::NaiveDate::parse_from_str(&cfg.calibrated_on, "%Y-%m-%d").ok();
-        let today = chrono::DateTime::from_timestamp(now as i64, 0).map(|t| t.date_naive());
-        let due = match (last, today) {
-            (Some(last), Some(today)) if cfg.calibrate_months > 0 && s.battery.is_some() => {
-                last.checked_add_months(chrono::Months::new(cfg.calibrate_months)).is_some_and(|d| today >= d)
-            }
-            _ => false,
-        };
-        let said = self.calib_said.get_or_insert(due);
-        if !due {
-            *said = false;
-        } else if !*said {
-            *said = true;
-            out.push(Alert {
-                key: "calibrate",
-                title: "Battery calibration due".into(),
-                body: format!(
-                    "Last logged {}. Optional: run the battery down and charge it to 100% in one go, then log it on the Battery page.",
-                    cfg.calibrated_on
-                ),
-            });
-        }
         // Long uptimes: a gentle reminder, once a day at most.
         let days = u64::from(cfg.restart_days);
         if days > 0 && s.uptime >= days * 86_400 && self.cooled("restart", now, 86_400) {
@@ -590,50 +588,6 @@ mod tests {
         assert_eq!(e_keys(&mut e, 10 + 86_400, &cfg, &s, &v), ["restart"]);
     }
 
-    #[test]
-    fn drain_nudge_once_per_streak_and_never_at_launch() {
-        let mut cfg = on();
-        cfg.drain_days = 2;
-        let v = ping::View::default();
-        let parked = |h: f64| Snapshot {
-            battery: Some(Battery { percent: 97.0, plugged: true, on_ac: true, ..Default::default() }),
-            cycles: Some(crate::cycles::Report { parked_hours: h, ..Default::default() }),
-            ..Default::default()
-        };
-        let mut e = Engine::default();
-        assert!(e_keys(&mut e, 10, &cfg, &parked(47.0), &v).is_empty());
-        assert_eq!(e_keys(&mut e, 20, &cfg, &parked(48.0), &v), ["drain"]);
-        assert!(e_keys(&mut e, 30, &cfg, &parked(200.0), &v).is_empty(), "it must never nag");
-        assert!(e_keys(&mut e, 40, &cfg, &parked(0.0), &v).is_empty());
-        assert_eq!(e_keys(&mut e, 50, &cfg, &parked(49.0), &v), ["drain"], "a new streak after a real drop");
-        let mut relaunched = Engine::default();
-        assert!(e_keys(&mut relaunched, 60, &cfg, &parked(60.0), &v).is_empty(), "already over at launch: no repeat");
-        cfg.drain_days = 0;
-        assert!(e_keys(&mut Engine::default(), 70, &cfg, &parked(500.0), &v).is_empty(), "off by default");
-    }
-
-    #[test]
-    fn calibration_reminder_once_when_due() {
-        let mut cfg = on();
-        cfg.calibrate_months = 3;
-        cfg.calibrated_on = "2026-01-10".into();
-        let v = ping::View::default();
-        let s = Snapshot { battery: Some(Battery { percent: 80.0, ..Default::default() }), ..Default::default() };
-        let day =
-            |d: &str| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap().and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp() as u64;
-        let mut e = Engine::default();
-        assert!(e_keys(&mut e, day("2026-04-09"), &cfg, &s, &v).is_empty());
-        assert_eq!(e_keys(&mut e, day("2026-04-10"), &cfg, &s, &v), ["calibrate"]);
-        assert!(e_keys(&mut e, day("2026-05-01"), &cfg, &s, &v).is_empty(), "it must not nag");
-        cfg.calibrated_on = "2026-05-01".into();
-        assert!(e_keys(&mut e, day("2026-05-02"), &cfg, &s, &v).is_empty());
-        assert_eq!(e_keys(&mut e, day("2026-08-01"), &cfg, &s, &v), ["calibrate"], "due again after the next stretch");
-        assert!(e_keys(&mut Engine::default(), day("2026-09-01"), &cfg, &s, &v).is_empty(), "already due at launch: quiet");
-        let no_batt = Snapshot::default();
-        assert!(e_keys(&mut Engine::default(), day("2026-04-09"), &cfg, &no_batt, &v).is_empty());
-        assert!(e_keys(&mut Engine::default(), day("2027-01-01"), &AlertSettings { calibrate_months: 0, ..cfg }, &s, &v).is_empty());
-    }
-
     fn e_keys(e: &mut Engine, now: u64, cfg: &AlertSettings, s: &Snapshot, v: &ping::View) -> Vec<&'static str> {
         e.evaluate(now, cfg, s, v, None).into_iter().map(|a| a.key).collect()
     }
@@ -714,8 +668,8 @@ mod tests {
         let mut e = Engine::default();
         let both = vec![("aa".into(), "Keyboard".into(), 10), ("bb".into(), "Keyboard".into(), 12)];
         let first = e.evaluate_bluetooth(&both, 15);
-        assert_eq!(first.len(), 2, "the second keyboard is not hidden by the first");
-        assert!(first.iter().all(|a| a.body.starts_with("Keyboard is at")), "the name is only the text");
+        assert_eq!(first.len(), 1, "one combined notice");
+        assert_eq!(first[0].body, "2 devices are low: Keyboard is at 10%, Keyboard is at 12%.", "the second keyboard is not hidden by the first");
         // The first recovers while the second stays low: only the first re-arms.
         e.evaluate_bluetooth(&[("aa".into(), "Keyboard".into(), 90), ("bb".into(), "Keyboard".into(), 12)], 15);
         let again = e.evaluate_bluetooth(&both, 15);
@@ -874,5 +828,44 @@ mod tests {
         let portal = ping::View { captive: ping::Captive { state: "portal".into(), url: None }, ..Default::default() };
         assert_eq!(e.evaluate(30, &cfg, &s, &portal, None)[0].key, "captive");
         assert!(e.evaluate(31, &cfg, &s, &portal, None).is_empty()); // edge-triggered
+    }
+
+    /// A Snapshot with a battery parked on AC at `percent` and a cycles report showing a stretch.
+    fn parked(high_ac_s: f64, percent: f32) -> Snapshot {
+        Snapshot {
+            battery: Some(Battery { percent, plugged: true, on_ac: true, ..Default::default() }),
+            cycles: Some(crate::cycles::Report { high_ac_s, ..Default::default() }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn stretch_span_reads_naturally() {
+        assert_eq!(stretch_span(3600.0), "1 hour");
+        assert_eq!(stretch_span(20.0 * 3600.0), "20 hours");
+        assert_eq!(stretch_span(86_400.0), "1 day");
+        assert_eq!(stretch_span(2.5 * 86_400.0), "2½ days");
+        assert_eq!(stretch_span(2.8 * 86_400.0), "3 days");
+        assert_eq!(stretch_span(3.5 * 86_400.0), "3½ days");
+    }
+
+    #[test]
+    fn drain_nudge_waits_for_the_threshold_and_never_nags() {
+        let v = ping::View::default();
+        // Off by default (0): even a very long stretch says nothing.
+        assert!(e_keys(&mut Engine::default(), 1, &on(), &parked(10.0 * 86_400.0, 97.0), &v).is_empty());
+        // Below the threshold (2.9 of 3 days): silent.
+        let mut cfg = on();
+        cfg.battery_high_days = 3;
+        let mut e = Engine::default();
+        assert!(e_keys(&mut e, 1, &cfg, &parked(2.9 * 86_400.0, 97.0), &v).is_empty());
+        // At the threshold: one nudge.
+        assert_eq!(e_keys(&mut e, 2, &cfg, &parked(3.0 * 86_400.0, 97.0), &v), ["drain"]);
+        // Still parked, and longer still: quiet, however far the clock runs.
+        assert!(e_keys(&mut e, 3, &cfg, &parked(5.0 * 86_400.0, 97.0), &v).is_empty());
+        assert!(e_keys(&mut e, 100_000, &cfg, &parked(6.0 * 86_400.0, 98.0), &v).is_empty());
+        // The pack dips below ~90% (the tracker zeroes the stretch), then climbs back: one nudge.
+        assert!(e_keys(&mut e, 100_001, &cfg, &parked(0.0, 88.0), &v).is_empty());
+        assert_eq!(e_keys(&mut e, 200_000, &cfg, &parked(3.5 * 86_400.0, 97.0), &v), ["drain"]);
     }
 }

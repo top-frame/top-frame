@@ -1,0 +1,20 @@
+{
+  "id": "rss-unread",
+  "name": "RSS unread",
+  "description": "Items in an RSS 2.0 or Atom feed: the count in the menu bar, the latest titles and dates in the dropdown.",
+  "entry": "rss-unread.sh",
+  "refreshSeconds": 900,
+  "timeoutSeconds": 10,
+  "environment": [
+    "RSS_URL",
+    "RSS_COUNT_REGEX"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 3,
+  "ramMb": 3,
+  "icon": "📰",
+  "category": "data"
+}

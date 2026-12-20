@@ -9,9 +9,34 @@ use std::{
 };
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
-pub const MODULES: [&str; 19] = [
-    "cpu", "mem", "gpu", "disk", "net", "batt", "ping", "temp", "wifi", "clock", "timer", "awake", "power", "fan", "date", "today", "load",
-    "privacy", "vpn",
+pub const MODULES: [&str; 27] = [
+    "cpu",
+    "mem",
+    "gpu",
+    "disk",
+    "net",
+    "batt",
+    "ping",
+    "temp",
+    "wifi",
+    "clock",
+    "timer",
+    "awake",
+    "power",
+    "fan",
+    "date",
+    "today",
+    "load",
+    "privacy",
+    "vpn",
+    "meeting",
+    "reminders",
+    "focus",
+    "btbatt",
+    "audio",
+    "weather",
+    "timemachine",
+    "countdown",
 ];
 /// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
@@ -24,7 +49,7 @@ pub const SCHEMA_VERSION: u32 = 2;
 /// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
 static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
-pub const HOTKEYS: [(&str, &str, &str); 8] = [
+pub const HOTKEYS: [(&str, &str, &str); 9] = [
     ("toggle", "Alt+Cmd+Comma", "Reveal or hide menu bar icons"),
     ("reveal_all", "Ctrl+Alt+Cmd+Comma", "Reveal every icon"),
     ("dashboard", "Alt+Cmd+Period", "Open the dashboard"),
@@ -33,6 +58,7 @@ pub const HOTKEYS: [(&str, &str, &str); 8] = [
     ("pause", "Alt+Cmd+KeyP", "Pause or resume monitoring"),
     ("timer", "", "Start or stop a 25 minute focus timer"),
     ("folder_cycle", "", "Cycle menu bar folders"),
+    ("profile_cycle", "", "Cycle focus / energy profiles"),
 ];
 /// Tray menu entries that can be left out (Dimble's right-click menu card).
 pub const MENU_ITEMS: [&str; 11] =
@@ -440,12 +466,11 @@ pub struct AlertSettings {
     /// A break reminder after this many minutes at the Mac; 0 is off.
     pub break_min: u32,
     pub bluetooth_low: bool,
-    /// Suggest a stretch on battery after this many days on the adapter at 95 % or more; 0 is off.
-    pub drain_days: u32,
-    /// Remind to calibrate the battery this many months after `calibrated_on`; 0 is off.
-    pub calibrate_months: u32,
-    /// The last calibration the user logged on the Battery page, `YYYY-MM-DD`; empty when none.
-    pub calibrated_on: String,
+    /// Suggest a stretch on battery after this many days parked at 95%+ on the charger (#279);
+    /// 0 is off, and the suggestion re-arms only after the SoC drops below ~90%.
+    pub battery_high_days: u32,
+    /// Remind to run a full calibration cycle every this many days; 0 is off (never nag by default).
+    pub battery_calibration_days: u32,
     /// Alert groups each mode still shows, keyed by `Mode::key`: any of `ALERT_GROUPS`. A mode
     /// with no entry shows every group.
     pub mode_groups: BTreeMap<String, Vec<String>>,
@@ -543,9 +568,8 @@ impl Default for AlertSettings {
             thermal: true,
             break_min: 0,
             bluetooth_low: false,
-            drain_days: 0,
-            calibrate_months: 0,
-            calibrated_on: String::new(),
+            battery_high_days: 0,
+            battery_calibration_days: 0,
             mode_groups: default_mode_groups(),
             charger_short: false,
             fan_stall_c: 90,
@@ -557,6 +581,142 @@ impl Default for AlertSettings {
             weekly_hour: 9,
             weekly_sent: String::new(),
         }
+    }
+}
+
+/// Weather module: a city name or `lat,lon`, the display unit, and the refresh cadence. Air
+/// quality rides along on the same location (and is off by default: it is its own request).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct WeatherSettings {
+    /// A city name (`Berlin`) or literal coordinates (`52.52,13.41`). Empty = nothing shown.
+    pub location: String,
+    /// `C` or `F`.
+    pub unit: String,
+    /// Minutes between forecast refreshes (5-120).
+    pub refresh_min: u32,
+    /// Fetch US AQI and particulate matter too (a separate request; off costs nothing).
+    pub air_quality: bool,
+    /// Minutes between air-quality refreshes (5-120).
+    pub air_refresh_min: u32,
+}
+
+impl Default for WeatherSettings {
+    fn default() -> Self {
+        Self { location: String::new(), unit: "C".into(), refresh_min: 15, air_quality: false, air_refresh_min: 30 }
+    }
+}
+
+impl WeatherSettings {
+    pub fn sanitize(&mut self) {
+        clip(&mut self.location, 64);
+        // Drop a location the lookup cannot use (control characters, or a lone "lat,lon" mismatch),
+        // so the bar shows "set a location" instead of a request that can never succeed.
+        if !crate::weather::valid_location(&self.location) {
+            self.location.clear();
+        }
+        one_of(&mut self.unit, &["C", "F"], "C");
+        self.refresh_min = self.refresh_min.clamp(5, 120);
+        self.air_refresh_min = self.air_refresh_min.clamp(5, 120);
+    }
+}
+
+/// Time Machine module: warn when the last backup is older than `stale_hours`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct TimemachineSettings {
+    /// Warn when the last backup is older than this many hours; 0 = never.
+    pub stale_hours: u32,
+}
+
+impl Default for TimemachineSettings {
+    fn default() -> Self {
+        Self { stale_hours: 24 }
+    }
+}
+
+impl TimemachineSettings {
+    pub fn sanitize(&mut self) {
+        self.stale_hours = self.stale_hours.min(24 * 365);
+    }
+}
+
+/// The "system insight pack" (4.0): a disk fill forecast, a SMART verdict, a thermal history, a
+/// memory-growth hunter, a crash digest and the listening ports. Off by default; while off the
+/// sampler records nothing and `lsof`/`diskutil` are never run for it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct InsightSettings {
+    /// Master switch. While off, the whole pack is off and reads nothing.
+    pub enabled: bool,
+    /// F22: forecast when the boot volume fills up, from a recorded free-space history.
+    pub disk_forecast: bool,
+    /// F23: the SMART verdict for the boot disk.
+    pub smart: bool,
+    /// F24: keep a rolling thermal-state history (in memory only).
+    pub thermal_history: bool,
+    /// F25: rank the fastest-growing processes by memory.
+    pub memory_leaks: bool,
+    /// F27: a digest of the newest crash reports.
+    pub crash_digest: bool,
+    /// F29: the TCP ports listening on this Mac.
+    pub ports: bool,
+    /// Days of free-space history the fill forecast looks back over (7-365).
+    pub forecast_days: u32,
+    /// Days back the crash digest counts (1-90).
+    pub crash_days: u32,
+    /// Only processes using at least this much memory are watched for growth (50-64000 MB).
+    pub leak_floor_mb: u32,
+}
+
+impl Default for InsightSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            disk_forecast: true,
+            smart: true,
+            thermal_history: true,
+            memory_leaks: true,
+            crash_digest: true,
+            ports: true,
+            forecast_days: 30,
+            crash_days: 7,
+            leak_floor_mb: 200,
+        }
+    }
+}
+
+impl InsightSettings {
+    pub fn sanitize(&mut self) {
+        self.forecast_days = self.forecast_days.clamp(7, 365);
+        self.crash_days = self.crash_days.clamp(1, 90);
+        self.leak_floor_mb = self.leak_floor_mb.clamp(50, 64_000);
+    }
+}
+
+/// Battery insights (F15-F19): the read-only battery pack. `power_log` is the only costly switch.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct BatterySettings {
+    /// Read `pmset -g log` for sleep/wake diagnostics. It is a ~13 s process, cached five minutes,
+    /// so it stays off by default: without it, the sleep card says so rather than stalling.
+    pub power_log: bool,
+    /// Battery health (%) that counts as end of life for the aging forecast (50-95).
+    pub eol_pct: u8,
+    /// Window of the charge-rate graph, in minutes (60-1440).
+    pub graph_minutes: u32,
+}
+
+impl Default for BatterySettings {
+    fn default() -> Self {
+        Self { power_log: false, eol_pct: 80, graph_minutes: 720 }
+    }
+}
+
+impl BatterySettings {
+    pub fn sanitize(&mut self) {
+        self.eol_pct = self.eol_pct.clamp(50, 95);
+        self.graph_minutes = self.graph_minutes.clamp(60, 1440);
     }
 }
 
@@ -603,6 +763,9 @@ pub struct Settings {
     pub update_check: bool,
     /// Count each app's network traffic per day (a cheap `nettop` reading every 5 s while traffic flows, else once a minute).
     pub net_apps: bool,
+    /// Keep a rolling 7-day history of per-app network bandwidth (#F32): at most one sample a
+    /// minute while the Network monitor reports. Off by default; off writes nothing at all.
+    pub net_apps_history: bool,
     pub awake: AwakeSettings,
     pub powerbank: PowerbankSettings,
     pub lid: LidSettings,
@@ -630,6 +793,8 @@ pub struct Settings {
     pub timer_sound: bool,
     pub mode_auto: crate::modes::SettingsAuto,
     pub dvr_enabled: bool,
+    /// How many days of DVR recordings to keep, today included (#B6): 1-30, default 2 (48 h).
+    pub dvr_keep_days: u32,
     pub agent_history: bool,
     pub leak_hours: u32,
     pub mcp_writes: bool,
@@ -640,6 +805,60 @@ pub struct Settings {
     pub alert_sounds: BTreeMap<String, String>,
     pub metered_wifi: Vec<String>,
     pub app_quotas_mb: BTreeMap<String, u64>,
+    /// Smart charging: hold at the macOS limit and add one top-up so the pack is full by
+    /// `charge_full_by`. Off by default: the macOS limit alone is the gentle default.
+    pub charge_smart: bool,
+    /// Local time for the full-by top-up, minutes after midnight (0-1439).
+    pub charge_full_by: u32,
+    /// Pause a running top-up above ~35 °C and resume once it cools.
+    pub charge_hot_pause: bool,
+    /// Focus / energy profiles (#293): the automatic switch, and nothing else — a hand-picked
+    /// profile is runtime state, like modes.
+    pub profiles: crate::profiles::ProfileSettings,
+    /// Per-display menu bar items (#265): display name -> module list. A display that is not named
+    /// here (a new screen) follows `bar`. Top Frame shows the list of the display hosting the menu
+    /// bar, since AppKit has no per-screen status item; an empty list behaves like an empty `bar`.
+    pub bar_displays: BTreeMap<String, Vec<String>>,
+    /// Rules (#287): allow a rule to run a shell command or Shortcut. Off by default, and each
+    /// rule must also set its own `allow_command`, so command actions are always opt-in twice.
+    pub rules_allow_commands: bool,
+    /// Outgoing webhooks (F39): alert/rule/battery_low/mode events POSTed to these URLs. Empty by
+    /// default: with none configured, nothing ever leaves the Mac.
+    pub webhooks: Vec<crate::webhook::Webhook>,
+    /// Timeline replay (#288): record scrubbable gauge samples so the dashboard can look back at
+    /// "what happened at 14:32". Off by default, and off records nothing at all.
+    pub timeline_enabled: bool,
+    /// Bluetooth battery module (`btbatt`): the device to show in the bar, empty for the lowest
+    /// connected device that reports a level.
+    pub bt_device: String,
+    /// How often the Bluetooth module re-reads the device list, in seconds (its probe is a
+    /// `system_profiler` process, so it is slower than the menu bar tick).
+    pub bt_interval_s: u32,
+    /// How often the audio output module re-reads the device and volume, in seconds.
+    pub audio_interval_s: u32,
+    /// Weather: the location, unit and refresh cadence, plus the air-quality switch.
+    pub weather: WeatherSettings,
+    /// Time Machine: after how many hours without a backup the bar warns.
+    pub timemachine: TimemachineSettings,
+    /// Clipboard history (F10). Off by default: nothing reads the pasteboard until it is on.
+    pub clipboard_enabled: bool,
+    /// Forget the whole clipboard history when Top Frame quits (on by default).
+    pub clipboard_clear_on_quit: bool,
+    /// Recent clipboard entries to keep; pinned ones are kept beyond this.
+    pub clipboard_remember_n: u32,
+    /// Countdowns (F12): labels and `YYYY-MM-DD` dates the bar counts down to.
+    pub countdowns: Vec<crate::countdown::Countdown>,
+    /// Per-module menu bar icon (F13): an SF Symbol name (`bolt.fill`) or one emoji.
+    pub bar_icons: BTreeMap<String, String>,
+    /// Move the highest-priority modules to the left where macOS is least likely to drop them,
+    /// and let the rest overflow (F14).
+    pub bar_overflow: bool,
+    /// Module priority for the overflow, highest first (F14).
+    pub bar_priority: Vec<String>,
+    /// The 4.0 system insight pack: disk forecast, SMART, thermal, leaks, crashes, ports.
+    pub insights: InsightSettings,
+    /// Battery insights (F15-F19): the charger, charge-rate graph, sleep/wake and the aging forecast.
+    pub battery: BatterySettings,
     /// Screenshots also go to the clipboard (they are always saved to Downloads).
     pub screenshot_clipboard: bool,
     /// Run the speed test every this many hours while Top Frame runs; 0 = off.
@@ -652,8 +871,6 @@ pub struct Settings {
     /// Look up names for remote addresses of a process's connections (sends the addresses to
     /// the first system resolver).
     pub ptr_lookups: bool,
-    /// Days of local recordings kept: 1, 2 or 7. Each day is capped at 15 MB.
-    pub dvr_days: u32,
     /// Layout version of this file, see `SCHEMA_VERSION`. Missing reads as 0.
     #[serde(default)]
     pub schema: u32,
@@ -704,6 +921,7 @@ impl Default for Settings {
             ui_keep_s: 5,
             update_check: true,
             net_apps: true,
+            net_apps_history: false,
             awake: AwakeSettings::default(),
             powerbank: PowerbankSettings::default(),
             lid: LidSettings::default(),
@@ -721,6 +939,7 @@ impl Default for Settings {
             timer_sound: true,
             mode_auto: crate::modes::SettingsAuto::default(),
             dvr_enabled: false,
+            dvr_keep_days: 2,
             agent_history: false,
             leak_hours: 0,
             mcp_writes: false,
@@ -731,13 +950,34 @@ impl Default for Settings {
             alert_sounds: BTreeMap::new(),
             metered_wifi: Vec::new(),
             app_quotas_mb: BTreeMap::new(),
+            charge_smart: false,
+            charge_full_by: 7 * 60,
+            charge_hot_pause: true,
+            profiles: crate::profiles::ProfileSettings::default(),
+            bar_displays: BTreeMap::new(),
+            rules_allow_commands: false,
+            webhooks: Vec::new(),
+            timeline_enabled: false,
+            bt_device: String::new(),
+            bt_interval_s: 60,
+            audio_interval_s: 5,
+            weather: WeatherSettings::default(),
+            timemachine: TimemachineSettings::default(),
+            clipboard_enabled: false,
+            clipboard_clear_on_quit: true,
+            clipboard_remember_n: 100,
+            countdowns: Vec::new(),
+            bar_icons: BTreeMap::new(),
+            bar_overflow: false,
+            bar_priority: Vec::new(),
+            insights: InsightSettings::default(),
+            battery: BatterySettings::default(),
             screenshot_clipboard: false,
             speed_every_h: 0,
             dns_custom: String::new(),
             plan_down_mbps: 0.0,
             plan_up_mbps: 0.0,
             ptr_lookups: false,
-            dvr_days: 2,
             schema: 0,
             ping_loss_in_bar: false,
             power_full_w: 150,
@@ -831,7 +1071,11 @@ pub fn normalize_target(raw: &str) -> Option<String> {
     let rest = rest.trim_start_matches('/');
     let (host, port) = rest.rsplit_once(':')?;
     let port: u16 = port.parse().ok().filter(|p| *p > 0)?;
-    let host = normalize_host(host).filter(|h| !h.contains(':'))?;
+    // `normalize_host` strips brackets, so a bracketed IPv6 literal comes back as an address with
+    // colons in it; store it bracketed again (`tcp:[2606:4700::1111]:443`) because the prober
+    // splits this form on the last colon (Astra F33).
+    let host = normalize_host(host)?;
+    let host = if host.contains(':') { format!("[{host}]") } else { host };
     Some(format!("tcp:{host}:{port}"))
 }
 
@@ -871,6 +1115,25 @@ pub(crate) fn valid_bundle_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 255 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
+/// A menu bar icon (F13): an SF Symbol name (`bolt.fill`) or one emoji/glyph. A symbol name may be
+/// long; a drawn glyph must be a single character, so a pasted paragraph cannot become an icon.
+pub fn valid_icon(s: &str) -> bool {
+    if s.is_empty() || s.chars().any(char::is_control) {
+        return false;
+    }
+    if icon_is_symbol(s) {
+        s.chars().count() <= 16
+    } else {
+        s.chars().count() == 1
+    }
+}
+
+/// Whether an icon string names an SF Symbol (an ASCII symbol name of two or more characters)
+/// rather than an emoji or glyph to draw as text.
+pub fn icon_is_symbol(s: &str) -> bool {
+    s.chars().count() >= 2 && s.is_ascii() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
 /// Resets `s` to `default` unless it is one of `allowed`.
 fn one_of(s: &mut String, allowed: &[&str], default: &str) {
     if !allowed.contains(&s.as_str()) {
@@ -888,7 +1151,19 @@ fn dedupe(v: &mut Vec<String>) {
     v.retain(|x| seen.insert(x.clone()));
 }
 
+/// Writes the #B9 notice file next to `settings.json`. Best effort: a notice that cannot be
+/// written must never stop settings from loading.
+fn write_bad_note(path: &Path, text: &str) {
+    let _ = fs::write(path.with_extension("json.bad-note"), text);
+}
+
 impl Settings {
+    /// Whether `module` is on the bar. This is the switch that decides if a module is sampled at
+    /// all: off the bar, no module spawns a thread or runs a command.
+    pub fn on_bar(&self, module: &str) -> bool {
+        self.bar.iter().any(|m| m == module)
+    }
+
     /// Clamps and repairs every field, runs the migrations, and returns each top-level field this
     /// changed with the value it has now. Migrations are not reported: an old file is not a bad one.
     pub fn sanitize(&mut self) -> Vec<(String, String)> {
@@ -930,8 +1205,22 @@ impl Settings {
     }
 
     fn sanitize_fields(&mut self) {
+        self.dvr_keep_days = self.dvr_keep_days.clamp(1, 30);
+        self.webhooks.truncate(crate::webhook::MAX);
+        self.webhooks.retain(|h| crate::webhook::valid_url(&h.url));
+        for h in &mut self.webhooks {
+            h.sanitize();
+        }
         self.bar.retain(|m| valid_module(m));
         dedupe(&mut self.bar);
+        // Per-display lists (#265): unknown displays and modules are dropped, so a settings file
+        // with a renamed or unplugged screen still loads. 24 matches a layout snapshot's bar.
+        self.bar_displays.retain(|name, _| !name.trim().is_empty() && name.chars().count() <= 64 && !name.chars().any(char::is_control));
+        for list in self.bar_displays.values_mut() {
+            list.retain(|m| valid_module(m));
+            dedupe(list);
+            list.truncate(24);
+        }
         one_of(&mut self.bar_mode, &["items", "single"], "items");
         self.awake.sanitize();
         self.powerbank.min_battery = self.powerbank.min_battery.min(90);
@@ -940,7 +1229,12 @@ impl Settings {
         self.powerbank.max_temp_c = if self.powerbank.max_temp_c == 0 { 0 } else { self.powerbank.max_temp_c.clamp(50, 110) };
         self.lid.sanitize();
         self.schedule.sanitize();
+        self.charge_full_by = self.charge_full_by.min(1439);
         one_of(&mut self.material, &MATERIALS, "solid");
+        self.weather.sanitize();
+        self.timemachine.sanitize();
+        self.battery.sanitize();
+        self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
         self.widgets
             .retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto" && (s != "status" || m == "ping"));
         self.bar_interval_s = self.bar_interval_s.clamp(1, 60);
@@ -949,6 +1243,10 @@ impl Settings {
             self.speed_every_h = 0;
         }
         self.battery_interval_s = self.battery_interval_s.min(120);
+        // The Bluetooth module's probe is a `system_profiler` process: never let it run hot.
+        self.bt_interval_s = self.bt_interval_s.clamp(15, 3600);
+        self.audio_interval_s = self.audio_interval_s.clamp(1, 3600);
+        clip(&mut self.bt_device, 64);
         self.ping_interval_s = self.ping_interval_s.clamp(1, 60);
         self.ping_warn_ms = self.ping_warn_ms.clamp(10, 5000);
         self.power_full_w = self.power_full_w.clamp(50, 1000);
@@ -989,11 +1287,6 @@ impl Settings {
         a.loss_pct = a.loss_pct.min(100);
         a.cooldown_min = a.cooldown_min.clamp(1, 1440);
         a.restart_days = a.restart_days.min(365);
-        a.drain_days = a.drain_days.min(30);
-        a.calibrate_months = a.calibrate_months.min(12);
-        if chrono::NaiveDate::parse_from_str(&a.calibrated_on, "%Y-%m-%d").is_err() {
-            a.calibrated_on.clear();
-        }
         a.quiet_from = a.quiet_from.min(23);
         a.quiet_to = a.quiet_to.min(24);
         a.data_gb = a.data_gb.min(10_000);
@@ -1050,9 +1343,6 @@ impl Settings {
             });
         }
         self.leak_hours = self.leak_hours.min(24);
-        if !matches!(self.dvr_days, 1 | 2 | 7) {
-            self.dvr_days = 2;
-        }
         self.bar_templates
             .retain(|k, v| MODULES.contains(&k.as_str()) && !v.is_empty() && v.chars().count() <= 80 && v.chars().all(|c| !c.is_control()));
         self.alert_sounds.retain(|k, v| {
@@ -1105,6 +1395,20 @@ impl Settings {
         h.visible.truncate(200);
         h.always_hidden.truncate(200);
         h.hidden.truncate(200);
+        self.clipboard_remember_n = self.clipboard_remember_n.clamp(1, 1000);
+        self.countdowns.retain(|c| {
+            let label = c.label.trim();
+            !label.is_empty()
+                && label.chars().count() <= 24
+                && !label.chars().any(char::is_control)
+                && crate::countdown::parse_date(&c.date).is_some()
+        });
+        self.countdowns.truncate(20);
+        self.bar_icons.retain(|m, icon| MODULES.contains(&m.as_str()) && valid_icon(icon));
+        self.bar_priority.retain(|m| valid_module(m));
+        dedupe(&mut self.bar_priority);
+        self.bar_priority.truncate(64);
+        self.insights.sanitize();
     }
 
     /// Missing or corrupt files fall back to defaults; a settings file must never block start-up.
@@ -1116,6 +1420,13 @@ impl Settings {
                         // Keep the original: the next save writes defaults for the reset keys.
                         eprintln!("settings: {} has bad values for {bad:?}; those reset, kept as .bad", path.display());
                         let _ = fs::copy(path, path.with_extension("json.bad"));
+                        write_bad_note(
+                            path,
+                            &format!(
+                                "Some settings had invalid values and were reset: {}. The original file is kept as settings.json.bad.",
+                                bad.join(", ")
+                            ),
+                        );
                     }
                     if !unknown.is_empty() {
                         // Keys from a newer build are not part of `Settings`, so the next save drops them: keep a copy.
@@ -1128,6 +1439,7 @@ impl Settings {
                     // Keep the broken file: the next save would otherwise overwrite the user's settings.
                     eprintln!("settings: {} is not valid ({e}); kept as .bad, using defaults", path.display());
                     let _ = fs::copy(path, path.with_extension("json.bad"));
+                    write_bad_note(path, &format!("settings.json could not be read ({e}); defaults are in use and the original file is kept as settings.json.bad."));
                     Settings::default()
                 }
             },
@@ -1141,6 +1453,20 @@ impl Settings {
         };
         *ADJUSTED.lock().unwrap_or_else(|e| e.into_inner()) = s.sanitize();
         s
+    }
+
+    /// The note left beside settings.json when the last load had to reset values (#B9), so the
+    /// dashboard can say so once instead of only writing to stderr. `None` after a clean load or
+    /// once the note is dismissed.
+    pub fn bad_note(path: &Path) -> Option<String> {
+        let text = fs::read_to_string(path.with_extension("json.bad-note")).ok()?;
+        let text = text.trim().to_string();
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Drops the notice (#B9). The `.bad` copy of the file itself is kept for the user.
+    pub fn clear_bad_note(path: &Path) {
+        let _ = fs::remove_file(path.with_extension("json.bad-note"));
     }
 
     /// The fields the last `load` changed, for the Settings page to explain.
@@ -1194,7 +1520,13 @@ impl Settings {
         // A file from a newer build keeps its higher version, so its layout is never read as an older one.
         let mut out = self.clone();
         out.schema = self.schema.max(SCHEMA_VERSION);
-        crate::history::replace_file(&tmp, path, &serde_json::to_vec_pretty(&out).map_err(io::Error::other)?)
+        let res = crate::history::replace_file(&tmp, path, &serde_json::to_vec_pretty(&out).map_err(io::Error::other)?);
+        // A successful save accepts the reset, so the notice goes away — only once it really saved
+        // (a failed save must keep the notice, Astra F59/F30).
+        if res.is_ok() {
+            Self::clear_bad_note(path);
+        }
+        res
     }
 
     /// The automatic backups, newest first, at most five: file name, date and time, and size.
@@ -1303,6 +1635,29 @@ pub fn parse_per_key(text: &str) -> Result<(Settings, Vec<String>, Vec<String>),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_modules_default_off_and_off_the_bar_is_not_sampled() {
+        let mut s = Settings::default();
+        // Weather and Time Machine are absent from the default bar, so their ticks spawn no thread
+        // and run no command until the user adds them.
+        assert!(!s.on_bar("weather") && !s.on_bar("timemachine"));
+        // Air quality is a separate request and off by default, so it costs nothing when unused.
+        assert!(!s.weather.air_quality);
+        s.bar.push("weather".into());
+        s.bar.push("timemachine".into());
+        assert!(s.on_bar("weather") && s.on_bar("timemachine"));
+    }
+
+    #[test]
+    fn an_unusable_location_is_dropped_to_empty() {
+        let mut w = WeatherSettings { location: "bad\nname".into(), ..WeatherSettings::default() };
+        w.sanitize();
+        assert_eq!(w.location, "", "a location with control characters cannot be looked up");
+        let mut w = WeatherSettings { location: "  Berlin  ".into(), ..WeatherSettings::default() };
+        w.sanitize();
+        assert_eq!(w.location, "Berlin", "a real place name is trimmed and kept");
+    }
 
     #[test]
     fn one_wrong_typed_key_resets_only_itself() {
@@ -1468,6 +1823,7 @@ mod tests {
         assert_eq!(normalize_target("tcp:1.2.3.4:22").as_deref(), Some("tcp:1.2.3.4:22"));
         assert_eq!(normalize_target("tcp:example.com"), None); // port required
         assert_eq!(normalize_target("tcp:example.com:0"), None);
+        assert_eq!(normalize_target("tcp:[2606:4700::1111]:443").as_deref(), Some("tcp:[2606:4700::1111]:443"));
         assert_eq!(normalize_target("tcp:bad host:80"), None);
         assert_eq!(normalize_target("8.8.8.8").as_deref(), Some("8.8.8.8"));
         // ICMP suffixes: a family pin or a TCP fallback port.
@@ -1551,6 +1907,39 @@ mod tests {
     }
 
     #[test]
+    fn countdown_icons_and_overflow_settings_are_sanitized() {
+        let mut s = Settings {
+            clipboard_remember_n: 0,
+            countdowns: vec![
+                crate::countdown::Countdown { label: "Trip".into(), date: "2027-03-01".into() },
+                crate::countdown::Countdown { label: "Bad".into(), date: "2027-02-29".into() }, // not a leap year
+                crate::countdown::Countdown { label: "  ".into(), date: "2027-01-01".into() },
+            ],
+            ..Default::default()
+        };
+        s.bar_icons.insert("cpu".into(), "bolt.fill".into());
+        s.bar_icons.insert("mem".into(), "🔥".into());
+        s.bar_icons.insert("notamodule".into(), "bolt.fill".into());
+        s.bar_icons.insert("disk".into(), String::new()); // empty icon is dropped
+        s.bar_priority = vec!["net".into(), "net".into(), "bogus".into(), "cpu".into()];
+        s.sanitize();
+        assert_eq!(s.clipboard_remember_n, 1, "remember-N has a floor");
+        assert_eq!(s.countdowns.len(), 1);
+        assert_eq!(s.countdowns[0].label, "Trip");
+        // Only real modules keep an icon, and an empty one is not an icon.
+        assert_eq!(s.bar_icons.get("cpu").map(String::as_str), Some("bolt.fill"));
+        assert_eq!(s.bar_icons.get("mem").map(String::as_str), Some("🔥"));
+        assert!(!s.bar_icons.contains_key("notamodule") && !s.bar_icons.contains_key("disk"));
+        assert_eq!(s.bar_priority, vec!["net", "cpu"], "deduped and unknown dropped");
+        // F13 icon classification.
+        assert!(crate::settings::icon_is_symbol("bolt.fill") && crate::settings::icon_is_symbol("rectangle.3.group"));
+        assert!(!crate::settings::icon_is_symbol("🔥") && !crate::settings::icon_is_symbol("") && !crate::settings::icon_is_symbol("a"));
+        assert!(crate::settings::valid_icon("🔥") && crate::settings::valid_icon("bolt.fill"));
+        assert!(!crate::settings::valid_icon("") && !crate::settings::valid_icon("🔥🔥"), "one glyph only");
+        assert!(!crate::settings::valid_icon(&"x".repeat(17)), "a symbol name has a cap");
+    }
+
+    #[test]
     fn custom_resolver_must_be_a_usable_address() {
         for (raw, kept) in [
             (" 192.168.1.1 ", "192.168.1.1"),
@@ -1609,6 +1998,27 @@ mod tests {
     }
 
     #[test]
+    fn per_display_bars_are_cleaned() {
+        let mut s = Settings::default();
+        s.bar_displays.insert("Built-in Retina Display".into(), vec!["cpu".into(), "bogus".into(), "cpu".into()]);
+        s.bar_displays.insert("  ".into(), vec!["mem".into()]);
+        s.bar_displays.insert("\u{1}".into(), vec![]);
+        s.sanitize();
+        assert_eq!(s.bar_displays.len(), 1, "blank and control-character names are dropped");
+        assert_eq!(s.bar_displays["Built-in Retina Display"], vec!["cpu"], "unknown modules and repeats are dropped");
+    }
+
+    #[test]
+    fn timeline_replay_is_off_by_default() {
+        assert!(!Settings::default().timeline_enabled, "nobody pays storage or RAM for a feature they did not switch on (#288)");
+    }
+
+    #[test]
+    fn per_app_bandwidth_history_is_off_by_default() {
+        assert!(!Settings::default().net_apps_history, "history is opt-in: nothing is recorded until it is switched on (#F32)");
+    }
+
+    #[test]
     fn gauge_scales_history_and_hover_width_are_clamped() {
         let mut s = Settings { power_full_w: 0, temp_full_c: 999, ..Settings::default() };
         s.bar_history.insert("cpu".into(), 99);
@@ -1633,6 +2043,36 @@ mod tests {
         let mut s: Settings = serde_json::from_str(r#"{"hide":{"enabled":true,"visible":[]}}"#).unwrap();
         s.sanitize();
         assert_eq!(s.hide.show_new, Some(true), "nothing kept visible: unsorted apps stay");
+    }
+
+    #[test]
+    fn a_bad_load_leaves_a_notice_that_a_save_or_dismiss_clears() {
+        let dir = std::env::temp_dir().join(format!("topframe-settings-badnote-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        // A clean load leaves no notice.
+        fs::write(&path, r#"{"ping_warn_ms": 300}"#).unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(Settings::bad_note(&path), None);
+        // One wrong-typed key: the key resets, the .bad copy and the notice appear.
+        fs::write(&path, r#"{"ping_warn_ms": 300, "bar_interval_s": null}"#).unwrap();
+        let _ = Settings::load(&path);
+        let note = Settings::bad_note(&path).expect("a notice after resetting a bad key");
+        assert!(note.contains("bar_interval_s"), "{note}");
+        assert!(dir.join("settings.json.bad").exists());
+        // Saving the settings accepts the reset and removes the notice; the .bad copy stays.
+        s.save(&path).unwrap();
+        assert_eq!(Settings::bad_note(&path), None);
+        assert!(dir.join("settings.json.bad").exists(), "the original is kept for the user");
+        // An unparseable file: defaults + notice, and Dismiss clears it without touching the copy.
+        fs::write(&path, "{ nope").unwrap();
+        let _ = Settings::load(&path);
+        assert!(Settings::bad_note(&path).unwrap().contains("could not be read"));
+        Settings::clear_bad_note(&path);
+        assert_eq!(Settings::bad_note(&path), None);
+        assert!(dir.join("settings.json.bad").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn scratch_settings(label: &str) -> std::path::PathBuf {

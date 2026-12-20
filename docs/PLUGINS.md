@@ -51,6 +51,31 @@ opened that a click on the row could not:
 $ topframe plugin open build-status
 ```
 
+## The plugin store: every plugin is verified
+
+**Settings › Plugins** opens with a store of the plugins that ship with Top Frame. Every plugin in the
+store is **verified**:
+
+- **Checked** — its manifest passes `scripts/plugin-lint.sh` (id matches the folder, valid entry,
+  refresh and timeout, declared permissions, sandboxed run, output rows parse, no secret-looking
+  output), and CI runs that lint on every bundled plugin and requires its store metadata (quality,
+  RAM, category, icon and a README).
+- **Tested to work** — it runs under the app's sandbox (`sandbox-exec`), exits 0 and prints rows the
+  app parses.
+- **Compatible with each other** — ids are unique and every plugin installs side by side with the
+  rest: install, reinstall, enable, disable or remove any of them in any order without touching
+  another.
+- **Adds 0 MB to Top Frame** — a plugin is a short-lived script that runs and exits, so the app's own
+  memory does not change. The RAM figure on a store card is the peak of one measured run.
+- **Easy to add and remove** — one click in the store card or its detail page. **Remove** (on the
+  detail page and in the manager below) asks once and deletes the script, saved environment values
+  and history.
+
+Top Frame is **not responsible for plugins it has not verified**. Anything you add yourself — a
+folder, pasted JSON, a `gallery:ID` entry, an app code you wrote — is your own responsibility: the
+app still sandboxes it and shows its declared permissions, but it has not been through the store's
+checks.
+
 ## On the dashboard
 
 By default a plugin lives only in **Settings → Plugins**. Two switches there put the same plugins on
@@ -146,7 +171,11 @@ Time-limited plugins pause until you enable them again.
 What the sandbox allows, so a script can be written against it:
 
 - reads of the system paths a shell tool needs (`/usr`, `/bin`, `/sbin`, `/System`, `/dev`, the
-  Homebrew prefixes, the plugin's own folder, `/private/etc/ssl` and the resolver and hosts files)
+  Homebrew prefixes, the plugin's own folder, `/private/etc/ssl`, the resolver and hosts files, and
+  the timezone database (so `/bin/date` reports local time, not UTC).)
+- the app's own data directory **only** when the manifest asks for `permissions.data`, and read-only:
+  a plugin can read your recordings and settings, but no write rule is added, so it can never rewrite
+  the history the app shows you. `$TOPFRAME_CONFIG_DIR` points at that directory when it is granted
 - writes only to the plugin's cache directory and to `/dev/null`, so `2>/dev/null` is fine but
   nothing outside the cache is — that includes your home folder and `/tmp`
 - sockets only when the manifest asks for `permissions.network`, and that covers loopback too; a
@@ -156,7 +185,8 @@ On Linux and Windows there is no `sandbox-exec`, so plugins refuse to run there 
 unsandboxed; `topframe plugin run` says so.
 
 Print the menu bar text first — it is drawn as-is, clipped at 24 characters. A line that is exactly
-`---` begins the dropdown; every other line is a row, and at most 250 rows are drawn. Top Frame supports
+`---` begins the dropdown; every other line is a row, and at most 250 rows are drawn (only the first
+500 lines of output are read). Top Frame supports
 dashboard output, native menu bar text and HTTP(S) links from xbar-style rows. You can retain
 other xbar attributes in shared scripts. Top Frame does not launch arbitrary xbar terminal commands.
 

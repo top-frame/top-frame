@@ -1,0 +1,21 @@
+{
+  "id": "json-api",
+  "name": "JSON API value",
+  "description": "Fetch any JSON URL and show the value at a dot-path, with an optional unit suffix.",
+  "entry": "json-api.sh",
+  "refreshSeconds": 120,
+  "timeoutSeconds": 10,
+  "environment": [
+    "JSON_API_URL",
+    "JSON_API_PATH",
+    "JSON_API_UNIT"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 3,
+  "ramMb": 3,
+  "icon": "🔌",
+  "category": "developer"
+}

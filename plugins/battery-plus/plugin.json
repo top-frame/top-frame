@@ -1,0 +1,18 @@
+{
+  "id": "battery-plus",
+  "name": "Battery plus",
+  "description": "Charge, health, cycles, battery temperature and charger watts from the IO Registry, plus the overnight drain Top Frame recorded over time.",
+  "entry": "battery-plus.sh",
+  "refreshSeconds": 60,
+  "timeoutSeconds": 10,
+  "environment": [],
+  "permissions": {
+    "network": false,
+    "data": true
+  },
+  "render": "both",
+  "quality": 5,
+  "ramMb": 3,
+  "icon": "🔋",
+  "category": "battery"
+}

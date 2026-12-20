@@ -1,0 +1,20 @@
+{
+  "id": "github-notifications",
+  "name": "GitHub notifications",
+  "description": "Unread GitHub notification count for the token's account, read from the notifications API.",
+  "entry": "github-notifications.sh",
+  "refreshSeconds": 300,
+  "timeoutSeconds": 10,
+  "environment": [
+    "GITHUB_TOKEN"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "open": "https://github.com/notifications",
+  "quality": 3,
+  "ramMb": 3,
+  "icon": "🔔",
+  "category": "developer"
+}

@@ -55,6 +55,12 @@ xattr -dr com.apple.quarantine "$staged/new.app" 2>/dev/null || true
 # A running copy (wherever it lives) would keep the old version alive and block the new one.
 osascript -e "quit app id \"$bundle_id\"" >/dev/null 2>&1 || true
 pkill -x barwatch >/dev/null 2>&1 || true
+# Check the downloaded build actually runs before the installed copy is touched: a replacement
+# that cannot start must never destroy the working installation (Astra F4).
+if ! "$staged/new.app/Contents/MacOS/barwatch" --version >/dev/null 2>&1; then
+  echo "topframe: the downloaded app does not start; nothing was changed" >&2
+  exit 1
+fi
 if [ -e "$target" ] || [ -L "$target" ]; then
   mv "$target" "$staged/previous.app"
 fi
@@ -62,6 +68,15 @@ if ! mv "$staged/new.app" "$target"; then
   if { [ -e "$staged/previous.app" ] || [ -L "$staged/previous.app" ]; } && ! mv "$staged/previous.app" "$target"; then
     echo "topframe: previous app preserved at $staged/previous.app" >&2
     staged=
+  fi
+  exit 1
+fi
+# Confirm the installed copy runs; if it does not, put the previous one back and fail.
+if ! _installed_out=$("$target/Contents/MacOS/barwatch" --version 2>/dev/null); then
+  if [ -e "$staged/previous.app" ] || [ -L "$staged/previous.app" ]; then
+    rm -rf "$target"
+    mv "$staged/previous.app" "$target"
+    echo "topframe: the installed app did not start; restored the previous version" >&2
   fi
   exit 1
 fi
@@ -75,7 +90,6 @@ if [ "$target" != "$legacy" ] && is_our_app "$legacy"; then
     rm -rf "$legacy"
   fi
 fi
-installed_version=$("$target/Contents/MacOS/barwatch" --version)
-installed_version=${installed_version#topframe }
+installed_version=${_installed_out#topframe }
 echo "Installed $app_name ${installed_version#barwatch } in $dest"
 [ "${TOPFRAME_NO_OPEN:-${BARWATCH_NO_OPEN:-0}}" = 1 ] || open "$target"

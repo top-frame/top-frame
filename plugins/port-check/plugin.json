@@ -1,0 +1,20 @@
+{
+  "id": "port-check",
+  "name": "Port check",
+  "description": "Whether host:port accepts a TCP connection, with the latency of the last check and the previous two.",
+  "entry": "port-check.sh",
+  "refreshSeconds": 60,
+  "timeoutSeconds": 8,
+  "environment": [
+    "CHECK_HOST",
+    "CHECK_PORT"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 3,
+  "ramMb": 5,
+  "icon": "🔌",
+  "category": "network"
+}

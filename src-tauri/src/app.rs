@@ -6,12 +6,12 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, calibration, charge, cycles, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse,
-    network_tools, ping,
+    agents, alerts, audio, bar, battins, btbatt, calibration, charge, clipboard, cycles, dns, dvr, energy, fmt, hide, history, insights,
+    iokit, layouts, lid, mcp, modes, mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
-    plugins, rpc, schedule,
+    plugins, profiles, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
-    stats, system, tools, ui, wifi,
+    stats, system, timeline, timemachine, tools, ui, vpn, weather, webhook, wifi,
 };
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
@@ -125,6 +125,8 @@ pub struct AppState {
     pub set_pid: Mutex<Option<u32>>,
     sampler: OnceLock<thread::Thread>,
     pub procs: Mutex<Option<stats::Procs>>,
+    /// Which apps are draining the battery, per battery session (#289).
+    energy: Mutex<energy::Tracker>,
     menu: OnceLock<MenuParts>,
     pub bar: Mutex<bar::Bar>,
     /// Bumped on every manual hide/reveal so a stale auto-rehide timer can tell it was overtaken.
@@ -150,25 +152,48 @@ pub struct AppState {
     powerbank_prev: Mutex<Option<PowerbankPrev>>,
     modes: Mutex<modes::Runtime>,
     mode_effects: Mutex<ModeEffects>,
+    /// Focus / energy profiles (#293): the hand-picked choice and what it changed.
+    profiles: Mutex<profiles::Rt>,
     /// `mode_cfg`'s last answer: deriving one deep-clones `Settings`, and the sampler asks for
     /// it every tick.
     derived_cfg: Mutex<Option<DerivedCfg>>,
     external_layout: AtomicBool,
+    /// The display hosting the menu bar (#265), by name. Empty = no per-display rule. Written on
+    /// the main thread by `watch_display`; the sampler reads it to pick the bar's item list.
+    display: Mutex<String>,
     metered: AtomicBool,
     folder_index: AtomicUsize,
     mcp_audit: Mutex<VecDeque<mcp::Audit>>,
     mcp_detail_until: AtomicU64,
     lid: Mutex<LidRt>,
     schedule: Mutex<ScheduleRt>,
+    /// Smart charging's books: the top-up already run today, whether one is in progress, and
+    /// whether it is paused for heat.
+    charge: Mutex<charge::Rt>,
     /// The VPN stat's last exit location and public IP, when they were looked up, and whether a
     /// lookup is in flight.
     vpn_geo: Mutex<VpnGeo>,
     /// The tunnel (interface, address) and when it took the default route: how long it has been up.
     vpn_since: Mutex<Option<(String, String, Instant)>>,
+    /// Next meeting / reminders / Focus: the last read and when, so a bar that shows them reads
+    /// again about once a minute instead of every tick.
+    personal: Mutex<personal::Cache>,
+    /// Weather / air quality's last good readings and refresh bookkeeping.
+    weather: Mutex<WeatherRt>,
+    /// Time Machine's last reading.
+    tm: Mutex<TmRt>,
+    /// The VPN service list and the connected session's tunnel detail.
+    vpn_detail: Mutex<VpnDetailRt>,
+    /// The Wi-Fi roaming log: SSID/BSSID changes, in memory only.
+    wifi_roam: Mutex<wifi::RoamLog>,
+    /// The 4.0 system insight pack's in-memory state: thermal ring, memory watch, port watch.
+    insights: Mutex<insights::Rt>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
     helper_starting: AtomicBool,
     alerts: Mutex<alerts::Engine>,
+    /// Rules engine (#287): the persisted list plus the in-memory hold timers.
+    rules: Mutex<rules::Store>,
     /// Recent notices and what became of them (memory only).
     alert_log: Mutex<alerts::History>,
     outages: Mutex<history::Outages>,
@@ -197,6 +222,8 @@ struct Pomo {
 struct DerivedCfg {
     base: Arc<Settings>,
     layout: bool,
+    /// The menu-bar display the answer was derived for (#265); part of the memo key.
+    display: String,
     mode: Option<modes::Mode>,
     cfg: Arc<Settings>,
 }
@@ -698,7 +725,9 @@ fn want_nosleep(st: &AppState) -> bool {
         (c.awake.lid, c.awake.agents && c.awake.agent_lid, agent_idle(&c.awake))
     };
     let rt = lock(&st.awake_rt);
-    !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.agents.working(idle))
+    // A stopped session (manual stop, low battery, too hot) must also release lid-closed
+    // sleep prevention for the agent trigger (Astra A2 F5).
+    !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.active && !rt.blocked && rt.agents.working(idle))
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -1245,6 +1274,9 @@ fn lid_test(app: &AppHandle, secs: u64) -> Result<(), String> {
     if !lid_watch(app) {
         return Err("this Mac has no lid".into());
     }
+    if lock(&st.lid).armed {
+        return Err("the lid action is armed — disarm it before running a dry-run test".into());
+    }
     lock(&st.lid).test_until = Some(Instant::now() + Duration::from_secs(secs));
     lid_log(&st, format!("test for {secs} s: close and open the lid, nothing will run (the Mac may sleep as usual)"));
     Ok(())
@@ -1532,7 +1564,8 @@ fn sync_schedule_menu(st: &AppState, force: bool) {
     }
 }
 
-/// Ends a running countdown; true if one was running.
+/// Ends a running countdown; true if one was running. Internal cancel: used when the schedule is
+/// retimed, turned off or skipped, where the occurrence is handled by the caller.
 fn schedule_cancel(st: &AppState, why: &str) -> bool {
     let cancelled = {
         let mut rt = lock(&st.schedule);
@@ -1544,6 +1577,40 @@ fn schedule_cancel(st: &AppState, why: &str) -> bool {
     }
     sync_schedule_menu(st, true);
     cancelled
+}
+
+/// A user pressed Cancel / `topframe schedule cancel`. Unlike the internal cancel above, this must
+/// consume the occurrence — otherwise the next sampler tick sees the same occurrence in its warning
+/// window and starts the countdown again (Astra F2/F3).
+fn schedule_user_cancel(st: &AppState, why: &str) -> bool {
+    let pending = {
+        let mut rt = lock(&st.schedule);
+        rt.gen += 1;
+        rt.pending.take()
+    };
+    let cfg = lock(&st.cfg).schedule.clone();
+    let Some((target, _)) = pending else {
+        sync_schedule_menu(st, true);
+        return false;
+    };
+    let k = schedule::key(target);
+    {
+        let mut rt = lock(&st.schedule);
+        rt.last = Some(k.clone());
+        if rt.skipped.as_deref() == Some(k.as_str()) {
+            rt.skipped = None;
+        }
+    }
+    if cfg.repeat == "once" {
+        if let Err(e) = update_cfg(st, |c| c.schedule.enabled = false) {
+            schedule_log(st, e);
+        }
+    }
+    schedule_save(st);
+    schedule_log(st, format!("{k}: cancelled ({why}); it will not run"));
+    sync_schedule_menu(st, true);
+    st.wake();
+    true
 }
 
 /// Keeps the runtime in step after the schedule settings changed: a new time or repeat makes an
@@ -1613,8 +1680,15 @@ fn schedule_set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
 fn schedule_handled(st: &AppState, k: &str, why: &str) {
     {
         let mut rt = lock(&st.schedule);
-        rt.skipped = None;
-        rt.last = Some(k.to_string());
+        // A skip only belongs to its own occurrence; an older missed occurrence must not clear it.
+        if rt.skipped.as_deref() == Some(k) {
+            rt.skipped = None;
+        }
+        // Occurrence keys sort chronologically: keep a monotonic watermark so a newer handled
+        // occurrence is never replaced by an older one (Astra F2/F3).
+        if rt.last.as_deref().is_none_or(|l| k > l) {
+            rt.last = Some(k.to_string());
+        }
         rt.pending = None;
     }
     schedule_save(st);
@@ -1684,6 +1758,12 @@ fn schedule_countdown(app: &AppHandle, target: DateTime<Local>, due: DateTime<Lo
                 return;
             }
             rt.pending = None;
+        }
+        // If the wall clock was moved backwards during the countdown, the target is still ahead:
+        // wait out the new remaining time instead of firing early (Astra F50).
+        if Local::now() < target {
+            schedule_countdown(&a, target, due);
+            return;
         }
         schedule_fire(&a, target, due);
     });
@@ -1759,6 +1839,9 @@ fn schedule_step_once(app: &AppHandle, st: &AppState, cfg: &ScheduleSettings, no
         }
     };
     let k = schedule::key(target);
+    if lock(&st.schedule).last.as_deref() == Some(k.as_str()) {
+        return;
+    }
     if lock(&st.schedule).skipped.as_deref() == Some(k.as_str()) {
         schedule_handled(st, &k, "skipped as asked");
         schedule_once_off(st, "skipped");
@@ -1790,7 +1873,8 @@ fn schedule_step_repeat(app: &AppHandle, st: &AppState, cfg: &ScheduleSettings, 
             let rt = lock(&st.schedule);
             (rt.last.clone(), rt.skipped.clone())
         };
-        if last.as_deref() == Some(k.as_str()) {
+        // Already handled anything at or before the watermark: never re-process old occurrences.
+        if last.as_deref().is_some_and(|l| k.as_str() <= l) {
             continue;
         }
         let lead = chrono::Duration::seconds(i64::from(cfg.warn_s));
@@ -1968,7 +2052,7 @@ fn schedule_cli(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, Stri
             to_json(schedule_view(st))
         }
         ["cancel"] => {
-            schedule_cancel(st, "from the command line");
+            schedule_user_cancel(st, "from the command line");
             to_json(schedule_view(st))
         }
         ["postpone"] => {
@@ -2367,38 +2451,307 @@ struct VpnGeo {
     value: Option<String>,
     /// The public IP the lookup saw, which is the exit address while a tunnel carries the route.
     ip: Option<String>,
+    /// The tunnel (interface + address) the cached value belongs to.
+    tunnel: Option<String>,
     at: Option<Instant>,
     busy: bool,
+    /// Bumped when the tunnel changes or ends, so a late reply for an earlier tunnel is ignored.
+    gen: u64,
 }
 
 /// One lookup every 15 minutes while it can be seen; the value is dropped when the tunnel ends.
 fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snapshot) {
     // `try_lock` throughout: the sampler must never wait for a lock a reply thread holds, or the
     // two wait on each other (the dashboard froze on exactly that in 2.4.0).
-    if !cfg.vpn_geo || s.vpn.is_none() {
+    // Demand-driven: the lookup only runs while the stat can actually be seen — the VPN module is
+    // in the bar, or a dashboard/settings window is open (Astra F15).
+    let seen = cfg.bar.iter().any(|b| b == "vpn") || st.ui_open.load(Relaxed) > 0;
+    let key = s.vpn.as_ref().map(|(i, a)| format!("{i}|{a}"));
+    if !cfg.vpn_geo || !seen || key.is_none() {
         if let Ok(mut g) = st.vpn_geo.try_lock() {
-            g.value = None;
-            g.ip = None;
+            if g.tunnel.is_some() || g.value.is_some() || g.ip.is_some() || g.at.is_some() || g.busy {
+                g.gen += 1;
+                g.tunnel = None;
+                g.value = None;
+                g.ip = None;
+                g.at = None;
+                g.busy = false;
+            }
         }
         return;
     }
-    {
+    let my_gen = {
         let Ok(mut g) = st.vpn_geo.try_lock() else { return };
+        // A different tunnel (or a reconnect) invalidates the cached location and its cooldown: one
+        // tunnel's exit must never be shown, or delay, another (Astra F17/F22).
+        if g.tunnel != key {
+            g.gen += 1;
+            g.tunnel = key;
+            g.value = None;
+            g.ip = None;
+            g.at = None;
+            g.busy = false;
+        }
         if g.busy || g.at.is_some_and(|t| t.elapsed() < Duration::from_secs(900)) {
             return;
         }
         g.busy = true;
-    }
+        g.gen
+    };
     let a = app.clone();
     thread::spawn(move || {
         let found = tools::vpn_location();
         let st = a.state::<AppState>();
         {
             let mut g = lock(&st.vpn_geo);
+            if g.gen != my_gen {
+                return; // an answer for a tunnel that is no longer up
+            }
             g.value = found.as_ref().map(|(place, _)| place.clone());
             g.ip = found.and_then(|(_, ip)| ip);
             g.at = Some(Instant::now());
             g.busy = false;
+        }
+        st.wake();
+    });
+}
+
+/// Reads the personal modules (Next meeting, Reminders, Focus) on a background thread, about once a
+/// minute and only while one of them is on the bar. `try_lock` throughout so the sampler never waits
+/// on a lock a reply thread holds.
+fn personal_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
+    let on = |m: &str| cfg.bar.iter().any(|b| b == m);
+    let (meeting, reminders, focus) = (on("meeting"), on("reminders"), on("focus"));
+    if !(meeting || reminders || focus) {
+        if let Ok(mut c) = st.personal.try_lock() {
+            c.view = personal::View::default();
+            c.at = None;
+        }
+        return;
+    }
+    {
+        let Ok(mut c) = st.personal.try_lock() else { return };
+        if !c.due(true, Instant::now()) {
+            return;
+        }
+        c.busy = true;
+    }
+    let a = app.clone();
+    thread::spawn(move || {
+        let (now, _start, day_end) = personal::day_bounds();
+        // EventKit wants the caller to drain its autoreleased objects; the read never blocks the
+        // sampler, and the run loop inside `read_reminders` is bounded by `READ_TIMEOUT`.
+        let view = crate::platform::proc::autorelease(|| personal::read(meeting, reminders, focus, now, day_end));
+        let st = a.state::<AppState>();
+        {
+            let mut c = lock(&st.personal);
+            c.view = view;
+            c.at = Some(Instant::now());
+            c.busy = false;
+        }
+        st.wake();
+    });
+}
+
+/// Weather and air quality: the last good readings, when they were last attempted (which paces
+/// the refresh), and whether a fetch is in flight. A failed refresh keeps the previous reading.
+#[derive(Default)]
+struct WeatherRt {
+    reading: Option<weather::Reading>,
+    air: Option<weather::AirQuality>,
+    /// When the last forecast attempt started; `None` = never.
+    at: Option<Instant>,
+    air_at: Option<Instant>,
+    busy: bool,
+    air_busy: bool,
+    /// Why the last forecast attempt failed, for the popover.
+    error: Option<String>,
+    air_error: Option<String>,
+}
+
+/// Time Machine's last reading and when it was attempted.
+#[derive(Default)]
+struct TmRt {
+    reading: Option<timemachine::Reading>,
+    at: Option<Instant>,
+    busy: bool,
+}
+
+/// The VPN module's service list and the connected session's tunnel numbers, refreshed off-thread.
+#[derive(Default)]
+struct VpnDetailRt {
+    list: Vec<vpn::Entry>,
+    session: Option<vpn::Session>,
+    /// Bytes (received, sent) on the tunnel interface.
+    bytes: Option<(u64, u64)>,
+    at: Option<Instant>,
+    busy: bool,
+}
+
+/// Weather and (when switched on) air quality, fetched off the sampler thread while the module is
+/// in the bar. A disabled module, or one with no location, makes no request at all.
+fn weather_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
+    let w = &cfg.weather;
+    // Off the bar means off: no thread, no request, nothing kept.
+    if !cfg.on_bar("weather") {
+        if let Ok(mut rt) = st.weather.try_lock() {
+            rt.reading = None;
+            rt.air = None;
+        }
+        return;
+    }
+    let location = w.location.trim();
+    if location.is_empty() {
+        // No location: nothing to look up, and the popover says so. No request is made, and any
+        // reading from a location that was removed goes away with it.
+        if let Ok(mut rt) = st.weather.try_lock() {
+            rt.reading = None;
+            rt.air = None;
+            rt.error = Some("set a location".into());
+            rt.air_error = None;
+        }
+        return;
+    }
+    let location = location.to_string();
+    // Air quality switched off: drop its reading, so a later switch back on starts fresh.
+    if !w.air_quality {
+        if let Ok(mut rt) = st.weather.try_lock() {
+            rt.air = None;
+            rt.air_error = None;
+        }
+    }
+    let now = history::unix_now();
+    let (due, air_due) = {
+        let Ok(rt) = st.weather.try_lock() else { return };
+        (
+            !rt.busy && rt.at.is_none_or(|t| t.elapsed() >= Duration::from_secs(u64::from(w.refresh_min) * 60)),
+            w.air_quality
+                && !rt.air_busy
+                && rt.air_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(u64::from(w.air_refresh_min) * 60)),
+        )
+    };
+    if !due && !air_due {
+        return;
+    }
+    {
+        let Ok(mut rt) = st.weather.try_lock() else { return };
+        if due {
+            rt.busy = true;
+        }
+        if air_due {
+            rt.air_busy = true;
+        }
+    }
+    let a = app.clone();
+    thread::spawn(move || {
+        let st = a.state::<AppState>();
+        let spot = weather::resolve(&location);
+        let (forecast, air) = match &spot {
+            Ok(spot) => {
+                (due.then(|| weather::forecast(spot, now)).transpose(), air_due.then(|| weather::air_quality(spot, now)).transpose())
+            }
+            Err(e) => (Err(e.clone()), Err(e.clone())),
+        };
+        {
+            let mut rt = lock(&st.weather);
+            // The attempt clock moves on every try (success or not) so a failure backs off instead
+            // of retrying on the next tick.
+            if due {
+                rt.at = Some(Instant::now());
+                rt.error = None;
+                match forecast {
+                    Ok(Some(r)) => rt.reading = Some(r),
+                    Ok(None) => {}
+                    Err(e) => rt.error = Some(e),
+                }
+                rt.busy = false;
+            }
+            if air_due {
+                rt.air_at = Some(Instant::now());
+                rt.air_error = None;
+                match air {
+                    Ok(Some(aq)) => rt.air = Some(aq),
+                    Ok(None) => {}
+                    Err(e) => rt.air_error = Some(e),
+                }
+                rt.air_busy = false;
+            }
+        }
+        st.wake();
+    });
+}
+
+/// Time Machine, read off-thread while the module is in the bar. Runs every few seconds while a
+/// backup is in progress, otherwise every few minutes.
+fn tm_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
+    if !cfg.on_bar("timemachine") {
+        if let Ok(mut rt) = st.tm.try_lock() {
+            rt.reading = None;
+        }
+        return;
+    }
+    let due = {
+        let Ok(rt) = st.tm.try_lock() else { return };
+        let every = timemachine::poll_every(rt.reading.as_ref().is_some_and(|r| r.running));
+        !rt.busy && rt.at.is_none_or(|t| t.elapsed() >= every)
+    };
+    if !due {
+        return;
+    }
+    {
+        let Ok(mut rt) = st.tm.try_lock() else { return };
+        rt.busy = true;
+    }
+    let a = app.clone();
+    thread::spawn(move || {
+        let reading = timemachine::read();
+        let st = a.state::<AppState>();
+        {
+            let mut rt = lock(&st.tm);
+            rt.reading = Some(reading);
+            rt.at = Some(Instant::now());
+            rt.busy = false;
+        }
+        st.wake();
+    });
+}
+
+/// The VPN module's detail: the configured services (always), and the connected session with its
+/// tunnel bytes (while one is up). Read off-thread while the module is in the bar.
+fn vpn_detail_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snapshot) {
+    if !cfg.on_bar("vpn") {
+        if let Ok(mut rt) = st.vpn_detail.try_lock() {
+            rt.list.clear();
+            rt.session = None;
+            rt.bytes = None;
+        }
+        return;
+    }
+    let due = {
+        let Ok(rt) = st.vpn_detail.try_lock() else { return };
+        !rt.busy && rt.at.is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
+    };
+    if !due {
+        return;
+    }
+    {
+        let Ok(mut rt) = st.vpn_detail.try_lock() else { return };
+        rt.busy = true;
+    }
+    let has_tunnel = s.vpn.is_some();
+    let a = app.clone();
+    thread::spawn(move || {
+        let list = vpn::list();
+        let session = list.iter().find(|e| e.connected && e.enabled).and_then(|e| vpn::session_for(&e.name));
+        let bytes = has_tunnel.then(|| session.as_ref().and_then(|s| s.interface.as_deref()).and_then(vpn::interface_bytes)).flatten();
+        let st = a.state::<AppState>();
+        {
+            let mut rt = lock(&st.vpn_detail);
+            rt.list = list;
+            rt.session = session;
+            rt.bytes = bytes;
+            rt.at = Some(Instant::now());
+            rt.busy = false;
         }
         st.wake();
     });
@@ -2531,7 +2884,11 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         (rt.blocked, rt.by_trigger)
     };
     let on = awake_on(st);
-    if want && !on && !blocked {
+    // Never start a new session that the safety limits would immediately stop: below the battery
+    // floor (on battery) or at/above the heat limit (Astra A1 F48).
+    let unsafe_start = floor > 0 && batt.is_some_and(|b| !b.plugged && b.percent <= floor as f32)
+        || max_temp > 0 && snap.cpu_temp.is_some_and(|t| t >= max_temp as f32);
+    if want && !on && !blocked && !unsafe_start {
         awake_start_with(app, None, true, a.display && !only_bg);
     } else if !want && on && by_trigger {
         match &done {
@@ -2607,10 +2964,16 @@ fn active_mode(st: &AppState) -> Option<modes::Mode> {
 
 /// The settings with the selected display layout, the folder-only apps and the active mode
 /// applied. Every difference is a deep clone of `Settings`, so `mode_cfg` caches the answer.
-fn derive_cfg(base: &Arc<Settings>, layout: bool, mode: Option<modes::Mode>) -> Arc<Settings> {
+fn derive_cfg(base: &Arc<Settings>, layout: bool, display: &str, mode: Option<modes::Mode>) -> Arc<Settings> {
     let mut cfg = Arc::clone(base);
     if let Some(snapshot) = cfg.layouts.selected(layout).cloned() {
         snapshot.apply(Arc::make_mut(&mut cfg));
+    }
+    // Per-display items (#265) win over a layout snapshot: the display you are on is the specific
+    // rule. Cloned out first, since `Arc::make_mut` needs `cfg` mutably.
+    let per_display = (!display.is_empty() && !cfg.bar_displays.is_empty()).then(|| bar::display_bar(&cfg, display).to_vec());
+    if let Some(bar) = per_display {
+        Arc::make_mut(&mut cfg).bar = bar;
     }
     if cfg.hide.enabled && cfg.layouts.folders.iter().any(|folder| !folder.apps.is_empty()) {
         let cfg = Arc::make_mut(&mut cfg);
@@ -2632,11 +2995,16 @@ fn derive_cfg(base: &Arc<Settings>, layout: bool, mode: Option<modes::Mode>) -> 
 /// clone of `Settings` even when nothing about it could have changed since last tick.
 fn mode_cfg(st: &AppState, cfg: Arc<Settings>) -> Arc<Settings> {
     let (layout, mode) = (st.external_layout.load(Relaxed), active_mode(st));
-    if let Some(hit) = lock(&st.derived_cfg).as_ref().filter(|d| d.layout == layout && d.mode == mode && Arc::ptr_eq(&d.base, &cfg)) {
+    // Only a per-display rule needs the active display; otherwise reading it every tick is waste.
+    let display = if cfg.bar_displays.is_empty() { String::new() } else { lock(&st.display).clone() };
+    if let Some(hit) = lock(&st.derived_cfg)
+        .as_ref()
+        .filter(|d| d.layout == layout && d.mode == mode && d.display == display && Arc::ptr_eq(&d.base, &cfg))
+    {
         return Arc::clone(&hit.cfg);
     }
-    let out = derive_cfg(&cfg, layout, mode);
-    *lock(&st.derived_cfg) = Some(DerivedCfg { base: cfg, layout, mode, cfg: Arc::clone(&out) });
+    let out = derive_cfg(&cfg, layout, &display, mode);
+    *lock(&st.derived_cfg) = Some(DerivedCfg { base: cfg, layout, display, mode, cfg: Arc::clone(&out) });
     out
 }
 
@@ -2673,6 +3041,12 @@ fn mode_action(st: &AppState, name: &str) -> Result<Value, String> {
     }))
 }
 
+/// The profile state plus the settings flag, for the UI and the command line.
+fn profile_json(st: &AppState) -> Result<Value, String> {
+    let auto = lock(&st.cfg).profiles.auto;
+    to_json(lock(&st.profiles).status(auto))
+}
+
 fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     let mut effects = lock(&st.mode_effects);
     let next = active_mode(st);
@@ -2680,6 +3054,11 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
         return;
     }
     let previous = effects.active;
+    // F39: tell subscribed webhooks which mode became effective (manual or automatic).
+    {
+        let name = |m: Option<modes::Mode>| m.map(|m| format!("{m:?}").to_lowercase());
+        webhook::fire("mode", json!({"from": name(previous), "to": name(next)}));
+    }
     let suspended = matches!(next, Some(modes::Mode::BatterySaver | modes::Mode::Cooldown));
     let restore_awake = if suspended { None } else { effects.resume_awake.take() };
     effects.clear();
@@ -2734,6 +3113,37 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     }
 }
 
+/// Clipboard history (F10). Its own thread: a slow change-count poll that reads the pasteboard
+/// only while the setting is on. The sampler never waits on this.
+fn spawn_clipboard(app: AppHandle) {
+    let a = app.clone();
+    thread::Builder::new()
+        .name("bw-clipboard".into())
+        .spawn(move || {
+            let mut last = -1isize;
+            loop {
+                thread::sleep(Duration::from_millis(600));
+                let st = a.state::<AppState>();
+                let (enabled, remember) = {
+                    let c = lock(&st.cfg);
+                    (c.clipboard_enabled, c.clipboard_remember_n as usize)
+                };
+                if !enabled {
+                    // Re-enabling later starts from whatever is on the clipboard then.
+                    last = -1;
+                    continue;
+                }
+                let Some(reading) = clipboard::read() else { continue };
+                if reading.change == last {
+                    continue;
+                }
+                last = reading.change;
+                let _ = clipboard::record(&st.data_dir, remember, &reading);
+            }
+        })
+        .expect("spawn clipboard");
+}
+
 fn spawn_sampler(app: AppHandle) {
     let a = app.clone();
     let handle = thread::Builder::new()
@@ -2748,8 +3158,12 @@ fn spawn_sampler(app: AppHandle) {
             let mut quota_at: Option<Instant> = None;
             let mut recorded_procs: Option<stats::Procs> = None;
             let mut processes_at: Option<Instant> = None;
+            let mut energy_at: Option<Instant> = None;
             let mut disk_health_date: Option<String> = None;
+            let mut insight_day: Option<String> = None;
             let mut charge_at: Option<Instant> = None;
+            let mut calib = calibration::Tracker::default();
+            let mut calibrate_day: Option<String> = None;
             let mut pending_leaks = BTreeSet::new();
             let mut pending_quotas = Vec::new();
             // Each held notice keeps the time it was held, so a stale one is dropped when the gate opens.
@@ -2760,6 +3174,7 @@ fn spawn_sampler(app: AppHandle) {
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
             let (mut n, mut prev_captive, mut trimmed, mut watched) = (0u32, String::new(), Instant::now(), Instant::now());
             let mut apps_watched = Instant::now();
+            let mut displays_watched = Instant::now();
             // Whether macOS offers a charge limit here: asked once, since the answer never changes. A limit
             // still held at 80% from an earlier run (the app quit while it held a hot pack) is given back.
             // shortcut: that only happens when a limit above 80% was saved; with none saved, a quit mid-hold leaves 80% until the limit is changed. Upgrade by saving the hold in the settings file.
@@ -2769,7 +3184,6 @@ fn spawn_sampler(app: AppHandle) {
             let leftover =
                 start_cfg.hot_pack_hold && start_cfg.charge_limit > 80 && probe.as_ref().is_some_and(|i| i.supported && i.limit == 80);
             let mut smart = SmartCharge { held: leftover, ..SmartCharge::default() };
-            let mut calib = calibration::Watch::default();
             charge::HOLDING.store(smart.held, Relaxed);
             loop {
                 n += 1;
@@ -2800,8 +3214,24 @@ fn spawn_sampler(app: AppHandle) {
                 schedule_tick(&a, &st);
                 if cfg.paused {
                     // Keep-awake keeps its own books while monitoring pauses: a timed session must
-                    // still end (and run its end action) on time.
-                    let snap = st.snapshot();
+                    // still end (and run its end action) on time. A protected session (power bank,
+                    // or keep awake with a battery floor or heat limit) gets a fresh minimal
+                    // battery/temperature sample instead of judging safety by a stale snapshot
+                    // (Astra A1 F5 / A2 F4).
+                    let guarded = awake_on(&st)
+                        && (powerbank_on(&st)
+                            || cfg.awake.low_battery > 0
+                            || cfg.awake.max_temp_c > 0
+                            || cfg.powerbank.min_battery > 0
+                            || cfg.powerbank.max_temp_c > 0);
+                    let snap = if guarded {
+                        let want = stats::Want { battery: true, temps: true, quiet: true, ..Default::default() };
+                        let fresh = crate::platform::proc::autorelease(|| sampler.tick(&want));
+                        *st.snap.write().unwrap_or_else(|e| e.into_inner()) = fresh.clone();
+                        fresh
+                    } else {
+                        st.snapshot()
+                    };
                     awake_tick(&a, &st, &cfg, &snap, timer_running, (false, false));
                     sync_awake_text(&st);
                     let a2 = a.clone();
@@ -2812,7 +3242,12 @@ fn spawn_sampler(app: AppHandle) {
                     let powerbank = powerbank_on(&st);
                     let quiet = powerbank || cost == modes::Cost::Minimal;
                     let now = history::unix_now();
-                    let dvr_due = cfg.dvr_enabled && !quiet && recorder.due(now);
+                    // Timeline replay rides on the DVR's own recording (same files, same retention);
+                    // either setting switched on is enough to keep gauge samples (#288).
+                    let recording = cfg.dvr_enabled || cfg.timeline_enabled;
+                    let dvr_due = recording && !quiet && recorder.due(now);
+                    // The once-a-day battery-health row is independent of the full DVR (#266).
+                    let battery_day_due = recorder.battery_day_due(now);
                     let bluetooth_due = !quiet
                         && cfg.alerts.enabled
                         && cfg.alerts.bluetooth_low
@@ -2820,12 +3255,35 @@ fn spawn_sampler(app: AppHandle) {
                     let has = |m: &str| !quiet && cfg.bar.iter().any(|b| b == m);
                     let chart = |m: &str| has(m) && matches!(bar::style_of(&cfg, m), "bars" | "line");
                     let aw = &cfg.awake;
+                    // Enabled automation rules are consumers too: ask the sampler for what they
+                    // measure, or a temp/disk/battery/SSID rule stops seeing fresh data once the
+                    // dashboard closes (Astra A1 F9 / A2 F10).
+                    let (rule_temps, rule_disk, rule_batt, rule_wifi) = {
+                        let store = lock(&st.rules);
+                        let (mut t, mut d, mut b, mut w) = (false, false, false, false);
+                        for r in store.rules().iter().filter(|r| r.enabled) {
+                            match r.metric.as_str() {
+                                "temp" => t = true,
+                                "disk" => d = true,
+                                "battery" => b = true,
+                                _ => {}
+                            }
+                            if !r.ssid.is_empty() {
+                                w = true;
+                            }
+                            if r.on_ac.is_some() {
+                                b = true;
+                            }
+                        }
+                        (t, d, b, w)
+                    };
                     let want = stats::Want {
                         charts: [chart("cpu"), chart("mem"), chart("gpu"), chart("net"), false],
                         quiet,
                         gpu: has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
                         battery: quiet
                             || cfg.dvr_enabled
+                            || cfg.timeline_enabled
                             || cfg.hot_pack_hold
                             || !cfg.full_by.is_empty()
                             || cfg.mode_auto.battery
@@ -2834,7 +3292,12 @@ fn spawn_sampler(app: AppHandle) {
                             || aw.low_battery > 0
                             || aw.on_power
                             || aw.battery_above > 0
-                            || cfg.battery_interval_s > 0,
+                            || cfg.battery_interval_s > 0
+                            // Battery-health day rollover (#266) and smart-charge decisions (#273) both
+                            // need a fresh sample even when nothing else asks for the battery.
+                            || battery_day_due
+                            || cfg.charge_smart
+                            || rule_batt,
                         // The "running hot" alert too: without it the alert never saw a temperature.
                         // Power bank mode reads it even when quiet: its safety stop needs it.
                         temps: mode == Some(modes::Mode::Cooldown)
@@ -2843,13 +3306,15 @@ fn spawn_sampler(app: AppHandle) {
                                 && (has("temp")
                                     || aw.max_temp_c > 0
                                     || cfg.alerts.enabled && (cfg.alerts.temp_c > 0 || cfg.alerts.fan_stall_c > 0)))
-                            || (quiet && (aw.max_temp_c > 0 || cfg.powerbank.max_temp_c > 0)),
+                            || (quiet && (aw.max_temp_c > 0 || cfg.powerbank.max_temp_c > 0))
+                            || rule_temps,
                         // The Wi-Fi module itself, the network trigger (which needs the name) or its alert.
-                        wifi: !quiet
-                            && (has("wifi")
-                                || !aw.wifi.is_empty()
-                                || !cfg.metered_wifi.is_empty()
-                                || cfg.alerts.enabled && cfg.alerts.wifi_change),
+                        wifi: rule_wifi
+                            || !quiet
+                                && (has("wifi")
+                                    || !aw.wifi.is_empty()
+                                    || !cfg.metered_wifi.is_empty()
+                                    || cfg.alerts.enabled && cfg.alerts.wifi_change),
                         // The VPN card and `topframe status` need the tunnels on every ordinary
                         // sample, not only while the heavy dashboard sampling runs. In the
                         // read-as-little-as-possible modes they are still read while the dashboard
@@ -2863,20 +3328,38 @@ fn spawn_sampler(app: AppHandle) {
                                 && (has("power")
                                     || has("fan")
                                     || cfg.alerts.enabled && (cfg.alerts.charger_short || cfg.alerts.fan_stall_c > 0)),
-                        disk: !quiet && (has("disk") || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0),
+                        disk: rule_disk
+                            || !quiet
+                                && (has("disk")
+                                    || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0
+                                    || cfg.insights.enabled && cfg.insights.disk_forecast),
                         disk_io: dvr_due,
                         bluetooth: bluetooth_due,
+                        // Only while the module is in the bar: a disabled module reads nothing.
+                        btbatt: has("btbatt"),
+                        btbatt_s: cfg.bt_interval_s,
+                        audio: has("audio"),
+                        audio_s: cfg.audio_interval_s,
                     };
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
-                    let mut snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
-                    let advice = snap
-                        .cycles
-                        .as_ref()
-                        .and_then(|c| cycles::advice(c.parked_hours, snap.battery.as_ref(), charge_supported, cfg.charge_limit));
-                    if let Some(c) = Arc::make_mut(&mut snap).cycles.as_mut() {
-                        c.advice = advice;
-                    }
+                    let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
                     *st.snap.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
+                    // The insight pack's thermal ring: one cheap record per tick while it is on.
+                    if cfg.insights.enabled {
+                        if cfg.insights.thermal_history {
+                            if let Ok(mut rt) = st.insights.try_lock() {
+                                rt.thermal.observe(now, snap.thermal, snap.low_power);
+                            }
+                        } else if let Ok(mut rt) = st.insights.try_lock() {
+                            // Switched off: drop the ring so a later switch-on is fresh.
+                            rt.thermal = insights::ThermalLog::default();
+                        }
+                    } else if let Ok(mut rt) = st.insights.try_lock() {
+                        if !rt.is_empty() {
+                            rt.clear();
+                        }
+                    }
+                    charge_tick(&st, &cfg, &snap);
                     // How long the tunnel has carried the default route: reset when it changes.
                     {
                         let mut since = lock(&st.vpn_since);
@@ -2886,6 +3369,34 @@ fn spawn_sampler(app: AppHandle) {
                         }
                     }
                     on_battery = snap.battery.as_ref().is_some_and(|b| !b.on_ac && !b.charging);
+                    // Focus / energy profiles: follow the power source while nothing is picked by
+                    // hand. Only the knobs that need no password move here, so a cable moving never
+                    // opens a dialog.
+                    let auto = cfg.profiles.auto;
+                    if let Some(outcome) = lock(&st.profiles).observe(&profiles::Os, auto, !on_battery) {
+                        if let Some(profile) = outcome.profile {
+                            let on = if on_battery { "battery" } else { "power" };
+                            alerts::notify("Top Frame profile", &format!("{} profile is on ({on}).", profile.label()));
+                        }
+                        st.wake();
+                    }
+                    // Energy attribution (#289): rank apps by their share of the battery since the
+                    // Mac was unplugged. The `ps` reading is taken only while it matters (on
+                    // battery or the dashboard is open) and never in the quiet modes, but the
+                    // on-battery state is fed every tick so a session still starts and ends on
+                    // time and a stale sample clock cannot credit an app with minutes of CPU.
+                    let energy_due = energy_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(energy::SAMPLE_EVERY_SECS));
+                    let samples = if !quiet && (on_battery || ui) && energy_due {
+                        energy_at = Some(Instant::now());
+                        energy::read()
+                    } else {
+                        Vec::new()
+                    };
+                    let pct = snap.battery.as_ref().map(|b| b.percent);
+                    lock(&st.energy).observe(now, on_battery, pct, samples);
+                    // The GPU is not attributed to any app; hand it to the report so a GPU-bound
+                    // app is shown as under-ranked rather than invisible (#B4).
+                    lock(&st.energy).set_gpu(snap.gpu);
                     if !quiet {
                         let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
                         if st.metered.swap(metered, Relaxed) != metered {
@@ -2933,16 +3444,11 @@ fn spawn_sampler(app: AppHandle) {
                     sync_closed_lid_awake(&st);
                     if let Some(b) = snap.battery.as_ref() {
                         smart_charge_tick(&mut smart, &cfg, charge_supported, b);
-                        let (next, done) = calibration::step(calib, history::unix_now(), b);
-                        calib = next;
-                        if let Some(run) = done {
-                            record_calibration(&a, &st, &run);
-                        }
                     }
 
                     // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
                     if !powerbank {
-                        if !quiet && (cfg.dvr_enabled || cfg.leak_hours > 0) {
+                        if !quiet && (cfg.dvr_enabled || cfg.leak_hours > 0 || cfg.insights.enabled && cfg.insights.memory_leaks) {
                             let period = if cfg.leak_hours > 0 { 60 } else { 30 };
                             if processes_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(period)) {
                                 processes_at = Some(Instant::now());
@@ -2956,6 +3462,11 @@ fn spawn_sampler(app: AppHandle) {
                                     }
                                     if cfg.alerts.enabled {
                                         pending_leaks.extend(leaks);
+                                    }
+                                    if cfg.insights.enabled && cfg.insights.memory_leaks {
+                                        if let Ok(mut rt) = st.insights.try_lock() {
+                                            rt.leaks.observe(now, &top.mem, u64::from(cfg.insights.leak_floor_mb) * 1_048_576);
+                                        }
                                     }
                                     recorder.top = cfg.dvr_enabled.then_some(top);
                                 } else {
@@ -2976,6 +3487,9 @@ fn spawn_sampler(app: AppHandle) {
                         } else {
                             None
                         };
+                        // The retention setting applies to both recording paths: the full DVR and
+                        // the Timeline-only writer share the recorder (Astra F16).
+                        recorder.keep_days = u64::from(cfg.dvr_keep_days);
                         if cfg.dvr_enabled && !quiet {
                             if disk_health_date.as_deref() != Some(today.as_str()) {
                                 disk_health_date = Some(today.clone());
@@ -2992,8 +3506,42 @@ fn spawn_sampler(app: AppHandle) {
                                 recorder.charge_limit = charge::run(&["get"]).ok().filter(|info| info.supported).map(|info| info.limit);
                             }
                             let outage = matches!(event, Some(history::Event::Started));
-                            recorder.keep_days = u64::from(cfg.dvr_days);
                             let _ = recorder.record(&st.data_dir, now, &snap, outage);
+                        } else if cfg.timeline_enabled && !quiet {
+                            // Timeline without the full DVR: write the gauge sample only. No disk
+                            // SMART probe and no hourly charge-limit read, so the cost stays light.
+                            let outage = matches!(event, Some(history::Event::Started));
+                            let _ = recorder.record(&st.data_dir, now, &snap, outage);
+                        }
+                        // The disk fill forecast's history: one free-space row per local day,
+                        // written off the sampler thread. Reads nothing when the pack is off.
+                        // Only once a real startup-disk reading exists; the boot volume's own totals
+                        // are recorded, never the largest mounted volume (Astra F13/F14/F20).
+                        if cfg.insights.enabled
+                            && cfg.insights.disk_forecast
+                            && snap.disk_total > 0
+                            && insight_day.as_deref() != Some(today.as_str())
+                        {
+                            insight_day = Some(today.clone());
+                            let path = st.data_dir.clone();
+                            let (total, free) = (snap.disk_total, snap.disk_total.saturating_sub(snap.disk_used));
+                            tauri::async_runtime::spawn(async move {
+                                let _ = blocking(move || insights::record_space(&path, now, total, free)).await;
+                            });
+                        }
+                        // Battery health is a battery feature: today's row accrues even with the
+                        // full DVR off. With the DVR on, `record` above already wrote it.
+                        if battery_day_due {
+                            let _ = recorder.record_battery_day(&st.data_dir, now, &snap);
+                        }
+                        // A discharge to the floor then an uninterrupted charge to full keeps the
+                        // fuel gauge honest; log it and say so, once, when the cycle completes.
+                        if let Some(b) = snap.battery.as_ref() {
+                            if let Some(entry) = calib.observe(&st.data_dir, b, now) {
+                                if !quiet {
+                                    alerts::notify("Battery calibrated", &calibration::done_message(&entry));
+                                }
+                            }
                         }
                         if cfg.alerts.enabled
                             && !quiet
@@ -3065,6 +3613,27 @@ fn spawn_sampler(app: AppHandle) {
                                 fired.extend(engine.evaluate_bluetooth(&devices, cfg.alerts.bluetooth_low_pct));
                             }
                             drop(engine);
+                            // Calibration reminder: opt-in, read the log once a day at most, and only
+                            // when a cadence is set, so it can never nag.
+                            let cadence = cfg.alerts.battery_calibration_days;
+                            if cadence > 0 && calibrate_day.as_deref() != Some(today.as_str()) {
+                                calibrate_day = Some(today.clone());
+                                let last = calibration::last(&st.data_dir).ok().flatten();
+                                if calibration::due(last.as_ref(), cadence, now) {
+                                    // Replace a held reminder instead of stacking one per day, so a
+                                    // closed alert gate does not turn into a burst later.
+                                    let alert = alerts::Alert {
+                                        key: "batt_calibrate",
+                                        title: "Battery calibration is due".into(),
+                                        body: calibration::due_message(cadence),
+                                    };
+                                    if let Some(i) = pending_alerts.iter().position(|old| old.1.key == alert.key) {
+                                        pending_alerts[i] = (Instant::now(), alert, false);
+                                    } else {
+                                        pending_alerts.push((Instant::now(), alert, false));
+                                    }
+                                }
+                            }
                             // The engine keeps its books while quiet or in Meeting mode. Hold
                             // newly fired notices until the shared gate opens instead of losing them.
                             // Why a notice waits now, if it does: the gate is shut.
@@ -3111,6 +3680,10 @@ fn spawn_sampler(app: AppHandle) {
                                     let kind = if group.is_empty() { "other" } else { group };
                                     let show = mode_allows(&cfg.alerts.mode_groups, mode, kind);
                                     if show {
+                                        webhook::fire(
+                                            if al.key == "batt_low" { "battery_low" } else { "alert" },
+                                            json!({"key": al.key, "title": al.title, "body": al.body}),
+                                        );
                                         show_alert(
                                             &st,
                                             &cfg,
@@ -3133,6 +3706,9 @@ fn spawn_sampler(app: AppHandle) {
                         } else {
                             pending_alerts.clear();
                         }
+                        // Rules (#287) are independent of the alert gate; like alerts, they run here
+                        // whenever the sampler is not paused and not in power bank mode.
+                        run_rules(&st, &snap, &view, cfg.rules_allow_commands);
                         if cfg.dns_auto_revert && cost == modes::Cost::Normal {
                             dns_revert(&st, &prev_captive, &view.captive.state);
                         }
@@ -3140,7 +3716,25 @@ fn spawn_sampler(app: AppHandle) {
                     }
                     let awake = awake_on(&st).then(|| awake_left(&st));
                     vpn_geo_tick(&a, &st, &cfg, &snap);
+                    weather_tick(&a, &st, &cfg);
+                    tm_tick(&a, &st, &cfg);
+                    vpn_detail_tick(&a, &st, &cfg, &snap);
+                    // The Wi-Fi roaming log: remember each SSID/BSSID change while Wi-Fi is read.
+                    if let Some(w) = &snap.wifi {
+                        lock(&st.wifi_roam).observe(w.ssid.as_deref(), w.bssid.as_deref(), now);
+                    }
                     let vpn_geo = lock(&st.vpn_geo).value.clone();
+                    personal_tick(&a, &st, &cfg);
+                    let personal = lock(&st.personal).view.clone();
+                    // Never wait for these: the tick threads hold them only briefly, but a frozen
+                    // sampler is worse than a bar one tick out of date.
+                    let (weather, air) = st.weather.try_lock().ok().map_or((None, None), |rt| (rt.reading.clone(), rt.air.clone()));
+                    let tm = st.tm.try_lock().ok().and_then(|rt| rt.reading.clone());
+                    let (vpn_name, vpn_up) = {
+                        let session = st.vpn_detail.try_lock().ok().and_then(|d| d.session.clone());
+                        let up = session.as_ref().and_then(|s| s.since).map(|t| now.saturating_sub(t));
+                        (session.map(|s| s.name), up)
+                    };
                     let held = hide::hidden_now(&cfg.hide);
                     let ctx = bar::Ctx {
                         timer,
@@ -3149,6 +3743,12 @@ fn spawn_sampler(app: AppHandle) {
                         awake,
                         privacy,
                         vpn_geo,
+                        personal,
+                        weather,
+                        air,
+                        tm,
+                        vpn_name,
+                        vpn_up,
                         hidden_icons: held.apps_hidden + held.system_hidden,
                     };
                     refresh(&a, &st, &cfg, snap, view, ctx);
@@ -3166,6 +3766,16 @@ fn spawn_sampler(app: AppHandle) {
                 {
                     apps_watched = Instant::now();
                     watch_apps(&a);
+                }
+                // Per-display bars (#265): the menu-bar display can change while running. Independent
+                // of hiding, which `watch_apps` only reconciles while it is on.
+                if !cfg.bar_displays.is_empty()
+                    && !powerbank_on(&st)
+                    && cost != modes::Cost::Minimal
+                    && displays_watched.elapsed() >= Duration::from_secs(2)
+                {
+                    displays_watched = Instant::now();
+                    watch_display(&a);
                 }
                 // Long-running processes slowly collect freed-but-kept heap pages; hand them back.
                 if trimmed.elapsed() >= Duration::from_secs(300) {
@@ -3471,16 +4081,6 @@ fn smart_charge_tick(sc: &mut SmartCharge, cfg: &Settings, supported: bool, b: &
             Err(_) => sc.retry_at = Some(Instant::now()),
         }
     }
-}
-
-/// Logs a calibration the watch saw, and makes its day the one the calibration reminder counts from.
-fn record_calibration(app: &AppHandle, st: &AppState, run: &calibration::Entry) {
-    if let Err(e) = calibration::append(&st.data_dir, run) {
-        eprintln!("topframe: calibration log: {e}");
-    }
-    let mut c = Settings::clone(&lock(&st.cfg));
-    c.alerts.calibrated_on = history::local_date(run.ts);
-    let _ = apply_settings(app, st, c);
 }
 
 /// Every five minutes: if macOS's charge limit is no longer the one Top Frame saved (System
@@ -4012,7 +4612,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "schedule_cancel" => {
-            schedule_cancel(&st, "from the menu");
+            schedule_user_cancel(&st, "from the menu");
         }
         "schedule_postpone" => {
             if let Err(e) = schedule_postpone(app, schedule::POSTPONE_MIN) {
@@ -4194,6 +4794,26 @@ fn hotkey_action(app: &AppHandle, id: &str) {
                 timer_start(app, 25 * 60);
             }
         }
+        // Cycle the focus / energy profiles: Performance, Silent, Battery, then Restore.
+        "profile_cycle" => {
+            let st = app.state::<AppState>();
+            let mut rt = lock(&st.profiles);
+            let next = match rt.manual {
+                None => Some(profiles::Profile::Performance),
+                Some(profiles::Profile::Performance) => Some(profiles::Profile::Silent),
+                Some(profiles::Profile::Silent) => Some(profiles::Profile::Battery),
+                Some(profiles::Profile::Battery) => None,
+            };
+            let outcome = match next {
+                Some(profile) => rt.select(&profiles::Os, profile),
+                None => rt.restore(&profiles::Os),
+            };
+            drop(rt);
+            if let Some(profile) = outcome.profile {
+                alerts::notify("Top Frame profile", &format!("{} profile is on.", profile.label()));
+            }
+            st.wake();
+        }
         _ => {}
     }
 }
@@ -4283,6 +4903,33 @@ fn folder_apps(st: &AppState) -> Vec<String> {
 /// in their folder (#72).
 fn hide_rules(st: &AppState, rules: &HideSettings) -> HideSettings {
     hide::with_folder_apps(rules, &folder_apps(st))
+}
+
+/// Per-display bars (#265): when the menu-bar display changes, rebuild the items for the new
+/// display's list. Nothing to do until a per-display list is set. Main thread, because AppKit
+/// names a screen only there.
+fn watch_display(app: &AppHandle) {
+    if lock(&app.state::<AppState>().cfg).bar_displays.is_empty() {
+        return;
+    }
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let st = a.state::<AppState>();
+        if lock(&st.cfg).bar_displays.is_empty() {
+            return;
+        }
+        let now = bar::active_display();
+        if now.is_empty() {
+            return;
+        }
+        // Swap under the lock, then rebuild after it is released: `rebuild_bar` locks `cfg`, not
+        // `display`, but holding a guard across the call would be needless.
+        if *lock(&st.display) == now {
+            return;
+        }
+        *lock(&st.display) = now;
+        rebuild_bar(&a);
+    });
 }
 
 /// Periodic reconcile of the hide state, every 2 s while hiding is on. Main thread.
@@ -4579,7 +5226,9 @@ pub fn hide_toggle(app: &AppHandle) {
         return;
     }
     let st = app.state::<AppState>();
-    let saved = lock(&st.cfg).hide.clone(); // `hide_rules` locks the settings again
+    // The same effective hide configuration the hide path uses: a selected layout can replace the
+    // hide lists, so checking the base settings could open Settings instead of toggling (Astra F49).
+    let saved = st.effective_cfg().hide.clone();
     let rules = hide_rules(&st, &saved);
     if hide::hides_nothing(&rules) {
         // Nothing is picked to hide yet: a toggle would silently do nothing, so show where to pick.
@@ -4752,6 +5401,37 @@ struct Dash {
     vpn_up_s: Option<u64>,
     /// The tunnel's MTU, from the interface list.
     vpn_mtu: Option<u32>,
+    /// Next meeting / reminders / Focus for the bar's popover, from the background probe.
+    personal: Value,
+    /// Weather and its air quality, for the weather popover. `None` before the first reading.
+    weather: Option<weather::Reading>,
+    air: Option<weather::AirQuality>,
+    /// Honest degradation: why the last weather / air-quality attempt failed, if it did.
+    weather_error: Option<String>,
+    air_error: Option<String>,
+    /// Time Machine's last reading and how old a backup must be to count as stale.
+    timemachine: Option<timemachine::Reading>,
+    timemachine_stale_hours: u32,
+    /// The VPN module's detail: configured services, the confirmed session, and tunnel bytes.
+    vpn_detail: VpnDash,
+    /// The Wi-Fi roaming log, newest first.
+    wifi_roam: Vec<wifi::Roam>,
+    /// The system insight pack is switched on: the dashboard shows its card and reads
+    /// `system_insights` for the detail.
+    insights: bool,
+    /// Which power-helper backend is live: SMAppService, LaunchDaemon, or not installed (#B5).
+    power_helper: tools::HelperStatus,
+    /// The notice left when settings.json had bad values on load (#B9); `null` when clean.
+    settings_bad: Option<String>,
+}
+
+/// The VPN popover's payload.
+#[derive(Serialize, Default)]
+struct VpnDash {
+    services: Vec<vpn::Entry>,
+    session: Option<vpn::Session>,
+    /// Bytes (received, sent) on the tunnel interface.
+    bytes: Option<(u64, u64)>,
 }
 
 /// `TOPFRAME_DEBUG=1` logs UI calls, which is how a headless run proves the web view loaded.
@@ -4793,6 +5473,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         new.awake.agent_lid &= c.awake.agent_lid;
     }
     new.save(&st.cfg_path).map_err(|e| e.to_string())?;
+    webhook::set_hooks(&new.webhooks);
     let old = {
         let mut g = lock(&st.cfg);
         // Armed or disarmed meanwhile (menu, CLI): keep that, and save it if it changed.
@@ -4817,6 +5498,9 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     if old.layouts != new.layouts
         || old.bar != new.bar
         || old.bar_mode != new.bar_mode
+        || old.bar_displays != new.bar_displays
+        || old.bar_overflow != new.bar_overflow
+        || old.bar_priority != new.bar_priority
         || old.hide.enabled != new.hide.enabled
         || old.hide.chevron != new.hide.chevron
     {
@@ -4894,12 +5578,27 @@ fn to_json<T: Serialize>(v: T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
 }
 
+/// The longest prefix of `text` that is at most `max` bytes and ends on a character boundary.
+fn cut_prefix_utf8(text: &str, max: usize) -> &str {
+    let end = text.char_indices().take_while(|(i, c)| i + c.len_utf8() <= max).last().map_or(0, |(i, c)| i + c.len_utf8());
+    &text[..end]
+}
+
+/// The bundled changelog for Settings › About › What's new, capped at 24 KiB of text.
+fn changelog_excerpt() -> &'static str {
+    cut_prefix_utf8(include_str!("../../CHANGELOG.md"), 24_000)
+}
+
 fn str_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing argument `{key}`"))
 }
 
 fn bool_arg(args: &Value, key: &str) -> Result<bool, String> {
     args.get(key).and_then(Value::as_bool).ok_or_else(|| format!("missing argument `{key}`"))
+}
+
+fn index_arg(args: &Value, key: &str) -> Result<usize, String> {
+    args.get(key).and_then(Value::as_u64).map(|n| n as usize).ok_or_else(|| format!("missing argument `{key}`"))
 }
 
 /// `status`, not `spawn`: `open` returns at once, and a child nobody waits for stays a zombie.
@@ -4960,6 +5659,144 @@ async fn charge_json(args: &[&str]) -> Result<Value, String> {
     to_json(blocking(move || charge::run(&args.iter().map(String::as_str).collect::<Vec<_>>())).await??)
 }
 
+/// One smart-charging check, on the sampler thread. It only touches macOS when the state
+/// changes: a top-up starts once a day and pauses or resumes only at a temperature crossing, so
+/// the child process it launches runs a handful of times at most instead of every tick.
+///
+/// macOS only accepts 80-100 % limits, so this holds at the user's limit and ADDS a top-up; it
+/// can never hold the pack lower than 80 %.
+fn charge_tick(st: &AppState, cfg: &Settings, snap: &stats::Snapshot) {
+    let mut rt = lock(&st.charge);
+    if !cfg.charge_smart {
+        // Turning the feature off forgets the day, so switching it back on can top up again.
+        if rt.topping || rt.paused || rt.day.is_some() {
+            *rt = charge::Rt::default();
+        }
+        return;
+    }
+    let Some(batt) = snap.battery.as_ref() else { return };
+    // A top-up that reached the top is done: nothing to watch until tomorrow.
+    if rt.topping && batt.percent >= 99.5 {
+        rt.topping = false;
+        rt.paused = false;
+    }
+    let now = Local::now();
+    let today = history::local_date(history::unix_now());
+    let now_min = chrono::Timelike::hour(&now) * 60 + chrono::Timelike::minute(&now);
+    // Start the day's top-up once, when its window opens. Identify it by the deadline's date, not
+    // the current date, so a window that crosses midnight cannot top up twice for one deadline
+    // (Astra A2 F15).
+    let deadline_day = if now_min > cfg.charge_full_by {
+        (now.date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string()
+    } else {
+        today.clone()
+    };
+    if !rt.topping && rt.day.as_deref() != Some(deadline_day.as_str()) && charge::due(now_min, cfg.charge_full_by, charge::TOPUP_LEAD_MIN) {
+        rt.day = Some(deadline_day);
+        match charge::run(&["full"]) {
+            // A 100 % limit means there is no limit to hold, so nothing to top up towards.
+            Ok(info) if info.supported && info.limit < 100 => {
+                rt.topping = true;
+                rt.paused = false;
+                rt.hold = info.limit.max(charge::MIN_LIMIT);
+            }
+            Ok(_) => rt.topping = false,
+            Err(e) => {
+                rt.day = None; // a failed start is retried on the next tick
+                eprintln!("topframe: smart charging could not start the top-up: {e}");
+            }
+        }
+    }
+    // Hot pack: pause a running top-up, resume it once it cools. Only while plugged in.
+    if rt.topping && cfg.charge_hot_pause && batt.plugged {
+        if let Some(t) = batt.temp_c {
+            match charge::heat(rt.paused, t) {
+                charge::Heat::Pause => {
+                    // Only record the state the command actually reached: on failure the next tick
+                    // retries instead of trusting a pause that never happened (Astra A1 F7 / A2 F14).
+                    let hold = rt.hold.max(charge::MIN_LIMIT).to_string();
+                    match charge::run(&["set", &hold]) {
+                        Ok(_) => rt.paused = true,
+                        Err(e) => eprintln!("topframe: smart charging could not pause the top-up: {e}"),
+                    }
+                }
+                charge::Heat::Resume => match charge::run(&["full"]) {
+                    Ok(_) => rt.paused = false,
+                    Err(e) => eprintln!("topframe: smart charging could not resume the top-up: {e}"),
+                },
+                charge::Heat::Keep => {}
+            }
+        }
+    }
+}
+
+/// Runs every rule whose condition just held long enough, off the sampler thread. Each action is
+/// fire-and-forget: a slow shell command or a DNS authorization dialog must not stall sampling.
+/// A blocked command rule still notifies, so a silent non-action is impossible.
+fn run_rules(st: &AppState, snap: &stats::Snapshot, view: &ping::View, allow_commands: bool) {
+    let env = rules::Env { external_displays: lid::external_displays() as u32 };
+    let fired = lock(&st.rules).check(history::unix_now(), snap, view, allow_commands, env);
+    for f in fired {
+        webhook::fire("rule", json!({"id": f.id, "name": f.name, "action": f.action, "arg": f.arg, "body": f.body, "allowed": f.allowed}));
+        if !f.allowed {
+            alerts::notify(&format!("Rule: {}", f.name), &format!("{} — command actions are off, so this was not run.", f.body));
+            continue;
+        }
+        match f.action.as_str() {
+            "command" => {
+                let cmd = f.arg.clone();
+                thread::spawn(move || {
+                    let _ = std::process::Command::new("/bin/sh").arg("-c").arg(&cmd).status();
+                });
+            }
+            "charge_limit" => {
+                let arg = f.arg.clone();
+                thread::spawn(move || {
+                    let _ = charge::run(&["set", arg.as_str()]);
+                });
+            }
+            "dns" => {
+                let arg = f.arg.clone();
+                thread::spawn(move || {
+                    let _ = dns::set(&arg);
+                });
+            }
+            _ => alerts::notify(&format!("Rule: {}", f.name), &f.body),
+        }
+    }
+}
+
+/// The smart-charging state for the settings page and scripts.
+fn charge_status(st: &AppState) -> Value {
+    let cfg = lock(&st.cfg).clone();
+    let rt = lock(&st.charge).clone();
+    let now = Local::now();
+    let temp = st.snapshot().battery.as_ref().and_then(|b| b.temp_c);
+    let state = if !cfg.charge_smart {
+        "off"
+    } else if rt.paused {
+        "paused"
+    } else if rt.topping {
+        "topping"
+    } else {
+        "holding"
+    };
+    // The label of the next top-up, reusing the schedule module's day wording.
+    let start_min = (cfg.charge_full_by + 1440 - charge::TOPUP_LEAD_MIN) % 1440;
+    let next =
+        schedule::next(now, start_min, "daily").map(|t| format!("{} at {}", schedule::day_label(now, t), schedule::clock(start_min)));
+    json!({
+        "smart": cfg.charge_smart,
+        "full_by": schedule::clock(cfg.charge_full_by),
+        "hot_pause": cfg.charge_hot_pause,
+        "state": state,
+        "temp": temp,
+        "hot": temp.is_some_and(|t| t >= charge::HOT_PAUSE_C),
+        "next": next,
+        "presets": charge::PRESETS.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>(),
+    })
+}
+
 fn parse_mode(s: &str) -> Result<hide::Mode, String> {
     match s {
         "hidden" => Ok(hide::Mode::Hidden),
@@ -4991,9 +5828,12 @@ fn diagnostics(st: &AppState) -> String {
         })
         .collect::<Vec<_>>()
         .join("; ");
-    let items = bar::summary(&lock(&st.bar));
+    let (items, unplaced) = {
+        let b = lock(&st.bar);
+        (bar::summary(&b), bar::unplaced_modules(&b))
+    };
     let held = hide::hidden_now(&cfg.hide);
-    format!(
+    let mut out = format!(
         "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {} P + {} E cores\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}\nHeld back now: {} apps, {} system items\nAlert notices: {}",
         env!("CARGO_PKG_VERSION"),
         s.os,
@@ -5023,7 +5863,25 @@ fn diagnostics(st: &AppState) -> String {
         held.apps_hidden,
         held.system_hidden,
         alerts::last_failure().map_or("delivered".to_string(), |e| format!("last one not delivered ({e})")),
-    )
+    );
+    if !unplaced.is_empty() {
+        out.push_str(&format!(
+            "\n\n⚠ macOS left {} menu bar item(s) off the bar — the menu bar is full ({}). Turn on Menu Bar › Overflow priority or remove items.",
+            unplaced.len(),
+            unplaced.join(", ")
+        ));
+    }
+    out
+}
+
+/// The `bar_fit` reply (#B13): the item list with estimated widths, which macOS left off, the screen
+/// width and the estimated fit. The screen width is read on the main thread — AppKit names screens
+/// only there — so off it the width is 0 and the estimate claims every item is dropped.
+async fn bar_fit(app: &AppHandle, st: &AppState) -> Value {
+    let cfg = lock(&st.cfg).clone();
+    let screen = on_main(app, crate::mouse::screen_frames).await.unwrap_or_default().first().map(|f| f[2]).unwrap_or(0.0);
+    let unplaced = bar::unplaced_modules(&lock(&st.bar));
+    bar::fit_json(&cfg, screen, &unplaced)
 }
 
 /// `defaults` keys macOS reads for the gap between status items.
@@ -5101,6 +5959,7 @@ fn snapshot_json(s: &stats::Snapshot) -> Value {
         })),
         "wifi": s.wifi.as_ref().map(|w| json!({
             "on": w.on, "ssid": w.ssid, "rssi": w.rssi, "band": w.band,
+            "bssid": w.bssid, "channel": w.channel, "phy": w.phy, "tx_rate": w.tx_rate, "noise": w.noise,
         })),
         "vpn": s.vpn.as_ref().map(|(iface, address)| json!({ "iface": iface, "address": address })),
     })
@@ -5287,8 +6146,14 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "settings" => ui::open(app, "settings", None),
         "pause" | "resume" => set_paused(app, action == "pause"),
         "stats" => return to_json(stats_text(&st)),
-        "bar_rects" => return to_json(bar::rects(&lock(&st.bar))),
-        "plugin_rects" => return to_json(on_main(app, plugins::rects).await.unwrap_or_default()),
+        // System insight pack (F22-F29), the same JSON as the `system_insights` RPC. Boxed: dispatch
+        // reaches cli_action itself, so the future has to be indirect.
+        "insights" => return Box::pin(dispatch(app, "system_insights", Value::Null)).await,
+        // Battery insights (F15-F19), the same JSON as the `battery_insights` RPC. Boxed: dispatch
+        // reaches cli_action itself, so the future has to be indirect.
+        "battery-insights" => return Box::pin(dispatch(app, "battery_insights", Value::Null)).await,
+        "bar-rects" | "bar_rects" => return to_json(bar::rects(&lock(&st.bar))),
+        "plugin-rects" | "plugin_rects" => return to_json(on_main(app, plugins::rects).await.unwrap_or_default()),
         "theme" => {
             let source = arg.strip_prefix("install ").ok_or("use: topframe theme install ID|URL")?;
             return theme_install(app, &st, source).await;
@@ -5298,10 +6163,13 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "doctor" => {
             let start = Instant::now();
             let report = diagnostics(&st);
+            let fit = bar_fit(app, &st).await;
             return to_json(json!({
                 "report":report,"query_us":start.elapsed().as_micros(),"pid":std::process::id(),
                 "peak_resident_bytes": process_rss(),
-                "external_displays":lid::external_displays()
+                "external_displays":lid::external_displays(),
+                "power_helper": tools::helper_status(),
+                "bar": fit,
             }));
         }
         "plugin" => {
@@ -5309,19 +6177,22 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             let cmd = match sub {
                 "" | "list" => "plugin_list",
                 "gallery" => "plugin_gallery",
+                "store" => "plugin_store",
+                "readme" => "plugin_readme",
                 "install" => "plugin_install",
                 "enable" | "disable" => "plugin_set_enabled",
                 "run" => "plugin_run",
                 "open" => "plugin_open",
                 "remove" => "plugin_remove",
-                _ => return Err("use: topframe plugin list|install|enable|disable|run|open|remove".into()),
+                "clear-cache" => "plugin_clear_cache",
+                _ => return Err("use: topframe plugin store|list|install|enable|disable|run|open|remove|clear-cache".into()),
             };
             return plugin_action(st.data_dir.clone(), cmd, json!({"id":rest,"source":rest,"enabled":sub == "enable"})).await;
         }
         "mode" => return mode_action(&st, arg),
         "dvr" => {
             let minutes = if arg.is_empty() { 1440 } else { arg.parse().map_err(|_| "use: topframe dvr [minutes]")? };
-            let days = u64::from(lock(&st.cfg).dvr_days);
+            let days = u64::from(lock(&st.cfg).dvr_keep_days);
             return dvr_json(st.data_dir.clone(), minutes, days).await;
         }
         "awake" => match awake_cmd(arg)? {
@@ -5535,6 +6406,9 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             }
             apply_settings(app, &st, new)?;
         }
+        // F38: read-only views a script or a `topframe://` link can ask for.
+        "rules" => return Box::pin(dispatch(app, "rules", Value::Null)).await,
+        "webhooks" => return Box::pin(dispatch(app, "webhook_list", Value::Null)).await,
         other => return Err(format!("unknown action `{other}`")),
     }
     to_json(json!({
@@ -5565,7 +6439,9 @@ fn quit_target(pid: i64) -> Option<i32> {
 fn url_allowed(action: &str, arg: &str) -> bool {
     match action {
         // Not from a web page: an install-and-restart, or a layout read from a file path.
-        "charge" | "update" | "quit" | "dvr" | "mcp" | "plugin" | "theme" | "snapshot" | "schedule" => false,
+        "charge" | "update" | "quit" | "dvr" | "timeline" | "mcp" | "plugin" | "theme" | "snapshot" | "schedule" => false,
+        // Profiles change system settings (Spotlight, Time Machine, ...): never from a web page.
+        "profiles" | "profile_set" | "profile_restore" => false,
         "mode" => matches!(arg, "work" | "off" | "status" | "list"),
         "layout" => arg.trim_start_matches("set ").trim_start().starts_with('{') || matches!(arg, "" | "get"),
         "lid" => matches!(arg, "off" | "skip" | "cancel"),
@@ -5675,6 +6551,8 @@ async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, S
     blocking(move || match cmd.as_str() {
         "plugin_list" => plugins::list(&root),
         "plugin_gallery" => plugins::gallery_status(&root),
+        "plugin_store" => Ok(plugins::store_entries()),
+        "plugin_readme" => plugins::readme(str_arg(&args, "id")?),
         "plugin_install" => plugins::install(&root, str_arg(&args, "source")?),
         "plugin_code_preview" => plugins::code_preview(str_arg(&args, "code")?),
         "plugin_update" => plugins::update(&root, str_arg(&args, "source")?),
@@ -5689,6 +6567,7 @@ async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, S
             None => Err("this plugin has nothing to open".into()),
         },
         "plugin_remove" => plugins::remove(&root, str_arg(&args, "id")?),
+        "plugin_clear_cache" => plugins::clear_cache(&root, str_arg(&args, "id")?),
         _ => Err("unknown plugin command".into()),
     })
     .await?
@@ -5706,12 +6585,15 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "plugin_list"
         | "plugin_gallery"
+        | "plugin_store"
+        | "plugin_readme"
         | "plugin_install"
         | "plugin_set_enabled"
         | "plugin_run"
         | "plugin_remove"
         | "plugin_set_env"
         | "plugin_open"
+        | "plugin_clear_cache"
         | "plugin_code_preview"
         | "plugin_update"
         | "plugin_export"
@@ -5732,6 +6614,42 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
         "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),
+        // Focus / energy profiles (#293): list the state, apply one by name, or restore.
+        "profiles" => profile_json(&st),
+        "profile_set" => {
+            let name = str_arg(&args, "name")?.to_string();
+            let outcome = {
+                let mut rt = lock(&st.profiles);
+                match profiles::Profile::parse(&name) {
+                    Some(profile) => rt.select(&profiles::Os, profile),
+                    None if matches!(name.as_str(), "off" | "none" | "restore") => rt.restore(&profiles::Os),
+                    None => return Err(format!("unknown profile `{name}`")),
+                }
+            };
+            st.wake();
+            to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
+        }
+        "profile_restore" => {
+            let outcome = lock(&st.profiles).restore(&profiles::Os);
+            st.wake();
+            to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
+        }
+        // F3/F4: ask macOS for Calendar or Reminders access. The prompt belongs to the system; the
+        // cache is cleared so the next background probe reads the real status.
+        "personal_request" => {
+            // `personal::request(true)` asks for Calendar/events, `false` for Reminders.
+            let entity_is_event = match str_arg(&args, "kind")? {
+                "events" => true,
+                "reminders" => false,
+                _ => return Err("kind must be `events` or `reminders`".into()),
+            };
+            app.run_on_main_thread(move || personal::request(entity_is_event)).map_err(|e| e.to_string())?;
+            if let Ok(mut c) = st.personal.try_lock() {
+                c.at = None;
+            }
+            st.wake();
+            to_json("asked")
+        }
         "folder" => folder_action(app, &st, str_arg(&args, "action")?),
         "snapshot" => snapshot_action(app, &st, str_arg(&args, "action")?),
         "mcp_token" => {
@@ -5756,8 +6674,16 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "agent_sessions" => mcp_call(app, &st, "agent_sessions", &Value::Null).await,
         "settings_defaults" => to_json(Settings::default()),
         "dvr" => {
-            let days = u64::from(lock(&st.cfg).dvr_days);
+            let days = u64::from(lock(&st.cfg).dvr_keep_days);
             dvr_json(st.data_dir.clone(), args["minutes"].as_u64().unwrap_or(1440), days).await
+        }
+        // Timeline replay (#288): a scrubbable window over the recorded gauges. Disabled means an
+        // empty, explicitly-off reply and no disk read at all.
+        "timeline" => {
+            let path = st.data_dir.clone();
+            let enabled = lock(&st.cfg).timeline_enabled;
+            let (from, to) = timeline::range(args["from"].as_u64(), args["to"].as_u64(), args["minutes"].as_u64(), history::unix_now());
+            to_json(blocking(move || timeline::window(&path, from, to, enabled)).await?.map_err(|e| e.to_string())?)
         }
         // Sends one sample to the saved webhook and reports the result (the page saves first).
         "alert_webhook_test" => {
@@ -5803,10 +6729,125 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let path = st.data_dir.clone();
             to_json(blocking(move || dvr::battery(&path)).await?.map_err(|e| e.to_string())?)
         }
+        // Battery insights (F15-F19): the charger, the charge-rate graph, sleep/wake diagnostics, the
+        // overnight drain and the aging forecast. File reads plus one cached `pmset -g log`, off-thread.
+        "battery_insights" => {
+            let path = st.data_dir.clone();
+            let (recording, power_log, minutes, eol_pct) = {
+                let c = lock(&st.cfg);
+                (c.dvr_enabled || c.timeline_enabled, c.battery.power_log, c.battery.graph_minutes, c.battery.eol_pct)
+            };
+            let minutes = args["minutes"].as_u64().map_or(minutes as u64, |m| m.clamp(60, 1440)) as u32;
+            let now = history::unix_now();
+            let batt = iokit::battery();
+            to_json(blocking(move || battins::report(&path, batt, recording, power_log, minutes, eol_pct, now)).await?)
+        }
+        // Clipboard history (F10). The file is private and holds copied text: never echoed to logs.
+        "clipboard_list" => to_json(clipboard::load(&st.data_dir)),
+        "clipboard_search" => to_json(clipboard::search(&clipboard::load(&st.data_dir), args["q"].as_str().unwrap_or(""))),
+        "clipboard_copy" => to_json(clipboard::copy_back(&st.data_dir, index_arg(&args, "index")?)?),
+        "clipboard_pin" => to_json(clipboard::set_pin(&st.data_dir, index_arg(&args, "index")?, bool_arg(&args, "pinned")?)?),
+        "clipboard_clear" => {
+            clipboard::clear(&st.data_dir);
+            to_json(clipboard::load(&st.data_dir))
+        }
+        // Scratchpad (F11): one plain-text note, trimmed and capped on save.
+        "scratchpad_get" => to_json(scratchpad::read(&st.data_dir)),
+        "scratchpad_set" => to_json(json!({"bytes": scratchpad::save(&st.data_dir, str_arg(&args, "text")?)?})),
+        // Countdowns (F12) for the bar item's popover: nearest first, `days` negative once past.
+        "countdown_list" => {
+            let list = lock(&st.cfg).countdowns.clone();
+            let rows: Vec<Value> = crate::countdown::list_with_days(&list, crate::countdown::today())
+                .into_iter()
+                .map(|(c, days)| json!({ "label": c.label, "date": c.date, "days": days }))
+                .collect();
+            to_json(rows)
+        }
+        // Which apps are draining the battery since the last unplug (#289).
+        "energy" => to_json(lock(&st.energy).report()),
+        // Battery calibration: the log, a manual stamp, an export and the charge-limit handoff.
+        "calibration" => {
+            let path = st.data_dir.clone();
+            let entries = blocking(move || calibration::history(&path)).await?.map_err(|e| e.to_string())?;
+            let days = lock(&st.cfg).alerts.battery_calibration_days;
+            let last = entries.iter().max_by_key(|e| e.ts);
+            to_json(json!({"entries":entries, "days":days, "last":last,
+                "due":calibration::due(last, days, history::unix_now())}))
+        }
+        "calibration_stamp" => {
+            let path = st.data_dir.clone();
+            let entry = blocking(move || calibration::stamp(&path, history::unix_now())).await?.map_err(|e| e.to_string())?;
+            to_json(json!({"stamped":true, "entry":entry}))
+        }
+        "calibration_export" => {
+            let format = args["format"].as_str().unwrap_or("json").to_string();
+            let path = st.data_dir.clone();
+            let entries = blocking(move || calibration::history(&path)).await?.map_err(|e| e.to_string())?;
+            to_json(json!({"format":format, "data":calibration::export(&entries, &format)?}))
+        }
+        "calibration_full" => {
+            // Lift the charge limit for one cycle. macOS's own override returns to the limit after.
+            let info = blocking(|| charge::run(&["full"])).await??;
+            to_json(json!({"charge":info}))
+        }
+        // Rules (#287): list, create, delete, toggle, and a dry run of what WOULD fire now.
+        "rules" => {
+            let allow_commands = lock(&st.cfg).rules_allow_commands;
+            to_json(json!({
+                "rules": lock(&st.rules).rules(),
+                "allow_commands": allow_commands,
+                "metrics": rules::METRICS,
+                "actions": rules::ACTIONS,
+                "templates": rules::templates(),
+            }))
+        }
+        "rules_add" => {
+            let rule: rules::Rule = serde_json::from_value(args["rule"].clone()).map_err(|e| e.to_string())?;
+            let added = lock(&st.rules).add(rule).map_err(|e| e.to_string())?;
+            to_json(json!({"rule": added, "rules": lock(&st.rules).rules()}))
+        }
+        "rules_delete" => {
+            let removed = lock(&st.rules).delete(str_arg(&args, "id")?).map_err(|e| e.to_string())?;
+            to_json(json!({"removed": removed, "rules": lock(&st.rules).rules()}))
+        }
+        "rules_toggle" => {
+            let enabled = bool_arg(&args, "enabled")?;
+            let found = lock(&st.rules).set_enabled(str_arg(&args, "id")?, enabled).map_err(|e| e.to_string())?;
+            to_json(json!({"found": found, "rules": lock(&st.rules).rules()}))
+        }
+        // Outgoing webhooks (F39): the list never echoes a secret, only whether one is set.
+        "webhook_list" => to_json(webhook::list_json(&lock(&st.cfg).webhooks)),
+        "webhook_test" => {
+            let url = str_arg(&args, "url")?.trim().to_string();
+            if !webhook::valid_url(&url) {
+                return Err("a webhook URL must start with http:// or https:// and carry a host".into());
+            }
+            let hook =
+                webhook::from_args(&url, args["secret"].as_str().unwrap_or(""), &args["events"], args["enabled"].as_bool().unwrap_or(true));
+            to_json(blocking(move || webhook::test(&hook)).await?)
+        }
+        "rules_dry_run" => {
+            let allow_commands = lock(&st.cfg).rules_allow_commands;
+            let snap = st.snapshot();
+            let view = lock(&st.ping).view();
+            let env = rules::Env { external_displays: lid::external_displays() as u32 };
+            let would_fire = lock(&st.rules).dry_run(history::unix_now(), &snap, &view, allow_commands, env);
+            to_json(json!({"would_fire": would_fire, "allow_commands": allow_commands}))
+        }
         "disk_history" => {
             let path = st.data_dir.clone();
             to_json(blocking(move || dvr::disk_history(&path)).await?.map_err(|e| e.to_string())?)
         }
+        "bar_fit" => to_json(bar_fit(app, &st).await),
+        // The bundled changelog, for Settings › About › What's new. At most 24 KiB of text.
+        "changelog" => to_json(changelog_excerpt()),
+        // Dismiss the "settings were reset" notice (#B9). The .bad copy of the file is kept.
+        "settings_clear_bad" => {
+            crate::settings::Settings::clear_bad_note(&st.cfg_path);
+            to_json(Value::Null)
+        }
+        // Bytes the DVR segments hold (#B6), for the Settings page.
+        "dvr_usage" => to_json(dvr::usage_bytes(&st.data_dir)),
         "dash" => {
             debug("dash");
             let (outages, net_up) = {
@@ -5840,6 +6881,25 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 g.as_ref().filter(|(si, sa, _)| (si, sa) == (i, a)).map(|(_, _, at)| at.elapsed().as_secs())
             });
             let vpn_mtu = snap.vpn.as_ref().and_then(|(i, _)| snap.ifaces.iter().find(|f| &f.name == i).and_then(|f| f.mtu));
+            let personal = {
+                let c = lock(&st.personal);
+                let on = |m: &str| cfg.bar.iter().any(|b| b == m);
+                c.view.report(on("meeting"), on("reminders"), on("focus"), history::unix_now() as i64)
+            };
+            // Weather / air quality / Time Machine / VPN detail, and the Wi-Fi roaming log. Each
+            // lock is one statement, cloned out, so no guard outlives this literal.
+            let (weather, air, weather_error, air_error) = st
+                .weather
+                .try_lock()
+                .ok()
+                .map_or((None, None, None, None), |rt| (rt.reading.clone(), rt.air.clone(), rt.error.clone(), rt.air_error.clone()));
+            let tm = st.tm.try_lock().ok().and_then(|rt| rt.reading.clone());
+            let vpn_detail = st.vpn_detail.try_lock().ok().map_or_else(VpnDash::default, |d| VpnDash {
+                services: d.list.clone(),
+                session: d.session.clone(),
+                bytes: d.bytes,
+            });
+            let wifi_roam = st.wifi_roam.try_lock().map(|log| log.recent()).unwrap_or_default();
             to_json(Dash {
                 platform: crate::platform::capabilities(),
                 snap,
@@ -5871,6 +6931,57 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 vpn_ip,
                 vpn_up_s,
                 vpn_mtu,
+                personal,
+                weather,
+                air,
+                weather_error,
+                air_error,
+                timemachine: tm,
+                timemachine_stale_hours: cfg.timemachine.stale_hours,
+                vpn_detail,
+                wifi_roam,
+                insights: cfg.insights.enabled,
+                power_helper: tools::helper_status(),
+                settings_bad: crate::settings::Settings::bad_note(&st.cfg_path),
+            })
+        }
+        "system_insights" | "insights" => {
+            debug("system_insights");
+            let cfg = lock(&st.cfg).clone();
+            if !cfg.insights.enabled {
+                return Err("System insights are off".into());
+            }
+            let now = history::unix_now();
+            let ins = cfg.insights.clone();
+            let dir = st.data_dir.clone();
+            let disk = {
+                let snap = st.snapshot();
+                (snap.disk_total, snap.disk_total.saturating_sub(snap.disk_used))
+            };
+            // The in-memory half, cloned out so no lock is held across the shell-outs.
+            let (thermal, memory_leaks) = {
+                let rt = lock(&st.insights);
+                let live = rt.live(now, ins.thermal_history, ins.memory_leaks);
+                (live.thermal, live.memory_leaks)
+            };
+            // Every probe that forks or scans a folder, on the blocking pool.
+            let ins2 = ins.clone();
+            let shell = blocking(move || insights::collect(&dir, &ins2, disk, now)).await?;
+            // Fold the reading into the port watch here, so opens and closes come from real looks.
+            let ports = if ins.ports {
+                lock(&st.insights).ports.observe(now, &shell.ports, shell.ports_error.clone())
+            } else {
+                insights::PortView::default()
+            };
+            to_json(insights::Report {
+                generated: now,
+                disk_forecast: shell.forecast,
+                smart: shell.smart,
+                thermal,
+                memory_leaks,
+                crash_digest: shell.crash,
+                ports,
+                notes: shell.notes,
             })
         }
         // ---- 0.16: the Mac toolbox, network tools, media, exports
@@ -5998,6 +7109,41 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 .await??,
             )
         }
+        // Bluetooth peripheral batteries (`btbatt`): the popover and settings ask for the full list
+        // on demand. The sampler's cached read is used when the module is on; otherwise a fresh
+        // one runs here. `system_profiler` takes about a second, so it never runs on the sampler
+        // thread's blocking path. A read that fails says so instead of looking like "Bluetooth off".
+        "bt_batteries" => {
+            let cached = st.snapshot().btbatt.clone();
+            let report = if cached.is_some() { cached } else { blocking(btbatt::read).await? };
+            let available = report.is_some();
+            let r = report.unwrap_or_default();
+            to_json(json!({ "available": available, "on": r.on, "devices": r.devices }))
+        }
+        // Audio output (`audio`): the current device with its volume, mute state and the devices
+        // there are to switch to. Read on demand, off the sampler thread.
+        "audio_output" => {
+            let cached = st.snapshot().audio.clone();
+            let out = if cached.is_some() { cached } else { blocking(audio::read).await? };
+            to_json(match out {
+                Some(a) => json!({ "available": true, "name": a.name, "volume": a.volume, "muted": a.muted, "devices": a.devices }),
+                None => json!({ "available": false, "devices": [] }),
+            })
+        }
+        // Switching the default output changes it for the whole Mac. An error means CoreAudio
+        // refused: the UI then opens Sound Settings and says so.
+        "audio_set_output" => {
+            let name = str_arg(&args, "name")?.to_string();
+            let applied = blocking(move || audio::set_output(&name)).await??;
+            st.wake();
+            to_json(json!({ "name": applied }))
+        }
+        "audio_set_mute" => {
+            let muted = bool_arg(&args, "muted")?;
+            blocking(move || audio::set_mute(muted)).await??;
+            st.wake();
+            to_json(json!({ "muted": muted }))
+        }
         "port_check" => {
             let host = crate::settings::normalize_host(str_arg(&args, "host")?).ok_or("not a host name or address")?;
             let port = args["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0).ok_or("the port is 1-65535")?;
@@ -6038,7 +7184,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let span = args["span"].as_u64().unwrap_or(300);
             let format = args["format"].as_str().unwrap_or("md").to_owned();
             let dir = st.data_dir.clone();
-            let days = u64::from(lock(&st.cfg).dvr_days);
+            let days = u64::from(lock(&st.cfg).dvr_keep_days);
             to_json(
                 blocking(move || {
                     let text = dvr::incident(&dir, history::unix_now(), ts, span, &format, days)?;
@@ -6066,15 +7212,6 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let today = history::local_date(history::unix_now());
             let html = cycles::report_html(&r, health, &today);
             to_json(blocking(move || save_export(&format!("topframe-battery-{today}.html"), &html)).await??)
-        }
-        // The automatic calibration log (#274): one line per run the sampler saw complete.
-        "calibration_log" => {
-            let dir = st.data_dir.clone();
-            to_json(blocking(move || calibration::log(&dir)).await?)
-        }
-        "calibration_export" => {
-            let dir = st.data_dir.clone();
-            to_json(blocking(move || save_export("topframe-calibration.csv", &calibration::csv(&calibration::log(&dir)))).await??)
         }
         // Starts the cycle totals over for a new pack; the sampler applies it at its next reading.
         "battery_cycles_reset" => {
@@ -6138,12 +7275,36 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             Ok(Value::Null)
         }
         "top_net" => to_json(blocking(tools::top_net).await?),
-        "top_energy" => to_json(blocking(tools::top_energy).await?),
-        // Per-process energy for one second, from the kernel's billed-energy counter (energy.rs). On demand.
-        "energy_top" => {
-            let unplug = st.snapshot().unplugged.clone();
-            to_json(blocking(move || energy::top(unplug.as_deref())).await??)
+        // Live per-process bandwidth for #290: a rolling nettop window, so a poll gets a rate
+        // without the two-second wait `top_net` spends inside one call. While the per-app history
+        // is on, each report also files one compact sample (#F32) — so history only accrues while
+        // the monitor is reporting, and never exists unless the setting was switched on.
+        "net_mon" => {
+            let enabled = lock(&st.cfg).net_apps_history;
+            let dir = st.data_dir.clone();
+            to_json(
+                blocking(move || {
+                    // History is fed from consecutive counter snapshots (actual bytes per minute),
+                    // not from the rolling window's rate delta (Astra A1 F12 / A2 F11).
+                    if enabled {
+                        netmon::report_with_history(&dir)
+                    } else {
+                        netmon::report()
+                    }
+                })
+                .await?,
+            )
         }
+        // Per-app bandwidth history (#F32): hourly buckets over the stored samples. Off or empty
+        // answers with an empty, explicitly-off result and no disk read. Reading is gated by the
+        // feature itself: turning the live monitor off stops recording but still shows the past.
+        "net_apps_history" => {
+            let path = st.data_dir.clone();
+            let enabled = lock(&st.cfg).net_apps_history;
+            let hours = args["hours"].as_u64().unwrap_or(24);
+            to_json(blocking(move || nethist::history(&path, history::unix_now(), hours, enabled)).await?.map_err(|e| e.to_string())?)
+        }
+        "top_energy" => to_json(blocking(tools::top_energy).await?),
         "smart" => {
             // `diskutil` per dashboard open was the slowest call of its start; SMART rarely changes.
             static SMART: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
@@ -6191,6 +7352,12 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             }
             st.wake();
             Ok(Value::Null)
+        }
+        // Connect or disconnect a configured VPN service. The refusal message is surfaced.
+        "vpn_set" => {
+            let name = str_arg(&args, "name")?.to_string();
+            let connect = bool_arg(&args, "connect")?;
+            to_json(blocking(move || vpn::set_active(&name, connect)).await??)
         }
         "wifi_timer" => to_json(tools::wifi_timer_status().map(|(left, error)| json!({"left": left, "error": error}))),
         // Nearby networks, from the Scan button only: the sampler never scans (see wifi::scan).
@@ -6250,6 +7417,26 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json("DNS cache flushed")
         }
         "hide_status" => to_json(hide::status(&st.effective_cfg().hide)),
+        // Per-display bars (#265): each attached display with its item list, so the settings page
+        // can offer one bar per screen. `items` is the display's own list or the global `bar`.
+        "displays" => {
+            let cfg = lock(&st.cfg).clone();
+            let active = lock(&st.display).clone();
+            let names = on_main(app, bar::screen_names).await.unwrap_or_default();
+            to_json(
+                names
+                    .iter()
+                    .map(|name| {
+                        json!({
+                            "name": name,
+                            "active": name.as_str() == active.as_str(),
+                            "custom": cfg.bar_displays.contains_key(name),
+                            "items": bar::display_bar(&cfg, name),
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        }
         // Shows macOS's Input Monitoring prompt while it is undecided; the result is read back from
         // `hide_status.input_monitoring` (#114).
         "request_input_monitoring" => {
@@ -6362,6 +7549,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             charge_set_json(app, &st, &p).await
         }
         "charge_full" => charge_json(&["full"]).await,
+        "charge_status" => to_json(charge_status(&st)),
+        "charge_preset" => {
+            let name = str_arg(&args, "preset")?.to_string();
+            let (_, smart, by, hot) = charge::preset(&name).ok_or_else(|| format!("no preset `{name}`"))?;
+            update_cfg(&st, |c| (c.charge_smart, c.charge_full_by, c.charge_hot_pause) = (smart, by, hot))?;
+            to_json(charge_status(&st))
+        }
         "lid_status" => to_json(lid_view(&st)),
         "lid_arm" | "lid_disarm" | "lid_skip" | "lid_cancel" | "lid_preview" | "lid_test" => {
             match cmd {
@@ -6387,7 +7581,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(schedule_view(&st))
         }
         "schedule_cancel" => {
-            schedule_cancel(&st, "from Top Frame");
+            schedule_user_cancel(&st, "from Top Frame");
             to_json(schedule_view(&st))
         }
         "schedule_postpone" => {
@@ -6483,6 +7677,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         // macOS 26+ asks you to allow each app's menu bar items in System Settings.
         "open_activity_monitor" => open_with_system("/System/Applications/Utilities/Activity Monitor.app"),
         "open_menubar_settings" => open_with_system("x-apple.systempreferences:com.apple.ControlCenter-Settings.extension"),
+        // The audio popover falls back to this when CoreAudio refuses to switch the output device.
+        "open_sound_settings" => open_with_system("x-apple.systempreferences:com.apple.Sound-Settings.extension"),
         "open_settings" => {
             match args.get("section").and_then(Value::as_str).filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase())) {
                 Some(section) => ui::open_section(app, section),
@@ -6557,6 +7753,7 @@ pub fn run() {
             let usage_checkpoint = Arc::new(Mutex::new(history::Usage::load(&data_dir.join("usage.json"))));
             let first_run = !cfg_path.exists();
             let cfg = Settings::load(&cfg_path);
+            webhook::set_hooks(&cfg.webhooks);
             tools::BETA.store(cfg.update_beta, Relaxed);
             #[cfg(not(target_os = "macos"))]
             let cfg = {
@@ -6586,6 +7783,7 @@ pub fn run() {
                 set_pid: Mutex::new(None),
                 sampler: OnceLock::new(),
                 procs: Mutex::new(None),
+                energy: Mutex::new(energy::Tracker::default()),
                 menu: OnceLock::new(),
                 hide_new: Mutex::default(),
                 bar: Mutex::new(bar::Bar::default()),
@@ -6603,19 +7801,30 @@ pub fn run() {
                 powerbank_prev: Mutex::new(None),
                 modes: Mutex::default(),
                 mode_effects: Mutex::default(),
+                profiles: Mutex::default(),
                 derived_cfg: Mutex::new(None),
                 external_layout: AtomicBool::new(lid::external_displays() > 0),
+                // Read here, on the setup thread (main): AppKit will not name a screen elsewhere.
+                display: Mutex::new(bar::active_display()),
                 metered: AtomicBool::new(false),
                 folder_index: AtomicUsize::new(0),
                 mcp_audit: Mutex::default(),
                 mcp_detail_until: AtomicU64::new(0),
                 lid: Mutex::new(LidRt::default()),
                 schedule: Mutex::new(ScheduleRt::load(&data_dir.join("schedule-state.json"))),
+                charge: Mutex::new(charge::Rt::default()),
                 vpn_geo: Mutex::new(VpnGeo::default()),
                 vpn_since: Mutex::new(None),
+                personal: Mutex::new(personal::Cache::default()),
+                weather: Mutex::new(WeatherRt::default()),
+                tm: Mutex::new(TmRt::default()),
+                vpn_detail: Mutex::new(VpnDetailRt::default()),
+                wifi_roam: Mutex::new(wifi::RoamLog::default()),
+                insights: Mutex::new(insights::Rt::default()),
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
                 alerts: Mutex::new(alerts::Engine::default()),
+                rules: Mutex::new(rules::Store::load(&data_dir.join("rules.json"))),
                 alert_log: Mutex::new(alerts::History::default()),
                 outages: Mutex::new(history::Outages::load(&data_dir.join("outages.json"))),
                 dns_applied: Mutex::new(None),
@@ -6650,6 +7859,7 @@ pub fn run() {
                 let _ = auto.enable();
             }
             spawn_sampler(handle.clone());
+            spawn_clipboard(handle.clone());
             spawn_updater(&handle);
             spawn_speed_schedule(&handle);
             spawn_charge_watch(&handle);
@@ -6739,7 +7949,16 @@ pub fn run() {
             // Dashboard stops that Top Frame would undo are continued now, not left frozen.
             network_tools::resume_all();
             let st = app.state::<AppState>();
+            // The keep-awake child (caffeinate / systemd-inhibit / --keep-awake) must not outlive
+            // the app on any platform (Astra F19).
+            awake_kill(&st);
+            // Put back what a profile changed, so quitting does not leave Spotlight or Time Machine
+            // paused with no Restore button left (#B1).
+            lock(&st.profiles).restore_on_quit(&profiles::Os);
             let _ = lock(&st.usage_checkpoint).save(&st.data_dir.join("usage.json"));
+            if lock(&st.cfg).clipboard_clear_on_quit {
+                clipboard::clear(&st.data_dir);
+            }
             // A session still running is recorded as ended at quit.
             awake_finish(&st, "Top Frame quit.");
             lock(&st.mode_effects).clear();
@@ -6911,6 +8130,7 @@ mod tests {
             ("charge", ""),
             ("update", ""),
             ("quit", ""),
+            ("timeline", ""),
             ("layout", "set /dev/zero"),
             ("layout", "/etc/hosts"),
         ] {
@@ -7032,6 +8252,23 @@ mod tests {
         assert_eq!(temp_limit(true, 0, 0), 0);
         assert_eq!(temp_limit(true, 70, 85), 70);
         assert_eq!(temp_limit(true, 95, 85), 85);
+    }
+
+    #[test]
+    fn changelog_is_a_valid_utf8_prefix() {
+        let out = changelog_excerpt();
+        assert!(out.starts_with("# Changelog"));
+        assert!(out.len() <= 24_000);
+        assert!(out.is_char_boundary(out.len()));
+        assert!(to_json(out).unwrap().is_string(), "changelog returns a JSON string");
+        // A multibyte character straddling the limit is left out whole, never sliced.
+        assert_eq!(cut_prefix_utf8("ééé", 0), "");
+        assert_eq!(cut_prefix_utf8("ééé", 1), "");
+        assert_eq!(cut_prefix_utf8("ééé", 2), "é");
+        assert_eq!(cut_prefix_utf8("ééé", 4), "éé");
+        assert_eq!(cut_prefix_utf8("ééé", 6), "ééé");
+        assert_eq!(cut_prefix_utf8("abc", 1), "a");
+        assert_eq!(cut_prefix_utf8("", 10), "");
     }
 
     #[test]

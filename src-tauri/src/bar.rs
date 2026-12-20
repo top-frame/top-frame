@@ -6,7 +6,7 @@ use crate::{
     app, fmt, hide, ping,
     settings::Settings,
     stats::Snapshot,
-    ui,
+    timemachine, ui, weather,
     widget::{self, Part},
 };
 use std::{
@@ -37,7 +37,7 @@ const MAIN: &str = "main";
 /// The hide/reveal chevron.
 pub const CHEVRON: &str = "chevron";
 
-const LABELS: [(&str, &str); 19] = [
+const LABELS: [(&str, &str); 27] = [
     ("cpu", "CPU"),
     ("mem", "RAM"),
     ("gpu", "GPU"),
@@ -57,6 +57,14 @@ const LABELS: [(&str, &str); 19] = [
     ("load", "LOAD"),
     ("privacy", ""),
     ("vpn", "VPN"),
+    ("meeting", "NEXT"),
+    ("reminders", "DUE"),
+    ("focus", "FOCUS"),
+    ("btbatt", "BT"),
+    ("audio", ""),
+    ("weather", "WX"),
+    ("timemachine", "TM"),
+    ("countdown", "DUE"),
 ];
 
 /// Everything besides the samples that a face can depend on.
@@ -74,6 +82,16 @@ pub struct Ctx {
     pub privacy: (bool, bool),
     /// The VPN's exit location, when it is known: "City, CC".
     pub vpn_geo: Option<String>,
+    /// Next meeting, reminders and Focus, from the background probe (`app::personal_tick`).
+    pub personal: crate::personal::View,
+    /// The connected VPN service's name, when macOS confirms one, and how long it has been up.
+    pub vpn_name: Option<String>,
+    pub vpn_up: Option<u64>,
+    /// Weather's last good reading, and the air quality when it is switched on.
+    pub weather: Option<weather::Reading>,
+    pub air: Option<weather::AirQuality>,
+    /// Time Machine's last reading.
+    pub tm: Option<timemachine::Reading>,
     /// Icons the bar holds back right now (apps and system items), shown in the chevron's tooltip.
     pub hidden_icons: usize,
 }
@@ -460,15 +478,29 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             None => dash("No fans on this Mac"),
         },
         "wifi" => match &s.wifi {
-            Some(w) if w.connected() => Face {
-                parts: vec![Part::Signal(w.bars()), block(cfg, label, w.rssi.to_string(), "-100")],
-                tip: format!(
-                    "Wi-Fi {}{} dBm, {:.0} Mbit/s",
-                    w.ssid.as_deref().map(|n| format!("{n} · ")).unwrap_or_default(),
-                    w.rssi,
-                    w.tx_rate
-                ),
-            },
+            Some(w) if w.connected() => {
+                let band = match w.band {
+                    2 => "2.4 GHz",
+                    5 => "5 GHz",
+                    6 => "6 GHz",
+                    _ => "band not reported",
+                };
+                let channel = if w.channel > 0 { w.channel.to_string() } else { "not reported".into() };
+                let phy = if w.phy.is_empty() { "mode not reported" } else { w.phy };
+                Face {
+                    parts: vec![Part::Signal(w.bars()), block(cfg, label, w.rssi.to_string(), "-100")],
+                    tip: format!(
+                        "Wi-Fi {}{} dBm · {} · ch {} · {}\nTx rate {:.0} Mbit/s · noise {} dBm",
+                        w.ssid.as_deref().map(|n| format!("{n} · ")).unwrap_or_default(),
+                        w.rssi,
+                        band,
+                        channel,
+                        phy,
+                        w.tx_rate,
+                        w.noise
+                    ),
+                }
+            }
             Some(w) if w.on => {
                 Face { parts: vec![Part::Signal(0), block(cfg, label, "—".into(), "-100")], tip: "Wi-Fi is on, not connected".into() }
             }
@@ -542,13 +574,181 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             Some((iface, ip)) => {
                 let place = ctx.vpn_geo.clone();
                 let code = place.as_deref().and_then(country_code).unwrap_or_else(|| "ON".into());
-                let mut tip = format!("VPN on {iface} ({ip})");
+                // With a named session the bar shows that name; otherwise the exit country or ON.
+                let value = ctx.vpn_name.as_deref().map_or(code, |n| n.chars().take(12).collect());
+                let mut tip = match &ctx.vpn_name {
+                    Some(name) => format!("VPN \u{201c}{name}\u{201d} on {iface} ({ip})"),
+                    None => format!("VPN on {iface} ({ip})"),
+                };
+                if let Some(up) = ctx.vpn_up {
+                    tip += &format!(" · up {}", timemachine::age_short(up));
+                }
                 if let Some(p) = &place {
                     tip += &format!(" · exit {p}");
                 }
-                Face { parts: vec![block(cfg, "VPN", code, "OFF")], tip }
+                Face { parts: vec![block(cfg, "VPN", value, "OFF")], tip }
             }
             None => Face { parts: vec![block(cfg, "VPN", "OFF".into(), "OFF")], tip: "No VPN tunnel on the default route".into() },
+        },
+        // F3: minutes to the next event above its short title; `—` when Calendar access is missing.
+        "meeting" => match crate::personal::meeting_bar(&ctx.personal.meeting, crate::history::unix_now() as i64) {
+            Some((title, value)) => {
+                let tip = ctx
+                    .personal
+                    .meeting
+                    .next
+                    .as_ref()
+                    .map_or_else(|| "Next meeting".to_string(), |e| format!("{} · {} · {}", e.title, value, e.calendar));
+                Face { parts: vec![block(cfg, &title, value, "99m")], tip }
+            }
+            None => {
+                let m = &ctx.personal.meeting;
+                let tip = if m.access.granted() {
+                    "No more events today".to_string()
+                } else {
+                    crate::personal::probe_message(m.access, crate::personal::CALENDAR_MESSAGE)
+                };
+                dash(&tip)
+            }
+        },
+        // F4: overdue / due-today count; `—` when Reminders access is missing.
+        "reminders" => {
+            let r = &ctx.personal.reminders;
+            if r.access.granted() {
+                Face {
+                    parts: vec![block(cfg, label, crate::personal::reminders_bar(r), "99/99")],
+                    tip: format!("{} overdue · {} due today", r.overdue, r.due_today),
+                }
+            } else {
+                dash(&crate::personal::probe_message(r.access, crate::personal::REMINDERS_MESSAGE))
+            }
+        }
+        // F5: the Focus mode's name, or a moon when none is on or the state cannot be read.
+        "focus" => {
+            let f = &ctx.personal.focus;
+            if f.state == crate::personal::FocusState::Active && !f.name.is_empty() {
+                let until = crate::personal::until_hhmm(f.until);
+                let tip = until.map_or_else(|| format!("{} is on", f.name), |t| format!("{} until {t}", f.name));
+                Face { parts: vec![block(cfg, label, f.name.clone(), "Focus")], tip }
+            } else {
+                let tip = if f.state == crate::personal::FocusState::Off {
+                    "No Focus mode is on".to_string()
+                } else {
+                    crate::personal::focus_message(f.state)
+                };
+                Face { parts: vec![Part::Value { text: "☾".into(), reserve: "☾".into() }], tip }
+            }
+        }
+        // Bluetooth peripheral batteries: the lowest level a connected device reports, or the one
+        // chosen in the settings. A device with no battery never reads as 0%.
+        "btbatt" => match &s.btbatt {
+            Some(r) if !r.on => Face { parts: vec![block(cfg, label, "off".into(), "99%")], tip: "Bluetooth is off".into() },
+            Some(r) => match r.pick(cfg.bt_device.as_str()) {
+                Some(d) if d.connected && d.percent.is_some() => {
+                    let pct = d.percent.unwrap_or(0);
+                    Face {
+                        parts: vec![
+                            Part::Battery { frac: pct as f32 / 100.0, charging: false },
+                            block(cfg, label, format!("{pct}%"), "99%"),
+                        ],
+                        tip: format!("{}: {pct}%", d.name),
+                    }
+                }
+                _ => dash(if r.devices.iter().any(|d| d.connected) { "No battery reported" } else { "No Bluetooth devices" }),
+            },
+            None => dash("Bluetooth unavailable"),
+        },
+        // Audio output: the device's short name with its volume, or a mute glyph.
+        "audio" => match &s.audio {
+            Some(a) => {
+                let name = crate::audio::short_name(&a.name);
+                let value = if a.muted { "🔇".to_string() } else { a.volume.map_or("—".to_string(), |v| format!("{v}%")) };
+                let tip = match (a.volume, a.muted) {
+                    (_, true) => format!("{} · muted", a.name),
+                    (Some(v), false) => format!("{} · {v}%", a.name),
+                    (None, false) => format!("{} · no volume control", a.name),
+                };
+                Face { parts: vec![block(cfg, &name, value, "100%")], tip }
+            }
+            None => dash("No audio output"),
+        },
+        "weather" => {
+            let unit = cfg.weather.unit.as_str();
+            match &ctx.weather {
+                Some(r) => {
+                    let t = weather::convert(r.temp_c, unit);
+                    // Temperature and condition, the two things the bar is for; the rest is detail.
+                    let cond: String = r.condition.chars().take(14).collect();
+                    let value = format!("{t:.0}{} {cond}", weather::degree(unit));
+                    let now = crate::history::unix_now();
+                    let mut tip = format!("{}: {:.0}{} · {}", r.place, t, weather::degree(unit), r.condition);
+                    // The last good reading is kept, so a stale one says so instead of blanking.
+                    if r.age_secs(now) > weather::stale_after(cfg.weather.refresh_min) {
+                        tip += &format!("\nStale: last reading {} ago", timemachine::age_short(r.age_secs(now)));
+                    }
+                    if cfg.weather.air_quality {
+                        if let Some(aq) = &ctx.air {
+                            tip += &format!("\nAir quality: {} AQI ({})", aq.aqi, aq.band);
+                            if aq.age_secs(now) > weather::stale_after(cfg.weather.air_refresh_min) {
+                                tip += &format!(", stale {} ago", timemachine::age_short(aq.age_secs(now)));
+                            }
+                        }
+                    }
+                    // One face by default; with air quality switched on, its AQI rides along as a
+                    // second part, the way net's up/down sit side by side.
+                    let mut parts = vec![block(cfg, label, value, "100°F Overcast")];
+                    if cfg.weather.air_quality {
+                        if let Some(aq) = &ctx.air {
+                            parts.push(block(cfg, "AQI", aq.aqi.to_string(), "300"));
+                        }
+                    }
+                    Face { parts, tip }
+                }
+                None => Face {
+                    parts: vec![block(cfg, label, "—".into(), "100°F Overcast")],
+                    tip: "Weather: set a location in Settings \u{203a} Menu bar".into(),
+                },
+            }
+        }
+        "timemachine" => {
+            let now = crate::history::unix_now();
+            match &ctx.tm {
+                Some(r) if r.off => {
+                    Face { parts: vec![block(cfg, label, "Off".into(), "")], tip: "Time Machine: no destinations configured".into() }
+                }
+                Some(r) if r.running => {
+                    let value = r.percent.map_or_else(|| "…".to_string(), |p| format!("{p:.0}%"));
+                    let tip = match r.phase.is_empty() {
+                        true => "Time Machine backup running".into(),
+                        false => format!("Time Machine backup running ({})", r.phase),
+                    };
+                    Face { parts: vec![block(cfg, label, value, "100%")], tip }
+                }
+                Some(r) => {
+                    let age = r.last.map(|l| timemachine::age_short(now.saturating_sub(l)));
+                    let stale = r.stale(now, cfg.timemachine.stale_hours);
+                    let value = match (age.as_deref(), stale) {
+                        (Some(a), true) => format!("⚠ {a}"),
+                        (Some(a), false) => a.to_string(),
+                        (None, _) => "—".into(),
+                    };
+                    let tip = match (&age, stale) {
+                        (Some(a), true) => format!("Time Machine: last backup {a} ago (stale)"),
+                        (Some(a), false) => format!("Time Machine: last backup {a} ago"),
+                        (None, _) => "Time Machine: last backup unknown".into(),
+                    };
+                    Face { parts: vec![block(cfg, label, value, "999d")], tip }
+                }
+                None => Face { parts: vec![block(cfg, label, "—".into(), "999d")], tip: "Time Machine: reading…".into() },
+            }
+        }
+        // The nearest upcoming countdown (F12); past ones drop off, so the item hides itself.
+        "countdown" => match crate::countdown::nearest(&cfg.countdowns, crate::countdown::today()) {
+            Some((c, days)) => Face {
+                parts: vec![block(cfg, label, crate::countdown::bar_text(days), "9999d")],
+                tip: format!("{} · {} ({})", c.label, c.date, crate::countdown::bar_text(days)),
+            },
+            None => Face { parts: vec![], tip: String::new() },
         },
         "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "".into() }], tip: "Open AirDrop".into() },
         "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "".into() }], tip: "Lock the screen".into() },
@@ -575,6 +775,11 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
 
 pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
     let mut face = base_face(module, cfg, s, v, ctx);
+    // F13: a custom icon replaces the module's drawn face, keeping its tooltip.
+    if let Some(icon) = cfg.bar_icons.get(module).filter(|i| crate::settings::valid_icon(i)) {
+        face.parts = vec![Part::Icon { text: icon.clone(), symbol: crate::settings::icon_is_symbol(icon) }];
+        return face;
+    }
     if let Some(template) = cfg.bar_templates.get(module) {
         let default = face
             .parts
@@ -670,7 +875,78 @@ pub fn item_modules(cfg: &Settings) -> Vec<String> {
     if cfg.hide.enabled && cfg.hide.chevron && hide::supported() {
         modules.insert(0, CHEVRON.to_string());
     }
+    if cfg.bar_overflow {
+        // F14: macOS keeps the right end of the bar and drops the left one. Probed here: 46 status
+        // items, and the ~20 created first keep a real frame while the newest (leftmost) get height
+        // 0 (see `by_priority`). `rebuild` creates the list last-to-first, so the highest priority
+        // must sit at the END of this list to be created first and land rightmost.
+        let chevron_first = modules.first().is_some_and(|m| m.as_str() == CHEVRON);
+        let rest = if chevron_first { modules[1..].to_vec() } else { std::mem::take(&mut modules) };
+        let mut ordered = by_priority(&rest, &cfg.bar_priority);
+        if chevron_first {
+            ordered.insert(0, CHEVRON.to_string());
+        }
+        modules = ordered;
+    }
     modules
+}
+
+/// F14: `modules` with the highest-priority ones last — created first, so they sit at the right end
+/// of the bar, where macOS is least likely to drop them (its trimming starts from the left).
+///
+/// Probed on this Mac: 46 `NSStatusItem`s, each created after the last. Items keep the placement
+/// rule "newest is leftmost", and when the bar fills up the ones that lose their frame are the
+/// newest (leftmost) ones — the ~20 created first stayed, the rest read `h=0`:
+/// ```text
+/// created  0: x=889 h=33      (oldest, rightmost, kept)
+/// created  7: x=844 h=33
+/// created 19: x=0   h=33      (kept)
+/// created 20: x=0   h=0       (first dropped)
+/// created 45: x=0   h=0       (newest, leftmost, dropped)
+/// ```
+/// Modules named in `priority` (highest first) are placed highest last; anything not named keeps
+/// its listed order at the front, so it is dropped first.
+pub fn by_priority(modules: &[String], priority: &[String]) -> Vec<String> {
+    let mut out = modules.to_vec();
+    out.sort_by_key(|m| priority.iter().position(|p| p == m).map_or(0, |i| priority.len() - i));
+    out
+}
+
+/// The item list one display shows (#265): its own list when the settings name it, else the global
+/// `bar`. A display that is not named (a new screen) follows `bar`, so nothing changes until a
+/// per-display list is set for it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn display_bar<'a>(cfg: &'a Settings, display: &str) -> &'a [String] {
+    cfg.bar_displays.get(display).map_or(cfg.bar.as_slice(), Vec::as_slice)
+}
+
+/// The display hosting the menu bar right now, by name (#265). Empty off the main thread (AppKit
+/// names a screen only there) or when the name is unknown; callers then keep the global `bar`.
+/// AppKit has no API to put one status item on one screen, so this is the display whose list the
+/// whole bar follows, not a separate bar per screen.
+#[cfg(target_os = "macos")]
+pub fn active_display() -> String {
+    use objc2::MainThreadMarker;
+    let Some(mtm) = MainThreadMarker::new() else { return String::new() };
+    objc2_app_kit::NSScreen::mainScreen(mtm).map(|s| s.localizedName().to_string()).unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn active_display() -> String {
+    String::new()
+}
+
+/// Names of every attached display, as AppKit lists them (#265). Main thread only; empty elsewhere.
+#[cfg(target_os = "macos")]
+pub fn screen_names() -> Vec<String> {
+    use objc2::MainThreadMarker;
+    let Some(mtm) = MainThreadMarker::new() else { return Vec::new() };
+    objc2_app_kit::NSScreen::screens(mtm).iter().map(|s| s.localizedName().to_string()).collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn screen_names() -> Vec<String> {
+    Vec::new()
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -957,16 +1233,32 @@ pub fn anchor(bar: &Bar) -> Option<tauri::Rect> {
 /// Whether macOS left one of our items off the bar: an item it never placed sits at the bottom
 /// of the screen with no height. Happens to items (re)created while icons are hidden.
 pub fn unplaced(bar: &Bar) -> bool {
-    bar.items.iter().filter(|it| !it.parts.is_empty() || it.module.starts_with("app:")).any(|it| {
-        it.tray.rect().ok().flatten().is_none_or(|r| {
-            let (h, x) = match (r.size, r.position) {
-                (tauri::Size::Physical(s), tauri::Position::Physical(p)) => (s.height as f64, p.x as f64),
-                (tauri::Size::Logical(s), tauri::Position::Logical(p)) => (s.height, p.x),
-                _ => return false,
-            };
-            h <= 0.0 || x == 0.0
-        })
+    !unplaced_modules(bar).is_empty()
+}
+
+/// Whether an item asks for a slot on the bar. An item hidden by its own rules (empty parts) never
+/// asked, so it must not count as "unplaced".
+fn draws(it: &Item) -> bool {
+    !it.parts.is_empty() || it.module.starts_with("app:")
+}
+
+/// Whether macOS actually placed this item: a placed item has a real frame with height, never the
+/// bottom-of-screen `x = 0` a dropped item gets. An unknown rect variant counts as placed.
+fn placed(it: &Item) -> bool {
+    it.tray.rect().ok().flatten().is_some_and(|r| {
+        let (h, x) = match (r.size, r.position) {
+            (tauri::Size::Physical(s), tauri::Position::Physical(p)) => (s.height as f64, p.x as f64),
+            (tauri::Size::Logical(s), tauri::Position::Logical(p)) => (s.height, p.x),
+            _ => return true,
+        };
+        h > 0.0 && x != 0.0
     })
+}
+
+/// Modules macOS left off the bar, in bar order (#B13): it never placed them, because the bar is
+/// full. The doctor names them and the `bar_fit` reply lists them.
+pub fn unplaced_modules(bar: &Bar) -> Vec<String> {
+    bar.items.iter().filter(|it| draws(it) && !placed(it)).map(|it| it.module.clone()).collect()
 }
 
 /// One line per status item with its on-screen rectangle (`TOPFRAME_DEBUG=1`), the only way
@@ -989,7 +1281,9 @@ pub fn debug_rects(bar: &Bar) -> String {
 /// Items that show measurements, so they read `paused` while sampling is paused. Chevron, extras
 /// and the time-only items keep working.
 fn paused_item(module: &str) -> bool {
-    module != CHEVRON && !is_extra(module) && !matches!(module, "clock" | "date" | "timer" | "awake" | "privacy")
+    module != CHEVRON
+        && !is_extra(module)
+        && !matches!(module, "clock" | "date" | "timer" | "awake" | "privacy" | "meeting" | "reminders" | "focus")
 }
 
 /// Shows `paused` on every measurement item while sampling is paused, so no live number is
@@ -1033,6 +1327,64 @@ pub fn summary(bar: &Bar) -> String {
         .map(|it| format!("{} {}", it.module, if it.parts.is_empty() { "hidden" } else { "shown" }))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The app menu (left) and the system status items (right) share the bar with us. Assume they hold a
+/// share of the width so the fit estimate warns a little early rather than after macOS drops an item.
+const SYSTEM_BAR_SHARE: f64 = 0.35;
+
+/// Estimated on-bar width of each item in points, in `item_modules` order (left to right) (#B13).
+/// Drawing the same picture `rebuild` draws and taking its pixel width is the closest estimate
+/// available without a real frame; a hidden item still reserves a separator's width.
+pub fn estimated_widths(cfg: &Settings) -> Vec<(String, f64)> {
+    let (snap, view) = (Snapshot::default(), ping::View::default());
+    let ctx = Ctx { clock: clock(cfg), hide_open: hide::mode() != hide::Mode::Hidden, ..Ctx::default() };
+    item_modules(cfg)
+        .into_iter()
+        .map(|module| {
+            let f = face_for(&module, cfg, &snap, &view, &ctx);
+            let img = widget::compose(if f.parts.is_empty() { &[Part::Separator] } else { &f.parts });
+            (module, f64::from(img.w))
+        })
+        .collect()
+}
+
+/// How many of `widths` fit in `available` points, keeping the right end: macOS drops the leftmost
+/// items first and `item_modules` lists left to right, so we count from the back. Pure, so the
+/// truncation test drives it with fixed widths on a narrow, notched display.
+pub fn count_that_fits(widths: &[f64], available: f64) -> usize {
+    let mut left = available;
+    let mut n = 0;
+    for w in widths.iter().rev() {
+        if *w > left {
+            break;
+        }
+        left -= *w;
+        n += 1;
+    }
+    n
+}
+
+/// The `bar_fit` reply (#B13): every item with its estimated width and whether macOS dropped it, the
+/// screen width, and how many the estimate says fit. `items` is in bar order, left to right.
+pub fn fit_json(cfg: &Settings, screen_width: f64, unplaced: &[String]) -> serde_json::Value {
+    let widths = estimated_widths(cfg);
+    let usable = (screen_width * (1.0 - SYSTEM_BAR_SHARE)).max(0.0);
+    let px: Vec<f64> = widths.iter().map(|(_, w)| *w).collect();
+    let total: f64 = px.iter().sum();
+    let fits = count_that_fits(&px, usable);
+    serde_json::json!({
+        "items": widths
+            .iter()
+            .map(|(module, w)| serde_json::json!({"module": module, "width_px": w, "unplaced": unplaced.contains(module)}))
+            .collect::<Vec<_>>(),
+        "unplaced": unplaced,
+        "screen_width": screen_width,
+        "usable_width": usable,
+        "total_width": total,
+        "estimated_fit": fits,
+        "estimated_dropped": widths.len().saturating_sub(fits),
+    })
 }
 
 #[cfg(test)]
@@ -1260,6 +1612,67 @@ mod tests {
         }
     }
 
+    /// Weather and Time Machine faces: honest when there is nothing to show, and never blank once a
+    /// reading exists.
+    #[test]
+    fn weather_and_timemachine_faces() {
+        let mut cfg = Settings::default();
+        // No reading yet: a dash, never a made-up value, and the tip says what to do.
+        let f = face("weather", &cfg, &snap(), &view(None), &Ctx::default());
+        assert_eq!(f.parts, vec![mini("WX", "—", "100°F Overcast")]);
+        assert!(f.tip.contains("location"), "{}", f.tip);
+
+        let reading = weather::Reading {
+            place: "Berlin, DE".into(),
+            time: "2026-12-17T20:15".into(),
+            temp_c: 7.9,
+            apparent_c: 5.6,
+            code: 3,
+            condition: "Overcast".into(),
+            precip_mm: 0.0,
+            high_c: 8.4,
+            low_c: 5.9,
+            hourly: Vec::new(),
+            fetched: 1_765_000_000,
+        };
+        cfg.weather.unit = "F".into();
+        let ctx = Ctx { weather: Some(reading.clone()), ..Ctx::default() };
+        let f = face("weather", &cfg, &snap(), &view(None), &ctx);
+        assert_eq!(f.parts, vec![mini("WX", "46°F Overcast", "100°F Overcast")]);
+        assert!(f.tip.contains("Berlin, DE") && f.tip.contains("Overcast"));
+
+        // Air quality on adds its AQI as a second part; the temperature face is unchanged.
+        cfg.weather.air_quality = true;
+        let ctx = Ctx {
+            weather: Some(reading),
+            air: Some(weather::AirQuality {
+                aqi: 56,
+                pm2_5: 16.6,
+                pm10: 21.1,
+                band: "Moderate",
+                time: "2026-12-17T20:00".into(),
+                fetched: 1_765_000_000,
+            }),
+            ..Ctx::default()
+        };
+        let f = face("weather", &cfg, &snap(), &view(None), &ctx);
+        assert_eq!(f.parts, vec![mini("WX", "46°F Overcast", "100°F Overcast"), mini("AQI", "56", "300")]);
+        assert!(f.tip.contains("Moderate"));
+
+        // Time Machine running shows the live percent; with no destinations it says Off; a stale
+        // backup warns but still names the age.
+        let running = timemachine::Reading { running: true, percent: Some(42.0), ..Default::default() };
+        let f = face("timemachine", &cfg, &snap(), &view(None), &Ctx { tm: Some(running), ..Ctx::default() });
+        assert_eq!(f.parts, vec![mini("TM", "42%", "100%")]);
+        let off = timemachine::Reading { off: true, ..Default::default() };
+        let f = face("timemachine", &cfg, &snap(), &view(None), &Ctx { tm: Some(off), ..Ctx::default() });
+        assert_eq!(f.parts, vec![mini("TM", "Off", "")]);
+        let now = crate::history::unix_now();
+        let stale = timemachine::Reading { last: Some(now - 100 * 3600), ..Default::default() };
+        let f = face("timemachine", &cfg, &snap(), &view(None), &Ctx { tm: Some(stale), ..Ctx::default() });
+        assert_eq!(f.parts, vec![mini("TM", "⚠ 4d", "999d")]);
+    }
+
     #[test]
     fn timer_clock_and_chevron_faces() {
         let cfg = Settings::default();
@@ -1442,5 +1855,66 @@ mod tests {
         assert!(double_click(Some(t), t + Duration::from_millis(300), within));
         assert!(!double_click(Some(t), t + Duration::from_millis(500), within), "two single clicks");
         assert!(double_click_time() >= Duration::from_millis(150));
+    }
+
+    #[test]
+    fn each_display_shows_its_own_items() {
+        let mut cfg = Settings { bar: ["cpu", "mem", "ping"].map(String::from).to_vec(), ..Settings::default() };
+        cfg.bar_displays.insert("Built-in Retina Display".into(), ["cpu", "mem"].map(String::from).to_vec());
+        cfg.bar_displays.insert("DELL U2720Q".into(), vec![]);
+        assert_eq!(display_bar(&cfg, "Built-in Retina Display").to_vec(), ["cpu", "mem"]);
+        assert!(display_bar(&cfg, "DELL U2720Q").is_empty(), "an empty list means no stat items");
+        // A display that is not named (a new screen) follows the global `bar`.
+        assert_eq!(display_bar(&cfg, "Some New Monitor").to_vec(), ["cpu", "mem", "ping"]);
+        assert_eq!(display_bar(&Settings::default(), "Anything").to_vec(), ["cpu", "mem", "ping"]);
+        // The item layout is built from the display's list, so `item_modules` agrees.
+        let per = Settings { bar: display_bar(&cfg, "Built-in Retina Display").to_vec(), ..cfg.clone() };
+        assert_eq!(item_modules(&per), ["cpu", "mem"]);
+    }
+
+    #[test]
+    fn overflow_priority_reorders_without_losing_modules() {
+        let mods = ["cpu", "net", "batt"].map(String::from).to_vec();
+        // The ranked modules move to the end (rightmost, where macOS drops last), highest last of
+        // all; the unnamed ones stay at the front, keeping their listed order, and are dropped first.
+        assert_eq!(by_priority(&mods, &["batt".into(), "cpu".into()]), ["net", "cpu", "batt"]);
+        // No priority at all leaves the order untouched.
+        assert_eq!(by_priority(&mods, &[]), mods);
+        // A rank that is not in the bar is ignored, and every module survives.
+        assert_eq!(by_priority(&mods, &["ghost".into(), "net".into()]), ["cpu", "batt", "net"]);
+    }
+
+    #[test]
+    fn fit_keeps_the_right_end_and_drops_the_leftmost() {
+        let widths = [40.0; 10];
+        assert_eq!(count_that_fits(&widths, 400.0), 10, "everything fits");
+        assert_eq!(count_that_fits(&widths, 120.0), 3, "120 / 40 = 3; the leftmost are dropped");
+        assert_eq!(count_that_fits(&widths, 39.0), 0, "a single item wider than the bar fits none");
+        assert_eq!(count_that_fits(&[], 100.0), 0, "no items, nothing to fit");
+        // The rightmost item is counted first, so a too-wide one blocks the rest instead of skipping.
+        assert_eq!(count_that_fits(&[10.0, 10.0, 1000.0], 50.0), 0);
+    }
+
+    #[test]
+    fn a_narrow_notched_bar_truncates_the_extra_modules() {
+        // A 14" laptop bar is ~1512 points; 27 modules at a conservative 40 pt each cannot fit the
+        // ~65% share left after the app menu and system items.
+        let widths = [40.0; 27];
+        let usable = 1512.0 * (1.0 - SYSTEM_BAR_SHARE);
+        let fits = count_that_fits(&widths, usable);
+        assert_eq!(fits, 24, "{usable} / 40 fits 24");
+        assert!(widths.len() - fits > 0, "the rest are what macOS leaves off the bar");
+    }
+
+    #[test]
+    fn fit_json_names_every_item_and_echoes_the_unplaced_ones() {
+        let cfg = Settings { bar: vec!["cpu".into(), "mem".into()], ..Settings::default() };
+        let v = fit_json(&cfg, 1000.0, &["mem".to_string()]);
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), item_modules(&cfg).len(), "one entry per item");
+        assert_eq!(v["screen_width"], 1000.0);
+        assert_eq!(v["unplaced"], serde_json::json!(["mem"]));
+        assert!(items.iter().any(|i| i["module"] == "mem" && i["unplaced"] == true), "{v}");
+        assert!(items.iter().all(|i| i["width_px"].as_f64().is_some_and(|w| w > 0.0)), "{v}");
     }
 }

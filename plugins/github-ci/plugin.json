@@ -1,0 +1,20 @@
+{
+  "id": "github-ci",
+  "name": "GitHub CI",
+  "description": "The latest GitHub Actions run for one repository: status, conclusion and branch.",
+  "entry": "github-ci.sh",
+  "refreshSeconds": 300,
+  "timeoutSeconds": 10,
+  "environment": [
+    "GITHUB_TOKEN",
+    "GITHUB_REPO"
+  ],
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 3,
+  "ramMb": 3,
+  "icon": "🧪",
+  "category": "developer"
+}

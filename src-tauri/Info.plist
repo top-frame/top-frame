@@ -16,6 +16,10 @@
 	</array>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Top Frame shows your next event and today's remaining events in the menu bar when the Next meeting module is on the bar. It only reads events; it never changes your calendar.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Top Frame shows how many reminders are overdue or due today in the menu bar when the Reminders module is on the bar. It only reads reminders; it never changes them.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 OLLAMA123 and Sollama123</string>
 	<key>NSLocationUsageDescription</key>

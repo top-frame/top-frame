@@ -1,12 +1,261 @@
 # Changelog
 
-Every release, newest first. **2.x is the current line.** It started with the first Windows and Linux
-builds; 2.7.0 to 2.8.1 were released at the time as 3.0.0 to 3.1.1 and renumbered. 1.x is the macOS-only
-line (released at the time as 2.0.0–2.4.0 and renumbered), and everything before it is one block of 0.x
-releases. **2.7.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no features
-of its own.**
+Every release, newest first. **5.0 is the current line** (4.0 was skipped on purpose). 2.x held the first Windows and Linux builds; 1.x
+is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), and everything before it is one
+block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
+features of its own.**
 
+## 5.0.0
+
+**The biggest update yet: new menu bar modules, two insight packs (battery and system), automation with
+conditions and outgoing webhooks, 33 bundled plugins with a plugin store, and a long list of bug fixes and
+hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
+switch it on.
+
+### Added — a calmer, simpler dashboard
+
+- **Health check**: one card that scores the Mac out of 100 and lists only what needs attention (CPU,
+  memory, swap, disk, heat, battery, network, uptime, recent outages), each with a button that fixes or
+  opens it. **Copy report** (⌘⇧R) puts a Markdown summary on the clipboard for a bug report.
+- **Quick actions**: Keep awake, a 25-minute timer, Hide icons and a speed test, one click each; More
+  opens every command (⌘K).
+- **Fewer cards by default**: the Overview starts with the essentials; everything else is one switch away
+  in Customize.
+- **Any window shape**: on a wide window the tabs move into a sidebar and the cards flow into columns;
+  narrow and short windows keep the single column.
+- **Settings restyle**: a System Settings–style sidebar with the selected row in your accent color, large
+  titles, grouped boxes, picture cards for Motion, and a Hide icons editor with a live menu bar preview
+  and icon tiles. Advanced sections stay hidden until you turn them on.
+- **Thanks page** in Settings: the people and open-source projects Top Frame is built on.
+- Merged everything from 2.9.0 (alert history, weekly summary, startup items, Wi-Fi scan and more).
+
+### Added — the menu bar and its popover
+
+- **Weather and air quality** in the bar and popover (Open-Meteo, no key): temperature, condition, hourly
+  forecast, and PM2.5 / AQI when air quality is on.
+- **Time Machine** in the bar and popover: last backup, live progress, and a "stale" warning.
+- **VPN session detail**: interface, address, exit location, MTU, connected time and session bytes, with
+  the services list.
+- **Wi-Fi detail**: signal, noise, link speed, channel, band and PHY, plus a roaming log (joined / roamed).
+- **Bluetooth battery levels** for AirPods, mice and keyboards, and an **audio output** module with the
+  current device and volume.
+- **Next meeting, Reminders and Focus** modules — opt-in, each asking for its own macOS permission.
+- **Clipboard history** (opt-in, with pin, search and clear on quit), **scratchpad** (a local note file),
+  and **custom countdowns** ("days until" items).
+- **Icon designer**: pick an SF Symbol or an emoji and a width per menu bar module.
+- **Overflow**: low-priority modules can collapse behind a chevron.
+- **Per-app bandwidth history** (7 days, opt-in) and the **App bandwidth history** dashboard card, on top
+  of the per-app network monitor.
+- **Per-display menu bar layouts** (#265): choose which modules each display shows.
+- **Dashboard panels wired for everything above** and for the panels added below.
+
+### Added — automation
+
+- **Rules engine** (#287): if a metric (CPU, memory, temperature, disk, battery, ping) crosses a threshold
+  for a sustained stretch, notify, run a shell command or Shortcut (double opt-in), set a charge limit or
+  switch DNS.
+- **Rules v2 conditions**: weekdays, a local time window (wraps midnight), on battery or on the charger,
+  the joined Wi-Fi network (SSID — "at the office" rules), and an external display. **Eight starter
+  templates** are included.
+- **Outgoing webhooks**: POST JSON for alerts, rule fires, low battery and mode changes to up to eight
+  URLs, with an event filter, optional HMAC-SHA256 signing, three attempts with backoff, a bounded queue
+  and a Test button. Nothing is ever sent until you add a URL.
+- **CLI and `topframe://` verbs** for the new pieces (`topframe insights`, `topframe battery-insights`,
+  `topframe rules`, `topframe webhooks`, `topframe bar-rects`, `topframe plugin … clear-cache`), and the
+  documented CLI commands that were missing are now registered (#281).
+
+### Added — battery
+
+- **Battery insights card and pack**: charger wattage and a slow-charger warning, a live charge-rate
+  graph (W in/out, kWh per session), sleep/wake diagnostics (why it woke, top wake reasons), an overnight
+  drain report, and an aging forecast (projected health at 12/24 months).
+- **Smart charging** (#273): hold at the charge limit and add one top-up so the pack is full by a time you
+  set; pauses a hot pack above 35 °C.
+- **Calibration log and reminder** (#274): a calibration entry with dates and capacity, and a quiet
+  reminder on the cadence you choose.
+- **"Let it drain" nudge and battery advice** (#279, #277): a plain recommendation from time-at-high-charge
+  and heat, tailored to whether this Mac can hold a charge limit.
+- **Battery health history keeps accruing** without the full DVR (#266).
+- Settings › Battery grows a full account of the pack: charge rate, watt-hours to fill, cycles left,
+  measured AC time, and the savings estimate opened out.
+
+### Added — system insight
+
+- **System insights card and pack**: disk fill forecast ("full in N days") and the biggest growers, a
+  plain-words SMART verdict, thermal history (throttle events), a memory leak hunter (monotonic RSS
+  growth), a crash digest from DiagnosticReports, and a listening-ports list with "new port opened" events.
+- **Energy attribution** (#289): which apps are draining the battery, with estimated watts and GPU use.
+- **Per-app network monitor** (#290): live bytes per app and per-connection "Other".
+- **Focus / energy profiles** (#293): one-click Performance / Silent / Battery profiles that change
+  Spotlight, Time Machine and other knobs and put back what they changed (also on quit).
+- **Timeline replay** (#288), opt-in and off by default: scrub recorded history back and forth.
+- **Power helper via `SMAppService`**, with the LaunchDaemon fallback (#263); the dashboard now shows its
+  backend and whether it is current.
+
+### Added — plugins
+
+- **33 bundled plugins**, all local and sandboxed, all listed in the new **plugin store in Settings**
+  (#292) with search, install, enable, run, remove and clear-cache: system and hardware monitors (battery,
+  battery-plus, disk-free, fan-speed, thermal, uptime-load, cpu-arch, gpu-load, memory-pressure,
+  swap-used, iostat-disk, macos-version), security (sip-status, firewall-state), network (public-ip,
+  tls-expiry, docker-ps, port-check, tailscale-status, pihole-stats, network-interfaces), developer
+  (github-ci, github-notifications, hackernews, rss-unread, brew-outdated, json-api, crypto-price,
+  stocks-watch, daylight, moon-phase, backup-age), and **ask-my-mac** (your history in plain language).
+- A declared, read-only **`data` permission** for the app data directory, refused for pasted blobs and the
+  gallery (#291).
+- **Plugin authoring kit**: an authoring prompt, a starter template and `scripts/plugin-lint.sh` to check
+  a plugin folder before sharing it.
+
+### Added — verified plugin store
+
+- **Every plugin in the store is verified**, and the store only lists verified plugins: each one ships
+  with Top Frame, passes `scripts/plugin-lint.sh` in CI (manifest rules, sandboxed run, output rows,
+  no secret-looking output, plus the store metadata: quality, RAM, category, icon and a README) and is
+  tested with the other store plugins. Plugins you install from outside the store (a folder, pasted
+  JSON, a gallery id) are not verified by Top Frame and are your own responsibility.
+- Store cards and the detail page now say so: a **✓ Verified** badge, and **+0 MB RAM** — a plugin is a
+  short script that runs and exits, so Top Frame's own memory does not change (the card's RAM figure
+  for a run stays in the facts on the detail page).
+- **Remove from the store detail page** (with the same in-app confirmation as the manager), so a
+  plugin can be installed, reinstalled and removed in one click each from where you found it.
+
+### Added — Overview arrange and customize
+
+- **Rearrange the Overview by dragging.** Drag a card by its header (or its grip) and drag any tile
+  left, right, up or down — tiles sit in a wrapping grid, so they can cross columns as well as rows.
+  The item moves live under the pointer, the drop is matched against the layout captured when the
+  drag started (so it no longer jumps a place as the grid reflows), and the order is saved on this
+  Mac. With a card's grip or a tile focused, the **arrow keys** move it too. Pointer events replace
+  HTML5 drag, so it behaves the same inside the app's web view.
+- **Customize without leaving the Overview.** The **Customize** button opens a panel under the view
+  bar: every tile and card as a chip (changes apply at once), a line on how arranging works, and
+  **Reset layout**. **Open Dashboard settings** is still one click away.
+- The **Calendar & Focus** card joins the reorderable cards.
+- **More stats on a click.** Click a tile, or double-click a card's header, and its figures spring
+  out in a sheet over the Overview — CPU user / system / idle, load, cores, temperature and uptime for
+  CPU; used / app / wired / compressed / cached / free and swap for memory; every volume for disk;
+  each ping target's average, min, max, jitter and loss; link rate, noise, channel and roaming for
+  Wi-Fi; the battery's health, cycles, temperature, adapter and power flow; weather hourly, air
+  quality and more. Escape, a click outside or **Close** puts it away, and the focus returns to
+  where it was.
+- **Find a card** (⌘F on the Overview, or the palette): type a name, press Enter, and that card's
+  stats open straight away. **Layout presets** in the Customize panel save the view, tiles, cards and
+  both orders under a name (Travel, Desk…) and bring the arrangement back in one click, or remove it.
+- **Pin palette commands** — the star on any command keeps it at the top of an empty palette and
+  ranks it higher in a search. Pins are kept on this Mac.
+- **What's new** in Settings › About: the bundled changelog opens right in the window.
+
+### Added — themes and snow
+
+- **Five more themes**, 38 built in (40 with the two winter ones below): **Bubbly** (candy-bright light), **Sunrise** (warm morning light),
+  **Sakura** (blossom pink), **Aurora** (northern-lights dark) and **Cocoa** (warm winter dark). Each
+  has its own `Theme: …` command in the palette and a row in `docs/THEMES.md`.
+- **Theme during a Focus**: pick a theme in Settings › Appearance and the whole window switches to it
+  while any Focus (Work, Sleep…) is running on the Mac, then returns to your own theme when it ends.
+- **Appearance on a schedule**: besides Follow the Mac, Light and Dark, Appearance can flip by itself —
+  dark from 20:00 until 07:00 by default, with two time fields to pick both times. It is re-checked
+  every 20 seconds, so an open window switches over on its own.
+- **Snow**: a switch in Settings › Appearance (and the palette) that drifts a few dozen flakes down the
+  window using transform and opacity only, so the compositor does the work. Off by default and hidden
+  under Reduce Motion.
+- **Two winter themes, 40 built in**: **Gingerbread** (warm cookie-light) and **Frosted** (icy
+  light blue) — each with its own `Theme: …` command and a row in `docs/THEMES.md`.
+- **A shorter theme grid**: Settings › Appearance now shows fifteen featured themes (System, Graphite,
+  High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte,
+  Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean) and a **More themes (25)** button
+  that opens a sheet with the other twenty-five — Escape, the backdrop or Close puts it away. The
+  theme in use always stays visible in the grid, and all forty keep their `Theme: …` palette commands.
+- **Festive mode** in the command palette: one command turns Snow and the Christmas lights on together
+  (and the same command turns both off).
+
+### Changed
+
+- VoiceOver and keyboard pass across the dashboard (#264), including the full WAI-ARIA tabs pattern
+  (#282), and accessible names on every control.
+- Resetting a settings section now says what it reset and redraws the section at once; the dashboard
+  also says when the power helper is installed but not the current backend, and when the network monitor
+  is monitor-only.
+- The plugin sandbox now reads the timezone database when the app runs it, so dates are local rather than
+  UTC.
+- Documentation: a plugin authoring kit, launch kit, outreach runbook, and an updated roadmap.
+
+### Fixed
+
+- The Overview pop-out's **Close** button (and Customize's **Done**) now sit at the right edge of
+  their header instead of beside the title, and the Network card, Fans tile, Activity rings and
+  Calendar & Focus open real figures in the pop-out (Calendar & Focus is also listed in Find a card).
+- Find a card returns keyboard focus to where it was after its pop-out closes, and the palette's
+  **Find a card…** command opens the finder instead of doing nothing.
+- Pinning a palette command keeps the highlight on that command instead of jumping to another one
+  (so Enter no longer runs the wrong command).
+- The Focus theme rule now applies in the Settings window too, and clearing a schedule time field
+  puts the stored time back instead of showing an empty field that was never saved.
+- The bundled changelog RPC is covered by a Rust test, and its 24 KiB cut never splits a multibyte
+  character.
+- The clipboard history card's master switch now turns the card on at once (its state copy used the
+  setting key, not the UI's `enabled`), and searching the history no longer pins or copies the wrong
+  entry — the search filter runs over the full list so Pin and Copy keep their index into it.
+- The crate passes `cargo fmt --check` again (18 files; formatting only), which CI requires before a
+  release can be built.
+- Overview drag-and-drop: tiles in the two-column layout could not be moved left or right (the drop
+  compared Y only), tile grips were zero-size inline spans, and the wide-window grid did not give
+  the Customize panel a full row. Cards in the wide grid now order left/right when they share a row
+  and up/down in a single column.
+- The countdown popover lists upcoming countdowns first (today, then soonest) and past ones after,
+  most recent first — an old past date no longer sits above the next one.
+- The webhook URL check now matches the tray's rule exactly (ASCII, at most 300 characters) and a
+  rejected URL reverts to the last good one instead of leaving a row the tray would drop on the
+  next reload.
+- The Weather location and custom icon fields validate against the tray's own rules and revert an
+  invalid entry with a plain message, instead of letting it be silently cleared.
+- **Reset section** on Appearance now turns Snow off too (it was missing from the preference list),
+  and the Dashboard and Hide icons resets include the DVR keep-days and per-display bar lists.
+- Quitting restores whatever focus profiles changed (#B1).
+- The network monitor never blocks the sampler, and the dashboard says when it is monitor-only (#B3).
+- Energy figures say when they are estimated, and include GPU load (#B4).
+- The power helper reports its status in the dashboard and in `topframe doctor` (#B5).
+- The DVR keeps a configurable number of days (1–30, default 2), shows its disk use, and prunes by
+  recording day (#B6).
+- Plugin caches are capped at 16 MiB per plugin and can be cleared from Settings, the CLI or an RPC (#B7).
+- A settings file that had to be reset leaves a note in the dashboard and in Settings, with one button to
+  clear it (#B9).
+- The menu bar reports how many modules did not fit and why; `topframe doctor` lists them (#B13).
+- Broken plugin folders show up as their own card with the error and can be removed by folder name (#B17).
+- Copying a plugin folder refuses symlinks (#B10, #B11).
+- Settings no longer stutters on the plugin store: the store list is built once and typing or picking
+  a category only hides cards, the bundled store data and the gallery lookup are cached instead of
+  rebuilt per call, the Christmas lights twinkle on the compositor (opacity only, no per-frame
+  brightness filter), and the Settings window starts with the running-apps scan in parallel with its
+  other boot calls.
+
+### Fixed — independent bug-hunt pass (Astra reviews, December 2026)
+
+A two-batch source review of the 5.0 snapshot (Rust backend; UI, plugins, scripts, sites and docs) reported findings, all fixed before release:
+
+**Power, safety and scheduling**
+- The lid dry-run test refuses to start while the real lid action is armed, so its "nothing runs" promise is true.
+- Cancelling a scheduled power countdown consumes that occurrence; it no longer restarts on the next sampler tick.
+- Repeating schedules keep a monotonic handled-occurrence watermark (and clear a skip only for its own occurrence), so an old occurrence cannot run twice.
+- A countdown whose wall clock moved backwards waits for the new remaining time instead of firing early.
+- Pausing monitoring still takes a minimal fresh battery/temperature sample while power bank or a safety-limited keep-awake session is active; a trigger cannot start a session below the battery floor or at the heat limit.
+- Smart charging: the "never while hot" preset enables hot-pack protection; pause/resume state is committed only after the command succeeds; a midnight-crossing top-up is keyed by its deadline date (one top-up per deadline).
+- Agent lid mode only holds sleep off while a session is actually active (a manual or safety stop ends it); the keep-awake child is stopped on app exit on every platform.
+- Calendar and Reminders permission requests are no longer swapped; day bounds use calendar midnights (DST).
+- Manual calibration stamps keep the unknown end at 0; an unsupported SMART status is Unknown, not Failing; the charge-rate graph finds the largest chronological rise; the 24-hour sleep figure clips overlaps; the port watcher seeds once instead of on every empty list.
+- Rules engine: enabled rules request the measurements they use (temperature, disk, battery, Wi-Fi, charger); a gap in observations restarts a sustained-condition hold; failed rule saves roll back the in-memory list; evicted rules drop their watches.
+- Profiles keep a failed restoration's original value for retry; `hide_toggle` uses the effective (layout) hide rules; overflow and priority changes rebuild the bar; Timeline-only recording honours `dvr_keep_days`.
+
+**Updates, plugins, data**
+- A bundled-plugin reinstall stages the replacement beside the installed copy and swaps, so a failed copy cannot destroy the plugin or its saved settings; plugin dropdown links survive a tray rebuild.
+- Interrupted-update recovery also works from the surviving previous copy; concurrent updates are single-flight; the RPC frame limit is 16 MiB so 1 MB scratchpads and 8 MiB exports are reachable.
+- Per-app bandwidth history records actual bytes from consecutive counter snapshots instead of summing rolling-window deltas; the disk forecast records the boot volume's own totals (never the largest mounted volume) and only after a real reading.
+- The VPN exit lookup only runs while the VPN module or a window can see it, and its cache/cooldown is keyed by tunnel so a reconnect starts fresh.
+- Plugins: battery-plus keeps records separated across DVR files, battery-health uses the documented health/charge math, tls-expiry accepts valid hyphenated hosts and flags certificates expired within a day, hackernews uses one shared 5 s fetch budget, pb-watch treats an RPC failure as unknown rather than the session ending.
+- Dashboard and UI: the portable-build platform note no longer breaks the Overview view filter; the scratchpad's late initial read cannot erase typing; dashboard range selectors no longer POST null settings; VPN actions report success for null replies; plugin actions treat null as success; the per-app monitor only polls while the Network tab is visible; the audio card recovers after temporary unavailability; weather and Time Machine stale checks tick every minute; the ring pop-out labels GPU correctly; the power card clears stale wattage; a withheld Wi-Fi signal is not "not connected"; card grips drag, single-column card drags order up/down, arrow keys don't steal arrows from controls; rule and template forms validate inputs and honour removed/found flags; cleared time inputs no longer save midnight; battery estimates never divide by a zero rate.
+- Installer and sites: `install.sh` checks the downloaded build runs before replacing the working copy and restores the previous app if the installed copy fails; the Homebrew cask matches the latest published release; the Zola site's Escape handler no longer calls an undefined function; landing-page copy buttons handle failure.
 ## 2.9.0
+
+_Released on the 2.x line; everything below is part of 5.0 too._
 
 Implements the four open pull requests from forks and works through the open issues. Windows and Linux
 gain most of what was missing from their previews.
@@ -39,6 +288,8 @@ does not offer 2.9.0 as an update, because its updater only looks for a higher n
   Linux fans and temperatures from hwmon ([#602](https://github.com/top-frame/top-frame/issues/602)), app icons from desktop entries ([#605](https://github.com/top-frame/top-frame/issues/605)), Windows
   battery health and cycles ([#400](https://github.com/top-frame/top-frame/issues/400)), the keep-awake display option on GNOME ([#405](https://github.com/top-frame/top-frame/issues/405)), and the
   dashboard opens by itself when Linux has no tray host ([#606](https://github.com/top-frame/top-frame/issues/606)).
+
+## 3.1.1
 
 ### Fixed
 

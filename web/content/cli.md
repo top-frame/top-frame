@@ -41,6 +41,8 @@ Examples below use the `topframe` name on the path. Run the binary from the app 
 - `topframe pause` and `topframe resume`: stop or restart monitoring. Example: `$ topframe pause`.
 - `topframe doctor`: inspect the live sampler and the config. Example: `$ topframe doctor`. Expected output: JSON diagnostics, useful when a reading looks stuck.
 - `topframe dvr [minutes]`: read the local history of samples. Example: `$ topframe dvr 10`.
+- `topframe insights`: print the system insight pack (disk fill forecast, SMART verdict, thermal history, memory leaks, crash digest, listening ports) as JSON. Example: `$ topframe insights`. Needs the insight pack switched on in Settings.
+- `topframe battery-insights`: print the battery insight pack (charger, charge-rate graph, sleep/wake, overnight drain, aging forecast) as JSON. Example: `$ topframe battery-insights`.
 
 ## Keep awake, timers and modes
 
@@ -60,6 +62,8 @@ Examples below use the `topframe` name on the path. Run the binary from the app 
 ## Plugins, updates and the app
 
 - `topframe plugin [list|install SOURCE|enable ID|disable ID|run ID|remove ID]`: manage sandboxed local plugins. Example: `$ topframe plugin list`. `SOURCE` can be an app code such as `kiosk`, a folder, plugin JSON, or `gallery:ID`.
+- `topframe bar-rects`: print where each menu bar item is placed, as JSON. Example: `$ topframe bar-rects`.
+- `topframe plugin-rects`: print where each plugin's menu bar item is placed, as JSON. Example: `$ topframe plugin-rects`.
 - `topframe update`: install the latest release now. Example: `$ topframe update`. Expected output: a quoted message, `"up to date (VERSION)"` when you already have the latest, or `"updated to TAG, restarting"`.
 - `topframe guide`: print how to make your own app show up in the menu bar. Example: `$ topframe guide`. Works without the app running.
 - `topframe platform`: print what this build can do on this operating system, as text and JSON. Example: `$ topframe platform`.
@@ -67,6 +71,8 @@ Examples below use the `topframe` name on the path. Run the binary from the app 
 
 ## Automation and help
 
+- `topframe rules`: print the automation rules and their conditions as JSON. Example: `$ topframe rules`.
+- `topframe webhooks`: print the configured outgoing webhooks as JSON. Example: `$ topframe webhooks`. Secrets are never printed.
 - `topframe mcp`: serve local MCP over stdio, for an AI agent to call. `topframe mcp token` prints a token; put it in `TOPFRAME_MCP_TOKEN` to let the agent use the tools that change things. Example: `$ topframe mcp token`. The keep-awake guide covers agent setup.
 - `topframe help` (or `topframe --help`): print the command list. Example: `$ topframe help`. Expected output: the usage text.
 - `topframe version` (or `topframe --version`): print the version. Example: `$ topframe version`. Expected output: `topframe` followed by the version number.

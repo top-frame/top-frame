@@ -13,9 +13,14 @@ mod agents;
 mod agents;
 mod alerts;
 mod app;
+mod audio;
 mod bar;
+mod battins;
+mod btbatt;
 mod calibration;
 mod charge;
+mod clipboard;
+mod countdown;
 mod cycles;
 mod dns;
 #[cfg(target_os = "macos")]
@@ -33,6 +38,7 @@ mod extras;
 mod fmt;
 mod hide;
 mod history;
+mod insights;
 #[cfg(target_os = "macos")]
 mod iokit;
 #[cfg(not(target_os = "macos"))]
@@ -57,12 +63,18 @@ mod netapps;
 #[cfg(not(target_os = "macos"))]
 #[path = "platform/stubs/netapps.rs"]
 mod netapps;
+mod nethist;
+mod netmon;
 mod network_tools;
+mod personal;
 mod ping;
 mod platform;
 mod plugins;
+mod profiles;
 mod rpc;
+mod rules;
 mod schedule;
+mod scratchpad;
 #[cfg(target_os = "macos")]
 mod sensors;
 mod settings;
@@ -73,8 +85,13 @@ mod system;
 #[cfg(not(target_os = "macos"))]
 #[path = "platform/stubs/system.rs"]
 mod system;
+mod timeline;
+mod timemachine;
 mod tools;
 mod ui;
+mod vpn;
+mod weather;
+mod webhook;
 mod widget;
 mod wifi;
 
@@ -133,10 +150,18 @@ Usage: topframe [COMMAND]
   status              print the current state as JSON
   mode [name|off|status|list]
                       inspect or select a runtime mode
+  rules               print the automation rules (with their conditions) as JSON
+  webhooks            print the configured outgoing webhooks as JSON (never the secrets)
+  bar-rects           print where each menu bar item is placed
+  plugin-rects        print where each plugin's menu bar item is placed
   dvr [minutes]       read local DVR samples
   mcp [token | --socket PATH]
                       serve local MCP over stdio or a private socket
   stats               print CPU, memory, disk, network, battery and ping as plain text
+  insights            print the system insight pack (disk forecast, SMART, thermal, leaks,
+                      crashes, listening ports) as JSON; needs it switched on in Settings
+  battery-insights    print the battery insight pack (charger, charge graph, sleep, overnight,
+                      aging forecast) as JSON
   platform            print what this build can do on this operating system
   guide               print how to make your own app show up in the menu bar
   quit                quit the menu bar app
@@ -179,8 +204,14 @@ const COMMANDS: &[&str] = &[
     "snapshot",
     "doctor",
     "mode",
+    "rules",
+    "webhooks",
+    "bar-rects",
+    "plugin-rects",
     "dvr",
     "stats",
+    "insights",
+    "battery-insights",
     "platform",
     "guide",
     "quit",

@@ -32,6 +32,13 @@ pub fn run_ok(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     run_child(cmd, args, secs, false).filter(|r| r.code == Some(0)).map(|r| r.stdout)
 }
 
+/// Like `run_ok`, but keeps the exit code and output so the caller can show why a command
+/// refused. `None` only when the command could not be started at all.
+#[cfg(target_os = "macos")]
+pub fn run_full(cmd: &str, args: &[&str], secs: u64) -> Option<Ran> {
+    run_child(cmd, args, secs, false)
+}
+
 /// `run_timeout` with the exit status and stderr, for callers that must tell a refusal from an answer.
 pub fn run_ran(cmd: &str, args: &[&str], secs: u64) -> Option<Ran> {
     run_child(cmd, args, secs, false)
@@ -764,6 +771,17 @@ fn keep_rollback(bundle: &std::path::Path, version: &str) {
     }
 }
 
+/// One update at a time: a manual install while the automatic updater is mid-download used to share
+/// the same staging and rollback paths (Astra F52).
+static UPDATING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct UpdateGuard;
+impl Drop for UpdateGuard {
+    fn drop(&mut self) {
+        UPDATING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// The newest tag: from the API when it answered, else from the redirect, which only sees stable
 /// releases, so the beta channel gets an error instead.
 fn update_tag(api: Option<String>, beta: bool, redirect: impl FnOnce() -> Option<String>) -> Result<String, String> {
@@ -780,6 +798,10 @@ fn update_tag(api: Option<String>, beta: bool, redirect: impl FnOnce() -> Option
 /// swap fails half way.
 pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::path::Path) -> Result<Option<String>, String> {
     use std::fs;
+    if UPDATING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("an update is already in progress".into());
+    }
+    let _guard = UpdateGuard;
     // If the API is rate-limited (403), the redirect still gives the tag and the known release
     // naming gives the download URLs, so updating never depends on the rate-limited API.
     let api = latest_release(&["-q", "-fsSL", "-m", "15"], 20, "").ok();
@@ -887,13 +909,31 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
 
 /// A crash between the two renames of `update_bundle` leaves no app at `bundle`: put the previous
 /// one back from `.TopFrame-previous.app`. Returns whether it did.
+///
+/// It also handles the only launch that is possible after such a crash — the surviving copy is
+/// `.TopFrame-previous.app` itself: launched from there, its own path is `bundle`, so the missing
+/// destination is rebuilt from the bundle's CFBundleName (`Top Frame.app`) and the old copy is
+/// renamed back to it (Astra F20/F8).
 pub fn restore_interrupted_update(bundle: &std::path::Path) -> bool {
     let Some(parent) = bundle.parent() else { return false };
     let old = parent.join(".TopFrame-previous.app");
-    if bundle.exists() || !old.exists() {
+    if !old.exists() {
         return false;
     }
-    std::fs::rename(&old, bundle).is_ok()
+    if !bundle.exists() {
+        return std::fs::rename(&old, bundle).is_ok();
+    }
+    let from_previous = bundle.file_name().is_some_and(|n| n == ".TopFrame-previous.app");
+    if !from_previous {
+        return false;
+    }
+    let name = plist_value(&bundle.join("Contents/Info.plist"), "CFBundleName").filter(|n| !n.is_empty() && !n.contains('/') && n != "..");
+    let Some(name) = name else { return false };
+    let dest = parent.join(format!("{name}.app"));
+    if dest.exists() {
+        return false;
+    }
+    std::fs::rename(&old, &dest).is_ok()
 }
 
 /// Opens `bundle` again once this process has exited (after an update).
@@ -935,10 +975,74 @@ pub fn keep_awake_with_lid_closed(awake_pid: u32) -> std::io::Result<Child> {
     quiet(c.args(["-s", "-w", &awake_pid.to_string()])).spawn()
 }
 
-// ---------------------------------------------------------------- power helper (LaunchDaemon)
+// ---------------------------------------------------------------- power helper (SMAppService / LaunchDaemon)
 
 /// launchd label of the power helper; also names its files.
 pub const HELPER_LABEL: &str = "io.github.ollama123.barwatch.power";
+
+/// The daemon property list's file name. SMAppService addresses a bundled daemon by exactly this
+/// name inside `Contents/Library/LaunchDaemons`, and the LaunchDaemon install uses it too.
+const HELPER_PLIST_NAME: &str = "io.github.ollama123.barwatch.power.plist";
+
+/// Which install path the power helper uses. Both end in the same root daemon listening on the
+/// same `/var/run` pipe, so `helper_send` does not care which one installed it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    /// A daemon shipped inside a signed app bundle and registered with SMAppService (macOS 13+):
+    /// no administrator password.
+    SmAppService,
+    /// The root LaunchDaemon and shell script written by an osascript password prompt: works for
+    /// any build, so an unsigned or dev copy always uses this.
+    LaunchDaemon,
+}
+
+/// The whole choice in one pure place: SMAppService only where it can actually work (a signed
+/// bundle that ships the daemon plist, on macOS 13+); everything else — an unsigned dev build, an
+/// older macOS, a bundle without the plist — keeps the LaunchDaemon path. Pure, so it is testable
+/// without touching the system.
+pub fn helper_backend(bundled: bool, signed: bool, macos13plus: bool) -> Backend {
+    if bundled && signed && macos13plus {
+        Backend::SmAppService
+    } else {
+        Backend::LaunchDaemon
+    }
+}
+
+/// Where SMAppService looks for the daemon property list inside an app bundle.
+fn bundled_daemon_in(bundle: &std::path::Path) -> std::path::PathBuf {
+    bundle.join("Contents/Library/LaunchDaemons").join(HELPER_PLIST_NAME)
+}
+
+/// The bundled daemon plist, when the running app bundle ships one. A dev build runs no bundle (or
+/// one without it), which is what keeps it on the LaunchDaemon path.
+fn bundled_daemon_plist() -> Option<std::path::PathBuf> {
+    let path = bundled_daemon_in(&own_bundle()?);
+    path.is_file().then_some(path)
+}
+
+/// Whether the running app carries the signature SMAppService insists on. `codesign -dv` writes its
+/// report to stderr and exits 0 for a valid signature: only a Developer ID signature can register a
+/// daemon, so an ad-hoc-signed or unsigned build is refused here and stays on LaunchDaemon.
+fn app_signed() -> bool {
+    let Some(bundle) = own_bundle() else { return false };
+    let path = bundle.to_string_lossy();
+    let Ok(out) = Command::new("/usr/bin/codesign").args(["-dv", "--verbose=2", &path]).output() else { return false };
+    out.status.success() && String::from_utf8_lossy(&out.stderr).contains("Authority=Developer ID Application")
+}
+
+/// macOS 13 (Ventura) introduced SMAppService. Anything older (or another OS) keeps LaunchDaemon.
+fn macos13plus() -> bool {
+    run_timeout("/usr/bin/sw_vers", &["-productVersion"], 5)
+        .and_then(|v| v.trim().split('.').next().and_then(|m| m.parse::<u32>().ok()))
+        .is_some_and(|major| major >= 13)
+}
+
+/// Which backend this copy must use right now, from its own capabilities. Without a bundled daemon
+/// there is nothing to register, so the `codesign` and `sw_vers` probes are skipped entirely.
+fn helper_backend_now() -> Backend {
+    let bundled = bundled_daemon_plist().is_some();
+    helper_backend(bundled, bundled && app_signed(), bundled && macos13plus())
+}
 
 fn helper_plist() -> String {
     format!("/Library/LaunchDaemons/{HELPER_LABEL}.plist")
@@ -962,21 +1066,89 @@ pub fn copy_text(text: &str) -> bool {
     c.wait().is_ok_and(|s| s.success()) && ok
 }
 
-/// Whether the helper is installed (it then starts with the Mac and needs no password again).
+/// Whether the helper is installed and comes back at boot, on either backend. SMAppService answers
+/// from its own registry (the daemon lives inside the bundle); the LaunchDaemon asks its files.
 pub fn helper_installed() -> bool {
-    std::path::Path::new(&helper_plist()).exists() && std::path::Path::new(&helper_script()).exists()
+    match helper_backend_now() {
+        Backend::SmAppService => smapp_registered(),
+        Backend::LaunchDaemon => std::path::Path::new(&helper_plist()).exists() && std::path::Path::new(&helper_script()).exists(),
+    }
 }
 
 /// Whether the installed helper is this version's (an older one lacks newer lid actions, so
-/// arming installs it again).
+/// arming installs it again). The bundled daemon is always current — it shipped inside this app —
+/// while a LaunchDaemon's script is compared byte for byte.
 pub fn helper_current() -> bool {
-    std::fs::read_to_string(helper_script()).is_ok_and(|s| s == HELPER)
+    match helper_backend_now() {
+        Backend::SmAppService => true,
+        Backend::LaunchDaemon => std::fs::read_to_string(helper_script()).is_ok_and(|s| s == HELPER),
+    }
+}
+
+/// Which power-helper backend is live, as the dashboard and doctor report it (#B5). The backend is
+/// chosen by the build and macOS, not by the user, so this is the only honest answer to "SMAppService
+/// or LaunchDaemon?"; `installed`/`current` say how far along that path the machine actually is.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct HelperStatus {
+    /// `smappservice` or `launchdaemon`: the install path this copy would use.
+    pub backend: &'static str,
+    /// Nothing is installed on that path yet (`backend` is a plan, not a running helper).
+    pub installed: bool,
+    /// Installed and this build's version; an older LaunchDaemon lacks newer lid actions.
+    pub current: bool,
+}
+
+/// One probe, one answer: the backend is computed once and reused, so a doctor run does not repeat
+/// the `codesign`/`sw_vers` probes for the installed and current checks.
+pub fn helper_status() -> HelperStatus {
+    // The dashboard asks every second, so the answer is reused for 10 s: the backend is a fixed
+    // property of the build (its `codesign`/`sw_vers` probes would otherwise run every dash), and
+    // the SMAppService status is an XPC round trip.
+    static CACHED: Mutex<Option<(Instant, HelperStatus)>> = Mutex::new(None);
+    if let Ok(g) = CACHED.lock() {
+        if let Some((at, st)) = g.as_ref() {
+            if at.elapsed() < Duration::from_secs(10) {
+                return st.clone();
+            }
+        }
+    }
+    let st = helper_status_uncached();
+    if let Ok(mut g) = CACHED.lock() {
+        *g = Some((Instant::now(), st.clone()));
+    }
+    st
+}
+
+fn helper_status_uncached() -> HelperStatus {
+    let backend = helper_backend_now();
+    let (installed, current) = match backend {
+        Backend::SmAppService => {
+            let registered = smapp_registered();
+            (registered, registered)
+        }
+        Backend::LaunchDaemon => {
+            let installed = std::path::Path::new(&helper_plist()).exists() && std::path::Path::new(&helper_script()).exists();
+            (installed, installed && std::fs::read_to_string(helper_script()).is_ok_and(|s| s == HELPER))
+        }
+    };
+    HelperStatus {
+        backend: match backend {
+            Backend::SmAppService => "smappservice",
+            Backend::LaunchDaemon => "launchdaemon",
+        },
+        installed,
+        current,
+    }
 }
 
 /// Whether the installed helper can run `action`. Only a helper that cannot is replaced, so the
 /// password is asked once, not again after every Top Frame update that touches the script.
 pub fn helper_supports(action: &str) -> bool {
-    std::fs::read_to_string(helper_script()).is_ok_and(|s| script_supports(&s, action))
+    match helper_backend_now() {
+        // The bundled daemon runs the same script this build ships.
+        Backend::SmAppService => script_supports(HELPER, action),
+        Backend::LaunchDaemon => std::fs::read_to_string(helper_script()).is_ok_and(|s| script_supports(&s, action)),
+    }
 }
 
 fn script_supports(script: &str, action: &str) -> bool {
@@ -1161,8 +1333,6 @@ fn helper_plist_xml(uid: u32) -> String {
     )
 }
 
-/// Installs the helper with one administrator password. It stays installed (and starts with
-/// the Mac), so arming the lid action never asks again.
 /// Shell words that write `content` to `path` as root with `mode`. The content travels inside the
 /// command (base64: no quotes or shell characters), never through a file in the user's temporary
 /// folder that another process of the user could swap while the password dialog waits.
@@ -1183,7 +1353,25 @@ fn cancelled(e: String) -> String {
     }
 }
 
+/// Installs the helper by whichever backend fits this copy (see `helper_backend`). Both leave a
+/// helper that starts at boot and needs no further password.
 pub fn helper_install() -> Result<(), String> {
+    match helper_backend_now() {
+        Backend::SmAppService => smapp_register(),
+        Backend::LaunchDaemon => launchdaemon_install(),
+    }
+}
+
+/// Removes the helper again, by the same backend that installed it, and switches sleep back on.
+pub fn helper_uninstall() -> Result<(), String> {
+    match helper_backend_now() {
+        Backend::SmAppService => smapp_unregister(),
+        Backend::LaunchDaemon => launchdaemon_uninstall(),
+    }
+}
+
+/// The LaunchDaemon install: writes the script and its plist as root behind one password prompt.
+fn launchdaemon_install() -> Result<(), String> {
     let uid = crate::platform::proc::current_uid();
     let (script, plist) = (helper_script(), helper_plist());
     crate::dns::admin(&format!(
@@ -1204,8 +1392,8 @@ pub fn helper_install() -> Result<(), String> {
     Err("the helper was installed but did not start".into())
 }
 
-/// Removes the helper (one administrator password) and switches sleep back on.
-pub fn helper_uninstall() -> Result<(), String> {
+/// The LaunchDaemon removal (one administrator password) and switch sleep back on.
+fn launchdaemon_uninstall() -> Result<(), String> {
     crate::dns::admin(&format!(
         "/bin/launchctl bootout system/{HELPER_LABEL} 2>/dev/null; /bin/rm -f {} {} {}; /usr/bin/pmset -a disablesleep 0",
         helper_plist(),
@@ -1213,6 +1401,58 @@ pub fn helper_uninstall() -> Result<(), String> {
         helper_fifo()
     ))
     .map_err(cancelled)
+}
+
+/// Registers the daemon bundled at `Contents/Library/LaunchDaemons/{HELPER_PLIST_NAME}` with
+/// SMAppService. The daemon still listens on the same pipe; a daemon needs the user's approval in
+/// System Settings before it runs, so a registered-but-not-yet-approved service is success here.
+#[cfg(target_os = "macos")]
+fn smapp_register() -> Result<(), String> {
+    use smappservice_rs::{AppService, ServiceType};
+    AppService::new(ServiceType::Daemon { plist_name: HELPER_PLIST_NAME })
+        .register()
+        .map_err(|e| format!("SMAppService would not register the power helper: {e}"))?;
+    for _ in 0..40 {
+        if helper_send("ping") {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn smapp_unregister() -> Result<(), String> {
+    use smappservice_rs::{AppService, ServiceType};
+    AppService::new(ServiceType::Daemon { plist_name: HELPER_PLIST_NAME })
+        .unregister()
+        .map_err(|e| format!("SMAppService would not unregister the power helper: {e}"))
+}
+
+/// Registered with SMAppService: Enabled, or RequiresApproval (registered, awaiting the user's
+/// nod in System Settings) both count as installed.
+#[cfg(target_os = "macos")]
+fn smapp_registered() -> bool {
+    use smappservice_rs::{AppService, ServiceStatus, ServiceType};
+    matches!(
+        AppService::new(ServiceType::Daemon { plist_name: HELPER_PLIST_NAME }).status(),
+        ServiceStatus::Enabled | ServiceStatus::RequiresApproval
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn smapp_register() -> Result<(), String> {
+    Err("SMAppService is macOS only".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn smapp_unregister() -> Result<(), String> {
+    Err("SMAppService is macOS only".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn smapp_registered() -> bool {
+    false
 }
 
 // ---------------------------------------------------------------- lid hook
@@ -1332,6 +1572,29 @@ mod tests {
             assert!(super::script_supports(super::HELPER, a), "{a}");
         }
         assert!(!super::script_supports(super::HELPER, "hard-reset"));
+    }
+
+    /// The backend choice is the whole safety of the change: SMAppService only when a signed bundle
+    /// ships the daemon plist on macOS 13+, and the LaunchDaemon path for anything else (never a
+    /// dead end, and never a fake success).
+    #[test]
+    fn backend_uses_smappservice_only_when_it_can_work() {
+        use super::{helper_backend, Backend};
+        assert_eq!(helper_backend(true, true, true), Backend::SmAppService);
+        assert_eq!(helper_backend(false, true, true), Backend::LaunchDaemon, "no bundled plist");
+        assert_eq!(helper_backend(true, false, true), Backend::LaunchDaemon, "unsigned");
+        assert_eq!(helper_backend(true, true, false), Backend::LaunchDaemon, "macOS too old");
+        assert_eq!(helper_backend(false, false, false), Backend::LaunchDaemon);
+    }
+
+    /// SMAppService only finds a daemon plist in this exact place inside the bundle.
+    #[test]
+    fn bundled_daemon_sits_where_smappservice_looks() {
+        let p = super::bundled_daemon_in(std::path::Path::new("/Applications/Top Frame.app"));
+        assert_eq!(
+            p.to_str().unwrap(),
+            "/Applications/Top Frame.app/Contents/Library/LaunchDaemons/io.github.ollama123.barwatch.power.plist"
+        );
     }
 
     use super::*;

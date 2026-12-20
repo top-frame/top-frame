@@ -1,0 +1,18 @@
+{
+  "id": "gpu-load",
+  "name": "GPU load",
+  "description": "GPU utilisation, core count and in-use memory from the IO Registry, no root and no network.",
+  "entry": "gpu-load.sh",
+  "refreshSeconds": 30,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": {
+    "network": false,
+    "data": false
+  },
+  "render": "both",
+  "quality": 5,
+  "ramMb": 4,
+  "icon": "🎮",
+  "category": "system"
+}
