@@ -7,5 +7,5 @@ build_search_index = false
 
 [extra]
 # Fallback to the current published release; Pages refreshes this from GitHub before each build.
-version = "3.0.0"
+version = "2.7.0"
 repo = "https://github.com/top-frame/top-frame"

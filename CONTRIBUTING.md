@@ -111,4 +111,17 @@ It builds the universal `.dmg`, creates the `v<version>` tag and the GitHub rele
 `CHANGELOG.md`, and bumps `Casks/top-frame.rb` on `main`. The Windows and Linux packages are added
 to the release a few minutes later. Running it on `main` (rather than pushing a tag) also saves the
 compiled dependencies, so the next release builds faster; pushing a tag that matches the version
-in `src-tauri/tauri.conf.json` (for example `v3.0.0`) still works.
+in `src-tauri/tauri.conf.json` (for example `v2.7.0`) still works.
+### Matching a crash to its symbols
+
+The shipped binaries are stripped. Each release also attaches the debug symbols of exactly that
+build, and the Release workflow fails if they are missing:
+
+- **macOS:** `Top-Frame-<version>-macOS-dSYM.zip` holds one `.dSYM` per architecture. Check that the
+  UUID in the crash report's *Binary Images* line matches `dwarfdump --uuid barwatch-aarch64.dSYM`
+  (or `barwatch-x86_64.dSYM`), then resolve the frames with
+  `atos -arch arm64 -o barwatch-aarch64.dSYM/Contents/Resources/DWARF/barwatch -l <load address> <address>…`.
+- **Windows:** `Top-Frame-<version>-Windows-x64-symbols.zip` holds `barwatch.pdb`; put it next to
+  `barwatch.exe` or add its folder to the symbol path in WinDbg or Visual Studio.
+- **Linux:** `Top-Frame-<version>-Linux-x86_64-symbols.tar.gz` holds the `.dwp` file; resolve
+  addresses with `llvm-symbolizer --obj=barwatch --dwp=<file>.dwp <address>` or load it in `gdb`.

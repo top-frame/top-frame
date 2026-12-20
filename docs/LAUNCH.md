@@ -12,7 +12,7 @@ accounts; in that case the owner decides and posts, and an agent does not.
 
 > Disclosure: I maintain Top Frame. It is free and open source (GPL-3.0), with no account and no telemetry.
 
-**Last verified:** 2026-12-16, against `v3.0.1` (`package.json`, the GitHub release and the
+**Last verified:** 2026-12-16, against `v2.7.1` (`package.json`, the GitHub release and the
 README at that tag). Re-check the facts before every launch; the numbers and OS requirements move.
 
 ---
@@ -23,7 +23,7 @@ README at that tag). Re-check the facts before every launch; the numbers and OS 
 | --- | --- | --- |
 | What it is | A free, open-source macOS menu bar app: hide menu bar icons, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping and DNS, keep the Mac awake, cap the charge and act on lid close | README |
 | License | GPL-3.0-or-later | `LICENSE`, README badge |
-| Current version | 3.0.1 | `package.json`, release `v3.0.1` |
+| Current version | 2.7.1 | `package.json`, release `v2.7.1` |
 | Memory | 19 to 22 MB idle footprint with the dashboard closed; 5.3 MB binary in the published measurement | `docs/RAM.md` |
 | CPU | About 2% of one core with three live graph items; about 0.3% with one text item. The idle run used 0.30 CPU seconds over 33 seconds | README, `docs/RAM.md` |
 | macOS | Monitoring on macOS 12 and later; icon hiding on macOS 27, experimental, uses a private API | README, FAQ |
@@ -33,9 +33,9 @@ README at that tag). Re-check the facts before every launch; the numbers and OS 
 | Platforms | macOS first; Windows and Linux preview builds with a smaller feature set | `docs/PLATFORMS.md` |
 | Links | Repo: https://github.com/top-frame/top-frame · Site: https://top-frame.github.io/top-frame/ · Releases: https://github.com/top-frame/top-frame/releases | README |
 
-**What is new in 3.0.** 3.0.0 rolled the 2.3 to 2.6 builds into one version and added no features
-of its own. 3.0.1 is an accessibility fix for the command palette and shortcut sheet. Do not
-describe 3.0 as a feature launch; describe the app.
+**What is new in 2.7.** 2.7.0 rolled the 2.3 to 2.6 builds into one version and added no features
+of its own. 2.7.1 is an accessibility fix for the command palette and shortcut sheet. Do not
+describe 2.7 as a feature launch; describe the app.
 
 **Positioning line, short:**
 
@@ -258,7 +258,7 @@ Link: https://github.com/top-frame/top-frame
 **Post, 280 characters or fewer:**
 
 ```
-Top Frame 3.0.1: a free, open-source macOS menu bar app in Rust. Hide icons (macOS 27,
+Top Frame 2.7.1: a free, open-source macOS menu bar app in Rust. Hide icons (macOS 27,
 experimental), watch CPU/GPU/RAM/battery/temps, ping and DNS, keep awake. 19-22 MB idle, no
 account, no telemetry. GPL-3.0. https://github.com/top-frame/top-frame I maintain it.
 ```
@@ -308,7 +308,7 @@ duplicate submissions, no paid placement.
 - **The website**: keep the existing pages current. Do not create duplicate landing pages for
   launch keywords.
 
-### Submitted (2026-12-17, version 3.0.1)
+### Submitted (2026-12-17, version 2.7.1)
 
 | List | Status | Link |
 | --- | --- | --- |
@@ -430,7 +430,7 @@ private analytics in this repo.
 
 ## 9. Re-verify
 
-Facts checked on 2026-12-16 against `v3.0.1`. Before the next launch, check:
+Facts checked on 2026-12-16 against `v2.7.1`. Before the next launch, check:
 
 1. The latest release tag and `package.json` version.
 2. `docs/RAM.md` for the current memory and CPU numbers.

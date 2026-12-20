@@ -5,7 +5,7 @@
       "id": "hello-world",
       "name": "Hello World",
       "description": "Small xbar-compatible example that prints a status title and dropdown row.",
-      "downloadUrl": "https://raw.githubusercontent.com/OLLAMA123/top-frame/v0.20.0/gallery/plugins/hello-world.sh",
+      "downloadUrl": "https://raw.githubusercontent.com/top-frame/top-frame/v2.9.0/gallery/plugins/hello-world.sh",
       "sha256": "829e89aed0dcdeaa26c4c1057f8e7a979b0b764611f3c99666f731319d6b6035",
       "license": "GPL-3.0-or-later",
       "manifest": {
@@ -15,21 +15,93 @@
         "refreshSeconds": 60,
         "timeoutSeconds": 5,
         "environment": [],
-        "permissions": { "network": false },
+        "permissions": {
+          "network": false
+        },
+        "render": "both"
+      }
+    },
+    {
+      "id": "disk-free",
+      "name": "Disk Free",
+      "description": "Free space on the startup disk in the menu bar, turning red under 10 GB.",
+      "downloadUrl": "https://raw.githubusercontent.com/top-frame/top-frame/v2.9.0/gallery/plugins/disk-free.sh",
+      "sha256": "5968f6635195eec57a6099d30b6f41bad342f5fc619f7ad0d044678a6cab3f4b",
+      "license": "GPL-3.0-or-later",
+      "manifest": {
+        "id": "disk-free",
+        "name": "Disk Free",
+        "entry": "disk-free.sh",
+        "refreshSeconds": 300,
+        "timeoutSeconds": 5,
+        "environment": [],
+        "permissions": {
+          "network": false
+        },
         "render": "both"
       }
     }
   ],
   "themes": [
-    { "id": "nord-light", "name": "Nord Light", "license": "GPL-3.0-or-later", "builtIn": true },
-    { "id": "gruvbox-light", "name": "Gruvbox Light", "license": "GPL-3.0-or-later", "builtIn": true },
-    { "id": "synthwave-84", "name": "Synthwave '84", "license": "GPL-3.0-or-later", "builtIn": true },
-    { "id": "kanagawa", "name": "Kanagawa", "license": "GPL-3.0-or-later", "builtIn": true },
-    { "id": "everforest", "name": "Everforest", "license": "GPL-3.0-or-later", "builtIn": true },
-    { "id": "ayu-mirage", "name": "Ayu Mirage", "license": "GPL-3.0-or-later", "builtIn": true },
-    { "id": "solar-flare", "name": "Solar Flare", "license": "GPL-3.0-or-later", "builtIn": true },
-    { "id": "oled-pure-black", "name": "OLED Pure Black", "license": "GPL-3.0-or-later", "builtIn": true },
-    { "id": "matcha", "name": "Matcha", "license": "GPL-3.0-or-later", "builtIn": true },
-    { "id": "blueprint", "name": "Blueprint", "license": "GPL-3.0-or-later", "builtIn": true }
+    {
+      "id": "nord-light",
+      "name": "Nord Light",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    },
+    {
+      "id": "gruvbox-light",
+      "name": "Gruvbox Light",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    },
+    {
+      "id": "synthwave-84",
+      "name": "Synthwave '84",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    },
+    {
+      "id": "kanagawa",
+      "name": "Kanagawa",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    },
+    {
+      "id": "everforest",
+      "name": "Everforest",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    },
+    {
+      "id": "ayu-mirage",
+      "name": "Ayu Mirage",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    },
+    {
+      "id": "solar-flare",
+      "name": "Solar Flare",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    },
+    {
+      "id": "oled-pure-black",
+      "name": "OLED Pure Black",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    },
+    {
+      "id": "matcha",
+      "name": "Matcha",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    },
+    {
+      "id": "blueprint",
+      "name": "Blueprint",
+      "license": "GPL-3.0-or-later",
+      "builtIn": true
+    }
   ]
 }

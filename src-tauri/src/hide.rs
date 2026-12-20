@@ -416,7 +416,23 @@ pub struct AppWatch {
     pending: Option<Vec<String>>,
 }
 
+/// Apps among `started` whose icon is held back only because new apps are hidden and the app is
+/// in no section (#306), minus those already named. The caller passes accessory apps only: a
+/// regular app shows in the Dock, so its launch is never in doubt.
+pub fn unsorted_hidden(cfg: &HideSettings, started: &[String], told: &[String]) -> Vec<String> {
+    if cfg.show_new != Some(false) {
+        return vec![];
+    }
+    let sorted = |id: &String| cfg.visible.contains(id) || cfg.hidden.contains(id) || cfg.always_hidden.contains(id);
+    started.iter().filter(|id| *id != OWN_ID && *id != SYSTEM_UI_SERVER && !sorted(id) && !told.contains(id)).cloned().collect()
+}
+
 impl AppWatch {
+    /// The settled set of running bundle ids (sorted), once there is one.
+    pub fn seen(&self) -> &[String] {
+        self.seen.as_deref().unwrap_or_default()
+    }
+
     /// One check of the running apps. True when the set changed and the change held.
     pub fn observe(&mut self, mut now: Vec<String>) -> bool {
         now.sort();
@@ -464,7 +480,7 @@ fn is_bundle(p: &std::path::Path) -> bool {
     p.extension().is_some_and(|e| e == "app")
 }
 
-pub use imp::{activate, is_active, running_apps, running_ids, supported};
+pub use imp::{accessory_names, activate, is_active, running_apps, running_ids, supported};
 
 /// Brings every icon back. Main thread only. Safe to call when nothing is hidden.
 pub fn deactivate() {
@@ -583,7 +599,10 @@ mod imp {
     /// Hides every menu bar item that is not allow-listed. Main thread only.
     pub fn activate(system_items: &[i32], bundle_ids: &[String]) -> Result<(), String> {
         let (config_cls, assertion_cls) = classes().ok_or("the macOS menu bar framework is not available")?;
-        deactivate();
+        // The live assertion stays until the new one is requested, so a list change never leaves
+        // the bar without one (#300). If macOS refuses the second, the completion clears ACTIVE
+        // and the next tick hides again, as after any failed activation.
+        let previous = ASSERTION.with(|a| a.borrow_mut().take());
         let init = sel!(initWithAllowedSystemItems:allowedBundleIdentifiers:);
         let activate = sel!(activateWithConfiguration:completionHandler:);
         // SAFETY: private API; selectors are checked first so a missing one is an error, not a crash.
@@ -591,6 +610,9 @@ mod imp {
             let has_init: bool = msg_send![config_cls, instancesRespondToSelector: init];
             let has_activate: bool = msg_send![assertion_cls, instancesRespondToSelector: activate];
             if !has_init || !has_activate {
+                invalidate(previous);
+                APPLIED.with(|a| *a.borrow_mut() = None);
+                ACTIVE.store(false, Relaxed);
                 return Err("this macOS version does not offer the menu bar assessment API".into());
             }
             let items: Vec<Retained<NSNumber>> = system_items.iter().map(|i| NSNumber::new_i32(*i)).collect();
@@ -598,7 +620,12 @@ mod imp {
             let (items, ids) = (NSArray::from_retained_slice(&items), NSArray::from_retained_slice(&ids));
             let config: Option<Retained<AnyObject>> =
                 msg_send![msg_send![config_cls, alloc], initWithAllowedSystemItems: &*items, allowedBundleIdentifiers: &*ids];
-            let config = config.ok_or("could not create the menu bar configuration")?;
+            let Some(config) = config else {
+                invalidate(previous);
+                APPLIED.with(|a| *a.borrow_mut() = None);
+                ACTIVE.store(false, Relaxed);
+                return Err("could not create the menu bar configuration".into());
+            };
             let assertion: Retained<AnyObject> = msg_send![msg_send![assertion_cls, alloc], init];
             let done = RcBlock::new(|err: *mut NSError| {
                 if !err.is_null() {
@@ -614,25 +641,46 @@ mod imp {
             ASSERTION.with(|a| *a.borrow_mut() = Some(assertion));
             APPLIED.with(|a| *a.borrow_mut() = Some((system_items.to_vec(), bundle_ids.to_vec())));
         }
+        invalidate(previous);
         Ok(())
+    }
+
+    fn invalidate(assertion: Option<Retained<AnyObject>>) {
+        let Some(assertion) = assertion else { return };
+        // SAFETY: selector checked; `invalidate` takes no arguments.
+        unsafe {
+            let invalidate = sel!(invalidate);
+            let ok: bool = msg_send![&*assertion, respondsToSelector: invalidate];
+            if ok {
+                let _: () = msg_send![&*assertion, invalidate];
+            }
+        }
     }
 
     /// Brings every icon back. Main thread only. Safe to call when nothing is hidden.
     pub fn deactivate() {
-        ASSERTION.with(|a| {
-            if let Some(assertion) = a.borrow_mut().take() {
-                // SAFETY: selector checked; `invalidate` takes no arguments.
-                unsafe {
-                    let invalidate = sel!(invalidate);
-                    let ok: bool = msg_send![&*assertion, respondsToSelector: invalidate];
-                    if ok {
-                        let _: () = msg_send![&*assertion, invalidate];
-                    }
-                }
-            }
-        });
+        invalidate(ASSERTION.with(|a| a.borrow_mut().take()));
         APPLIED.with(|a| *a.borrow_mut() = None);
         ACTIVE.store(false, Relaxed);
+    }
+
+    /// On-device check for #300: a second assertion activated while the first is live succeeds,
+    /// and stays live once the first is invalidated. Allows every item, so nothing on screen hides.
+    /// Run on macOS 27+: `cargo test --features custom-protocol swap_keeps_an_assertion_live -- --ignored`
+    #[test]
+    #[ignore = "talks to the macOS 27 menu bar server"]
+    fn swap_keeps_an_assertion_live() {
+        if !supported() {
+            return;
+        }
+        let all = running_ids();
+        activate(&ALL_SYSTEM_ITEMS, &all).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert!(is_active(), "the first assertion activated");
+        activate(&ALL_SYSTEM_ITEMS, &all).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert!(is_active(), "the swapped-in assertion stayed active after the old one was invalidated");
+        deactivate();
     }
 
     /// All running bundle IDs, not just the curated editor list. Background/login helpers and
@@ -645,6 +693,17 @@ mod imp {
             }
         }
         ids
+    }
+
+    /// Names of the running accessory apps (no Dock icon: the menu bar is their only face) among `ids`.
+    pub fn accessory_names(ids: &[String]) -> Vec<(String, String)> {
+        NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Accessory)
+            .filter_map(|app| Some((app.bundleIdentifier()?.to_string(), app.localizedName()?.to_string())))
+            .filter(|(id, _)| ids.contains(id) && listed(id, false))
+            .collect()
     }
 
     /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also
@@ -703,11 +762,26 @@ mod imp {
     pub fn running_ids() -> Vec<String> {
         vec![]
     }
+
+    pub fn accessory_names(_: &[String]) -> Vec<(String, String)> {
+        vec![]
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_unsorted_apps_are_named_when_new_apps_hide() {
+        let mut cfg = HideSettings { show_new: Some(false), ..HideSettings::default() };
+        cfg.visible = vec!["a.visible".into()];
+        cfg.hidden = vec!["a.hidden".into()];
+        let started: Vec<String> = ["a.visible", "a.hidden", "a.new", "a.told", OWN_ID].map(String::from).to_vec();
+        assert_eq!(unsorted_hidden(&cfg, &started, &["a.told".into()]), vec!["a.new".to_string()]);
+        cfg.show_new = Some(true);
+        assert!(unsorted_hidden(&cfg, &started, &[]).is_empty(), "new apps show: nothing is held back");
+    }
 
     #[test]
     fn base64_matches_the_standard() {

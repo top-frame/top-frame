@@ -35,12 +35,33 @@ pub fn battery() -> Option<Battery> {
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Device {
+    pub id: String,
     pub name: String,
     pub percent: u32,
 }
 
 pub fn bluetooth() -> Vec<Device> {
     Vec::new()
+}
+
+/// Same shape as the macOS reader's accessory: a connected audio device and its level, if any.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Accessory {
+    pub name: String,
+    pub percent: Option<u32>,
+}
+
+pub fn accessories() -> Vec<Accessory> {
+    Vec::new()
+}
+
+pub fn bluetooth_with_audio() -> Vec<Device> {
+    bluetooth()
+}
+
+/// Whole-machine disk byte counters are an IOKit reading; elsewhere the startup-volume figures stand.
+pub fn disk_totals() -> Option<(u64, u64)> {
+    None
 }
 
 /// Charger-deficit tracking needs the adapter rating and system power, read on macOS only.

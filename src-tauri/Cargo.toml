@@ -1,6 +1,6 @@
 [package]
 name = "topframe"
-version = "3.1.1"
+version = "2.9.0"
 description = "Top Frame — lightweight macOS menu bar monitor and manager. Hide menu bar icons, monitor CPU, GPU, RAM, battery and temps, ping and DNS, keep awake."
 authors = ["OLLAMA123", "Sollama123"]
 license = "GPL-3.0-or-later"
@@ -37,8 +37,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 chrono-tz = "0.10"
 
 [target.'cfg(windows)'.dependencies]
-# Battery (GetSystemPowerStatus) and keep-awake (SetThreadExecutionState) only.
-windows-sys = { version = "0.101", features = ["Win32_System_Console", "Win32_System_Power"] }
+# Battery (GetSystemPowerStatus), keep-awake (SetThreadExecutionState) and idle time (GetLastInputInfo).
+windows-sys = { version = "0.101", features = ["Win32_System_Console", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
@@ -60,3 +60,9 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+# Line tables go to a separate file (macOS .dSYM, Windows .pdb, Linux .dwp) that each release
+# attaches, so a crash report can be matched to source while the shipped binary stays stripped.
+# The Windows and Linux release jobs turn `strip` off: there it would drop the .pdb or the symbol
+# table the .dwp needs.
+debug = "line-tables-only"
+split-debuginfo = "packed"

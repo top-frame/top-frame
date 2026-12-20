@@ -9,6 +9,7 @@
 //! child process, so the menu bar process never maps it.
 
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::AtomicBool;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Info {
@@ -177,6 +178,41 @@ pub fn watch_step(saved: u32, reading: &Info, told: Option<u32>) -> (Option<u32>
     (now, told != now)
 }
 
+/// Set while Top Frame holds the limit at 80% for a hot pack, so the drift watch does not report
+/// that as a change made elsewhere.
+pub static HOLDING: AtomicBool = AtomicBool::new(false);
+/// Smart charging: hold above `HOT_C` on the adapter, give the limit back below `COOL_C`.
+pub const HOT_C: f32 = 35.0;
+pub const COOL_C: f32 = 33.0;
+/// "Full by": start the top-up this many minutes before the time. A fixed lead, since macOS gives no
+/// charge rate here, and two hours covers a pack from low to full on the adapter.
+pub const FULL_LEAD_MIN: u32 = 120;
+
+/// One decision of the hot-pack hold: `Some(true)` holds at 80%, `Some(false)` gives the user's
+/// limit back, `None` changes nothing. Hysteresis: it holds at 35 °C and releases only below 33 °C.
+pub fn hot_hold_step(enabled: bool, held: bool, temp_c: Option<f32>, on_ac: bool) -> Option<bool> {
+    match (enabled, held, temp_c) {
+        (false, true, _) => Some(false),
+        (true, false, Some(t)) if on_ac && t > HOT_C => Some(true),
+        (true, true, Some(t)) if t < COOL_C => Some(false),
+        _ => None,
+    }
+}
+
+/// One step of "full by". `minute` and `target` are minutes after midnight. Returns
+/// `(charge to 100% now, fired)`: it fires once per approach, on the adapter, inside the lead, and
+/// re-arms once the time is out of that window.
+pub fn full_by_step(minute: u32, target: u32, fired: bool, on_ac: bool) -> (bool, bool) {
+    let to = (target + 1440 - minute) % 1440;
+    if to == 0 || to > FULL_LEAD_MIN {
+        return (false, false);
+    }
+    if fired {
+        return (false, true);
+    }
+    (on_ac, on_ac)
+}
+
 pub fn parse(out: &str) -> Result<Info, String> {
     let v: serde_json::Value = serde_json::from_str(out.trim()).map_err(|_| "the charge helper did not answer".to_string())?;
     if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
@@ -197,6 +233,39 @@ mod tests {
         assert_eq!(watch_step(80, &at(100), Some(100)), (Some(100), false), "same change: silent");
         assert_eq!(watch_step(80, &at(80), Some(100)), (None, false), "back in line");
         assert_eq!(watch_step(0, &at(100), None), (None, false), "never set: nothing to compare");
+    }
+
+    #[test]
+    fn hot_pack_is_held_above_35_and_given_back_below_33() {
+        // Holds only on the adapter, and only above 35 °C.
+        assert_eq!(hot_hold_step(true, false, Some(35.5), true), Some(true));
+        assert_eq!(hot_hold_step(true, false, Some(35.0), true), None, "35 exactly is not above it");
+        assert_eq!(hot_hold_step(true, false, Some(40.0), false), None, "on battery: nothing to hold");
+        // Hysteresis: between 33 and 35 nothing changes either way.
+        assert_eq!(hot_hold_step(true, true, Some(34.0), true), None);
+        assert_eq!(hot_hold_step(true, true, Some(32.9), false), Some(false));
+        // No reading, or the feature off: a held limit goes back, an unheld one stays alone.
+        assert_eq!(hot_hold_step(true, true, None, true), None);
+        assert_eq!(hot_hold_step(false, true, Some(40.0), true), Some(false));
+        assert_eq!(hot_hold_step(false, false, Some(40.0), true), None);
+    }
+
+    #[test]
+    fn full_by_fires_once_inside_the_lead_on_the_adapter() {
+        let target = 7 * 60 + 30; // 07:30
+        let at = |h: u32, m: u32| h * 60 + m;
+        // Outside the two hours: nothing, and the trigger is re-armed.
+        assert_eq!(full_by_step(at(5, 0), target, true, true), (false, false));
+        // Inside the window on the adapter: fires once, then stays quiet.
+        assert_eq!(full_by_step(at(5, 40), target, false, true), (true, true));
+        assert_eq!(full_by_step(at(6, 0), target, true, true), (false, true));
+        // Not on the adapter: waits, and fires when plugged in during the window.
+        assert_eq!(full_by_step(at(6, 0), target, false, false), (false, false));
+        assert_eq!(full_by_step(at(6, 10), target, false, true), (true, true));
+        // At or past the time: nothing.
+        assert_eq!(full_by_step(target, target, false, true), (false, false));
+        // A time after midnight still counts down across it.
+        assert_eq!(full_by_step(at(23, 20), at(0, 30), false, true), (true, true));
     }
 
     #[test]
