@@ -169,6 +169,9 @@ pub struct Snapshot {
     pub disk_total: u64,
     pub disk_read: f64,
     pub disk_write: f64,
+    /// Read and write bytes per second summed over every physical disk (macOS; `None` elsewhere).
+    pub disk_read_all: Option<f64>,
+    pub disk_write_all: Option<f64>,
     pub disks: Vec<Vol>,
     pub net_down: f64,
     pub net_up: f64,
@@ -214,6 +217,17 @@ pub struct Snapshot {
     pub low_power: bool,
     /// A VPN tunnel with an IPv4 address: (interface, address).
     pub vpn: Option<(String, String)>,
+    /// Per-process energy when the adapter last came off (for "since unplugged"); not sent to the UI.
+    #[serde(skip)]
+    pub unplugged: Option<Arc<crate::energy::Unplug>>,
+}
+
+/// Bytes per second between two readings of (read, written) byte counters taken `secs` apart. A
+/// counter that went back (a disk swapped out, or a reset) counts as no traffic.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn rate_between(prev: (u64, u64), cur: (u64, u64), secs: f64) -> (f64, f64) {
+    let secs = secs.max(0.05);
+    (cur.0.saturating_sub(prev.0) as f64 / secs, cur.1.saturating_sub(prev.1) as f64 / secs)
 }
 
 /// What the caller needs this tick. Anything not asked for is not read.
@@ -276,6 +290,13 @@ pub struct Sampler {
     disk_io: (f64, f64),
     /// Last disk read: I/O counters are bytes since then, not since the last tick.
     disk_at: Instant,
+    /// All physical disks: the last rate, and the last byte totals with when they were read.
+    disk_all: Option<(f64, f64)>,
+    disk_all_last: Option<((u64, u64), Instant)>,
+    /// Whether the last battery reading was on the adapter, and the energy snapshot kept since it
+    /// came off.
+    on_ac_seen: Option<bool>,
+    unplug: Option<Arc<crate::energy::Unplug>>,
     /// Last memory read and when it was taken, for the paging rates.
     vm_prev: Option<(Instant, mach::Breakdown)>,
     deficit: iokit::Deficit,
@@ -546,6 +567,10 @@ impl Sampler {
             disk: (0, 0),
             disk_io: (0.0, 0.0),
             disk_at: Instant::now(),
+            disk_all: None,
+            disk_all_last: None,
+            on_ac_seen: None,
+            unplug: None,
             vm_prev: None,
             deficit: iokit::Deficit::default(),
             detail: false,
@@ -711,6 +736,14 @@ impl Sampler {
                 self.disk_io = (io.read_bytes as f64 / secs, io.written_bytes as f64 / secs);
             }
             self.disk_at = Instant::now();
+            // Every block storage driver is one physical disk, so the sum counts each byte once.
+            if let Some(total) = iokit::disk_totals() {
+                let now = Instant::now();
+                if let Some((prev, at)) = self.disk_all_last {
+                    self.disk_all = Some(rate_between(prev, total, now.duration_since(at).as_secs_f64()));
+                }
+                self.disk_all_last = Some((total, now));
+            }
         }
         self.detail = want.detail;
 
@@ -782,6 +815,8 @@ impl Sampler {
             disk_total: self.disk.1,
             disk_read: self.disk_io.0,
             disk_write: self.disk_io.1,
+            disk_read_all: self.disk_all.map(|r| r.0),
+            disk_write_all: self.disk_all.map(|r| r.1),
             net_down: down,
             net_up: up,
             iface_rates: if want.detail && !want.quiet {
@@ -811,7 +846,18 @@ impl Sampler {
             if let Some(b) = self.batt.as_ref() {
                 self.cycles.observe(b, history::unix_now());
             }
+            if let Some(on_ac) = self.batt.as_ref().map(|b| b.on_ac) {
+                // Off the adapter: keep every process's billed energy as the "since unplugged" baseline.
+                // Read on a battery read, so it can lag the unplug by up to the battery interval.
+                if self.on_ac_seen == Some(true) && !on_ac {
+                    self.unplug = Some(Arc::new(crate::energy::Unplug { at: history::unix_now(), totals: crate::energy::totals() }));
+                } else if on_ac {
+                    self.unplug = None;
+                }
+                self.on_ac_seen = Some(on_ac);
+            }
         }
+        s.unplugged = self.unplug.clone();
         s.cycles = self.cycles.report(history::unix_now());
         if want.temps || want.detail {
             // About 45 ms (a round trip per sensor to the system's HID service) for values that
@@ -1181,6 +1227,15 @@ fn top_by(all: &[Proc], n: usize, key: &dyn Fn(&Proc) -> f64) -> Vec<Proc> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_rates_are_bytes_per_second_and_a_reset_counts_as_idle() {
+        assert_eq!(rate_between((100, 50), (1100, 250), 2.0), (500.0, 100.0));
+        // A counter that went back (disk swapped or reset) is no traffic, not a huge negative.
+        assert_eq!(rate_between((900, 900), (10, 1000), 1.0), (0.0, 100.0));
+        // A zero gap cannot divide by zero.
+        assert!(rate_between((0, 0), (10, 10), 0.0).0.is_finite());
+    }
 
     #[test]
     fn volume_dedup_uses_mount_identity_but_collapses_the_mac_data_volume_alias() {

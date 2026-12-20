@@ -6,8 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, calibration, charge, cycles, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, network_tools,
-    ping,
+    agents, alerts, bar, calibration, charge, cycles, dns, dvr, energy, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse,
+    network_tools, ping,
     ping::lock,
     plugins, rpc, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -6136,6 +6136,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "top_net" => to_json(blocking(tools::top_net).await?),
         "top_energy" => to_json(blocking(tools::top_energy).await?),
+        // Per-process energy for one second, from the kernel's billed-energy counter (energy.rs). On demand.
+        "energy_top" => {
+            let unplug = st.snapshot().unplugged.clone();
+            to_json(blocking(move || energy::top(unplug.as_deref())).await??)
+        }
         "smart" => {
             // `diskutil` per dashboard open was the slowest call of its start; SMART rarely changes.
             static SMART: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
@@ -6185,6 +6190,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             Ok(Value::Null)
         }
         "wifi_timer" => to_json(tools::wifi_timer_status().map(|(left, error)| json!({"left": left, "error": error}))),
+        // Nearby networks, from the Scan button only: the sampler never scans (see wifi::scan).
+        "wifi_scan" => to_json(blocking(wifi::scan).await??),
         // Low Power Mode for `minutes`, then back to its previous state; no `minutes` cancels the timer.
         "low_power_timer" => {
             let file = st.data_dir.join("low-power-timer.json");

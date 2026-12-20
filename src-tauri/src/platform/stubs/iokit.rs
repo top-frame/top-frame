@@ -59,6 +59,11 @@ pub fn bluetooth_with_audio() -> Vec<Device> {
     bluetooth()
 }
 
+/// Whole-machine disk byte counters are an IOKit reading; elsewhere the startup-volume figures stand.
+pub fn disk_totals() -> Option<(u64, u64)> {
+    None
+}
+
 /// Charger-deficit tracking needs the adapter rating and system power, read on macOS only.
 #[derive(Default)]
 pub struct Deficit(());

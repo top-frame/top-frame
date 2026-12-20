@@ -115,6 +115,21 @@ pub struct Battery {
     pub sys_mw: Option<u64>,
 }
 
+/// Bytes read and written since boot, summed over every block storage driver. Each driver is one
+/// physical disk (an internal SSD, a USB drive, a Time Machine target), so no byte is counted twice.
+/// `None` when no driver reports statistics.
+pub fn disk_totals() -> Option<(u64, u64)> {
+    let (mut read, mut written, mut disks) = (0u64, 0u64, 0u32);
+    for_each(c"IOBlockStorageDriver", |d| {
+        if let Some(st) = d.dict("Statistics") {
+            read += st.int("Bytes (Read)").unwrap_or(0).max(0) as u64;
+            written += st.int("Bytes (Write)").unwrap_or(0).max(0) as u64;
+            disks += 1;
+        }
+    });
+    (disks > 0).then_some((read, written))
+}
+
 pub const AC_DISCHARGE_MA: i32 = -100;
 pub fn is_on_ac(plugged: bool, amperage_ma: i32) -> bool {
     plugged && amperage_ma > AC_DISCHARGE_MA
@@ -164,6 +179,14 @@ mod tests {
         assert_eq!(d.observe(401, Some(30), Some(20.0)), None, "back within the rating resets the run");
         assert_eq!(d.observe(402, None, Some(45.0)), None, "unknown wattage resets too");
         assert_eq!(d.observe(900, Some(30), Some(45.0)), None);
+    }
+
+    /// Manual check: `cargo test disk_totals_this_mac -- --ignored --nocapture`. Compare with Activity Monitor.
+    #[test]
+    #[ignore]
+    fn disk_totals_this_mac() {
+        let (read, written) = disk_totals().expect("no block storage driver with statistics");
+        println!("read {read} bytes, written {written} bytes since boot");
     }
 
     #[test]

@@ -801,7 +801,7 @@
       };
       sw.addEventListener("change", () => { if (sw.checked) { clearInterval(wTick); wLeft.textContent = ""; } });
       wOff.append(el("span", "sub", "Off for"), btn("30 min", offFor(30), "mini"), btn("1 h", offFor(60), "mini"), wLeft);
-      w.append(wOff);
+      w.append(wOff, scanPanel());
     }
     ov.disk = card("Disk", "disk", "--disk-a", "--disk-b", ""); ov.disk.vols = el("div"); ov.disk.extra = el("div"); ov.disk.append(ov.disk.vols, ov.disk.extra);
     ov.batt = bodyCard("Battery", "batt", "--batt-a", "--batt-b", "");
@@ -1018,6 +1018,8 @@
     if (disk.sig !== sig) { disk.sig = sig; volEls.clear(); disk.vols.replaceChildren(...vols.map((v) => { const w = el("div", "vol"), top = el("div", "top"), b = bar(0, "--disk-a", "--disk-b"); top.append(el("span", "", v.name), el("span", "mut small", "")); w.append(top, b); if (v.mount) { const found = el("div", "sub"), scan = btn("Find large folders", () => findFolders(v, found, scan), ""); w.append(scan, found); } volEls.set(v.mount, { top: top.lastChild, fill: $("i", b) }); return w; })); }
     vols.forEach((v) => { const r = volEls.get(v.mount); if (r) { set(r.top, `${gb(v.used)} of ${gb(v.total)}`); css(r.fill, "width", (100 * v.used) / Math.max(1, v.total) + "%"); } });
     const io = [["Read", rate(s.disk_read) + "/s"], ["Write", rate(s.disk_write) + "/s"], smart ? ["Health (SMART)", smart] : null];
+    // All physical disks, shown only when they read differently from the startup volume above.
+    if (s.disk_read_all != null && (rate(s.disk_read_all) !== rate(s.disk_read) || rate(s.disk_write_all) !== rate(s.disk_write))) io.splice(2, 0, ["All disks", `R ${rate(s.disk_read_all)}/s · W ${rate(s.disk_write_all)}/s`]);
     swap(disk.extra, io.join(), () => [kvEl(io)]);
   }
 
@@ -1131,6 +1133,33 @@
     });
     return b;
   };
+  /** Nearby networks: a scan runs only when the button is pressed (the backend never scans on the sampling tick). */
+  function scanPanel() {
+    const box = el("div"), row = el("div", "pill"), msg = el("div", "sub"), list = el("div", "list"), crowd = el("div", "sub");
+    const drawScan = (r) => {
+      if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); list.replaceChildren(); crowd.textContent = ""; return; }
+      msg.className = "sub";
+      const hidden = r.networks.filter((n) => !n.ssid).length, when = new Date(r.at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      msg.textContent = `${r.networks.length} network${r.networks.length === 1 ? "" : "s"} found at ${when}`;
+      if (hidden && r.name_access !== "allowed") {
+        const why = el("div", "sub", r.name_access === "restricted" ? "A profile on this Mac hides Wi-Fi network names." : "macOS shows Wi-Fi names only to apps allowed under Location Services. Top Frame never reads your location.");
+        if (r.name_access !== "restricted") why.append(" ", nameBtn(r.name_access));
+        msg.append(why);
+      } else if (hidden) msg.append(el("div", "sub", "Hidden networks do not broadcast their name."));
+      list.replaceChildren(...(r.networks.length ? r.networks.map((n) => liRow(`${n.ssid || "Hidden or needs Location access"}${n.joined ? " (joined)" : ""}`, `${bandText(n.band)} · ch ${n.channel} · ${n.rssi} dBm · ${n.security}`)) : [el("div", "sub", "No networks found.")]));
+      // Congestion: how many networks share each channel, and the emptiest usual channels per band.
+      const least = r.least.map((c) => `${bandText(c.band)} ch ${c.channel} (${c.count})`).join(" · ");
+      const perChannel = r.channels.map((c) => `${bandText(c.band)} ch ${c.channel}: ${c.count}`).join(" · ");
+      crowd.replaceChildren(el("div", "", `Least crowded: ${least}`), el("div", "", `Networks per channel: ${perChannel || "none"}`));
+    };
+    const scanBtn = btn("Scan nearby networks", async (b) => {
+      b.disabled = true; msg.className = "sub"; msg.textContent = "Scanning…"; list.replaceChildren(); crowd.textContent = "";
+      const r = await call("wifi_scan"); b.disabled = false; drawScan(r);
+    }, "", "wifi");
+    row.append(scanBtn);
+    box.append(row, msg, list, crowd);
+    return box;
+  }
   function updateWifi(w) {
     const r = ov.wifi.r, conn = w.on && w.rssi !== 0;
     if (!ov.wifi.sw.disabled) ov.wifi.sw.checked = w.on;
@@ -3070,6 +3099,21 @@
     };
     limMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawLimit);
 
+    // What is using energy: the kernel's per-process billed energy, measured for one second on each press.
+    const energyList = el("div", "list"), energyMsg = el("div", "msg"), energyRow = el("div", "pill");
+    const drawEnergy = (r) => {
+      energyList.replaceChildren(); energyMsg.className = "msg"; energyMsg.textContent = "";
+      if (!ok(r)) { say(energyMsg, r); return; }
+      const rowsOf = (rows) => (rows.length ? rows.map((x) => liRow(clean(x.name), `${x.share.toFixed(0)}%`)) : [el("div", "sub", "Nothing measurable")]);
+      energyList.append(el("div", "sub", "Share of the energy used in the last second"), ...rowsOf(r.top));
+      if (r.since_unplugged) {
+        const mins = Math.max(1, Math.round((Date.now() / 1000 - r.unplugged_at) / 60));
+        energyList.append(el("div", "sub", `Since you unplugged, about ${mins} min ago`), ...rowsOf(r.since_unplugged));
+      }
+    };
+    energyRow.append(btn("Measure", async (b) => { b.disabled = true; energyMsg.className = "msg"; energyMsg.textContent = "Measuring for a second…"; const r = await call("energy_top"); b.disabled = false; drawEnergy(r); }, "", "bolt"));
+    const energy = group("Using energy", energyRow, energyMsg, energyList, el("div", "sub", "Energy the kernel bills to each app. Press Measure to look; nothing is measured in the background."));
+
     // Calibration (#274): a log of the last full cycle and an opt-in reminder (Alerts). Advice only.
     // Also shows the last run Top Frame saw complete on its own (the automatic log, #274).
     const calRows = el("div", "kv"), calMsg = el("div", "msg");
@@ -3178,7 +3222,7 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, health, trend, savings, ac, limit, smart, calib];
+    return [charge, health, trend, savings, ac, limit, smart, energy, calib];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.
