@@ -686,29 +686,39 @@ mod imp {
     /// All running bundle IDs, not just the curated editor list. Background/login helpers and
     /// Apple processes can own status items too; omitting them hides unrelated icons.
     pub fn running_ids() -> Vec<String> {
-        let mut ids = vec![SYSTEM_UI_SERVER.to_string()];
-        for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
-            if let Some(id) = app.bundleIdentifier().map(|id| id.to_string()).filter(|id| !ids.contains(id)) {
-                ids.push(id);
+        // The pool frees the NSRunningApplication copies each call makes. Without it they piled
+        // up on the polling thread forever (hundreds of MB after a day).
+        crate::platform::proc::autorelease(|| {
+            let mut ids = vec![SYSTEM_UI_SERVER.to_string()];
+            for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
+                if let Some(id) = app.bundleIdentifier().map(|id| id.to_string()).filter(|id| !ids.contains(id)) {
+                    ids.push(id);
+                }
             }
-        }
-        ids
+            ids
+        })
     }
 
     /// Names of the running accessory apps (no Dock icon: the menu bar is their only face) among `ids`.
     pub fn accessory_names(ids: &[String]) -> Vec<(String, String)> {
-        NSWorkspace::sharedWorkspace()
-            .runningApplications()
-            .iter()
-            .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Accessory)
-            .filter_map(|app| Some((app.bundleIdentifier()?.to_string(), app.localizedName()?.to_string())))
-            .filter(|(id, _)| ids.contains(id) && listed(id, false))
-            .collect()
+        crate::platform::proc::autorelease(|| {
+            NSWorkspace::sharedWorkspace()
+                .runningApplications()
+                .iter()
+                .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Accessory)
+                .filter_map(|app| Some((app.bundleIdentifier()?.to_string(), app.localizedName()?.to_string())))
+                .filter(|(id, _)| ids.contains(id) && listed(id, false))
+                .collect()
+        })
     }
 
     /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also
     /// renders each app's icon (main thread only).
     pub fn running_apps(icons: bool) -> Vec<AppInfo> {
+        crate::platform::proc::autorelease(|| running_apps_in_pool(icons))
+    }
+
+    fn running_apps_in_pool(icons: bool) -> Vec<AppInfo> {
         let mut out: Vec<AppInfo> = vec![];
         for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
             if app.activationPolicy() == NSApplicationActivationPolicy::Prohibited {

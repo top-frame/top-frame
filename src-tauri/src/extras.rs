@@ -46,7 +46,7 @@ pub fn lock_screen() {
 /// The app's name and icon (PNG, `px` square) for a bundle id, if it is installed.
 pub fn app_icon(bundle: &str, px: usize) -> Option<(String, Vec<u8>)> {
     // SAFETY: documented NSWorkspace / NSURL messages on live objects.
-    unsafe {
+    crate::platform::proc::autorelease(|| unsafe {
         let ws = NSWorkspace::sharedWorkspace();
         let url: Option<Retained<AnyObject>> = msg_send![&ws, URLForApplicationWithBundleIdentifier: &*NSString::from_str(bundle)];
         let url = url?;
@@ -55,7 +55,7 @@ pub fn app_icon(bundle: &str, px: usize) -> Option<(String, Vec<u8>)> {
         let icon: Retained<AnyObject> = msg_send![&ws, iconForFile: &*path];
         let name = path.to_string().rsplit('/').next().unwrap_or(bundle).trim_end_matches(".app").to_string();
         Some((name, crate::widget::icon_png(&icon, px)?))
-    }
+    })
 }
 
 #[cfg(test)]

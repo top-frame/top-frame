@@ -232,6 +232,41 @@ extern "C" fn on_usr1(_: libc::c_int) {
     }
 }
 
+/// A web view configuration that paints in the web content process instead of WebKit's GPU
+/// process. With GPU-process DOM rendering, every repaint (the dashboard updates once a second)
+/// made "Top Frame Graphics and Media" hold about 200 MB of Metal memory for as long as the
+/// window was open; painting in-process needs ~30 MB in all and less CPU. Uses WebKit's feature
+/// SPI, checked at runtime: if a macOS release drops it, the default configuration is used.
+#[cfg(target_os = "macos")]
+fn lean_webview_config() -> Option<objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration>> {
+    use objc2::{msg_send, rc::Retained, runtime::AnyClass, runtime::AnyObject, sel, MainThreadMarker};
+    use objc2_foundation::NSString;
+    let mtm = MainThreadMarker::new()?;
+    let class = AnyClass::get(c"WKPreferences")?;
+    // SAFETY: documented WKWebViewConfiguration API, then WKPreferences' `_features` /
+    // `_setEnabled:forFeature:` SPI, each guarded by respondsToSelector:.
+    unsafe {
+        let cfg = objc2_web_kit::WKWebViewConfiguration::new(mtm);
+        let prefs = cfg.preferences();
+        let can: bool = msg_send![class, respondsToSelector: sel!(_features)];
+        let can_set: bool = msg_send![&*prefs, respondsToSelector: sel!(_setEnabled:forFeature:)];
+        if !can || !can_set {
+            return Some(cfg);
+        }
+        let features: Option<Retained<AnyObject>> = msg_send![class, _features];
+        let features = features?;
+        let n: usize = msg_send![&*features, count];
+        for i in 0..n {
+            let f: *mut AnyObject = msg_send![&*features, objectAtIndex: i];
+            let key: Option<Retained<NSString>> = msg_send![f, key];
+            if key.is_some_and(|k| k.to_string() == "UseGPUProcessForDOMRenderingEnabled") {
+                let _: () = msg_send![&*prefs, _setEnabled: false, forFeature: f];
+            }
+        }
+        Some(cfg)
+    }
+}
+
 /// Closes the dashboard, or hides it and keeps it ready for `KEEP_S` seconds.
 fn dismiss(w: &tauri::WebviewWindow) {
     let keep = KEEP_S.load(Relaxed);
@@ -312,16 +347,18 @@ fn listen_for_reopen(app: tauri::AppHandle) {
         let focus = focus.filter(|f| valid_focus(f)).unwrap_or_default();
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
-            let Some(w) = a.get_webview_window("popover") else { return };
-            SHOWN_GEN.fetch_add(1, Relaxed);
-            HIDDEN.store(false, Relaxed);
-            if let Some(r) = anchor {
-                place(&w, r);
-            }
-            tauri::async_runtime::spawn(async { rpc::call("ui_state", serde_json::json!({ "shown": true })).await });
-            // The page refreshes, then shows the window (popover_ready); the timer is a fallback.
-            let _ = w.eval(format!("window.__reopen && window.__reopen('{focus}')"));
-            later(&w, "bw-show", Duration::from_millis(400), popover_ready);
+            crate::platform::proc::autorelease(|| {
+                let Some(w) = a.get_webview_window("popover") else { return };
+                SHOWN_GEN.fetch_add(1, Relaxed);
+                HIDDEN.store(false, Relaxed);
+                if let Some(r) = anchor {
+                    place(&w, r);
+                }
+                tauri::async_runtime::spawn(async { rpc::call("ui_state", serde_json::json!({ "shown": true })).await });
+                // The page refreshes, then shows the window (popover_ready); the timer is a fallback.
+                let _ = w.eval(format!("window.__reopen && window.__reopen('{focus}')"));
+                later(&w, "bw-show", Duration::from_millis(400), popover_ready);
+            })
         });
     });
 }
@@ -450,6 +487,11 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                 if popover { "window.__MATERIAL='solid';" } else { "" }
             );
             let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into())).initialization_script(&script);
+            #[cfg(target_os = "macos")]
+            let builder = match lean_webview_config() {
+                Some(cfg) => builder.with_webview_configuration(cfg),
+                None => builder,
+            };
             let w = if popover {
                 // Resizable from any edge; the last size comes back on the next open.
                 let (pw, ph) = pop_size_file(app.handle())

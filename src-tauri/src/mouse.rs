@@ -260,9 +260,12 @@ mod imp {
     /// Whether the frontmost app owns a normal (layer 0) window that covers a whole display, that
     /// is, full-screen mode. Reads only layers, owners and bounds, never titles.
     pub fn fullscreen_frontmost() -> bool {
-        let Some(front) = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication() else { return false };
-        // SAFETY: `processIdentifier` is a plain NSRunningApplication getter returning pid_t.
-        let pid: i32 = unsafe { objc2::msg_send![&*front, processIdentifier] };
+        let pid = crate::platform::proc::autorelease(|| {
+            let front = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication()?;
+            // SAFETY: `processIdentifier` is a plain NSRunningApplication getter returning pid_t.
+            Some(unsafe { objc2::msg_send![&*front, processIdentifier] })
+        });
+        let Some(pid): Option<i32> = pid else { return false };
         let pid = i64::from(pid);
         let displays = display_bounds();
         window_list().iter().any(|(layer, owner, r)| *layer == 0 && *owner == pid && displays.iter().any(|d| same_rect(r, d)))

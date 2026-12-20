@@ -108,13 +108,14 @@ pub fn camera_in_use() -> bool {
 /// 3 critical. And whether Low Power Mode is on.
 pub fn thermal() -> (u8, bool) {
     use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
-    // SAFETY: documented NSProcessInfo messages on the shared instance.
-    unsafe {
+    // SAFETY: documented NSProcessInfo messages on the shared instance. Pooled: the ping loop calls
+    // this from a worker thread that has no autorelease pool of its own.
+    crate::platform::proc::autorelease(|| unsafe {
         let pi: Retained<AnyObject> = msg_send![class!(NSProcessInfo), processInfo];
         let state: isize = msg_send![&pi, thermalState];
         let low: bool = msg_send![&pi, isLowPowerModeEnabled];
         (state.clamp(0, 3) as u8, low)
-    }
+    })
 }
 
 pub fn thermal_name(t: u8) -> &'static str {
