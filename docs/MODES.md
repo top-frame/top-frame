@@ -10,7 +10,7 @@ Mode switches leave the saved menu bar config intact.
 
 | Mode | Menu bar | Monitoring | Other effects |
 | --- | --- | --- | --- |
-| Gaming | CPU, GPU, temperature | Reduced | Keeps the display awake, hides other app windows, and asks the existing power helper to turn Low Power Mode off when present, and limits notifications to battery and thermal alerts |
+| Gaming | CPU, GPU, temperature | Reduced | Keeps the display awake, hides other app windows, asks the existing power helper to turn Low Power Mode off when present, and limits notifications to battery and thermal alerts |
 | Work | Clock, timer, ping, CPU, memory, battery | Normal | Uses the normal alerts and keep-awake settings |
 | Meeting | Clock | Reduced | Mutes alerts, keeps the display awake, and hides third-party menu bar items on compatible macOS versions |
 | Battery Saver | Clock, battery | Minimal | Uses slower battery sampling, pauses keep-awake, and requests Low Power Mode through the existing helper |
