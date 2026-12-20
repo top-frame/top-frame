@@ -3,7 +3,7 @@
 //! Windows asks `GetLastInputInfo`. Linux asks logind through `loginctl show-session`, which reports
 //! `IdleHint` and `IdleSinceHint` when the desktop sets them; the process runs at most once per
 //! `TTL`. Where neither source exists the answer is 0, so breaks never auto-reset there.
-#![cfg_attr(target_os = "macos", allow(dead_code))]
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 /// The realtime microseconds when the session went idle, from `loginctl show-session -p IdleHint
 /// -p IdleSinceHint`. None when the session is not idle or the desktop does not report it.

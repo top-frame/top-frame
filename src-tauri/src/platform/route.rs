@@ -2,7 +2,7 @@
 //!
 //! Linux reads `/proc/net/route`. Windows runs `route print -4 0.0.0.0` once per cache window, with
 //! no console window. The parsers are pure so their tests run on every platform.
-#![cfg_attr(target_os = "macos", allow(dead_code))]
+#![cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 
 use std::{
     net::Ipv4Addr,
@@ -21,6 +21,7 @@ pub struct Route {
 
 /// `/proc/net/route`: the default route with the lowest metric. Addresses there are hex in the
 /// host's byte order, which is little-endian on every machine Top Frame ships for.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn parse_proc_net_route(text: &str) -> Option<Route> {
     text.lines()
         .skip(1)
@@ -41,6 +42,7 @@ pub fn parse_proc_net_route(text: &str) -> Option<Route> {
 
 /// `route print -4 0.0.0.0`: the default-route rows, `Network Destination, Netmask, Gateway,
 /// Interface, Metric`. The lowest metric wins; `On-link` means no gateway.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn parse_route_print(text: &str) -> Option<Route> {
     text.lines()
         .filter_map(|line| {
