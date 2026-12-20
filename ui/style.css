@@ -433,7 +433,8 @@ input.find { width: 100%; margin-top: 10px; }
 .plugin-env-fields label { display: flex; justify-content: space-between; gap: 8px; }
 .plugin-env-fields input { min-width: 0; }
 .plugin-error pre { max-height: 120px; overflow: auto; white-space: pre-wrap; }
-.content .group, .pane > .card { content-visibility: auto; contain-intrinsic-size: auto 220px; }
+/* Not on settings groups: WebKit (the app's WKWebView) cannot scroll a control inside a skipped group into view. */
+.pane > .card { content-visibility: auto; contain-intrinsic-size: auto 220px; }
 .pane.enter > * { --i: 0ms; }
 .pane.enter > :nth-child(2) { --i: 22ms; }
 .pane.enter > :nth-child(3) { --i: 44ms; }
