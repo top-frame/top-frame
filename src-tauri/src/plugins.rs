@@ -27,9 +27,9 @@ const MAX_PASTE: usize = 64 * 1024;
 // The gallery is byte-pinned to one release tag: the URL, the SHA-256 and the prefix checked in
 // validate_gallery() move together, only when the gallery is re-pinned to a newer tag (whose
 // gallery/index.json must then equal the embedded one).
-const GALLERY_TAG_URL: &str = "https://raw.githubusercontent.com/top-frame/top-frame/v3.2.0/gallery/";
-const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/top-frame/top-frame/v3.2.0/gallery/index.json";
-const GALLERY_INDEX_SHA256: &str = "3356db3ea468f825df915bd926ac14d2f6d6d771fc4cc6f6ecb3fd38ce3d42a6";
+const GALLERY_TAG_URL: &str = "https://raw.githubusercontent.com/top-frame/top-frame/v2.9.0/gallery/";
+const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/top-frame/top-frame/v2.9.0/gallery/index.json";
+const GALLERY_INDEX_SHA256: &str = "fd931863b283e425aafdb81c02372a02831131c221e5dbbae8536839420720a5";
 const EMBEDDED_GALLERY: &[u8] = include_bytes!("../../gallery/index.json");
 const GALLERY_MACOS_ONLY: &str = "The plugin gallery is available on macOS only.";
 static TEMP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

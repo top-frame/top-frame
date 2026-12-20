@@ -1,7 +1,7 @@
 # Roadmap
 
 > These are candidates, not commitments. What actually ships depends on time, a clear problem to solve,
-> and the memory budget. Last updated: 2026-12-16 (3.0.1).
+> and the memory budget. Last updated: 2026-12-16 (2.7.1).
 
 ---
 
@@ -84,9 +84,9 @@ CLI and `topframe://` URLs, Homebrew + one-line install, and in-app auto-updates
 
 | Release | What landed |
 | --- | --- |
-| **3.0.1** | Assistive-technology polish: the command palette and shortcut sheet behave as real modal dialogs — focus stays inside while open and returns to the control that opened them. |
-| **3.0.0** | **The roll-up** — every build from 2.3 to 2.6 in the one version to install. No features of its own. |
-| **2.3–2.6** | The **VPN**, the five-group **Battery** account, **self-describing plugins** (+ dashboard cards), keep-quit-apps in the hide-icons editor, a tidied Settings, and the new **website built from the app's own front end**. All folded into 3.0.0. |
+| **2.7.1** | Assistive-technology polish: the command palette and shortcut sheet behave as real modal dialogs — focus stays inside while open and returns to the control that opened them. |
+| **2.7.0** | **The roll-up** — every build from 2.3 to 2.6 in the one version to install. No features of its own. |
+| **2.3–2.6** | The **VPN**, the five-group **Battery** account, **self-describing plugins** (+ dashboard cards), keep-quit-apps in the hide-icons editor, a tidied Settings, and the new **website built from the app's own front end**. All folded into 2.7.0. |
 | **2.1–2.2** | Icon hiding that hides **only** what you pick, and brings re-shown icons back. |
 | **2.0.0** | Windows and Linux (preview) plus the reliability release: the audit backlog fixed, four community PRs merged, new tiles, one-click DNS. |
 | **1.0.0–1.4.0** | **The platform** (released at the time as 2.0.0–2.4.0): folders, plugins + gallery, runtime modes, the MCP bridge, Simple view, Activity Rings, 33 themes, Christmas lights, power bank, charge limit, speed test, one-word app install. |

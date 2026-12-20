@@ -57,12 +57,12 @@ Prefer a raw download? The [releases page](https://github.com/top-frame/top-fram
 
 ---
 
-## What's new in 3.0
+## What's new in 2.7
 
-**3.0.0 rolls every build from 2.3 to 2.6 into the one version to install** and adds no features of
+**2.7.0 rolls every build from 2.3 to 2.6 into the one version to install** and adds no features of
 its own: the **VPN** as a menu bar stat and a dashboard card, the full **battery** account in
 Settings, **plugins** that describe and place themselves, the **hide-icons** fixes, a tidied
-**Settings**, and a **new website** built from the app's own front end ([release notes](CHANGELOG.md#300)).
+**Settings**, and a **new website** built from the app's own front end ([release notes](CHANGELOG.md#270)).
 Everything before it — instant icon hiding, the reliability backlog and the Windows and Linux
 previews — is in [the changelog](CHANGELOG.md).
 

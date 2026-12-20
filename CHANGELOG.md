@@ -1,14 +1,19 @@
 # Changelog
 
-Every release, newest first. **3.x is the current line.** 2.x held the first Windows and Linux builds; 1.x
-is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), and everything before it is one
-block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
-features of its own.**
+Every release, newest first. **2.x is the current line.** It started with the first Windows and Linux
+builds; 2.7.0 to 2.8.1 were released at the time as 3.0.0 to 3.1.1 and renumbered. 1.x is the macOS-only
+line (released at the time as 2.0.0–2.4.0 and renumbered), and everything before it is one block of 0.x
+releases. **2.7.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no features
+of its own.**
 
-## 3.2.0
+## 2.9.0
 
 Implements the four open pull requests from forks and works through the open issues. Windows and Linux
 gain most of what was missing from their previews.
+
+**Versions renumbered:** 3.0.0–3.1.1 are now 2.7.0–2.8.1, and this release is 2.9.0. A Mac on 3.0.0–3.1.1
+does not offer 2.9.0 as an update, because its updater only looks for a higher number. Install it once with
+`brew reinstall --cask top-frame`, the install script or the DMG; updates work as before from then on.
 
 ### Added
 
@@ -52,21 +57,21 @@ gain most of what was missing from their previews.
 - Notification limits in Gaming mode documented, [#641](https://github.com/top-frame/top-frame/pull/641) by @limeefun.
 - macOS keep-awake documentation clarified, [#644](https://github.com/top-frame/top-frame/pull/644) by @limeefun.
 
-## 3.1.1
+## 2.8.1
 
 ### Fixed
 
-- Windows and Linux builds of 3.1.0 did not compile: new macOS-only code (fan stall, charger
+- Windows and Linux builds of 2.8.0 did not compile: new macOS-only code (fan stall, charger
   deficit, paging rates, Time Machine and route lookups, per-interface traffic) now has stubs there.
 
-## 3.1.0
+## 2.8.0
 
 Fixes for about 300 issues filed on 2026-12-18 and 2026-12-19, plus three security fixes. The full list
 is in the release pull request.
 
 ### Fixed
 
-- **Keep awake with the lid closed now works on battery.** 3.0.2 used only the clamshell-mode
+- **Keep awake with the lid closed now works on battery.** 2.7.2 used only the clamshell-mode
   assertion, which macOS honours only on AC power with an external display, so closing the lid
   still slept the Mac. Sessions you start now also switch sleep off through the power helper (one
   password dialog, the first time). The option is on by default and is turned on once for existing
@@ -116,7 +121,7 @@ is in the release pull request.
 - A helper process whose status could not be read is now stopped and reaped instead of left behind.
 - The website's live demo showed version 2.6.0.
 
-## 3.0.2
+## 2.7.2
 
 ### Improved
 
@@ -124,7 +129,7 @@ is in the release pull request.
   instead of installing the privileged power helper. macOS requires AC power, an external display
   and input devices for clamshell mode; the assertion ends when the session ends or its timer expires.
 
-## 3.0.1
+## 2.7.1
 
 ### Improved
 
@@ -136,11 +141,11 @@ is in the release pull request.
 
 - Tab no longer moves keyboard focus behind the open command palette or shortcut sheet.
 
-## 3.0.0
+## 2.7.0
 
 **Every build from 2.3 to 2.6, rolled into the one version to install: the VPN, the battery page,
 plugins that describe and place themselves, the hide-icons fixes, the tidied Settings, and a new
-website.** Nothing here is new to anyone already on 2.6.2 — 3.0.0 is the features of 2.3 through
+website.** Nothing here is new to anyone already on 2.6.2 — 2.7.0 is the features of 2.3 through
 2.6 grown into a single line, and it adds no features of its own. If you have kept up, this is the
 same app with a fresh number; if you are coming from 2.3 or older, this is the version that carries
 everything at once.
@@ -228,7 +233,7 @@ There are more fixes across this run than fit here — the full list is in the
 - Homebrew users can rename their tap, though the old name keeps working through the redirect:
   `brew untap OLLAMA123/top-frame` then
   `brew tap top-frame/top-frame https://github.com/top-frame/top-frame`.
-- Anyone still on 2.6.0 has to install 3.0.0 by hand once: the 2.6.0 updater looked for the new
+- Anyone still on 2.6.0 has to install 2.7.0 by hand once: the 2.6.0 updater looked for the new
   names and no later release can carry them.
 - The macOS 27 hiding backend uses a private allowlist API. Items without identifiable bundle IDs may
   still disappear, newly launched items can briefly disappear before the next scan, and Always hidden
