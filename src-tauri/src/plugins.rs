@@ -1584,6 +1584,8 @@ mod tests {
         (port, hit, handle)
     }
 
+    // Hashing shells out to a Unix tool, and plugins do not run on Windows.
+    #[cfg(unix)]
     #[test]
     fn the_embedded_gallery_is_the_pinned_one_and_its_scripts_match() {
         let index = embedded_gallery().expect("the embedded gallery validates");
