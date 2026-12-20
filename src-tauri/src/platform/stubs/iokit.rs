@@ -35,6 +35,7 @@ pub fn battery() -> Option<Battery> {
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Device {
+    pub id: String,
     pub name: String,
     pub percent: u32,
 }

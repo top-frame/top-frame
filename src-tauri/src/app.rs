@@ -2942,7 +2942,7 @@ fn spawn_sampler(app: AppHandle) {
                             let mut fired = engine.evaluate(now, &cfg.alerts, &snap, &view, event.as_ref());
                             if bluetooth_due {
                                 bluetooth_at = Some(Instant::now());
-                                let devices = snap.bluetooth.iter().map(|d| (d.name.clone(), d.percent)).collect::<Vec<_>>();
+                                let devices = snap.bluetooth.iter().map(|d| (d.id.clone(), d.name.clone(), d.percent)).collect::<Vec<_>>();
                                 fired.extend(engine.evaluate_bluetooth(&devices, cfg.alerts.bluetooth_low_pct));
                             }
                             drop(engine);

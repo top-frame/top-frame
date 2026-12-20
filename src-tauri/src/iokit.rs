@@ -311,6 +311,8 @@ pub fn battery() -> Option<Battery> {
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Device {
+    /// Stable per device: the Bluetooth address, or the name plus an index when there is none.
+    pub id: String,
     pub name: String,
     pub percent: u32,
 }
@@ -334,8 +336,10 @@ pub fn bluetooth() -> Vec<Device> {
     let mut seen = vec![];
     for_each(c"AppleDeviceManagementHIDEventService", |p| {
         let (Some(pct), Some(name)) = (p.int("BatteryPercent"), p.text("Product")) else { return };
-        if (0..=100).contains(&pct) && is_new_device(&mut seen, p.text("DeviceAddress")) {
-            out.push(Device { name, percent: pct as u32 });
+        let address = p.text("DeviceAddress");
+        if (0..=100).contains(&pct) && is_new_device(&mut seen, address.clone()) {
+            let id = address.unwrap_or_else(|| format!("{name}#{}", out.iter().filter(|d| d.name == name).count()));
+            out.push(Device { id, name, percent: pct as u32 });
         }
     });
     out

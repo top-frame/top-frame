@@ -67,11 +67,12 @@ pub fn quiet(hour: u32, from: u32, to: u32) -> bool {
 
 impl Engine {
     /// Emits one low battery alert per connected peripheral until it recovers or disconnects.
-    pub fn evaluate_bluetooth(&mut self, devices: &[(String, u32)], low_pct: u32) -> Vec<Alert> {
-        self.bluetooth_low.retain(|name| devices.iter().any(|(n, pct)| n == name && *pct <= low_pct));
+    /// Each device is keyed by its `id`; the name is only for the text, since two can share one.
+    pub fn evaluate_bluetooth(&mut self, devices: &[(String, String, u32)], low_pct: u32) -> Vec<Alert> {
+        self.bluetooth_low.retain(|id| devices.iter().any(|(i, _, pct)| i == id && *pct <= low_pct));
         let mut out = Vec::new();
-        for (name, percent) in devices.iter().filter(|(_, pct)| *pct <= low_pct) {
-            if self.bluetooth_low.insert(name.clone()) {
+        for (id, name, percent) in devices.iter().filter(|(_, _, pct)| *pct <= low_pct) {
+            if self.bluetooth_low.insert(id.clone()) {
                 out.push(Alert { key: "bluetooth_low", title: "Bluetooth battery low".into(), body: format!("{name} is at {percent}%.") });
             }
         }
@@ -588,24 +589,39 @@ mod tests {
     #[test]
     fn bluetooth_alert_rearms_after_recovery_or_disconnect() {
         let mut e = Engine::default();
-        let low = vec![("Keyboard".into(), 15)];
+        let low = vec![("aa".into(), "Keyboard".into(), 15)];
         assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
         assert!(e.evaluate_bluetooth(&low, 15).is_empty());
-        e.evaluate_bluetooth(&[("Keyboard".into(), 16)], 15);
+        e.evaluate_bluetooth(&[("aa".into(), "Keyboard".into(), 16)], 15);
         assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
         e.evaluate_bluetooth(&[], 15);
         assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
     }
 
     #[test]
+    fn bluetooth_devices_sharing_a_name_alert_separately() {
+        let mut e = Engine::default();
+        let both = vec![("aa".into(), "Keyboard".into(), 10), ("bb".into(), "Keyboard".into(), 12)];
+        let first = e.evaluate_bluetooth(&both, 15);
+        assert_eq!(first.len(), 2, "the second keyboard is not hidden by the first");
+        assert!(first.iter().all(|a| a.body.starts_with("Keyboard is at")), "the name is only the text");
+        // The first recovers while the second stays low: only the first re-arms.
+        e.evaluate_bluetooth(&[("aa".into(), "Keyboard".into(), 90), ("bb".into(), "Keyboard".into(), 12)], 15);
+        let again = e.evaluate_bluetooth(&both, 15);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].body, "Keyboard is at 10%.");
+    }
+
+    #[test]
     fn bluetooth_threshold_is_inclusive_and_configurable() {
         let mut e = Engine::default();
+        let mouse = |pct| vec![("m".into(), "Mouse".into(), pct)];
         // At the threshold fires; one point above does not.
-        assert!(e.evaluate_bluetooth(&[("Mouse".into(), 21)], 20).is_empty());
-        assert_eq!(e.evaluate_bluetooth(&[("Mouse".into(), 20)], 20).len(), 1);
+        assert!(e.evaluate_bluetooth(&mouse(21), 20).is_empty());
+        assert_eq!(e.evaluate_bluetooth(&mouse(20), 20).len(), 1);
         let mut e = Engine::default();
-        assert!(e.evaluate_bluetooth(&[("Mouse".into(), 16)], 15).is_empty());
-        assert_eq!(e.evaluate_bluetooth(&[("Mouse".into(), 15)], 15).len(), 1);
+        assert!(e.evaluate_bluetooth(&mouse(16), 15).is_empty());
+        assert_eq!(e.evaluate_bluetooth(&mouse(15), 15).len(), 1);
     }
 
     #[test]
