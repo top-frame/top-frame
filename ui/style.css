@@ -934,7 +934,7 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
 .hfoot .link { flex: none; }
 
 /* Quick actions: a grid of toggles that show their state. */
-.qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.qgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(140px, calc(25% - 6px)), 1fr)); gap: 6px; }
 .qbtn { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 9px 6px 6px; border: 0; border-radius: 11px; background: var(--well); color: var(--fg); text-align: left; box-shadow: var(--hair); transition: background .2s, transform .12s var(--spring), box-shadow .2s; }
 .qbtn:hover { background: color-mix(in srgb, var(--fg) 9%, transparent); }
 .qbtn:active { transform: scale(.96); }
