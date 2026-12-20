@@ -28,7 +28,8 @@ your machine" until you have run it.
 | Power rails and clocks | yes | no | no |
 | Hide and reveal menu bar icons | yes | not applicable | not applicable |
 | Charge limit, lid action, power helper | yes | no | no |
-| Menu bar folders, layouts, app icons | yes | no | no |
+| Menu bar folders, layouts | yes | no | no |
+| App icons for launchers | yes | no (needs the shell icon API; not done) | yes, for an id that names an installed desktop entry (`org.gnome.Calculator` for `org.gnome.Calculator.desktop`); the PNG from the icon theme, so SVG-only icons show none |
 | Plugins | yes (in `sandbox-exec`) | no: plugins refuse to run without the macOS sandbox | no, same reason |
 | Dashboard shows only what the platform can do | yes | yes (the "Portable build" note lists the rest) | yes |
 
