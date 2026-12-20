@@ -58,6 +58,8 @@ struct MenuParts {
     hide: Option<CheckMenuItem<Wry>>,
     /// "Reveal all icons", labelled with its shortcut like `hide`.
     reveal: Option<MenuItem<Wry>>,
+    /// "Show <app> in the menu bar": in the menu only while a new app's icon was hidden (#306).
+    show_new: MenuItem<Wry>,
     awake: CheckMenuItem<Wry>,
     /// Last label of `awake`, so the countdown only touches the menu when it changes.
     awake_text: Mutex<String>,
@@ -133,6 +135,8 @@ pub struct AppState {
     timer_paused: Mutex<Option<(u64, u64)>>,
     /// Notices are held until this unix second (0 = no mute), set from the menu.
     mute_until: AtomicU64,
+    /// A new app (bundle id, name) whose icon hiding held back, offered in the menu (#306).
+    hide_new: Mutex<Option<(String, String)>>,
     /// Finished keep-awake sessions, newest last (the Keep awake card lists the newest 20).
     awake_log: Mutex<history::AwakeLog>,
     awake: Mutex<Option<Child>>,
@@ -3483,8 +3487,9 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ("copy", mi(copy_diag.clone())),
         ("numbers", ck(numbers.clone())),
     ]);
+    let show_new = MenuItem::with_id(app, "hide_show_new", "Show new app in the menu bar", true, None::<&str>)?;
     if let Some((h, r)) = &hide_items {
-        all.extend([("hide", ck(h.clone())), ("hide", mi(r.clone()))]);
+        all.extend([("hide", ck(h.clone())), ("hide", mi(r.clone())), (SHOW_NEW_GROUP, mi(show_new.clone()))]);
     }
     all.extend([
         ("awake", ck(awake.clone())),
@@ -3502,12 +3507,13 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ("", mi(quit.clone())),
     ]);
     let menu = Menu::new(app)?;
-    fill_menu(&menu, &all, &cfg.menu_hide);
+    fill_menu(&menu, &all, &cfg.menu_hide, false);
     Ok(MenuParts {
         menu,
         rows: Mutex::new(rows),
         pause,
         numbers,
+        show_new,
         reveal: hide_items.as_ref().map(|(_, r)| r.clone()),
         hide: hide_items.map(|(h, _)| h),
         awake,
@@ -3539,13 +3545,25 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
     })
 }
 
+/// Menu group of the "Show <app>" entry: shown with the hide entries, and only while `show_new`.
+const SHOW_NEW_GROUP: &str = "hide_new";
+
 /// (Re)fills `menu` with every entry whose group is not in `hide`, never two separators in a row.
-fn fill_menu(menu: &Menu<Wry>, all: &[(&'static str, MenuItemKind<Wry>)], hide: &[String]) {
+fn fill_menu(menu: &Menu<Wry>, all: &[(&'static str, MenuItemKind<Wry>)], hide: &[String], show_new: bool) {
     for it in menu.items().unwrap_or_default() {
         let _ = menu.remove(&it);
     }
     let mut last_sep = true;
-    let shown: Vec<&MenuItemKind<Wry>> = all.iter().filter(|(g, _)| g.is_empty() || !hide.iter().any(|h| h == g)).map(|(_, i)| i).collect();
+    let hidden = |g: &str| hide.iter().any(|h| h == g);
+    let shown: Vec<&MenuItemKind<Wry>> = all
+        .iter()
+        .filter(|(g, _)| match *g {
+            "" => true,
+            SHOW_NEW_GROUP => show_new && !hidden("hide"),
+            g => !hidden(g),
+        })
+        .map(|(_, i)| i)
+        .collect();
     for it in shown {
         let is_sep = matches!(it, MenuItemKind::Predefined(_));
         if !(is_sep && last_sep) {
@@ -3771,6 +3789,10 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "schedule_settings" => ui::open_section(app, "schedule"),
+        "hide_show_new" => {
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || hide_show_new(&a));
+        }
         "awake_extend" => awake_extend(app),
         id if id.starts_with("awake_until_") => {
             if let Some(secs) = id[12..].parse::<u32>().ok().and_then(|h| secs_to_clock(Local::now(), h)) {
@@ -4013,6 +4035,8 @@ struct Watch {
     /// Monotonic and wall clock at the last check: a sleep shows as wall time with no monotonic time.
     last_tick: Option<(Instant, SystemTime)>,
     screens: Option<Vec<[f64; 4]>>,
+    /// New apps already named as hidden this session, so each is named once (#306).
+    told: Vec<String>,
 }
 
 thread_local! {
@@ -4071,6 +4095,7 @@ fn watch_apps(app: &AppHandle) {
             return;
         }
         let running = hide::running_ids();
+        let before = WATCH.with(|w| w.borrow().apps.seen().to_vec());
         // Looked at in every mode, so the baseline is current when hiding starts again (#73).
         let apps_changed = WATCH.with(|w| w.borrow_mut().apps.observe(running));
         let mode = hide::mode();
@@ -4095,6 +4120,9 @@ fn watch_apps(app: &AppHandle) {
                     // open menus closed, every time an app starts or quits.
                     debug("menu bar: running apps changed, checking the hiding");
                     after_put(&a, hide::apply(&rules, mode, rules.show_new == Some(false)));
+                    let started: Vec<String> =
+                        WATCH.with(|w| w.borrow().apps.seen().iter().filter(|id| !before.contains(id)).cloned().collect());
+                    announce_new_hidden(&a, &cfg, &rules, &started);
                 }
             }
             hide::Mode::Revealed => {
@@ -4105,6 +4133,60 @@ fn watch_apps(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Names a new accessory app whose icon is held back because it is in no section, once per app
+/// and session, and offers "Show <app>" in the menu (#306). Quiet hours and a mute hold the
+/// notice back (Meeting mode never gets here); the menu entry is offered either way. Main thread.
+fn announce_new_hidden(app: &AppHandle, cfg: &Settings, rules: &HideSettings, started: &[String]) {
+    if started.is_empty() {
+        return;
+    }
+    let told = WATCH.with(|w| w.borrow().told.clone());
+    let named = hide::accessory_names(&hide::unsorted_hidden(rules, started, &told));
+    let Some((id, name)) = named.last().cloned() else { return };
+    WATCH.with(|w| w.borrow_mut().told.extend(named.iter().map(|(id, _)| id.clone())));
+    let st = app.state::<AppState>();
+    *lock(&st.hide_new) = Some((id, name.clone()));
+    sync_show_new(app);
+    let hour = chrono::Timelike::hour(&Local::now());
+    if !alerts::quiet(hour, cfg.alerts.quiet_from, cfg.alerts.quiet_to) && !muted_at(st.mute_until.load(Relaxed), history::unix_now()) {
+        let names = named.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ");
+        alerts::notify(
+            &format!("{names} started with the icon hidden"),
+            &format!("New apps are hidden. Choose Show {name} in the Top Frame menu to keep it in the menu bar."),
+        );
+    }
+}
+
+/// Puts the "Show <app>" entry in the menu, or takes it out. Main thread.
+fn sync_show_new(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let Some(m) = st.menu.get() else { return };
+    let pending = lock(&st.hide_new).clone();
+    if let Some((_, name)) = &pending {
+        let _ = m.show_new.set_text(format!("Show {name} in the menu bar"));
+    }
+    let hide = lock(&st.cfg).menu_hide.clone();
+    fill_menu(&m.menu, &m.all, &hide, pending.is_some());
+}
+
+/// "Show <app>": moves the new app to Visible and hides again without it. Main thread.
+fn hide_show_new(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let Some((id, _)) = lock(&st.hide_new).take() else { return };
+    sync_show_new(app);
+    if let Err(e) = update_cfg(&st, |c| {
+        if !c.hide.visible.contains(&id) {
+            c.hide.visible.push(id.clone());
+        }
+    }) {
+        alerts::notify("Hide icons", &e);
+        return;
+    }
+    let cfg = st.effective_cfg();
+    let rules = hide_rules(&st, &cfg.hide);
+    after_put(app, hide::apply(&rules, hide::mode(), false));
 }
 
 /// Reports a failed hide, and after a release (`hide::Applied::Released`) hides again once macOS
@@ -4541,8 +4623,9 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     if old.menu_hide != new.menu_hide {
         let (a, hide) = (app.clone(), new.menu_hide.clone());
         let _ = app.run_on_main_thread(move || {
-            if let Some(m) = a.state::<AppState>().menu.get() {
-                fill_menu(&m.menu, &m.all, &hide);
+            let st = a.state::<AppState>();
+            if let Some(m) = st.menu.get() {
+                fill_menu(&m.menu, &m.all, &hide, lock(&st.hide_new).is_some());
             }
         });
     }
@@ -6237,6 +6320,7 @@ pub fn run() {
                 sampler: OnceLock::new(),
                 procs: Mutex::new(None),
                 menu: OnceLock::new(),
+                hide_new: Mutex::default(),
                 bar: Mutex::new(bar::Bar::default()),
                 hide_gen: AtomicU64::new(0),
                 hover_gen: AtomicU64::new(0),

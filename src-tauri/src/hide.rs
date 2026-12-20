@@ -416,7 +416,23 @@ pub struct AppWatch {
     pending: Option<Vec<String>>,
 }
 
+/// Apps among `started` whose icon is held back only because new apps are hidden and the app is
+/// in no section (#306), minus those already named. The caller passes accessory apps only: a
+/// regular app shows in the Dock, so its launch is never in doubt.
+pub fn unsorted_hidden(cfg: &HideSettings, started: &[String], told: &[String]) -> Vec<String> {
+    if cfg.show_new != Some(false) {
+        return vec![];
+    }
+    let sorted = |id: &String| cfg.visible.contains(id) || cfg.hidden.contains(id) || cfg.always_hidden.contains(id);
+    started.iter().filter(|id| *id != OWN_ID && *id != SYSTEM_UI_SERVER && !sorted(id) && !told.contains(id)).cloned().collect()
+}
+
 impl AppWatch {
+    /// The settled set of running bundle ids (sorted), once there is one.
+    pub fn seen(&self) -> &[String] {
+        self.seen.as_deref().unwrap_or_default()
+    }
+
     /// One check of the running apps. True when the set changed and the change held.
     pub fn observe(&mut self, mut now: Vec<String>) -> bool {
         now.sort();
@@ -464,7 +480,7 @@ fn is_bundle(p: &std::path::Path) -> bool {
     p.extension().is_some_and(|e| e == "app")
 }
 
-pub use imp::{activate, is_active, running_apps, running_ids, supported};
+pub use imp::{accessory_names, activate, is_active, running_apps, running_ids, supported};
 
 /// Brings every icon back. Main thread only. Safe to call when nothing is hidden.
 pub fn deactivate() {
@@ -679,6 +695,17 @@ mod imp {
         ids
     }
 
+    /// Names of the running accessory apps (no Dock icon: the menu bar is their only face) among `ids`.
+    pub fn accessory_names(ids: &[String]) -> Vec<(String, String)> {
+        NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Accessory)
+            .filter_map(|app| Some((app.bundleIdentifier()?.to_string(), app.localizedName()?.to_string())))
+            .filter(|(id, _)| ids.contains(id) && listed(id, false))
+            .collect()
+    }
+
     /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also
     /// renders each app's icon (main thread only).
     pub fn running_apps(icons: bool) -> Vec<AppInfo> {
@@ -735,11 +762,26 @@ mod imp {
     pub fn running_ids() -> Vec<String> {
         vec![]
     }
+
+    pub fn accessory_names(_: &[String]) -> Vec<(String, String)> {
+        vec![]
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_unsorted_apps_are_named_when_new_apps_hide() {
+        let mut cfg = HideSettings { show_new: Some(false), ..HideSettings::default() };
+        cfg.visible = vec!["a.visible".into()];
+        cfg.hidden = vec!["a.hidden".into()];
+        let started: Vec<String> = ["a.visible", "a.hidden", "a.new", "a.told", OWN_ID].map(String::from).to_vec();
+        assert_eq!(unsorted_hidden(&cfg, &started, &["a.told".into()]), vec!["a.new".to_string()]);
+        cfg.show_new = Some(true);
+        assert!(unsorted_hidden(&cfg, &started, &[]).is_empty(), "new apps show: nothing is held back");
+    }
 
     #[test]
     fn base64_matches_the_standard() {
