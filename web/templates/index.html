@@ -1,6 +1,7 @@
 {%- set v = config.extra.version -%}
 {%- set dlbase = config.extra.repo ~ "/releases/download/v" ~ v ~ "/" -%}
 {%- set dl = dlbase ~ "Top-Frame-" ~ v ~ "-" -%}
+{%- set whatsnew = get_url(path='@/whats-new-5.md') -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -174,6 +175,7 @@
 </summary>
 <div class="popover">
 <nav aria-label="Mobile">
+<a href="{{ whatsnew }}">New in 5.0</a>
 <a href="#agents">Agents</a>
 <a href="#features">Features</a>
 <a href="https://github.com/top-frame/top-frame#screenshots" aria-haspopup="dialog">Screenshots</a>
@@ -209,6 +211,7 @@
 <span class="meteor" style="--d:0s;--x:72%;--y:8%"></span><span class="meteor" style="--d:3.2s;--x:38%;--y:4%"></span><span class="meteor" style="--d:6.4s;--x:88%;--y:18%"></span>
 </div>
 <div class="hero-intro">
+<div class="hero-new"><a class="new-pill" href="{{ whatsnew }}"><span class="new-tag">New</span>Top Frame 5.0 — everything it adds<span class="new-arrow" aria-hidden="true">→</span></a></div>
 <h1 id="product-title"><span class="sr-only">Top Frame: free, open-source menu bar app for Mac</span><span class="title-letters" aria-hidden="true"><span style="--i:0">T</span><span style="--i:1">o</span><span style="--i:2">p</span><span style="--i:3">&nbsp;</span><span style="--i:4">F</span><span style="--i:5">r</span><span style="--i:6">a</span><span style="--i:7">m</span><span style="--i:8">e</span></span></h1>
 <p>One free, open-source app to organize your menu bar, monitor your Mac, test your network, and manage power.</p>
 <div class="hero-actions">
@@ -1085,6 +1088,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <div>
 <h2>Product</h2>
 <ul>
+<li><a href="{{ whatsnew }}">What's new in 5.0</a></li>
 <li>
 <a href="#features">Features</a>
 </li>
