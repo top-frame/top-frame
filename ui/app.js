@@ -2515,7 +2515,7 @@
   function awakeGroups() {
     // Call and audio triggers need readers only macOS has: shown greyed out off macOS, not offered as working.
     const avOff = ctxData?.platform != null && ctxData.platform.call_audio_triggers === false;
-    const avRow = (title, sub, key) => { const c = onoff(A_(), key); if (avOff) c.disabled = true; return row(title, avOff ? "Not available on this platform yet" : sub, c); };
+    const avRow = (title, sub, key) => { const c = onoff(S.awake, key); if (avOff) c.disabled = true; return row(title, avOff ? "Not available on this platform yet" : sub, c); };
     const A = S.awake, list = (get, setv, ph) => text(() => (get() || []).join(", "), (v) => setv(v.split(",")), ph);
     const num = (title, sub, key, max, suffix) => row(title, sub, amount(A, key, 0, max, suffix));
     // Lid-closed keep-awake uses a process-scoped macOS assertion, not the privileged helper.

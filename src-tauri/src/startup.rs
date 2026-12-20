@@ -1,6 +1,7 @@
 //! What starts at login (#508): a read-only list of the user's login items and the launch agents
 //! and daemons on disk. Nothing here changes an item; removing one stays in System Settings.
 //! Read on demand only, never on the sampling tick, and without the root helper.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use serde::Serialize;
 use serde_json::Value;
