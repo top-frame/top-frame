@@ -33,5 +33,6 @@ pub fn base() -> Capabilities {
         lid_action: false,
         privileged_helper: false,
         bar_layout_control: false,
+        call_audio_triggers: false,
     }
 }

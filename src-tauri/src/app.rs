@@ -2421,6 +2421,8 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         format!("{} {verb}", names.join(", "))
     };
     let ssid = snap.wifi.as_ref().and_then(|w| w.ssid.as_deref());
+    let calls_ok = crate::platform::unsupported_action("trigger:calls").is_none();
+    let audio_ok = crate::platform::unsupported_action("trigger:audio").is_none();
     // Every trigger with the reason the dashboard shows; the first true one names the session.
     let fg = [
         (a.timer && timer_on, "The timer runs".to_string()),
@@ -2433,8 +2435,9 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         (ssid.is_some_and(|s| a.wifi.iter().any(|n| n == s)), format!("On Wi-Fi {}", ssid.unwrap_or(""))),
         (apps_on, "An app from your list runs".to_string()),
         (a.external_display && lid::external_displays() > 0, "An external display is connected".to_string()),
-        (a.calls && (privacy.0 || privacy.1), "A call is on (camera or microphone in use)".to_string()),
-        (a.audio && system::audio_playing(), "Audio is playing".to_string()),
+        // Off where the readers are missing: the trigger reports unsupported instead of never firing.
+        (a.calls && calls_ok && (privacy.0 || privacy.1), "A call is on (camera or microphone in use)".to_string()),
+        (a.audio && audio_ok && system::audio_playing(), "Audio is playing".to_string()),
         (a.backup && system::backup_running(), "A Time Machine backup is running".to_string()),
         (
             {

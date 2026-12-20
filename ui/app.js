@@ -1938,7 +1938,7 @@
     const host = $("#p-ov"); if (!host) return;
     const existing = $("#platform-note");
     if (!plat || plat.native) { existing?.remove(); return; }
-    const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "charge limit": plat.charge_limit, "lid action": plat.lid_action };
+    const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "call and audio triggers": plat.call_audio_triggers, "charge limit": plat.charge_limit, "lid action": plat.lid_action };
     const missing = Object.keys(flags).filter((k) => !flags[k]);
     const card = existing || (() => {
       const c = tpl(`<div class="card pnote" id="platform-note"><div class="ch"><div class="ib sq" style="--t:#8e8e93">${icon("info")}</div><b>Portable build</b></div><div class="sub"></div><div class="msg"></div></div>`);
@@ -2423,6 +2423,9 @@
     return w;
   }
   function awakeGroups() {
+    // Call and audio triggers need readers only macOS has: shown greyed out off macOS, not offered as working.
+    const avOff = ctxData?.platform != null && ctxData.platform.call_audio_triggers === false;
+    const avRow = (title, sub, key) => { const c = onoff(A_(), key); if (avOff) c.disabled = true; return row(title, avOff ? "Not available on this platform yet" : sub, c); };
     const A = S.awake, list = (get, setv, ph) => text(() => (get() || []).join(", "), (v) => setv(v.split(",")), ph);
     const num = (title, sub, key, max, suffix) => row(title, sub, amount(A, key, 0, max, suffix));
     // Lid-closed keep-awake uses a process-scoped macOS assertion, not the privileged helper.
@@ -2457,8 +2460,8 @@
         row("While these apps run", "Process names, comma separated", list(() => A.apps, (v) => (A.apps = v), "Xcode, Zoom")),
         row("On these Wi-Fi networks", "Network names, comma separated. macOS asks once to let Top Frame read the name (Location Services); your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
         row("While an external display is connected", null, onoff(A, "external_display")),
-        row("During calls", "While the camera or the microphone is in use", onoff(A, "calls")),
-        row("While audio plays", "Music, videos, calls: anything playing sound", onoff(A, "audio")),
+        avRow("During calls", "While the camera or the microphone is in use", "calls"),
+        avRow("While audio plays", "Music, videos, calls: anything playing sound", "audio"),
         row("While a Time Machine backup runs", "Keeps the Mac awake until the backup finishes", onoff(A, "backup")),
         row("On a schedule", "On the days and between the hours below; a window past midnight works", onoff(A, "schedule")),
         scheduleRow(A),
