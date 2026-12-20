@@ -87,6 +87,11 @@ shows both.
   keeps the display on only when `gnome-session-inhibit` is on the PATH (GNOME); there the session is
   held by that one process instead, which blocks idle blanking but not a manual suspend. On other
   desktops the display may still sleep, and the status does not show the display block yet.
+- **Tray host (Linux).** The tray icon needs a StatusNotifier host on the session bus. KDE has one;
+  GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension. At launch Top Frame asks
+  the bus once (`gdbus`, or `dbus-send` when `gdbus` is missing). With no host it reports
+  `tray_hosting: false` in `topframe platform`, opens the dashboard once, and the dashboard note names
+  the extension. If neither tool exists it assumes a host, as before.
 - **Build flags.** The Windows GUI build does not own a console. `topframe <command>` attaches to
   the terminal it was started from, so its output shows in `cmd` and PowerShell.
 

@@ -1947,7 +1947,8 @@
     })();
     const where = plat.os === "windows" ? "on Windows" : plat.os === "linux" ? "on Linux" : "on this platform";
     set($(".sub", card), `Top Frame ${where} shares the dashboard, settings, plugins, history and CLI. The parts that talk to the system are still macOS only.`);
-    set($(".msg", card), missing.length ? "Not available yet: " + missing.join(", ") + "." : "");
+    const tray = plat.tray_hosting === false ? "No tray icon: this desktop has no tray host. On GNOME, install the AppIndicator and KStatusNotifierItem Support extension, then log in again." : "";
+    set($(".msg", card), [missing.length ? "Not available yet: " + missing.join(", ") + "." : "", tray].filter(Boolean).join(" "));
   }
 
   function renderTools(d) {

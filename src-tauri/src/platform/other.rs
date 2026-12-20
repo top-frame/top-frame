@@ -26,6 +26,17 @@ fn hwmon_reads() -> bool {
     false
 }
 
+/// Linux: a tray icon needs a StatusNotifier host on the session bus (see platform::tray).
+#[cfg(target_os = "linux")]
+fn tray_host() -> bool {
+    super::tray::host_present()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_host() -> bool {
+    true
+}
+
 pub fn base() -> Capabilities {
     let host_name_style = match current() {
         Os::Windows => "computer_name",
@@ -35,7 +46,7 @@ pub fn base() -> Capabilities {
         os: current().id(), // the real value comes from mod.rs
         host_name_style,
         native: false,
-        tray_hosting: true,
+        tray_hosting: tray_host(),
         shared_core: true,
         // sysinfo reads CPU, memory, disks and interfaces everywhere; battery and keep-awake have
         // a platform reader (Windows power API, Linux sysfs and systemd-inhibit).

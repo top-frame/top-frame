@@ -143,6 +143,8 @@ pub mod power;
 pub mod proc;
 #[cfg(any(not(target_os = "macos"), test))]
 pub mod route;
+#[cfg(any(target_os = "linux", test))]
+pub mod tray;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -203,7 +205,8 @@ mod tests {
         let c = capabilities();
         assert_eq!(c.os, current().id());
         assert!(c.shared_core, "the shared core is meant to be portable");
-        assert!(c.tray_hosting, "every platform hosts the tray");
+        // A Linux desktop without a tray host (GNOME without the extension) has no tray to host.
+        assert!(c.tray_hosting || current() == Os::Linux, "every platform but Linux hosts the tray");
         if current() == Os::Macos {
             assert!(c.native);
             assert!(c.missing().is_empty(), "{:?}", c.missing());

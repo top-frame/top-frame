@@ -6302,6 +6302,9 @@ pub fn run() {
             if first_run && std::env::var_os("TOPFRAME_NO_WELCOME").is_none() {
                 let _ = cfg.save(&st.cfg_path);
                 ui::welcome(&handle);
+            } else if !crate::platform::capabilities().tray_hosting {
+                // No tray host: the dashboard is the only way in, so it opens once (its note says why).
+                ui::open(&handle, "popover", None);
             }
             // Off by default: the lid action only arms at launch when you asked for that
             // (Settings › Lid action ▸ Arm again every time Top Frame starts). A leftover armed flag
