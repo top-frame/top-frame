@@ -78,6 +78,7 @@ mod scratchpad;
 #[cfg(target_os = "macos")]
 mod sensors;
 mod settings;
+mod startup;
 mod stats;
 #[cfg(target_os = "macos")]
 mod system;
@@ -116,16 +117,19 @@ Usage: topframe [COMMAND]
                       or the Mac gets too hot
   helper install      (re)install the root power helper (one password); needed to pick up
                       Low Power Mode support after an update
-  timer <minutes>     start a timer; `timer stop` cancels it
+  timer [minutes|stop|status|pause|resume]
+                      start for 1-1440 minutes, stop with no argument or `stop`,
+                      read the seconds left with `status`, or pause and resume it
   pomodoro [work [break [rounds]]] | off
                       focus rounds with breaks in minutes (default 25 / 5 / 4)
   search <text>       open the dashboard's menu bar app finder with the text typed in
   separator add|remove  add or remove a menu bar separator
   lid [on|off|min]    arm the lid action (power off on lid close), for <min> minutes,
                       or: lid skip | cancel | status | preview | report | test [seconds]
-  schedule [HH:MM|on|off|cancel|skip|status]
+  schedule [HH:MM|on|off|cancel|postpone [min]|skip|status]
                       shut down or restart at a clock time, every day by default;
-                      `schedule 23:30 restart` sets the time and action
+                      `schedule 23:30 restart` sets the time and action; `postpone`
+                      moves a running countdown 10 minutes (or <min>) later
   charge [80-100|off|full]
                       battery charge limit (macOS 26.4+): stop charging at that level,
                       switch it off, or charge to 100% once; no argument shows it

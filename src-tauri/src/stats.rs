@@ -30,7 +30,11 @@ struct SensorReader(());
 #[cfg(not(target_os = "macos"))]
 impl SensorReader {
     fn read(&mut self, _: bool) -> Sensors {
-        Sensors::default()
+        #[cfg(target_os = "linux")]
+        let fans = crate::platform::hwmon::read_hwmon(std::path::Path::new("/sys/class/hwmon")).fans;
+        #[cfg(not(target_os = "linux"))]
+        let fans = Vec::new();
+        Sensors { fans, ..Sensors::default() }
     }
     fn close(&mut self) {}
 }
@@ -169,6 +173,9 @@ pub struct Snapshot {
     pub disk_total: u64,
     pub disk_read: f64,
     pub disk_write: f64,
+    /// Read and write bytes per second summed over every physical disk (macOS; `None` elsewhere).
+    pub disk_read_all: Option<f64>,
+    pub disk_write_all: Option<f64>,
     pub disks: Vec<Vol>,
     pub net_down: f64,
     pub net_up: f64,
@@ -219,6 +226,14 @@ pub struct Snapshot {
     pub low_power: bool,
     /// A VPN tunnel with an IPv4 address: (interface, address).
     pub vpn: Option<(String, String)>,
+}
+
+/// Bytes per second between two readings of (read, written) byte counters taken `secs` apart. A
+/// counter that went back (a disk swapped out, or a reset) counts as no traffic.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn rate_between(prev: (u64, u64), cur: (u64, u64), secs: f64) -> (f64, f64) {
+    let secs = secs.max(0.05);
+    (cur.0.saturating_sub(prev.0) as f64 / secs, cur.1.saturating_sub(prev.1) as f64 / secs)
 }
 
 /// What the caller needs this tick. Anything not asked for is not read.
@@ -287,6 +302,11 @@ pub struct Sampler {
     disk_io: (f64, f64),
     /// Last disk read: I/O counters are bytes since then, not since the last tick.
     disk_at: Instant,
+    /// All physical disks: the last rate, and the last byte totals with when they were read.
+    disk_all: Option<(f64, f64)>,
+    disk_all_last: Option<((u64, u64), Instant)>,
+    /// Whether the last battery reading was on the adapter, and the energy snapshot kept since it
+    /// came off.
     /// Last memory read and when it was taken, for the paging rates.
     vm_prev: Option<(Instant, mach::Breakdown)>,
     deficit: iokit::Deficit,
@@ -392,7 +412,6 @@ fn counts_for_traffic(name: &str) -> bool {
         || is_tunnel(name))
 }
 
-#[cfg(target_os = "macos")]
 fn is_link_local(a: &std::net::IpAddr) -> bool {
     match a {
         std::net::IpAddr::V4(v) => v.is_link_local(),
@@ -469,9 +488,24 @@ pub fn ifaces() -> Vec<Iface> {
     }
     out
 }
+
+/// Windows and Linux: names and addresses from sysinfo, filtered the way the macOS list is.
 #[cfg(not(target_os = "macos"))]
 pub fn ifaces() -> Vec<Iface> {
-    vec![]
+    let Ok(nets) = sysinfo::Networks::new_with_refreshed_list() else {
+        return vec![];
+    };
+    nets.iter()
+        .filter_map(|(name, d)| {
+            let ips: Vec<String> =
+                d.ip_networks().iter().map(|n| n.addr).filter(|a| !a.is_loopback() && !is_link_local(a)).map(|a| a.to_string()).collect();
+            (!ips.is_empty()).then(|| Iface {
+                name: name.to_string_lossy().into_owned(),
+                ips,
+                mtu: Some(d.mtu() as u32).filter(|m| *m > 0),
+            })
+        })
+        .collect()
 }
 
 fn same_volume_mount(existing: &Vol, mount: &str) -> bool {
@@ -563,6 +597,8 @@ impl Sampler {
             disk: (0, 0),
             disk_io: (0.0, 0.0),
             disk_at: Instant::now(),
+            disk_all: None,
+            disk_all_last: None,
             vm_prev: None,
             deficit: iokit::Deficit::default(),
             detail: false,
@@ -732,6 +768,14 @@ impl Sampler {
                 self.disk_io = (io.read_bytes as f64 / secs, io.written_bytes as f64 / secs);
             }
             self.disk_at = Instant::now();
+            // Every block storage driver is one physical disk, so the sum counts each byte once.
+            if let Some(total) = iokit::disk_totals() {
+                let now = Instant::now();
+                if let Some((prev, at)) = self.disk_all_last {
+                    self.disk_all = Some(rate_between(prev, total, now.duration_since(at).as_secs_f64()));
+                }
+                self.disk_all_last = Some((total, now));
+            }
         }
         self.detail = want.detail;
 
@@ -803,6 +847,8 @@ impl Sampler {
             disk_total: self.disk.1,
             disk_read: self.disk_io.0,
             disk_write: self.disk_io.1,
+            disk_read_all: self.disk_all.map(|r| r.0),
+            disk_write_all: self.disk_all.map(|r| r.1),
             net_down: down,
             net_up: up,
             iface_rates: if want.detail && !want.quiet {
@@ -919,7 +965,8 @@ impl Sampler {
         let detail_bt_due = want.detail && self.n % 5 == 1;
         let alert_bt_due = want.bluetooth && self.bt_at.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(30));
         if detail_bt_due || alert_bt_due {
-            self.bt = iokit::bluetooth();
+            // Audio accessories cost a `system_profiler` run: read them only while the dashboard shows the list.
+            self.bt = if want.detail { iokit::bluetooth_with_audio() } else { iokit::bluetooth() };
             self.bt_at = Some(Instant::now());
             s.bluetooth = self.bt.clone();
         }
@@ -985,7 +1032,8 @@ fn is_gpu_sensor(label: &str) -> bool {
 }
 
 fn is_cpu_sensor(label: &str) -> bool {
-    const NAMES: [&[u8]; 5] = [b"cpu", b"tdie", b"pacc", b"eacc", b"soc"];
+    // coretemp and k10temp are the Linux chip names (sysinfo labels a sensor "chip label").
+    const NAMES: [&[u8]; 7] = [b"cpu", b"tdie", b"pacc", b"eacc", b"soc", b"coretemp", b"k10temp"];
     NAMES.iter().any(|name| contains_ascii_nocase(label, name))
 }
 
@@ -1228,6 +1276,15 @@ fn top_by(all: &[Proc], n: usize, key: &dyn Fn(&Proc) -> f64) -> Vec<Proc> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_rates_are_bytes_per_second_and_a_reset_counts_as_idle() {
+        assert_eq!(rate_between((100, 50), (1100, 250), 2.0), (500.0, 100.0));
+        // A counter that went back (disk swapped or reset) is no traffic, not a huge negative.
+        assert_eq!(rate_between((900, 900), (10, 1000), 1.0), (0.0, 100.0));
+        // A zero gap cannot divide by zero.
+        assert!(rate_between((0, 0), (10, 10), 0.0).0.is_finite());
+    }
 
     #[test]
     fn volume_dedup_uses_mount_identity_but_collapses_the_mac_data_volume_alias() {

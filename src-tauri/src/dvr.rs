@@ -468,6 +468,12 @@ pub fn battery(dir: &Path) -> io::Result<Vec<BatteryDay>> {
     rows(&dir.join("battery_history.jsonl"))
 }
 
+/// Health on the first and the last day with a reading in `from..=to` (`YYYY-MM-DD`); `None` when there is none.
+pub fn health_between(days: &[BatteryDay], from: &str, to: &str) -> Option<(f32, f32)> {
+    let known: Vec<f32> = days.iter().filter(|d| d.date.as_str() >= from && d.date.as_str() <= to).filter_map(|d| d.health).collect();
+    Some((*known.first()?, *known.last()?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,6 +495,21 @@ mod tests {
         assert_eq!(rows[1]["marks"], serde_json::json!(["High CPU", "Network outage"]));
         assert_eq!(rows[2]["marks"], serde_json::json!([]));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn battery_health_between_two_days_of_the_week() {
+        let day = |date: &str, health: Option<f32>| BatteryDay {
+            date: date.into(),
+            health,
+            cycles: None,
+            avoided_cycles: None,
+            charge_limit: None,
+        };
+        let days = [day("2026-12-12", Some(95.0)), day("2026-12-13", Some(94.0)), day("2026-12-14", None), day("2026-12-19", Some(93.0))];
+        assert_eq!(health_between(&days, "2026-12-13", "2026-12-20"), Some((94.0, 93.0)));
+        assert_eq!(health_between(&days, "2026-12-15", "2026-12-20"), Some((93.0, 93.0)));
+        assert_eq!(health_between(&days, "2026-12-15", "2026-12-18"), None);
     }
 
     #[test]

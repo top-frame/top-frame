@@ -236,21 +236,76 @@ A two-batch source review of the 5.0 snapshot (Rust backend; UI, plugins, script
 - Plugins: battery-plus keeps records separated across DVR files, battery-health uses the documented health/charge math, tls-expiry accepts valid hyphenated hosts and flags certificates expired within a day, hackernews uses one shared 5 s fetch budget, pb-watch treats an RPC failure as unknown rather than the session ending.
 - Dashboard and UI: the portable-build platform note no longer breaks the Overview view filter; the scratchpad's late initial read cannot erase typing; dashboard range selectors no longer POST null settings; VPN actions report success for null replies; plugin actions treat null as success; the per-app monitor only polls while the Network tab is visible; the audio card recovers after temporary unavailability; weather and Time Machine stale checks tick every minute; the ring pop-out labels GPU correctly; the power card clears stale wattage; a withheld Wi-Fi signal is not "not connected"; card grips drag, single-column card drags order up/down, arrow keys don't steal arrows from controls; rule and template forms validate inputs and honour removed/found flags; cleared time inputs no longer save midnight; battery estimates never divide by a zero rate.
 - Installer and sites: `install.sh` checks the downloaded build runs before replacing the working copy and restores the previous app if the installed copy fails; the Homebrew cask matches the latest published release; the Zola site's Escape handler no longer calls an undefined function; landing-page copy buttons handle failure.
+## 2.9.0
+
+_Released on the 2.x line; everything below is part of 5.0 too._
+
+Implements the four open pull requests from forks and works through the open issues. Windows and Linux
+gain most of what was missing from their previews.
+
+**Versions renumbered:** 3.0.0–3.1.1 are now 2.7.0–2.8.1, and this release is 2.9.0. A Mac on 3.0.0–3.1.1
+does not offer 2.9.0 as an update, because its updater only looks for a higher number. Install it once with
+`brew reinstall --cask top-frame`, the install script or the DMG; updates work as before from then on.
+
+### Added
+
+- **Hide: new apps are named** ([#306](https://github.com/top-frame/top-frame/issues/306)). When a newly launched app's menu bar icon is hidden and it is
+  in no group yet, the menu says which app it is and offers **Show** in one click.
+- **Postpone a scheduled shutdown or restart** by 10 minutes from the menu, the Toolbox card or
+  `topframe schedule postpone [min]` ([#543](https://github.com/top-frame/top-frame/issues/543)).
+- **Starts at login** card in the Toolbox: launch agents, launch daemons and login items, read only,
+  with a button to open the macOS settings page ([#508](https://github.com/top-frame/top-frame/issues/508)).
+- **Alerts:** a list of recent notices ([#432](https://github.com/top-frame/top-frame/issues/432)), an optional https webhook for every notice shown
+  ([#502](https://github.com/top-frame/top-frame/issues/502)), and an optional weekly summary ([#514](https://github.com/top-frame/top-frame/issues/514)).
+- **Keep awake** while a named Bluetooth device is connected ([#501](https://github.com/top-frame/top-frame/issues/501)) or while a full-screen app is
+  frontmost ([#500](https://github.com/top-frame/top-frame/issues/500)).
+- **Battery:** one plain line of advice from the data already tracked ([#277](https://github.com/top-frame/top-frame/issues/277)), health over time
+  ([#266](https://github.com/top-frame/top-frame/issues/266)), per-process energy use ([#289](https://github.com/top-frame/top-frame/issues/289)), a smart charging hold at 80 % for a hot pack and a full
+  charge by a set time ([#273](https://github.com/top-frame/top-frame/issues/273)), and automatic detection and export of calibration runs ([#274](https://github.com/top-frame/top-frame/issues/274)).
+- **Bluetooth:** battery levels of audio accessories while the dashboard shows them ([#507](https://github.com/top-frame/top-frame/issues/507)).
+- **Wi-Fi:** scan nearby networks from the Wi-Fi card ([#505](https://github.com/top-frame/top-frame/issues/505)) and see channel congestion ([#356](https://github.com/top-frame/top-frame/issues/356)).
+- **Disk Free** plugin in the gallery ([#236](https://github.com/top-frame/top-frame/issues/236)). The gallery is now pinned to the release tag.
+- **Debug symbols** for every platform are attached to each release (dSYM, PDB, DWARF package), so a
+  crash report can be matched to source lines ([#619](https://github.com/top-frame/top-frame/issues/619)). See CONTRIBUTING.md.
+- Windows and Linux: default gateway and VPN tunnel ([#603](https://github.com/top-frame/top-frame/issues/603)), idle time so breaks reset ([#604](https://github.com/top-frame/top-frame/issues/604)),
+  Linux fans and temperatures from hwmon ([#602](https://github.com/top-frame/top-frame/issues/602)), app icons from desktop entries ([#605](https://github.com/top-frame/top-frame/issues/605)), Windows
+  battery health and cycles ([#400](https://github.com/top-frame/top-frame/issues/400)), the keep-awake display option on GNOME ([#405](https://github.com/top-frame/top-frame/issues/405)), and the
+  dashboard opens by itself when Linux has no tray host ([#606](https://github.com/top-frame/top-frame/issues/606)).
+
 ## 3.1.1
 
 ### Fixed
 
-- Windows and Linux builds of 3.1.0 did not compile: new macOS-only code (fan stall, charger
+- **Hide** requests the new menu bar assertion before it releases the old one, so icons no longer
+  flash back for a moment when switching modes ([#300](https://github.com/top-frame/top-frame/issues/300)).
+- The Bluetooth low-battery alert is keyed by device id, so two devices with the same name each get
+  one ([#430](https://github.com/top-frame/top-frame/issues/430)).
+- Disk I/O counts every physical disk, not only the first ([#337](https://github.com/top-frame/top-frame/issues/337)).
+- The call and audio keep-awake triggers are no longer offered on Windows and Linux, where they cannot
+  work ([#599](https://github.com/top-frame/top-frame/issues/599)).
+
+### Contributions
+
+- Test for the public resolver limit, [#637](https://github.com/top-frame/top-frame/pull/637) by @Maobuchiyugutou.
+- Timer commands in the CLI help and README, with input boundary tests, [#638](https://github.com/top-frame/top-frame/pull/638) by @Pybsama.
+- Notification limits in Gaming mode documented, [#641](https://github.com/top-frame/top-frame/pull/641) by @limeefun.
+- macOS keep-awake documentation clarified, [#644](https://github.com/top-frame/top-frame/pull/644) by @limeefun.
+
+## 2.8.1
+
+### Fixed
+
+- Windows and Linux builds of 2.8.0 did not compile: new macOS-only code (fan stall, charger
   deficit, paging rates, Time Machine and route lookups, per-interface traffic) now has stubs there.
 
-## 3.1.0
+## 2.8.0
 
 Fixes for about 300 issues filed on 2026-12-18 and 2026-12-19, plus three security fixes. The full list
 is in the release pull request.
 
 ### Fixed
 
-- **Keep awake with the lid closed now works on battery.** 3.0.2 used only the clamshell-mode
+- **Keep awake with the lid closed now works on battery.** 2.7.2 used only the clamshell-mode
   assertion, which macOS honours only on AC power with an external display, so closing the lid
   still slept the Mac. Sessions you start now also switch sleep off through the power helper (one
   password dialog, the first time). The option is on by default and is turned on once for existing
@@ -300,7 +355,7 @@ is in the release pull request.
 - A helper process whose status could not be read is now stopped and reaped instead of left behind.
 - The website's live demo showed version 2.6.0.
 
-## 3.0.2
+## 2.7.2
 
 ### Improved
 
@@ -308,7 +363,7 @@ is in the release pull request.
   instead of installing the privileged power helper. macOS requires AC power, an external display
   and input devices for clamshell mode; the assertion ends when the session ends or its timer expires.
 
-## 3.0.1
+## 2.7.1
 
 ### Improved
 
@@ -320,11 +375,11 @@ is in the release pull request.
 
 - Tab no longer moves keyboard focus behind the open command palette or shortcut sheet.
 
-## 3.0.0
+## 2.7.0
 
 **Every build from 2.3 to 2.6, rolled into the one version to install: the VPN, the battery page,
 plugins that describe and place themselves, the hide-icons fixes, the tidied Settings, and a new
-website.** Nothing here is new to anyone already on 2.6.2 — 3.0.0 is the features of 2.3 through
+website.** Nothing here is new to anyone already on 2.6.2 — 2.7.0 is the features of 2.3 through
 2.6 grown into a single line, and it adds no features of its own. If you have kept up, this is the
 same app with a fresh number; if you are coming from 2.3 or older, this is the version that carries
 everything at once.
@@ -412,7 +467,7 @@ There are more fixes across this run than fit here — the full list is in the
 - Homebrew users can rename their tap, though the old name keeps working through the redirect:
   `brew untap OLLAMA123/top-frame` then
   `brew tap top-frame/top-frame https://github.com/top-frame/top-frame`.
-- Anyone still on 2.6.0 has to install 3.0.0 by hand once: the 2.6.0 updater looked for the new
+- Anyone still on 2.6.0 has to install 2.7.0 by hand once: the 2.6.0 updater looked for the new
   names and no later release can carry them.
 - The macOS 27 hiding backend uses a private allowlist API. Items without identifiable bundle IDs may
   still disappear, newly launched items can briefly disappear before the next scan, and Always hidden

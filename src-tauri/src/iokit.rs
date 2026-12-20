@@ -13,7 +13,11 @@ use io_kit_sys::{
     IOServiceMatching,
 };
 use serde::Serialize;
-use std::ffi::CStr;
+use std::{
+    ffi::CStr,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 /// One registry entry's properties, or a dictionary nested in one.
 pub enum Props {
@@ -111,6 +115,21 @@ pub struct Battery {
     pub sys_mw: Option<u64>,
 }
 
+/// Bytes read and written since boot, summed over every block storage driver. Each driver is one
+/// physical disk (an internal SSD, a USB drive, a Time Machine target), so no byte is counted twice.
+/// `None` when no driver reports statistics.
+pub fn disk_totals() -> Option<(u64, u64)> {
+    let (mut read, mut written, mut disks) = (0u64, 0u64, 0u32);
+    for_each(c"IOBlockStorageDriver", |d| {
+        if let Some(st) = d.dict("Statistics") {
+            read += st.int("Bytes (Read)").unwrap_or(0).max(0) as u64;
+            written += st.int("Bytes (Write)").unwrap_or(0).max(0) as u64;
+            disks += 1;
+        }
+    });
+    (disks > 0).then_some((read, written))
+}
+
 pub const AC_DISCHARGE_MA: i32 = -100;
 pub fn is_on_ac(plugged: bool, amperage_ma: i32) -> bool {
     plugged && amperage_ma > AC_DISCHARGE_MA
@@ -160,6 +179,14 @@ mod tests {
         assert_eq!(d.observe(401, Some(30), Some(20.0)), None, "back within the rating resets the run");
         assert_eq!(d.observe(402, None, Some(45.0)), None, "unknown wattage resets too");
         assert_eq!(d.observe(900, Some(30), Some(45.0)), None);
+    }
+
+    /// Manual check: `cargo test disk_totals_this_mac -- --ignored --nocapture`. Compare with Activity Monitor.
+    #[test]
+    #[ignore]
+    fn disk_totals_this_mac() {
+        let (read, written) = disk_totals().expect("no block storage driver with statistics");
+        println!("read {read} bytes, written {written} bytes since boot");
     }
 
     #[test]
@@ -246,6 +273,35 @@ mod tests {
         assert!(is_new_device(&mut seen, Some("aa-bb".into())));
         assert!(!is_new_device(&mut seen, Some("aa-bb".into())), "the same address is one device");
     }
+
+    const BT_JSON: &str = r#"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on"},
+        "device_connected":[
+          {"AirPods Pro":{"device_address":"AA:BB","device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"78%","device_batteryLevelCase":"72%"}},
+          {"Bose QC":{"device_address":"CC:DD","device_minorType":"Headphones","device_batteryLevelMain":"64%"}},
+          {"Magic Keyboard":{"device_address":"EE:FF","device_minorType":"Keyboard"}},
+          {"Broken Speaker":{"device_address":"11:22","device_batteryLevelMain":"n/a"}}
+        ],
+        "device_not_connected":[{"Old Speaker":{"device_address":"33:44","device_batteryLevelMain":"50%"}}]}]}"#;
+
+    #[test]
+    fn audio_levels_come_from_the_connected_devices_only() {
+        let list = parse_accessories(BT_JSON);
+        let names: Vec<&str> = list.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["AirPods Pro", "Bose QC", "Magic Keyboard", "Broken Speaker"], "disconnected devices are not listed");
+        assert_eq!(list[0].percent, Some(72), "earbuds and case: the lowest level");
+        assert_eq!(list[1].percent, Some(64));
+        assert_eq!(list[2].percent, None, "no level published: omitted from the battery list, never 0");
+        assert_eq!(list[3].percent, None, "an unreadable level is no level");
+        assert!(parse_accessories("not json").is_empty());
+    }
+
+    #[test]
+    fn audio_levels_merge_into_the_hid_list_without_duplicates() {
+        let hid = vec![Device { id: "aa".into(), name: "Bose QC".into(), percent: 60 }];
+        let merged = merge_audio(hid, &parse_accessories(BT_JSON));
+        let shown: Vec<(&str, u32)> = merged.iter().map(|d| (d.name.as_str(), d.percent)).collect();
+        assert_eq!(shown, [("Bose QC", 60), ("AirPods Pro", 72)], "the HID entry wins; no-level devices are left out");
+    }
 }
 
 fn parse_battery(p: &Props) -> Option<Battery> {
@@ -311,6 +367,8 @@ pub fn battery() -> Option<Battery> {
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Device {
+    /// Stable per device: the Bluetooth address, or the name plus an index when there is none.
+    pub id: String,
     pub name: String,
     pub percent: u32,
 }
@@ -334,9 +392,87 @@ pub fn bluetooth() -> Vec<Device> {
     let mut seen = vec![];
     for_each(c"AppleDeviceManagementHIDEventService", |p| {
         let (Some(pct), Some(name)) = (p.int("BatteryPercent"), p.text("Product")) else { return };
-        if (0..=100).contains(&pct) && is_new_device(&mut seen, p.text("DeviceAddress")) {
-            out.push(Device { name, percent: pct as u32 });
+        let address = p.text("DeviceAddress");
+        if (0..=100).contains(&pct) && is_new_device(&mut seen, address.clone()) {
+            let id = address.unwrap_or_else(|| format!("{name}#{}", out.iter().filter(|d| d.name == name).count()));
+            out.push(Device { id, name, percent: pct as u32 });
         }
     });
+    out
+}
+
+/// A connected Bluetooth device from `system_profiler` (headphones, earbuds, speakers, and HID
+/// devices too). `percent` is `None` when the device publishes no battery level.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Accessory {
+    pub name: String,
+    pub percent: Option<u32>,
+}
+
+/// Level of one accessory: its single `device_batteryLevelMain`, else the lowest of the earbud and
+/// case levels (the one most worth warning about). Absent or unreadable is `None`, never 0.
+fn accessory_level(props: &serde_json::Value) -> Option<u32> {
+    let level =
+        |key: &str| -> Option<u32> { props[key].as_str()?.trim().trim_end_matches('%').trim().parse::<u32>().ok().filter(|p| *p <= 100) };
+    level("device_batteryLevelMain")
+        .or_else(|| ["device_batteryLevelLeft", "device_batteryLevelRight", "device_batteryLevelCase"].into_iter().filter_map(level).min())
+}
+
+/// The connected devices in `system_profiler SPBluetoothDataType -json` output.
+fn parse_accessories(json: &str) -> Vec<Accessory> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return vec![] };
+    let Some(connected) = v["SPBluetoothDataType"][0]["device_connected"].as_array() else { return vec![] };
+    connected
+        .iter()
+        .flat_map(|entry| entry.as_object().into_iter().flatten())
+        .map(|(name, props)| Accessory { name: name.clone(), percent: accessory_level(props) })
+        .collect()
+}
+
+/// Connected accessories, refreshed by a background thread at most every five minutes and only
+/// while something asks for them: `system_profiler` takes a second or two.
+static ACCESSORIES: Mutex<(Option<Instant>, Vec<Accessory>)> = Mutex::new((None, Vec::new()));
+
+/// The connected Bluetooth accessories as last read. The first call returns an empty list and
+/// starts the read; a later call returns its result.
+pub fn accessories() -> Vec<Accessory> {
+    let due = {
+        let mut cache = ACCESSORIES.lock().unwrap_or_else(|e| e.into_inner());
+        let due = cache.0.is_none_or(|at| at.elapsed() >= Duration::from_secs(300));
+        if due {
+            cache.0 = Some(Instant::now());
+        }
+        due
+    };
+    if due {
+        let spawned = std::thread::Builder::new().name("bw-bt-audio".into()).spawn(|| {
+            let read = std::process::Command::new("/usr/sbin/system_profiler")
+                .args(["SPBluetoothDataType", "-json"])
+                .stderr(std::process::Stdio::null())
+                .output();
+            let list = read.ok().filter(|o| o.status.success()).map(|o| parse_accessories(&String::from_utf8_lossy(&o.stdout)));
+            ACCESSORIES.lock().unwrap_or_else(|e| e.into_inner()).1 = list.unwrap_or_default();
+        });
+        if spawned.is_err() {
+            ACCESSORIES.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
+        }
+    }
+    ACCESSORIES.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
+}
+
+/// `bluetooth()` plus the audio accessories that publish a level. A name already listed as an HID
+/// device is kept once, as the HID entry.
+pub fn bluetooth_with_audio() -> Vec<Device> {
+    merge_audio(bluetooth(), &accessories())
+}
+
+fn merge_audio(mut out: Vec<Device>, audio: &[Accessory]) -> Vec<Device> {
+    for a in audio {
+        if let Some(percent) = a.percent {
+            if !out.iter().any(|d| d.name == a.name) {
+                out.push(Device { id: a.name.clone(), name: a.name.clone(), percent });
+            }
+        }
+    }
     out
 }

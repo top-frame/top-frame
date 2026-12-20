@@ -815,6 +815,7 @@ mod tests {
         assert!(html.contains("@page") && html.contains(&r.since));
     }
 
+
     #[test]
     fn fast_readings_are_ignored() {
         let mut t = tracker("throttle");

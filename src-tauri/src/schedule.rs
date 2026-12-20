@@ -111,9 +111,38 @@ pub fn day_label(now: DateTime<Local>, t: DateTime<Local>) -> String {
     }
 }
 
+/// Minutes one Postpone adds to a running countdown.
+pub const POSTPONE_MIN: i64 = 10;
+
+/// When a countdown due at `due` fires after a Postpone of `mins`, or why it cannot move: a
+/// postponed occurrence never reaches the warning of the next one (`next`, `lead` before it).
+pub fn postponed(
+    due: DateTime<Local>,
+    mins: i64,
+    next: Option<DateTime<Local>>,
+    lead: chrono::Duration,
+) -> Result<DateTime<Local>, String> {
+    let later = due + chrono::Duration::minutes(mins);
+    match next {
+        Some(n) if later >= n - lead => Err(format!("cannot postpone past the next occurrence at {}", n.format("%H:%M"))),
+        _ => Ok(later),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn postponing_stops_before_the_next_occurrence() {
+        let due = monday();
+        let lead = chrono::Duration::seconds(60);
+        assert_eq!(postponed(due, 10, None, lead), Ok(due + chrono::Duration::minutes(10)));
+        let next = Some(due + chrono::Duration::hours(1));
+        assert_eq!(postponed(due, 10, next, lead), Ok(due + chrono::Duration::minutes(10)));
+        let close = Some(due + chrono::Duration::minutes(11));
+        assert!(postponed(due, 10, close, lead).is_err(), "the warning of the next one would start first");
+    }
 
     /// Monday, 14 December 2026, 10:00 local.
     fn monday() -> DateTime<Local> {

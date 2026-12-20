@@ -89,7 +89,9 @@ built-in public resolvers `1.1.1.1`, `8.8.8.8` and `9.9.9.9` while that feature 
 once a minute while captive-portal detection is on; `api.ipify.org` (HTTPS) every 10 minutes only when
 "Show public IP" is on; `ipinfo.io` every 15 minutes while a VPN is connected and VPN location is
 enabled; and `api.github.com` every six hours when automatic update checks are on, or when a user
-checks manually. No telemetry, no account, no analytics.
+checks manually. The alert webhook is the one optional outbound connection you set up yourself: when
+you enter an `https://` address under Alerts, each shown notice is POSTed to it as JSON (`title`,
+`text`, `time`), and nothing else is sent. No telemetry, no account, no analytics.
 
 ## Reporting a vulnerability
 

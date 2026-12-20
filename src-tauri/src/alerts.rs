@@ -3,13 +3,61 @@
 //! center; delivery goes through `osascript`, which needs no bundle, entitlement or helper.
 
 use crate::{history::Event, ping, settings::AlertSettings, stats::Snapshot};
-use std::collections::{HashMap, HashSet};
+use serde::Serialize;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Alert {
     pub key: &'static str,
     pub title: String,
     pub body: String,
+}
+
+/// What became of a notice: shown, kept back for later, or dropped by the mode.
+#[derive(Serialize, Debug, PartialEq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Shown,
+    Held,
+    BlockedByMode,
+}
+
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct Entry {
+    /// Unix seconds.
+    pub at: u64,
+    pub key: &'static str,
+    pub title: String,
+    pub outcome: Outcome,
+    /// Why it was held or blocked; empty when shown.
+    pub reason: String,
+}
+
+/// Most entries kept; the oldest go first.
+pub const HISTORY_MAX: usize = 50;
+
+/// The recent notices, in memory only (nothing is written to disk).
+#[derive(Default)]
+pub struct History {
+    entries: VecDeque<Entry>,
+}
+
+impl History {
+    pub fn record(&mut self, at: u64, key: &'static str, title: &str, outcome: Outcome, reason: &str) {
+        if self.entries.len() == HISTORY_MAX {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(Entry { at, key, title: title.into(), outcome, reason: reason.into() });
+    }
+
+    /// Newest first.
+    pub fn newest_first(&self) -> Vec<Entry> {
+        self.entries.iter().rev().cloned().collect()
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
 }
 
 #[derive(Default)]
@@ -79,16 +127,34 @@ fn stretch_span(secs: f64) -> String {
     }
 }
 
+/// The weekly summary's slot at or before `now`: the latest `day` (0 = Monday) at `hour`, as `YYYY-MM-DDTHH`.
+pub fn weekly_key(now: chrono::NaiveDateTime, day: u32, hour: u32) -> String {
+    use chrono::{Datelike, Duration};
+    let back = (i64::from(now.weekday().num_days_from_monday()) - i64::from(day)).rem_euclid(7);
+    let mut slot = (now.date() - Duration::days(back)).and_hms_opt(hour.min(23), 0, 0).unwrap_or(now);
+    if slot > now {
+        slot -= Duration::days(7);
+    }
+    slot.format("%Y-%m-%dT%H").to_string()
+}
+
+/// The slot to send now, when it differs from the one last sent (or first seen); `None` when this week is done.
+pub fn weekly_due(now: chrono::NaiveDateTime, day: u32, hour: u32, last_sent: &str) -> Option<String> {
+    let key = weekly_key(now, day, hour);
+    (key != last_sent).then_some(key)
+}
+
 impl Engine {
     /// Emits one low battery alert per connected peripheral until it recovers or disconnects.
-    pub fn evaluate_bluetooth(&mut self, devices: &[(String, u32)], low_pct: u32) -> Vec<Alert> {
-        self.bluetooth_low.retain(|name| devices.iter().any(|(n, pct)| n == name && *pct <= low_pct));
+    /// Each device is keyed by its `id`; the name is only for the text, since two can share one.
+    pub fn evaluate_bluetooth(&mut self, devices: &[(String, String, u32)], low_pct: u32) -> Vec<Alert> {
+        self.bluetooth_low.retain(|id| devices.iter().any(|(i, _, pct)| i == id && *pct <= low_pct));
         // One combined alert for everything that newly dropped low: the delivery queue dedupes by
         // `key`, so separate alerts with the same key would overwrite one another and lose a
         // warning the latch would not repeat (Astra F31/F24).
         let mut fresh: Vec<String> = Vec::new();
-        for (name, percent) in devices.iter().filter(|(_, pct)| *pct <= low_pct) {
-            if self.bluetooth_low.insert(name.clone()) {
+        for (id, name, percent) in devices.iter().filter(|(_, _, pct)| *pct <= low_pct) {
+            if self.bluetooth_low.insert(id.clone()) {
                 fresh.push(format!("{name} is at {percent}%"));
             }
         }
@@ -395,6 +461,52 @@ pub fn notify_named(title: &str, body: &str, sound: &str) {
     }
 }
 
+/// A curl config (`-K -`) naming the address and the body, each a quoted, escaped string.
+fn webhook_config(url: &str, body: &str) -> String {
+    let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("url = \"{}\"\ndata-binary = \"{}\"\n", quote(url), quote(body))
+}
+
+/// Posts a notice to the user's webhook from a thread, so a slow or dead endpoint never holds up sampling.
+pub fn post_webhook(url: &str, title: &str, text: &str, time: u64) {
+    if url.is_empty() {
+        return;
+    }
+    let (url, title, text) = (url.to_string(), title.to_string(), text.to_string());
+    std::thread::spawn(move || {
+        if let Err(why) = webhook_send(&url, &title, &text, time) {
+            eprintln!("alert webhook not delivered: {why}");
+        }
+    });
+}
+
+/// POSTs `{title, text, time}` as JSON with curl. Address and body go in a curl config on stdin, so
+/// neither shows in the process list (webhook addresses often carry a secret). Fails on an HTTP
+/// error or after ten seconds.
+pub fn webhook_send(url: &str, title: &str, text: &str, time: u64) -> Result<(), String> {
+    use std::io::Write;
+    let body = serde_json::json!({ "title": title, "text": text, "time": time }).to_string();
+    let config = webhook_config(url, &body);
+    let curl = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
+    let mut child = std::process::Command::new(curl)
+        .args(["-q", "-sS", "-f", "--proto", "=https", "--max-time", "10", "-X", "POST", "-H", "Content-Type: application/json", "-K", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // A curl that exits early closes the pipe; its own exit status says why, so this error is not reported.
+        let _ = stdin.write_all(config.as_bytes());
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!("{}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,24 +654,39 @@ mod tests {
     #[test]
     fn bluetooth_alert_rearms_after_recovery_or_disconnect() {
         let mut e = Engine::default();
-        let low = vec![("Keyboard".into(), 15)];
+        let low = vec![("aa".into(), "Keyboard".into(), 15)];
         assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
         assert!(e.evaluate_bluetooth(&low, 15).is_empty());
-        e.evaluate_bluetooth(&[("Keyboard".into(), 16)], 15);
+        e.evaluate_bluetooth(&[("aa".into(), "Keyboard".into(), 16)], 15);
         assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
         e.evaluate_bluetooth(&[], 15);
         assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
     }
 
     #[test]
+    fn bluetooth_devices_sharing_a_name_alert_separately() {
+        let mut e = Engine::default();
+        let both = vec![("aa".into(), "Keyboard".into(), 10), ("bb".into(), "Keyboard".into(), 12)];
+        let first = e.evaluate_bluetooth(&both, 15);
+        assert_eq!(first.len(), 1, "one combined notice");
+        assert_eq!(first[0].body, "2 devices are low: Keyboard is at 10%, Keyboard is at 12%.", "the second keyboard is not hidden by the first");
+        // The first recovers while the second stays low: only the first re-arms.
+        e.evaluate_bluetooth(&[("aa".into(), "Keyboard".into(), 90), ("bb".into(), "Keyboard".into(), 12)], 15);
+        let again = e.evaluate_bluetooth(&both, 15);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].body, "Keyboard is at 10%.");
+    }
+
+    #[test]
     fn bluetooth_threshold_is_inclusive_and_configurable() {
         let mut e = Engine::default();
+        let mouse = |pct| vec![("m".into(), "Mouse".into(), pct)];
         // At the threshold fires; one point above does not.
-        assert!(e.evaluate_bluetooth(&[("Mouse".into(), 21)], 20).is_empty());
-        assert_eq!(e.evaluate_bluetooth(&[("Mouse".into(), 20)], 20).len(), 1);
+        assert!(e.evaluate_bluetooth(&mouse(21), 20).is_empty());
+        assert_eq!(e.evaluate_bluetooth(&mouse(20), 20).len(), 1);
         let mut e = Engine::default();
-        assert!(e.evaluate_bluetooth(&[("Mouse".into(), 16)], 15).is_empty());
-        assert_eq!(e.evaluate_bluetooth(&[("Mouse".into(), 15)], 15).len(), 1);
+        assert!(e.evaluate_bluetooth(&mouse(16), 15).is_empty());
+        assert_eq!(e.evaluate_bluetooth(&mouse(15), 15).len(), 1);
     }
 
     #[test]
@@ -638,6 +765,53 @@ mod tests {
     /// The times in `from..=to`, sampled every minute, at which a break reminder fired.
     fn breaks_between(e: &mut Engine, from: u64, to: u64, cfg: &AlertSettings, s: &Snapshot, v: &ping::View) -> Vec<u64> {
         (from..=to).step_by(60).filter(|t| e_keys(e, *t, cfg, s, v).contains(&"break")).collect()
+    }
+
+    #[test]
+    fn weekly_summary_slot_is_the_latest_one_passed() {
+        // 2026-12-20 is a Sunday; the summary is due on Sundays (6) at 09:00.
+        let at = |d: &str, h: u32| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap().and_hms_opt(h, 0, 0).unwrap();
+        assert_eq!(weekly_key(at("2026-12-20", 10), 6, 9), "2026-12-20T09", "passed today");
+        assert_eq!(weekly_key(at("2026-12-20", 8), 6, 9), "2026-12-13T09", "not yet today: last week's");
+        assert_eq!(weekly_key(at("2026-12-23", 12), 6, 9), "2026-12-20T09", "a Wednesday");
+        assert_eq!(weekly_key(at("2026-12-21", 3), 0, 9), "2026-12-14T09", "a Monday slot seen on Monday morning");
+        assert_eq!(weekly_due(at("2026-12-23", 12), 6, 9, "2026-12-13T09"), Some("2026-12-20T09".into()));
+        assert_eq!(weekly_due(at("2026-12-23", 12), 6, 9, "2026-12-20T09"), None, "already sent this week");
+        // A Mac asleep through the slot: due on the first look after waking, and then only once.
+        assert_eq!(weekly_due(at("2027-01-04", 15), 6, 9, "2026-12-20T09"), Some("2027-01-03T09".into()));
+        assert_eq!(weekly_due(at("2027-01-04", 16), 6, 9, "2027-01-03T09"), None);
+    }
+
+    #[test]
+    fn webhook_config_quotes_the_address_and_the_body() {
+        let body = serde_json::json!({ "title": "A \"quoted\" title", "text": "back\\slash" }).to_string();
+        let cfg = webhook_config("https://hooks.example.com/a?b=1", &body);
+        let mut lines = cfg.lines();
+        assert_eq!(lines.next(), Some("url = \"https://hooks.example.com/a?b=1\""));
+        // curl's config unquoting: `\\` is a backslash, `\"` a quote.
+        let data = lines.next().unwrap().strip_prefix("data-binary = \"").unwrap().strip_suffix('"').unwrap();
+        let (mut out, mut chars) = (String::new(), data.chars());
+        while let Some(c) = chars.next() {
+            out.push(if c == '\\' { chars.next().unwrap() } else { c });
+        }
+        assert_eq!(out, body);
+    }
+
+    #[test]
+    fn history_keeps_the_newest_fifty_newest_first() {
+        let mut h = History::default();
+        for i in 0..(HISTORY_MAX as u64 + 3) {
+            h.record(i, "cpu", "High CPU load", Outcome::Shown, "");
+        }
+        let all = h.newest_first();
+        assert_eq!(all.len(), HISTORY_MAX);
+        assert_eq!(all[0].at, HISTORY_MAX as u64 + 2, "newest first");
+        assert_eq!(all.last().unwrap().at, 3, "the three oldest were dropped");
+        assert!(all.windows(2).all(|w| w[0].at > w[1].at));
+        h.record(0, "mem", "Memory pressure is critical", Outcome::Held, "quiet hours");
+        assert_eq!(h.newest_first()[0].reason, "quiet hours");
+        h.clear();
+        assert!(h.newest_first().is_empty());
     }
 
     #[test]

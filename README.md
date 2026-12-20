@@ -57,12 +57,12 @@ Prefer a raw download? The [releases page](https://github.com/top-frame/top-fram
 
 ---
 
-## What's new in 3.0
+## What's new in 2.7
 
-**3.0.0 rolls every build from 2.3 to 2.6 into the one version to install** and adds no features of
+**2.7.0 rolls every build from 2.3 to 2.6 into the one version to install** and adds no features of
 its own: the **VPN** as a menu bar stat and a dashboard card, the full **battery** account in
 Settings, **plugins** that describe and place themselves, the **hide-icons** fixes, a tidied
-**Settings**, and a **new website** built from the app's own front end ([release notes](CHANGELOG.md#300)).
+**Settings**, and a **new website** built from the app's own front end ([release notes](CHANGELOG.md#270)).
 Everything before it — instant icon hiding, the reliability backlog and the Windows and Linux
 previews — is in [the changelog](CHANGELOG.md).
 
@@ -317,7 +317,7 @@ Everything is scriptable for Shortcuts, Raycast or BetterTouchTool:
 
 ```bash
 topframe toggle | hide | reveal | reveal-all | open | settings
-topframe awake on | off          topframe timer 25 | stop
+topframe awake on | off          topframe timer 25 | stop | status | pause | resume
 topframe charge 80 | off | full  (battery charge limit)
 topframe pause | resume | status | stats | quit
 topframe pomodoro [work [break [rounds]]] | off
@@ -403,6 +403,7 @@ Settings and recorded history stay on your Mac. Top Frame has no telemetry or ac
 - `ipinfo.io` for the VPN exit IP and approximate city/country every 15 minutes while a VPN is connected and VPN location is enabled (on by default; switch it off in Settings);
 - `api.github.com` every 6 hours while automatic update checks are enabled (on by default), and when you check for updates manually. Turn off automatic checks in Settings to stop the scheduled requests; `github.com` serves a release download only when you choose to install an available update.
 - `raw.githubusercontent.com` when you open the plugin gallery or install an item from it; gallery entries are checksum-pinned, not verified. The plugins in the store ship with the app and are verified: checked, sandboxed, tested with each other, and they add 0 MB to Top Frame.
+- your own **alert webhook** (https only, off by default): each notice Top Frame shows is posted there as JSON with its title, text and time. The address is passed to `curl` on stdin, never on the command line.
 - A plugin whose manifest grants `permissions.network` can make network requests while it runs; enabled plugins run at their configured interval, even when the dashboard is closed. Plugins have no network access by default.
 
 Changing DNS or flushing the cache goes through macOS's own administrator dialog. Top Frame never stores a password. The tray and UI processes talk over a Unix socket (mode 0600) in the temp folder; Linux includes your UID in the socket filename to keep separate users isolated. The optional root helper is installed only when you explicitly enable Lid Action or Power Bank mode, and is never required for monitoring, ping or icon hiding.

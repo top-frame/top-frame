@@ -706,6 +706,15 @@ mod tests {
     }
 
     #[test]
+    fn benchmark_targets_do_not_count_public_resolvers_toward_the_system_limit() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let system = [ip("1.1.1.1"), ip("8.8.8.8"), ip("10.0.0.1"), ip("10.0.0.2"), ip("10.0.0.3")];
+        let targets = resolver_targets(&system, None);
+        let defaults: Vec<IpAddr> = targets.iter().filter(|t| t.0 == "default").map(|t| t.2).collect();
+        assert_eq!(defaults, [ip("10.0.0.1"), ip("10.0.0.2"), ip("10.0.0.3")]);
+    }
+
+    #[test]
     fn dns_ranking_preserves_keys_and_puts_failed_resolvers_last() {
         let mut rows = vec![
             DnsLatency {

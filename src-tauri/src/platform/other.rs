@@ -10,6 +10,33 @@
 
 use super::{current, Capabilities, Os};
 
+/// Linux: sensors count only when hwmon yields a reading on this machine. Read once, because the
+/// capability report is built on every dashboard poll.
+#[cfg(target_os = "linux")]
+fn hwmon_reads() -> bool {
+    static READS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *READS.get_or_init(|| {
+        let h = super::hwmon::read_hwmon(std::path::Path::new("/sys/class/hwmon"));
+        !h.temps.is_empty() || !h.fans.is_empty()
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn hwmon_reads() -> bool {
+    false
+}
+
+/// Linux: a tray icon needs a StatusNotifier host on the session bus (see platform::tray).
+#[cfg(target_os = "linux")]
+fn tray_host() -> bool {
+    super::tray::host_present()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_host() -> bool {
+    true
+}
+
 pub fn base() -> Capabilities {
     let host_name_style = match current() {
         Os::Windows => "computer_name",
@@ -19,12 +46,12 @@ pub fn base() -> Capabilities {
         os: current().id(), // the real value comes from mod.rs
         host_name_style,
         native: false,
-        tray_hosting: true,
+        tray_hosting: tray_host(),
         shared_core: true,
         // sysinfo reads CPU, memory, disks and interfaces everywhere; battery and keep-awake have
         // a platform reader (Windows power API, Linux sysfs and systemd-inhibit).
         system_stats: true,
-        sensors: false,
+        sensors: hwmon_reads(),
         battery: true,
         wifi: false,
         icon_hiding: false,
@@ -33,5 +60,6 @@ pub fn base() -> Capabilities {
         lid_action: false,
         privileged_helper: false,
         bar_layout_control: false,
+        call_audio_triggers: false,
     }
 }
