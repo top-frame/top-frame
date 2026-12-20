@@ -39,6 +39,9 @@ jobs:
       - run: npm ci
 
       - name: Build the installers
+        env:
+          # Stripping on MSVC means /DEBUG:NONE, which writes no .pdb.
+          CARGO_PROFILE_RELEASE_STRIP: "false"
         run: npx tauri build --bundles nsis,msi -- --locked
 
       - name: Verify and collect the installers
@@ -54,6 +57,10 @@ jobs:
           src-tauri/target/release/barwatch.exe --version
           cp "${setup[0]}" "$out/Top-Frame-$version-Windows-x64-setup.exe"
           cp "${msi[0]}" "$out/Top-Frame-$version-Windows-x64.msi"
+          # Debug symbols for crash reports (see CONTRIBUTING.md); a release without them fails here.
+          test -s src-tauri/target/release/barwatch.pdb
+          (cd src-tauri/target/release && 7z a -bd "$OLDPWD/$out/Top-Frame-$version-Windows-x64-symbols.zip" barwatch.pdb)
+          ls -l src-tauri/target/release/barwatch.exe src-tauri/target/release/barwatch.pdb
           (cd "$out" && sha256sum -- * > SHA256SUMS-windows.txt)
           ls -la "$out"
 
@@ -91,6 +98,8 @@ jobs:
         env:
           # linuxdeploy (AppImage) runs without FUSE on CI runners.
           APPIMAGE_EXTRACT_AND_RUN: "1"
+          # Keep the symbol table and the debug skeleton the .dwp file refers to.
+          CARGO_PROFILE_RELEASE_STRIP: "false"
         run: npx tauri build --bundles deb,appimage -- --locked
 
       - name: Verify and collect the packages
@@ -106,6 +115,11 @@ jobs:
           src-tauri/target/release/barwatch --version
           cp "${deb[0]}" "$out/Top-Frame-$version-Linux-amd64.deb"
           cp "${app[0]}" "$out/Top-Frame-$version-Linux-x86_64.AppImage"
+          # Debug symbols for crash reports (see CONTRIBUTING.md); a release without them fails here.
+          dwp="$(find src-tauri/target/release -maxdepth 2 -name 'barwatch*.dwp' -print -quit)"
+          test -s "$dwp"
+          ls -l src-tauri/target/release/barwatch "$dwp"
+          tar -czf "$out/Top-Frame-$version-Linux-x86_64-symbols.tar.gz" -C "$(dirname "$dwp")" "$(basename "$dwp")"
           (cd "$out" && sha256sum -- * > SHA256SUMS-linux.txt)
           ls -la "$out"
 
@@ -147,6 +161,21 @@ jobs:
           case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "not universal" >&2; exit 1;; esac
           codesign --verify --deep --strict --verbose=2 "$app"
           "$bin" --version
+          ls -l "$bin"
+          # Debug symbols for crash reports (see CONTRIBUTING.md): one dSYM per architecture whose
+          # UUID matches its slice of the shipped binary. A release without them fails here.
+          mkdir -p symbols/dsym
+          for triple in aarch64-apple-darwin x86_64-apple-darwin; do
+            dsym="src-tauri/target/$triple/release/barwatch.dSYM"
+            test -d "$dsym"
+            cp -RL "$dsym" "symbols/dsym/barwatch-${triple%%-*}.dSYM"
+            uuid="$(dwarfdump --uuid "$dsym" | awk '{print $2}')"
+            dwarfdump --uuid "$bin" | grep -q "$uuid"
+          done
+          version="$(jq -r .version src-tauri/tauri.conf.json)"
+          ditto -c -k symbols/dsym "symbols/${app_name// /-}-$version-macOS-dSYM.zip"
+          rm -rf symbols/dsym
+          ls -la symbols
           echo "APP=$app" >> "$GITHUB_ENV"
           echo "APP_NAME=$app_name" >> "$GITHUB_ENV"
 
@@ -210,10 +239,10 @@ jobs:
             echo "**Full changelog:** [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) · [All releases](https://github.com/${{ github.repository }}/releases)"
           } > notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/* --clobber
+            gh release upload "$tag" dist/* symbols/* --clobber
             gh release edit "$tag" --title "$APP_NAME $version" --notes-file notes.md
           else
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "$APP_NAME $version" --notes-file notes.md
+            gh release create "$tag" dist/* symbols/* --target "$GITHUB_SHA" --title "$APP_NAME $version" --notes-file notes.md
           fi
 
       - name: Update the Homebrew cask

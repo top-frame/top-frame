@@ -60,3 +60,9 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+# Line tables go to a separate file (macOS .dSYM, Windows .pdb, Linux .dwp) that each release
+# attaches, so a crash report can be matched to source while the shipped binary stays stripped.
+# The Windows and Linux release jobs turn `strip` off: there it would drop the .pdb or the symbol
+# table the .dwp needs.
+debug = "line-tables-only"
+split-debuginfo = "packed"
