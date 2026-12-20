@@ -2961,6 +2961,9 @@
       }, "danger"),
     );
     const health = group("Health", healthRows, healthNote, batActs, batMsg);
+    // Maximum capacity over months (#266): the daily `health` the history file keeps, drawn by the History chart.
+    const trend = group("Health over time", el("div", "sub", "Maximum capacity against design, one point a day"), el("div", "history-chart"));
+    call("battery_history").then((r) => historyChart(trend, ok(r) ? r : [], "health", "%"));
     // The estimates the Overview sums up, opened out: the band, the two halves of it, and the
     // measured AC time they are derived from.
     const saveRows = el("div", "kv"), saveNote = el("div", "sub"); saveNote.style.marginTop = "10px";
@@ -3094,7 +3097,7 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, health, savings, ac, limit, calib];
+    return [charge, health, trend, savings, ac, limit, calib];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.
