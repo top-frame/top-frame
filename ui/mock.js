@@ -7,6 +7,20 @@
   window.__VIEW = h === "settings" || h === "welcome" ? "settings" : "popover";
   if (h === "welcome") window.__WELCOME = true;
   if (h.startsWith("focus-")) window.__FOCUS = h.slice(6);
+  // Browser demo framing (html.mock in style.css): the dashboard is a 440-wide menu bar popover and
+  // Settings a 900-wide window, so a plain browser tab shows them at those sizes, centred, instead of
+  // stretching the layout across the whole page. Automated browser checks keep the unframed layout.
+  const framed = !navigator.webdriver;
+  if (framed) {
+    document.documentElement.classList.add("mock");
+    if (window.__VIEW === "settings") document.documentElement.classList.add("mock-settings");
+  }
+  // The real app opens Settings as its own window: in a browser demo, switch the view instead.
+  const go = (hash, section) => {
+    if (!framed) return;
+    try { if (section) sessionStorage.setItem("bw-section", section); } catch (_) { /* private mode */ }
+    location.hash = hash; location.reload();
+  };
   if (["net", "proc", "tools", "dvr", "plugins"].includes(h)) window.__TAB = h;
   let t = 0, cpu = 22, down = 4e5, up = 6e4;
   const H = { cpu: [], mem: [], gpu: [], down: [], up: [], p1: [], p2: [] };
@@ -222,7 +236,17 @@
     pomodoro_start: ({ work, rest, rounds }) => { pomodoro = { work: work * 60, rest: rest * 60, round: 1, rounds, on_break: false }; timer = Math.floor(Date.now() / 1000) + work * 60; return null; },
     export_file: ({ name }) => "/Users/you/Downloads/" + name,
     hotkeys_default: () => [{ id: "toggle", default: "Alt+Cmd+Comma", what: "Reveal or hide menu bar icons" }, { id: "reveal_all", default: "Ctrl+Alt+Cmd+Comma", what: "Reveal every icon" }, { id: "dashboard", default: "Alt+Cmd+Period", what: "Open the dashboard" }, { id: "find", default: "Alt+Cmd+KeyK", what: "Find a menu bar app" }, { id: "awake", default: "Alt+Cmd+KeyA", what: "Keep awake on or off" }, { id: "pause", default: "Alt+Cmd+KeyP", what: "Pause or resume monitoring" }, { id: "timer", default: "", what: "Start or stop the timer" }],
-    changelog: () => "# Top Frame 5.0.0\n\n**The biggest update yet** — mock changelog for tests.\n", autostart_get: () => false, autostart_set: () => null, open_url: () => null, open_settings: () => null, open_welcome: () => null, quit: () => null, open_menubar_settings: () => null, open_activity_monitor: () => null, power_action: () => null, proc_quit: () => "asked to quit",
+    changelog: () => "# Top Frame 5.0.0\n\n**The biggest update yet** — mock changelog for tests.\n", autostart_get: () => false, autostart_set: () => null, open_url: () => null, open_settings: (a) => { go("#mock-settings", a && a.section); return null; }, open_welcome: () => { go("#mock-welcome"); return null; }, quit: () => null, open_menubar_settings: () => { go("#mock-settings", "menubar"); return null; }, open_activity_monitor: () => null, power_action: () => null, proc_quit: () => "asked to quit",
   };
   window.__TAURI__ = { core: { invoke: async (name, a) => { const { cmd, args } = a || {}; return api[cmd || name] ? api[cmd || name](args || {}) : null; } } };
+  // The settings view is its own window in the real app; in the demo, offer the way back.
+  if (framed && window.__VIEW === "settings") {
+    const addBack = () => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "mock-back"; b.textContent = "\u2039 Back to the dashboard";
+      b.addEventListener("click", () => { location.hash = "#mock"; location.reload(); });
+      document.body.append(b);
+    };
+    if (document.readyState === "loading") addEventListener("DOMContentLoaded", addBack); else addBack();
+  }
 })();
