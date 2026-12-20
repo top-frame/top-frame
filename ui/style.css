@@ -1089,3 +1089,21 @@ body.settings-body { background: var(--panel); }
 .content .group:has(> h2) { content-visibility: visible; }
 .side::-webkit-scrollbar { width: 0; }
 .shell:not(.adv-on) .side .adv { display: none; }
+
+/* Perf: live meters update once a second. The CPU core bars and the sparkline dot moved by
+   transitioning height/top, which re-laid out the whole dashboard every frame (~30 layouts a
+   second; 30+ ms a tick in the wide column layout, where containment cannot isolate them).
+   They now step with the data, like Activity Monitor; the sparkline beside them already did. */
+.sparkwrap .dot { transition: none; }
+/* Each core is a full-height track; the load is its background, so the meter reads at 0% too
+   (the bars shrank to dots) and a change repaints the bar without laying anything out. */
+.cores i { height: 100%; min-height: 0; box-shadow: none; opacity: 1; background: linear-gradient(180deg, var(--cpu-a), var(--cpu-b)) bottom / 100% var(--h, 2px) no-repeat, var(--track); transition: background-size .5s cubic-bezier(.3, .9, .3, 1); }
+.cores.p i { background: linear-gradient(180deg, var(--gpu-a), var(--cpu-b)) bottom / 100% var(--h, 2px) no-repeat, var(--track); }
+.bar, .stack, .battbar { contain: strict; }
+
+/* UI: the core-group label stays on one line (the 4 efficiency cores wrapped it); on a wide window
+   the health rows keep their fix-it buttons close instead of at the far edge; a button or heading
+   right after a list of rows gets air. */
+.coregroup small { white-space: nowrap; }
+.hlist { max-width: 640px; }
+.card > .kv + .btn, .card > .kv + .pill, .card > .sub + .t { margin-top: 12px; }

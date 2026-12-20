@@ -477,3 +477,16 @@ document.addEventListener('keydown', e => {
   window.addEventListener('resize', fit);
   if (window.ResizeObserver) new ResizeObserver(fit).observe(phone);
 })();
+
+// ---- Live app demos: each embed runs the real dashboard, which redraws every second. Pause the
+// ones scrolled out of view (or hidden, like the closed dropdown) so only what you see does work.
+(() => {
+  if (!('IntersectionObserver' in window)) return;
+  const seen = new WeakMap();
+  const apply = f => { try { f.contentWindow.__hidden = !seen.get(f); } catch (_) { /* not same-origin */ } };
+  const io = new IntersectionObserver(es => es.forEach(e => { seen.set(e.target, e.isIntersecting); apply(e.target); }), { rootMargin: '200px 0px' });
+  document.querySelectorAll('iframe[src*="app/index.html"], iframe[data-src*="app/index.html"]').forEach(f => {
+    io.observe(f);
+    f.addEventListener('load', () => apply(f)); // a fresh document starts unpaused
+  });
+})();

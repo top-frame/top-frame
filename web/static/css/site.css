@@ -2411,8 +2411,9 @@ svg {
 }
 .hero-chip {
   position: absolute;
-  left: -7%;
-  bottom: 22%;
+  /* Hangs off the window's lower-left corner: higher up it covered the dashboard's sidebar footer. */
+  left: -5%;
+  bottom: -1.4rem;
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
@@ -3011,8 +3012,8 @@ svg {
 .new-arrow { transition: transform .18s; }
 .new-pill:hover .new-arrow { transform: translateX(3px); }
 /* a light sweep across the 5.0 pill every few seconds, and a soft glow pulse */
-.new-pill::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(105deg, transparent 34%, rgb(255 255 255 / 40%) 50%, transparent 66%); background-size: 260% 100%; background-position: 140% 0; animation: newPillShine 6s ease-in-out infinite; }
+.new-pill::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(105deg, transparent 34%, rgb(255 255 255 / 40%) 50%, transparent 66%); background-size: 260% 100%; background-position: 140% 0; animation: newPillShine 6s ease-in-out 2; }
 @keyframes newPillShine { 0%, 60% { background-position: 140% 0; } 100% { background-position: -70% 0; } }
-.new-pill { animation: newPillGlow 3.8s ease-in-out infinite alternate; }
-@keyframes newPillGlow { from { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 36%), 0 6px 18px -10px rgb(20 40 90 / .3); } to { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 52%), 0 10px 28px -10px rgb(60 60 180 / .55); } }
+/* Perf: a static glow (an endless box-shadow animation repainted the pill every frame); the shine plays twice. */
+.new-pill { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 44%), 0 8px 22px -10px rgb(40 50 140 / .42); }
 @media (prefers-reduced-motion: reduce) { .hero-new { animation: none; } .new-pill, .new-arrow { transition: none; animation: none; } .new-pill::after { display: none; } }

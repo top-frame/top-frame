@@ -62,10 +62,12 @@
     linear-gradient(180deg, color-mix(in srgb, var(--surface) 82%, transparent), transparent 92%);
 }
 .rel-orbs { position: absolute; inset: -22% 0 auto; height: 120%; z-index: -1; pointer-events: none; overflow: hidden; }
-.rel-orbs i { position: absolute; width: 30vmax; height: 30vmax; border-radius: 50%; filter: blur(44px); opacity: .5; will-change: transform; }
-.rel-orbs .o1 { left: -9vmax; top: 0; background: radial-gradient(closest-side, #82b4ff, transparent 70%); animation: relDrift1 17s ease-in-out infinite alternate; }
-.rel-orbs .o2 { right: -8vmax; top: 4vmax; background: radial-gradient(closest-side, #bfa3ff, transparent 70%); animation: relDrift2 21s ease-in-out infinite alternate; }
-.rel-orbs .o3 { left: 34%; top: 18vmax; background: radial-gradient(closest-side, #ff9fce, transparent 70%); animation: relDrift3 24s ease-in-out infinite alternate; }
+/* Perf: soft orbs from the gradient alone. A 44px blur filter on three drifting 30vmax layers kept the
+   GPU busy for as long as the page was open; they now sit still (no endless drift either). */
+.rel-orbs i { position: absolute; width: 38vmax; height: 38vmax; border-radius: 50%; opacity: .5; animation: none !important; }
+.rel-orbs .o1 { left: -9vmax; top: 0; background: radial-gradient(closest-side, #82b4ff, rgb(130 180 255 / .35) 40%, transparent 100%); animation: relDrift1 17s ease-in-out infinite alternate; }
+.rel-orbs .o2 { right: -8vmax; top: 4vmax; background: radial-gradient(closest-side, #bfa3ff, rgb(191 163 255 / .35) 40%, transparent 100%); animation: relDrift2 21s ease-in-out infinite alternate; }
+.rel-orbs .o3 { left: 34%; top: 18vmax; background: radial-gradient(closest-side, #ff9fce, rgb(255 159 206 / .35) 40%, transparent 100%); animation: relDrift3 24s ease-in-out infinite alternate; }
 [data-theme="dark"] .rel-orbs i { opacity: .34; }
 @keyframes relDrift1 { to { transform: translate3d(7vmax, 4vmax, 0) scale(1.14); } }
 @keyframes relDrift2 { to { transform: translate3d(-6vmax, 6vmax, 0) scale(1.1); } }
@@ -156,7 +158,7 @@
 /* ---------- live demo frame ---------- */
 .rel-demo { position: relative; margin: 0 0 .8rem; border-radius: 1.3rem; overflow: hidden; background: var(--surface); scroll-margin-top: 5.5rem;
   box-shadow: inset 0 0 0 1px var(--rel-card-line), 0 34px 70px -38px rgb(8 18 45 / .5);
-  animation: relDemoShadow 6.5s ease-in-out infinite alternate; }
+  }
 @keyframes relDemoShadow {
   from { box-shadow: inset 0 0 0 1px var(--rel-card-line), 0 34px 70px -38px rgb(8 18 45 / .5); }
   to { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rel-g2) 38%, var(--rel-card-line)), 0 38px 74px -34px color-mix(in srgb, var(--rel-g2) 42%, transparent); }
@@ -317,3 +319,6 @@ html.rel-anim [data-reveal].in { opacity: 1; transform: none; transition: opacit
   .rel-orbs, .thm-snow { display: none; }
   .rel-stat, .rel-mb { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* Perf: endless motion runs only in the section on screen (release.js toggles .rel-off). */
+.rel-off, .rel-off * { animation-play-state: paused !important; }

@@ -11,14 +11,17 @@
   // Settings a 900-wide window, so a plain browser tab shows them at those sizes, centred, instead of
   // stretching the layout across the whole page. Automated browser checks keep the unframed layout.
   const framed = !navigator.webdriver;
-  if (framed) {
+  // Embedded in a page (the website's demos), the iframe is the window: fill it instead of
+  // floating a 440-wide popover in the middle of it.
+  const embedded = window.top !== window;
+  if (framed && !embedded) {
     document.documentElement.classList.add("mock");
     if (window.__VIEW === "settings") document.documentElement.classList.add("mock-settings");
   }
   // The real app opens Settings as its own window: in a browser demo, switch the view instead.
   const go = (hash, section) => {
     if (!framed) return;
-    try { if (section) sessionStorage.setItem("bw-section", section); } catch (_) { /* private mode */ }
+    try { if (section) sessionStorage.setItem("bw-section", section); sessionStorage.setItem("bw-from-dash", "1"); } catch (_) { /* private mode */ }
     location.hash = hash; location.reload();
   };
   if (["net", "proc", "tools", "dvr", "plugins"].includes(h)) window.__TAB = h;
@@ -250,7 +253,10 @@
   };
   window.__TAURI__ = { core: { invoke: async (name, a) => { const { cmd, args } = a || {}; return api[cmd || name] ? api[cmd || name](args || {}) : null; } } };
   // The settings view is its own window in the real app; in the demo, offer the way back.
-  if (framed && window.__VIEW === "settings") {
+  // An embed that starts on Settings (the website's desktop demo) has no dashboard to go back to.
+  let fromDash = !embedded;
+  try { fromDash = fromDash || sessionStorage.getItem("bw-from-dash") === "1"; sessionStorage.removeItem("bw-from-dash"); } catch (_) { /* private mode */ }
+  if (framed && fromDash && window.__VIEW === "settings") {
     const addBack = () => {
       const b = document.createElement("button");
       b.type = "button"; b.className = "mock-back"; b.textContent = "\u2039 Back to the dashboard";

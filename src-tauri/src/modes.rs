@@ -227,19 +227,21 @@ thread_local! {
 #[cfg(target_os = "macos")]
 pub fn hide_others() {
     use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
-    let workspace = NSWorkspace::sharedWorkspace();
-    let Some(front) = workspace.frontmostApplication() else { return };
-    HIDDEN_APPS.with(|list| {
-        let mut list = list.borrow_mut();
-        for app in workspace.runningApplications().iter() {
-            if !std::ptr::eq(&*app, &*front)
-                && app.activationPolicy() == NSApplicationActivationPolicy::Regular
-                && !app.isHidden()
-                && app.hide()
-            {
-                list.push(app);
+    crate::platform::proc::autorelease(|| {
+        let workspace = NSWorkspace::sharedWorkspace();
+        let Some(front) = workspace.frontmostApplication() else { return };
+        HIDDEN_APPS.with(|list| {
+            let mut list = list.borrow_mut();
+            for app in workspace.runningApplications().iter() {
+                if !std::ptr::eq(&*app, &*front)
+                    && app.activationPolicy() == NSApplicationActivationPolicy::Regular
+                    && !app.isHidden()
+                    && app.hide()
+                {
+                    list.push(app);
+                }
             }
-        }
+        });
     });
 }
 

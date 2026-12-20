@@ -344,21 +344,23 @@ fn refresh(app: &AppHandle, st: &AppState, cfg: &Arc<Settings>, s: Arc<stats::Sn
     let rows = st.menu.get().map(|_| menu_rows(cfg, &s, &v));
     let (a, cfg) = (app.clone(), Arc::clone(cfg));
     let _ = app.run_on_main_thread(move || {
-        let st = a.state::<AppState>();
-        if let (Some(m), Some(rows)) = (st.menu.get(), rows) {
-            for ((item, last), text) in lock(&m.rows).iter_mut().zip(rows) {
-                if *last != text {
-                    let _ = item.set_text(&text);
-                    *last = text;
+        crate::platform::proc::autorelease(|| {
+            let st = a.state::<AppState>();
+            if let (Some(m), Some(rows)) = (st.menu.get(), rows) {
+                for ((item, last), text) in lock(&m.rows).iter_mut().zip(rows) {
+                    if *last != text {
+                        let _ = item.set_text(&text);
+                        *last = text;
+                    }
                 }
             }
-        }
-        // Checked live, not from `cfg`: a refresh queued before a pause must not paint numbers over it (#116).
-        if lock(&st.cfg).paused {
-            bar::mark_paused(&mut lock(&st.bar));
-        } else {
-            bar::update(&mut lock(&st.bar), &cfg, &s, &v, &ctx);
-        }
+            // Checked live, not from `cfg`: a refresh queued before a pause must not paint numbers over it (#116).
+            if lock(&st.cfg).paused {
+                bar::mark_paused(&mut lock(&st.bar));
+            } else {
+                bar::update(&mut lock(&st.bar), &cfg, &s, &v, &ctx);
+            }
+        })
     });
 }
 
@@ -3089,11 +3091,13 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     if next == Some(modes::Mode::Gaming) || previous == Some(modes::Mode::Gaming) {
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
-            if active_mode(&a.state::<AppState>()) == Some(modes::Mode::Gaming) {
-                modes::hide_others();
-            } else {
-                modes::unhide_others();
-            }
+            crate::platform::proc::autorelease(|| {
+                if active_mode(&a.state::<AppState>()) == Some(modes::Mode::Gaming) {
+                    modes::hide_others();
+                } else {
+                    modes::unhide_others();
+                }
+            })
         });
     }
     restart_ping(st, cfg);
@@ -3103,12 +3107,14 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     if previous == Some(modes::Mode::Meeting) && next != Some(modes::Mode::Meeting) && hide::supported() {
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
-            let st = a.state::<AppState>();
-            let cfg = lock(&st.cfg).clone();
-            hide::deactivate();
-            if cfg.hide.enabled {
-                hide_after_placed(&a, hide::Mode::Hidden);
-            }
+            crate::platform::proc::autorelease(|| {
+                let st = a.state::<AppState>();
+                let cfg = lock(&st.cfg).clone();
+                hide::deactivate();
+                if cfg.hide.enabled {
+                    hide_after_placed(&a, hide::Mode::Hidden);
+                }
+            })
         });
     }
 }
@@ -4145,9 +4151,11 @@ fn spawn_plugins(app: &AppHandle, path: PathBuf) {
             {
                 let a = app.clone();
                 let _ = app.run_on_main_thread(move || {
-                    if let Err(e) = plugins::sync_trays(&a, &list) {
-                        eprintln!("topframe: plugin menu: {e}");
-                    }
+                    crate::platform::proc::autorelease(|| {
+                        if let Err(e) = plugins::sync_trays(&a, &list) {
+                            eprintln!("topframe: plugin menu: {e}");
+                        }
+                    })
                 });
             }
         }
@@ -4821,26 +4829,28 @@ fn hotkey_action(app: &AppHandle, id: &str) {
 fn rebuild_bar(app: &AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let st = a.state::<AppState>();
-        let cfg = st.effective_cfg();
-        // Items created while icons are hidden are never placed by macOS (Top Frame's own
-        // included): lift the hiding, rebuild, and hide again once they are on the bar.
-        let mode = hide::mode();
-        if hide::is_active() {
-            hide::deactivate();
-        }
-        if let Some(m) = st.menu.get() {
-            if let Err(e) = bar::rebuild(&a, &mut lock(&st.bar), &cfg, &m.menu) {
-                eprintln!("topframe: menu bar items: {e}");
+        crate::platform::proc::autorelease(|| {
+            let st = a.state::<AppState>();
+            let cfg = st.effective_cfg();
+            // Items created while icons are hidden are never placed by macOS (Top Frame's own
+            // included): lift the hiding, rebuild, and hide again once they are on the bar.
+            let mode = hide::mode();
+            if hide::is_active() {
+                hide::deactivate();
             }
-        }
-        if let Err(e) = layouts::sync_tray(&a, &cfg.layouts, active_mode(&st) != Some(modes::Mode::Meeting)) {
-            eprintln!("topframe: folder menu: {e}");
-        }
-        if mode != hide::Mode::All || (active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported()) {
-            hide_after_placed(&a, mode);
-        }
-        st.wake();
+            if let Some(m) = st.menu.get() {
+                if let Err(e) = bar::rebuild(&a, &mut lock(&st.bar), &cfg, &m.menu) {
+                    eprintln!("topframe: menu bar items: {e}");
+                }
+            }
+            if let Err(e) = layouts::sync_tray(&a, &cfg.layouts, active_mode(&st) != Some(modes::Mode::Meeting)) {
+                eprintln!("topframe: folder menu: {e}");
+            }
+            if mode != hide::Mode::All || (active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported()) {
+                hide_after_placed(&a, mode);
+            }
+            st.wake();
+        })
     });
 }
 
@@ -4914,21 +4924,23 @@ fn watch_display(app: &AppHandle) {
     }
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let st = a.state::<AppState>();
-        if lock(&st.cfg).bar_displays.is_empty() {
-            return;
-        }
-        let now = bar::active_display();
-        if now.is_empty() {
-            return;
-        }
-        // Swap under the lock, then rebuild after it is released: `rebuild_bar` locks `cfg`, not
-        // `display`, but holding a guard across the call would be needless.
-        if *lock(&st.display) == now {
-            return;
-        }
-        *lock(&st.display) = now;
-        rebuild_bar(&a);
+        crate::platform::proc::autorelease(|| {
+            let st = a.state::<AppState>();
+            if lock(&st.cfg).bar_displays.is_empty() {
+                return;
+            }
+            let now = bar::active_display();
+            if now.is_empty() {
+                return;
+            }
+            // Swap under the lock, then rebuild after it is released: `rebuild_bar` locks `cfg`, not
+            // `display`, but holding a guard across the call would be needless.
+            if *lock(&st.display) == now {
+                return;
+            }
+            *lock(&st.display) = now;
+            rebuild_bar(&a);
+        })
     });
 }
 
@@ -4941,75 +4953,77 @@ fn watch_display(app: &AppHandle) {
 fn watch_apps(app: &AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let st = a.state::<AppState>();
-        let cfg = st.effective_cfg();
-        let now = Instant::now();
-        let wall = SystemTime::now();
-        let screens = mouse::screen_frames();
-        let (woke, screens_changed) = WATCH.with(|w| {
-            let mut w = w.borrow_mut();
-            let woke = w
-                .last_tick
-                .replace((now, wall))
-                .is_some_and(|(mono, at)| hide::slept(now - mono, wall.duration_since(at).unwrap_or_default()));
-            let changed = w.screens.as_ref().is_some_and(|old| *old != screens);
-            w.screens = Some(screens);
-            (woke, changed)
-        });
-        if !cfg.hide.enabled || !hide::supported() {
-            return;
-        }
-        let meeting = active_mode(&st) == Some(modes::Mode::Meeting);
-        if woke || screens_changed {
-            debug("menu bar: the Mac woke or the displays changed, rebuilding the items");
-            rebuild_bar(&a);
-            return;
-        }
-        let wants_mouse = cfg.hide.hover || cfg.hide.click_away || cfg.hide.middle_click || cfg.hide.empty_click;
-        if wants_mouse && !mouse::live() && mouse::input_monitoring() {
-            sync_mouse(&a, &cfg.hide);
-        }
-        if meeting {
-            return;
-        }
-        let running = hide::running_ids();
-        let before = WATCH.with(|w| w.borrow().apps.seen().to_vec());
-        // Looked at in every mode, so the baseline is current when hiding starts again (#73).
-        let apps_changed = WATCH.with(|w| w.borrow_mut().apps.observe(running));
-        let mode = hide::mode();
-        let rules = hide_rules(&st, &cfg.hide);
-        match mode {
-            hide::Mode::All => WATCH.with(|w| w.borrow_mut().retry.settled()),
-            // Icons are still coming back after a release: `reapply_soon` hides again.
-            hide::Mode::Hidden if !hide::is_active() && (hide::settling() || hide::hides_nothing(&rules)) => {}
-            hide::Mode::Hidden if !hide::is_active() => {
-                if WATCH.with(|w| w.borrow().retry.due(now)) {
-                    debug("menu bar: hiding is not in place, applying it again");
-                    after_put(&a, hide::apply(&rules, mode, false));
-                    WATCH.with(|w| w.borrow_mut().retry.attempted(now));
+        crate::platform::proc::autorelease(|| {
+            let st = a.state::<AppState>();
+            let cfg = st.effective_cfg();
+            let now = Instant::now();
+            let wall = SystemTime::now();
+            let screens = mouse::screen_frames();
+            let (woke, screens_changed) = WATCH.with(|w| {
+                let mut w = w.borrow_mut();
+                let woke = w
+                    .last_tick
+                    .replace((now, wall))
+                    .is_some_and(|(mono, at)| hide::slept(now - mono, wall.duration_since(at).unwrap_or_default()));
+                let changed = w.screens.as_ref().is_some_and(|old| *old != screens);
+                w.screens = Some(screens);
+                (woke, changed)
+            });
+            if !cfg.hide.enabled || !hide::supported() {
+                return;
+            }
+            let meeting = active_mode(&st) == Some(modes::Mode::Meeting);
+            if woke || screens_changed {
+                debug("menu bar: the Mac woke or the displays changed, rebuilding the items");
+                rebuild_bar(&a);
+                return;
+            }
+            let wants_mouse = cfg.hide.hover || cfg.hide.click_away || cfg.hide.middle_click || cfg.hide.empty_click;
+            if wants_mouse && !mouse::live() && mouse::input_monitoring() {
+                sync_mouse(&a, &cfg.hide);
+            }
+            if meeting {
+                return;
+            }
+            let running = hide::running_ids();
+            let before = WATCH.with(|w| w.borrow().apps.seen().to_vec());
+            // Looked at in every mode, so the baseline is current when hiding starts again (#73).
+            let apps_changed = WATCH.with(|w| w.borrow_mut().apps.observe(running));
+            let mode = hide::mode();
+            let rules = hide_rules(&st, &cfg.hide);
+            match mode {
+                hide::Mode::All => WATCH.with(|w| w.borrow_mut().retry.settled()),
+                // Icons are still coming back after a release: `reapply_soon` hides again.
+                hide::Mode::Hidden if !hide::is_active() && (hide::settling() || hide::hides_nothing(&rules)) => {}
+                hide::Mode::Hidden if !hide::is_active() => {
+                    if WATCH.with(|w| w.borrow().retry.due(now)) {
+                        debug("menu bar: hiding is not in place, applying it again");
+                        after_put(&a, hide::apply(&rules, mode, false));
+                        WATCH.with(|w| w.borrow_mut().retry.attempted(now));
+                    }
+                }
+                hide::Mode::Hidden => {
+                    WATCH.with(|w| w.borrow_mut().retry.settled());
+                    if apps_changed {
+                        // The Dimble way hides every app not in Visible, so a new app is not on the list:
+                        // a fresh assertion makes sure its icon goes too (#73). Otherwise only a list
+                        // change is applied (a new app gets allowed), so the bar is not re-laid out, and
+                        // open menus closed, every time an app starts or quits.
+                        debug("menu bar: running apps changed, checking the hiding");
+                        after_put(&a, hide::apply(&rules, mode, rules.show_new == Some(false)));
+                        let started: Vec<String> =
+                            WATCH.with(|w| w.borrow().apps.seen().iter().filter(|id| !before.contains(id)).cloned().collect());
+                        announce_new_hidden(&a, &cfg, &rules, &started);
+                    }
+                }
+                hide::Mode::Revealed => {
+                    if apps_changed {
+                        debug("menu bar: running apps changed, checking the Always Hidden apps");
+                        after_put(&a, hide::rehide_always(&rules));
+                    }
                 }
             }
-            hide::Mode::Hidden => {
-                WATCH.with(|w| w.borrow_mut().retry.settled());
-                if apps_changed {
-                    // The Dimble way hides every app not in Visible, so a new app is not on the list:
-                    // a fresh assertion makes sure its icon goes too (#73). Otherwise only a list
-                    // change is applied (a new app gets allowed), so the bar is not re-laid out, and
-                    // open menus closed, every time an app starts or quits.
-                    debug("menu bar: running apps changed, checking the hiding");
-                    after_put(&a, hide::apply(&rules, mode, rules.show_new == Some(false)));
-                    let started: Vec<String> =
-                        WATCH.with(|w| w.borrow().apps.seen().iter().filter(|id| !before.contains(id)).cloned().collect());
-                    announce_new_hidden(&a, &cfg, &rules, &started);
-                }
-            }
-            hide::Mode::Revealed => {
-                if apps_changed {
-                    debug("menu bar: running apps changed, checking the Always Hidden apps");
-                    after_put(&a, hide::rehide_always(&rules));
-                }
-            }
-        }
+        })
     });
 }
 
@@ -5085,20 +5099,22 @@ fn reapply_soon(app: &AppHandle) {
         tokio::time::sleep(hide::SETTLE).await;
         let a2 = a.clone();
         let _ = a.run_on_main_thread(move || {
-            let st = a2.state::<AppState>();
-            if st.hide_gen.load(Relaxed) != gen || hide::is_active() {
-                return;
-            }
-            let rules = hide_rules(&st, &st.effective_cfg().hide);
-            let r = match hide::mode() {
-                _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(&st.effective_cfg().hide),
-                hide::Mode::Hidden => hide::apply(&rules, hide::Mode::Hidden, false),
-                hide::Mode::Revealed => hide::rehide_always(&rules),
-                hide::Mode::All => return,
-            };
-            if let Err(e) = r {
-                eprintln!("topframe: hide: {e}");
-            }
+            crate::platform::proc::autorelease(|| {
+                let st = a2.state::<AppState>();
+                if st.hide_gen.load(Relaxed) != gen || hide::is_active() {
+                    return;
+                }
+                let rules = hide_rules(&st, &st.effective_cfg().hide);
+                let r = match hide::mode() {
+                    _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(&st.effective_cfg().hide),
+                    hide::Mode::Hidden => hide::apply(&rules, hide::Mode::Hidden, false),
+                    hide::Mode::Revealed => hide::rehide_always(&rules),
+                    hide::Mode::All => return,
+                };
+                if let Err(e) = r {
+                    eprintln!("topframe: hide: {e}");
+                }
+            })
         });
     });
 }
@@ -5110,18 +5126,20 @@ fn watch_icons(app: &AppHandle) {
     static LAST_FIX: AtomicU64 = AtomicU64::new(0);
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let st = a.state::<AppState>();
-        if !hide::is_active() || !bar::unplaced(&lock(&st.bar)) {
-            STRIKES.store(0, Relaxed);
-            return;
-        }
-        let now = history::unix_now();
-        if STRIKES.fetch_add(1, Relaxed) >= 1 && now.saturating_sub(LAST_FIX.load(Relaxed)) >= 600 {
-            STRIKES.store(0, Relaxed);
-            LAST_FIX.store(now, Relaxed);
-            debug("menu bar items were not placed: rebuilding them");
-            rebuild_bar(&a);
-        }
+        crate::platform::proc::autorelease(|| {
+            let st = a.state::<AppState>();
+            if !hide::is_active() || !bar::unplaced(&lock(&st.bar)) {
+                STRIKES.store(0, Relaxed);
+                return;
+            }
+            let now = history::unix_now();
+            if STRIKES.fetch_add(1, Relaxed) >= 1 && now.saturating_sub(LAST_FIX.load(Relaxed)) >= 600 {
+                STRIKES.store(0, Relaxed);
+                LAST_FIX.store(now, Relaxed);
+                debug("menu bar items were not placed: rebuilding them");
+                rebuild_bar(&a);
+            }
+        })
     });
 }
 
@@ -5161,12 +5179,14 @@ fn hide_post_as(app: &AppHandle, mode: hide::Mode, gen: u64) {
     let cfg = app.state::<AppState>().effective_cfg().hide.clone();
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
-            return;
-        }
-        if let Err(e) = do_hide(&a, mode, &cfg, true) {
-            eprintln!("topframe: hide: {e}");
-        }
+        crate::platform::proc::autorelease(|| {
+            if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
+                return;
+            }
+            if let Err(e) = do_hide(&a, mode, &cfg, true) {
+                eprintln!("topframe: hide: {e}");
+            }
+        })
     });
 }
 
@@ -5347,7 +5367,9 @@ fn sync_mouse(app: &AppHandle, cfg: &HideSettings) {
 async fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.run_on_main_thread(move || {
-        let _ = tx.send(f());
+        crate::platform::proc::autorelease(|| {
+            let _ = tx.send(f());
+        })
     })
     .ok()?;
     tokio::time::timeout(Duration::from_secs(5), rx).await.ok()?.ok()
@@ -5510,14 +5532,16 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         let (cfg, was_enabled) = (new.hide.clone(), old.hide.enabled);
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
-            if cfg.enabled && !was_enabled {
-                // The chevron is being added: hide once macOS has placed it.
-                hide_after_placed(&a, hide::Mode::Hidden);
-            } else if !cfg.enabled || hide::mode() != hide::Mode::All {
-                // Re-applying while hidden picks up allow-list changes.
-                let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &cfg, false);
-            }
-            sync_mouse(&a, &cfg);
+            crate::platform::proc::autorelease(|| {
+                if cfg.enabled && !was_enabled {
+                    // The chevron is being added: hide once macOS has placed it.
+                    hide_after_placed(&a, hide::Mode::Hidden);
+                } else if !cfg.enabled || hide::mode() != hide::Mode::All {
+                    // Re-applying while hidden picks up allow-list changes.
+                    let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &cfg, false);
+                }
+                sync_mouse(&a, &cfg);
+            })
         });
     }
     if old.awake.wifi.is_empty() && !new.awake.wifi.is_empty() {
@@ -5538,10 +5562,12 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     if old.menu_hide != new.menu_hide {
         let (a, hide) = (app.clone(), new.menu_hide.clone());
         let _ = app.run_on_main_thread(move || {
-            let st = a.state::<AppState>();
-            if let Some(m) = st.menu.get() {
-                fill_menu(&m.menu, &m.all, &hide, lock(&st.hide_new).is_some());
-            }
+            crate::platform::proc::autorelease(|| {
+                let st = a.state::<AppState>();
+                if let Some(m) = st.menu.get() {
+                    fill_menu(&m.menu, &m.all, &hide, lock(&st.hide_new).is_some());
+                }
+            })
         });
     }
     if old.hotkeys != new.hotkeys || old.layouts.folders != new.layouts.folders {
@@ -6605,9 +6631,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if let Ok(Ok(list)) = blocking(move || plugins::list(&path)).await {
                 let a = app.clone();
                 let _ = app.run_on_main_thread(move || {
-                    if let Err(e) = plugins::sync_trays(&a, &list) {
-                        eprintln!("topframe: plugin menu: {e}");
-                    }
+                    crate::platform::proc::autorelease(|| {
+                        if let Err(e) = plugins::sync_trays(&a, &list) {
+                            eprintln!("topframe: plugin menu: {e}");
+                        }
+                    })
                 });
             }
             Ok(out)

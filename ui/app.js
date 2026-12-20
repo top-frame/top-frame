@@ -1893,10 +1893,10 @@
     const groups = s.ecores && s.pcores && s.ecores + s.pcores === s.cores.length ? [["Efficiency", s.cores.slice(0, s.ecores), "e"], ["Performance", s.cores.slice(s.ecores), "p"]] : [["Cores", s.cores, "e"]];
     if (cr.coreswrap.children.length !== groups.length || +cr.coreswrap.dataset.n !== s.cores.length) {
       cr.coreswrap.dataset.n = s.cores.length;
-      cr.coreswrap.replaceChildren(...groups.map(([name, cs, k]) => { const g = el("div", "coregroup"); g.style.flex = cs.length + " 1 0"; g.append(el("small", "", `${name} · ${cs.length}`)); const cores = el("div", "cores " + k); cs.forEach(() => cores.append(el("i"))); g.append(cores); return g; }));
+      cr.coreswrap.replaceChildren(...groups.map(([name, cs, k]) => { const g = el("div", "coregroup"); g.style.flex = cs.length + " 1 auto"; g.append(el("small", "", `${name} · ${cs.length}`)); const cores = el("div", "cores " + k); cs.forEach(() => cores.append(el("i"))); g.append(cores); return g; }));
       cr.coreEls = $$(".cores i", cr.coreswrap);
     }
-    cr.coreEls.forEach((i, k) => css(i, "height", Math.max(3, (s.cores[k] / 100) * 26) + "px"));
+    cr.coreEls.forEach((i, k) => { const h = Math.max(2, (s.cores[k] / 100) * 28).toFixed(1) + "px"; if (i._h !== h) { i._h = h; i.style.setProperty("--h", h); } });
     $$(".coregroup small", cr.coreswrap).forEach((sm, k) => { const [name, cs] = groups[k]; set(sm, `${name} · ${cs.length} · avg ${pct(cs.reduce((a, b) => a + b, 0) / Math.max(1, cs.length))}`); });
   }
 
@@ -4553,7 +4553,7 @@
       group("Timer", row("Play a sound when the timer ends", "Also at each pomodoro switch", onoff(S, "timer_sound"))),
       group("Screenshots", row("Also copy screenshots to the clipboard", "Screenshots are always saved to Downloads and shown in Finder", onoff(S, "screenshot_clipboard"))),
       group("Speed test", row("Run on a schedule", "Runs the speed test in the background and keeps each result for the Tools tab. Skipped on metered Wi-Fi and in power bank mode", (() => {
-        const c = select([[0, "Off"], [1, "Every hour"], [2, "Every 2 hours"], [4, "Every 4 hours"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Once a day"]], () => S.speed_every_h, (v) => (S.speed_every_h = v));
+        const c = select([[0, "Off"], [1, "Every hour"], [2, "Every 2 hours"], [4, "Every 4 hours"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Once a day"]], () => S.speed_every_h ?? 0, (v) => (S.speed_every_h = v));
         c._settingPath = settingPath(S, "speed_every_h");
         return c;
       })())),
