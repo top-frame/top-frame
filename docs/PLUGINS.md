@@ -123,8 +123,18 @@ either. Run `topframe plugin gallery` to list them and install one by its id:
 
 ```console
 $ topframe plugin gallery
-$ topframe plugin install gallery:hello-world
+$ topframe plugin install gallery:disk-free
 ```
+
+| Id | What it shows |
+| --- | --- |
+| `hello-world` | A minimal example: a title and one dropdown row. |
+| `disk-free` | Free space on the startup disk, red under 10 GB. |
+
+The index and each script are pinned to one release tag. Adding a plugin means adding its script
+under `gallery/plugins/` and its entry (with the script's SHA-256) to `gallery/index.json`, then
+moving the pin in `src-tauri/src/plugins.rs` to the next release tag together with the index's
+new SHA-256; a test fails until both match.
 
 ## Runtime
 

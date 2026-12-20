@@ -24,11 +24,12 @@ const MAX_TREE: u64 = 8 * 1024 * 1024;
 const OUTPUT_LIMIT: usize = 32 * 1024;
 /// A pasted plugin (manifest plus its script) is one small text blob.
 const MAX_PASTE: usize = 64 * 1024;
-// v0.20.0 is a historical, byte-pinned artifact: its index.json still lists the pre-move owner in
-// every downloadUrl. The old paths redirect, so the URL, the SHA-256 and the prefix checked in
-// validate_gallery() move together — only when the gallery is re-pinned to a newer tag.
-const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v0.20.0/gallery/index.json";
-const GALLERY_INDEX_SHA256: &str = "9acfc3d03ae33dac17291c0189057dd5953334079375479ddef3f9d9f411a22f";
+// The gallery is byte-pinned to one release tag: the URL, the SHA-256 and the prefix checked in
+// validate_gallery() move together, only when the gallery is re-pinned to a newer tag (whose
+// gallery/index.json must then equal the embedded one).
+const GALLERY_TAG_URL: &str = "https://raw.githubusercontent.com/top-frame/top-frame/v3.2.0/gallery/";
+const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/top-frame/top-frame/v3.2.0/gallery/index.json";
+const GALLERY_INDEX_SHA256: &str = "3356db3ea468f825df915bd926ac14d2f6d6d771fc4cc6f6ecb3fd38ce3d42a6";
 const EMBEDDED_GALLERY: &[u8] = include_bytes!("../../gallery/index.json");
 const GALLERY_MACOS_ONLY: &str = "The plugin gallery is available on macOS only.";
 static TEMP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -381,8 +382,10 @@ fn validate_gallery(bytes: &[u8]) -> Result<Value, String> {
             return Err("gallery contains invalid or duplicate plugin id".into());
         }
         let url = p["downloadUrl"].as_str().ok_or("gallery plugin is missing download URL")?;
-        let prefix = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v0.20.0/gallery/plugins/";
-        let file = url.strip_prefix(prefix).ok_or("gallery plugin URL is outside pinned release path")?;
+        let file = url
+            .strip_prefix(GALLERY_TAG_URL)
+            .and_then(|f| f.strip_prefix("plugins/"))
+            .ok_or("gallery plugin URL is outside pinned release path")?;
         if file.is_empty() || file.contains('/') || file.contains(['?', '#', '%', '\\']) {
             return Err("invalid gallery plugin filename".into());
         }
@@ -1579,6 +1582,34 @@ mod tests {
             }
         });
         (port, hit, handle)
+    }
+
+    #[test]
+    fn the_embedded_gallery_is_the_pinned_one_and_its_scripts_match() {
+        let index = embedded_gallery().expect("the embedded gallery validates");
+        assert_eq!(sha256_bytes(EMBEDDED_GALLERY).unwrap(), GALLERY_INDEX_SHA256, "re-pin the gallery after editing index.json");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gallery/plugins");
+        for p in index["plugins"].as_array().unwrap() {
+            let code = fs::read(dir.join(p["manifest"]["entry"].as_str().unwrap())).unwrap();
+            assert_eq!(sha256_bytes(&code).unwrap(), p["sha256"].as_str().unwrap(), "{} changed: update its sha256", p["id"]);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_disk_free_plugin_runs_in_the_sandbox() {
+        let (root, _) = fixture(5, &[], "#!/bin/sh\n");
+        let base = root.join("store");
+        let index = embedded_gallery().unwrap();
+        let entry = index["plugins"].as_array().unwrap().iter().find(|p| p["id"] == "disk-free").unwrap();
+        let mut manifest: Manifest = serde_json::from_value(entry["manifest"].clone()).unwrap();
+        validate_manifest(&mut manifest).unwrap();
+        let code = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../gallery/plugins/disk-free.sh")).unwrap();
+        stage_and_install(&base, &manifest, &code, "gallery-test").unwrap();
+        set_enabled(&base, "disk-free", true).unwrap();
+        let out = run(&base, "disk-free").unwrap();
+        assert!(out["output"].as_str().unwrap().contains("GB free"), "{out}");
+        let _ = fs::remove_dir_all(root);
     }
 
     // Plugins run inside macOS's sandbox-exec. Elsewhere they refuse to run, by design.
