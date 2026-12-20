@@ -801,7 +801,7 @@
       };
       sw.addEventListener("change", () => { if (sw.checked) { clearInterval(wTick); wLeft.textContent = ""; } });
       wOff.append(el("span", "sub", "Off for"), btn("30 min", offFor(30), "mini"), btn("1 h", offFor(60), "mini"), wLeft);
-      w.append(wOff);
+      w.append(wOff, scanPanel());
     }
     ov.disk = card("Disk", "disk", "--disk-a", "--disk-b", ""); ov.disk.vols = el("div"); ov.disk.extra = el("div"); ov.disk.append(ov.disk.vols, ov.disk.extra);
     ov.batt = bodyCard("Battery", "batt", "--batt-a", "--batt-b", "");
@@ -1131,6 +1131,29 @@
     });
     return b;
   };
+  /** Nearby networks: a scan runs only when the button is pressed (the backend never scans on the sampling tick). */
+  function scanPanel() {
+    const box = el("div"), row = el("div", "pill"), msg = el("div", "sub"), list = el("div", "list");
+    const drawScan = (r) => {
+      if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); list.replaceChildren(); return; }
+      msg.className = "sub";
+      const hidden = r.networks.filter((n) => !n.ssid).length, when = new Date(r.at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      msg.textContent = `${r.networks.length} network${r.networks.length === 1 ? "" : "s"} found at ${when}`;
+      if (hidden && r.name_access !== "allowed") {
+        const why = el("div", "sub", r.name_access === "restricted" ? "A profile on this Mac hides Wi-Fi network names." : "macOS shows Wi-Fi names only to apps allowed under Location Services. Top Frame never reads your location.");
+        if (r.name_access !== "restricted") why.append(" ", nameBtn(r.name_access));
+        msg.append(why);
+      } else if (hidden) msg.append(el("div", "sub", "Hidden networks do not broadcast their name."));
+      list.replaceChildren(...(r.networks.length ? r.networks.map((n) => liRow(`${n.ssid || "Hidden or needs Location access"}${n.joined ? " (joined)" : ""}`, `${bandText(n.band)} · ch ${n.channel} · ${n.rssi} dBm · ${n.security}`)) : [el("div", "sub", "No networks found.")]));
+    };
+    const scanBtn = btn("Scan nearby networks", async (b) => {
+      b.disabled = true; msg.className = "sub"; msg.textContent = "Scanning…"; list.replaceChildren();
+      const r = await call("wifi_scan"); b.disabled = false; drawScan(r);
+    }, "", "wifi");
+    row.append(scanBtn);
+    box.append(row, msg, list);
+    return box;
+  }
   function updateWifi(w) {
     const r = ov.wifi.r, conn = w.on && w.rssi !== 0;
     if (!ov.wifi.sw.disabled) ov.wifi.sw.checked = w.on;

@@ -2,6 +2,8 @@
 //! channel, band and, once Location Services allow it, the network name. macOS only.
 
 use serde::Serialize;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Wifi {
@@ -59,7 +61,7 @@ impl Wifi {
 #[cfg(target_os = "macos")]
 pub fn read() -> Option<Wifi> {
     use objc2::rc::{autoreleasepool, Retained};
-    use objc2_core_wlan::{CWChannelBand, CWInterface, CWWiFiClient};
+    use objc2_core_wlan::{CWInterface, CWWiFiClient};
     use std::cell::RefCell;
     thread_local! {
         // One interface object per thread: asking the client for a new one on every read left
@@ -97,12 +99,7 @@ pub fn read() -> Option<Wifi> {
                     snr: snr_db(rssi, noise),
                     tx_rate: iface.transmitRate(),
                     channel: ch.as_ref().map_or(0, |c| c.channelNumber() as u32),
-                    band: match ch.map(|c| c.channelBand()) {
-                        Some(CWChannelBand::Band2GHz) => 2,
-                        Some(CWChannelBand::Band5GHz) => 5,
-                        Some(CWChannelBand::Band6GHz) => 6,
-                        _ => 0,
-                    },
+                    band: band_of(ch.map(|c| c.channelBand())),
                     name_access,
                 })
             }
@@ -113,6 +110,138 @@ pub fn read() -> Option<Wifi> {
 #[cfg(not(target_os = "macos"))]
 pub fn read() -> Option<Wifi> {
     None
+}
+
+/// One network a scan found. `ssid` is `None` when macOS withholds the name: a hidden network, or
+/// Location Services not allowed for Top Frame.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Neighbour {
+    pub ssid: Option<String>,
+    pub rssi: i32,
+    pub channel: u32,
+    /// 2, 5 or 6 (GHz); 0 when unknown.
+    pub band: u8,
+    /// `Open`, `WEP`, `WPA`, `WPA2`, `WPA3`, `WPA2/WPA3`, `Enterprise` or `Unknown`.
+    pub security: &'static str,
+    /// The network this Mac is joined to.
+    pub joined: bool,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Scan {
+    /// Unix seconds when the scan ran.
+    pub at: u64,
+    /// As `Wifi::name_access`: explains missing names.
+    pub name_access: &'static str,
+    /// Strongest signal first.
+    pub networks: Vec<Neighbour>,
+}
+
+/// A successful scan is handed back for this long, so repeated presses do not scan again.
+pub const SCAN_REUSE: Duration = Duration::from_secs(60);
+
+pub fn reusable(age: Duration) -> bool {
+    age < SCAN_REUSE
+}
+
+/// Strongest signal first; equal signals are ordered by name.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn sort_by_signal(nets: &mut [Neighbour]) {
+    nets.sort_by(|a, b| b.rssi.cmp(&a.rssi).then_with(|| a.ssid.cmp(&b.ssid)));
+}
+
+static LAST_SCAN: Mutex<Option<(Instant, Scan)>> = Mutex::new(None);
+
+/// One Wi-Fi scan, started by the dashboard's button only (never by the sampler). It blocks while
+/// the scan runs, so call it off the async workers. A press within `SCAN_REUSE` of a good scan gets
+/// that scan; a failed scan is not kept. The lock is held during a scan, so a second press waits
+/// for it and then gets its result.
+pub fn scan() -> Result<Scan, String> {
+    let mut last = LAST_SCAN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, s)) = last.as_ref() {
+        if reusable(at.elapsed()) {
+            return Ok(s.clone());
+        }
+    }
+    let s = scan_now()?;
+    *last = Some((Instant::now(), s.clone()));
+    Ok(s)
+}
+
+#[cfg(target_os = "macos")]
+fn scan_now() -> Result<Scan, String> {
+    use objc2::rc::autoreleasepool;
+    use objc2_core_wlan::CWWiFiClient;
+    // Every CoreWLAN call here is an XPC round trip; the pool frees what each one autoreleases.
+    autoreleasepool(|_| unsafe {
+        let iface = CWWiFiClient::sharedWiFiClient().interface().ok_or("This Mac has no Wi-Fi interface")?;
+        if !iface.powerOn() {
+            return Err("Wi-Fi is off. Switch it on to scan.".to_string());
+        }
+        let joined = iface.ssid().map(|s| s.to_string());
+        let found = iface.scanForNetworksWithName_error(None).map_err(|e| e.localizedDescription().to_string())?;
+        let mut networks: Vec<Neighbour> = found
+            .iter()
+            .map(|n| {
+                let ssid = n.ssid().map(|s| s.to_string());
+                let ch = n.wlanChannel();
+                Neighbour {
+                    joined: ssid.is_some() && ssid == joined,
+                    rssi: n.rssiValue() as i32,
+                    channel: ch.as_ref().map_or(0, |c| c.channelNumber() as u32),
+                    band: band_of(ch.map(|c| c.channelBand())),
+                    security: security_of(&n),
+                    ssid,
+                }
+            })
+            .collect();
+        sort_by_signal(&mut networks);
+        Ok(Scan { at: crate::history::unix_now(), name_access: location::status(), networks })
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn scan_now() -> Result<Scan, String> {
+    Err(crate::platform::unsupported("Wi-Fi scanning"))
+}
+
+#[cfg(target_os = "macos")]
+fn band_of(band: Option<objc2_core_wlan::CWChannelBand>) -> u8 {
+    use objc2_core_wlan::CWChannelBand;
+    match band {
+        Some(CWChannelBand::Band2GHz) => 2,
+        Some(CWChannelBand::Band5GHz) => 5,
+        Some(CWChannelBand::Band6GHz) => 6,
+        _ => 0,
+    }
+}
+
+/// The security kind a scan result reports. `supportsSecurity(WPA3Transition)` is true for plain
+/// WPA2 networks, so it is not used: WPA3 is read from WPA3Personal, checked before WPA2 because a
+/// WPA2/WPA3 network also supports WPA2.
+#[cfg(target_os = "macos")]
+fn security_of(n: &objc2_core_wlan::CWNetwork) -> &'static str {
+    use objc2_core_wlan::CWSecurity as S;
+    // SAFETY: plain capability queries on a scan result.
+    let has = |k: S| unsafe { n.supportsSecurity(k) };
+    if has(S::WPA3Personal) {
+        return if has(S::WPA2Personal) { "WPA2/WPA3" } else { "WPA3" };
+    }
+    if has(S::WPA2Personal) {
+        "WPA2"
+    } else if has(S::WPAPersonal) {
+        "WPA"
+    } else if has(S::WEP) {
+        "WEP"
+    } else if has(S::WPA2Enterprise) || has(S::WPAEnterprise) || has(S::WPA3Enterprise) {
+        "Enterprise"
+    } else if has(S::None) {
+        "Open"
+    } else {
+        "Unknown"
+    }
 }
 
 /// `CLAuthorizationStatus` (the raw value) to `name_access`. 1 is restricted: a profile or parental
@@ -197,6 +326,41 @@ mod tests {
         // Values of CLAuthorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 and 4 allowed.
         let st = authorization;
         assert_eq!((st(0), st(1), st(2), st(3), st(4)), ("ask", "restricted", "denied", "allowed", "allowed"));
+    }
+
+    #[test]
+    fn networks_sort_by_signal_then_name() {
+        let n = |ssid: Option<&str>, rssi| Neighbour {
+            ssid: ssid.map(String::from),
+            rssi,
+            channel: 1,
+            band: 2,
+            security: "WPA2",
+            joined: false,
+        };
+        let mut v = vec![n(Some("b"), -70), n(None, -40), n(Some("a"), -70), n(Some("c"), -50)];
+        sort_by_signal(&mut v);
+        let order: Vec<_> = v.iter().map(|x| (x.ssid.clone(), x.rssi)).collect();
+        assert_eq!(order, vec![(None, -40), (Some("c".into()), -50), (Some("a".into()), -70), (Some("b".into()), -70)]);
+    }
+
+    /// Manual check on a Mac with Wi-Fi on: `cargo test scan_this_mac -- --ignored --nocapture`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn scan_this_mac() {
+        let s = scan().expect("scan");
+        println!("name access: {}", s.name_access);
+        for n in &s.networks {
+            println!("{n:?}");
+        }
+    }
+
+    #[test]
+    fn a_good_scan_is_reused_for_a_minute() {
+        assert!(reusable(Duration::from_secs(0)));
+        assert!(reusable(Duration::from_secs(59)));
+        assert!(!reusable(Duration::from_secs(60)));
     }
 
     #[test]

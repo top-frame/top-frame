@@ -5819,6 +5819,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             Ok(Value::Null)
         }
         "wifi_timer" => to_json(tools::wifi_timer_status().map(|(left, error)| json!({"left": left, "error": error}))),
+        // Nearby networks, from the Scan button only: the sampler never scans (see wifi::scan).
+        "wifi_scan" => to_json(blocking(wifi::scan).await??),
         // Low Power Mode for `minutes`, then back to its previous state; no `minutes` cancels the timer.
         "low_power_timer" => {
             let file = st.data_dir.join("low-power-timer.json");
