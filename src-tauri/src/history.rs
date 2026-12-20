@@ -346,6 +346,12 @@ impl AwakeLog {
 
 /// The outage log as CSV, one row per outage. Times are local ISO 8601 with the UTC offset. An
 /// open outage has an empty `end`, and its duration runs up to `now`.
+/// Outages that started at or after `from`: how many, and the longest in seconds (one still going counts up to `now`).
+pub fn outages_since(log: &[Outage], from: u64, now: u64) -> (usize, u64) {
+    let lengths: Vec<u64> = log.iter().filter(|o| o.start >= from).map(|o| o.end.unwrap_or(now).min(now).saturating_sub(o.start)).collect();
+    (lengths.len(), lengths.iter().copied().max().unwrap_or(0))
+}
+
 pub fn outages_csv(log: &[Outage], now: u64) -> String {
     use chrono::{Local, TimeZone};
     use std::fmt::Write;
@@ -610,6 +616,18 @@ mod tests {
         assert_eq!(archived.last().unwrap().0, OTHER);
         let (ad, au) = archived.iter().fold((0, 0), |(d, u), (_, x, y)| (d + x, u + y));
         assert_eq!((ad, au), (down, up));
+    }
+
+    #[test]
+    fn weekly_outage_count_and_longest() {
+        let log = [
+            Outage { start: 100, end: Some(160) },   // before the window
+            Outage { start: 500, end: Some(530) },   // 30 s
+            Outage { start: 900, end: Some(1_100) }, // 200 s, the longest
+            Outage { start: 1_200, end: None },      // still going: 1 200 .. now
+        ];
+        assert_eq!(outages_since(&log, 400, 1_300), (3, 200));
+        assert_eq!(outages_since(&log, 2_000, 1_300), (0, 0));
     }
 
     #[test]

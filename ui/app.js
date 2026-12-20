@@ -2038,7 +2038,7 @@
 
   // Switches the menu bar, the CLI and the dashboard also flip. Unless this page changed one,
   // the live value wins: an older copy here must not switch Pause or Hide back on a save.
-  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"], [(o) => o.schedule, "enabled"]];
+  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"], [(o) => o.schedule, "enabled"], [(o) => o.alerts, "weekly_sent"]];
   let base = null;
   const snapLive = (o) => LIVE.map(([f, k]) => f(o)[k]);
   let saving = null;
@@ -2272,11 +2272,42 @@
       return row(label, null, box);
     });
   }
+  const ALERT_OUTCOME = { shown: "Shown", held: "Held", blocked_by_mode: "Blocked by mode" };
+  // The recent notices (alert_history), newest first. Kept in memory: Clear is the only way to drop them early.
+  function alertHistoryGroup() {
+    const list = el("div", "list");
+    const draw = async () => {
+      const r = await call("alert_history");
+      if (!ok(r)) return;
+      const when = (at) => new Date(at * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+      list.replaceChildren(...(r.length ? r.map((e) => liRow(e.title, `${when(e.at)} · ${ALERT_OUTCOME[e.outcome] || e.outcome}${e.reason ? ` (${e.reason})` : ""}`)) : [note("No alerts yet this session.")]));
+    };
+    const clear = btn("Clear", async () => { await call("alert_history_clear"); draw(); });
+    draw();
+    return group("Recent alerts", note("The last 50 notices, newest first. Kept in memory only: they are gone when Top Frame quits."), list, wrapEl("pill", clear));
+  }
+  // The optional webhook (alerts.webhook_url): each shown notice is POSTed as JSON. Saved before the test runs.
+  function webhookRow(A) {
+    const hookNote = el("div", "msg");
+    const hookIn = text(() => A.webhook_url || "", (v) => { A.webhook_url = v.trim(); hookNote.textContent = ""; }, "https://example.com/hook");
+    hookIn.setAttribute("aria-label", "Webhook address");
+    const test = btn("Send test", async () => {
+      await saveNow();
+      say(hookNote, await call("alert_webhook_test"), "Sent. Check the receiving end.");
+    });
+    return row("Webhook", "Also POST each shown notice as JSON (title, text, time) to an https:// address. Empty = off.", wrapEl("field-col", wrapEl("pill", hookIn, test), hookNote));
+  }
   function alertsGroups() {
     const A = S.alerts, rule = (title, sub, key, suffix, min, max) => row(title, sub, amount(A, key, min, max, suffix));
     return [
+      alertHistoryGroup(),
       group("Notifications", row("Enable alerts", "Delivered through macOS notifications", onoff(A, "enabled")), rule("Quiet time between repeats", null, "cooldown_min", "min", 1, 1440),
-        row("Quiet hours", "No notifications from the first hour to the second. The same hour twice = off", wrapEl("pill", hourSel(A, "quiet_from"), el("span", "mut small", "to"), hourSel(A, "quiet_to", true)))),
+        row("Quiet hours", "No notifications from the first hour to the second. The same hour twice = off", wrapEl("pill", hourSel(A, "quiet_from"), el("span", "mut small", "to"), hourSel(A, "quiet_to", true))),
+        webhookRow(A)),
+      group("Weekly summary", note("One notice a week: network uptime, outages with the longest, and battery health over the last seven days. Off by default."),
+        row("Send a weekly summary", null, onoff(A, "weekly_summary")),
+        row("Day", null, choose([[0, "Monday"], [1, "Tuesday"], [2, "Wednesday"], [3, "Thursday"], [4, "Friday"], [5, "Saturday"], [6, "Sunday"]], A, "weekly_day")),
+        row("Time", "Sent on the first look after this time, even if the Mac was asleep", hourSel(A, "weekly_hour"))),
       group("System",
         rule("CPU above", "Sustained, not a spike. 0 = off", "cpu_pct", "%", 0, 100), rule("…for at least", null, "cpu_secs", "s", 5, 3600),
         row("Memory pressure critical", null, onoff(A, "mem_critical")),

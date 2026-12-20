@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn audio_levels_merge_into_the_hid_list_without_duplicates() {
-        let hid = vec![Device { name: "Bose QC".into(), percent: 60 }];
+        let hid = vec![Device { id: "aa".into(), name: "Bose QC".into(), percent: 60 }];
         let merged = merge_audio(hid, &parse_accessories(BT_JSON));
         let shown: Vec<(&str, u32)> = merged.iter().map(|d| (d.name.as_str(), d.percent)).collect();
         assert_eq!(shown, [("Bose QC", 60), ("AirPods Pro", 72)], "the HID entry wins; no-level devices are left out");
@@ -344,6 +344,8 @@ pub fn battery() -> Option<Battery> {
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Device {
+    /// Stable per device: the Bluetooth address, or the name plus an index when there is none.
+    pub id: String,
     pub name: String,
     pub percent: u32,
 }
@@ -367,8 +369,10 @@ pub fn bluetooth() -> Vec<Device> {
     let mut seen = vec![];
     for_each(c"AppleDeviceManagementHIDEventService", |p| {
         let (Some(pct), Some(name)) = (p.int("BatteryPercent"), p.text("Product")) else { return };
-        if (0..=100).contains(&pct) && is_new_device(&mut seen, p.text("DeviceAddress")) {
-            out.push(Device { name, percent: pct as u32 });
+        let address = p.text("DeviceAddress");
+        if (0..=100).contains(&pct) && is_new_device(&mut seen, address.clone()) {
+            let id = address.unwrap_or_else(|| format!("{name}#{}", out.iter().filter(|d| d.name == name).count()));
+            out.push(Device { id, name, percent: pct as u32 });
         }
     });
     out
@@ -443,7 +447,7 @@ fn merge_audio(mut out: Vec<Device>, audio: &[Accessory]) -> Vec<Device> {
     for a in audio {
         if let Some(percent) = a.percent {
             if !out.iter().any(|d| d.name == a.name) {
-                out.push(Device { name: a.name.clone(), percent });
+                out.push(Device { id: a.name.clone(), name: a.name.clone(), percent });
             }
         }
     }
