@@ -669,7 +669,10 @@ mod tests {
         let both = vec![("aa".into(), "Keyboard".into(), 10), ("bb".into(), "Keyboard".into(), 12)];
         let first = e.evaluate_bluetooth(&both, 15);
         assert_eq!(first.len(), 1, "one combined notice");
-        assert_eq!(first[0].body, "2 devices are low: Keyboard is at 10%, Keyboard is at 12%.", "the second keyboard is not hidden by the first");
+        assert_eq!(
+            first[0].body, "2 devices are low: Keyboard is at 10%, Keyboard is at 12%.",
+            "the second keyboard is not hidden by the first"
+        );
         // The first recovers while the second stays low: only the first re-arms.
         e.evaluate_bluetooth(&[("aa".into(), "Keyboard".into(), 90), ("bb".into(), "Keyboard".into(), 12)], 15);
         let again = e.evaluate_bluetooth(&both, 15);
