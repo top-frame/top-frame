@@ -2975,7 +2975,15 @@
     const limRow = el("div", "pill"), limMsg = el("div", "msg");
     const limNote = el("div", "sub", "Stops charging at the level you pick, and macOS keeps it after Top Frame quits. 80% suits a Mac that stays plugged in.");
     const limit = group("Charge limit", limRow, limMsg, limNote);
+    // Smart charging (#273): hold 80% for a hot pack, and top up before a set time. Shown only where macOS has a limit.
+    const hotRow = row("Hold 80% while the pack is hot", "Above 35 °C on the charger, the limit drops to 80% until the pack cools below 33 °C. Then your limit comes back.", onoff(S, "hot_pack_hold"));
+    const fullBy = el("input"); fullBy.type = "time"; fullBy.value = S.full_by || "";
+    fullBy.addEventListener("change", () => { S.full_by = fullBy.value; save(); });
+    const fullRow = row("Full by", "Charge to 100% once, about two hours before this time, while on the charger. Empty = off.", fullBy);
+    const smart = group("Smart charging", hotRow, fullRow, el("div", "sub", "Holds stay between 80% and 100%, because macOS does not allow a lower limit."));
+    smart.hidden = true;
     const drawLimit = (r) => {
+      smart.hidden = !(ok(r) && r.supported);
       limMsg.className = "msg";
       if (!ok(r)) { say(limMsg, r); return; }
       if (!r.supported) { limMsg.textContent = "This Mac has no charge limit (a Mac laptop with macOS 26.4 or later has one)."; limRow.replaceChildren(); return; }
@@ -2989,7 +2997,7 @@
       limMsg.textContent = "";
       // macOS changed the limit outside Top Frame (System Settings, an update or another tool): offer the saved one back.
       const shown = (v) => (v >= 100 ? "off" : v + "%");
-      if (r.saved && r.saved !== r.limit) {
+      if (r.saved && r.saved !== r.limit && !r.holding) {
         limMsg.textContent = `macOS has the charge limit ${shown(r.limit)}, not the ${shown(r.saved)} set here. `;
         limMsg.append(btn("Reapply " + shown(r.saved), async (b) => {
           b.disabled = true; const q = await call("charge_set", { limit: r.saved }); b.disabled = false;
@@ -3097,7 +3105,7 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, health, trend, savings, ac, limit, calib];
+    return [charge, health, trend, savings, ac, limit, smart, calib];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.
