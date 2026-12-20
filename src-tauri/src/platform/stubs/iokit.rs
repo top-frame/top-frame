@@ -43,6 +43,21 @@ pub fn bluetooth() -> Vec<Device> {
     Vec::new()
 }
 
+/// Same shape as the macOS reader's accessory: a connected audio device and its level, if any.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Accessory {
+    pub name: String,
+    pub percent: Option<u32>,
+}
+
+pub fn accessories() -> Vec<Accessory> {
+    Vec::new()
+}
+
+pub fn bluetooth_with_audio() -> Vec<Device> {
+    bluetooth()
+}
+
 /// Charger-deficit tracking needs the adapter rating and system power, read on macOS only.
 #[derive(Default)]
 pub struct Deficit(());
