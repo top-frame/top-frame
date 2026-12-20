@@ -6,7 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, charge, cycles, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, network_tools, ping,
+    agents, alerts, bar, calibration, charge, cycles, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, network_tools,
+    ping,
     ping::lock,
     plugins, rpc, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -2756,6 +2757,17 @@ fn spawn_sampler(app: AppHandle) {
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
             let (mut n, mut prev_captive, mut trimmed, mut watched) = (0u32, String::new(), Instant::now(), Instant::now());
             let mut apps_watched = Instant::now();
+            // Whether macOS offers a charge limit here: asked once, since the answer never changes. A limit
+            // still held at 80% from an earlier run (the app quit while it held a hot pack) is given back.
+            // shortcut: that only happens when a limit above 80% was saved; with none saved, a quit mid-hold leaves 80% until the limit is changed. Upgrade by saving the hold in the settings file.
+            let probe = if crate::platform::capabilities().charge_limit { charge::run(&["get"]).ok() } else { None };
+            let charge_supported = probe.as_ref().is_some_and(|i| i.supported);
+            let start_cfg = lock(&st.cfg).clone();
+            let leftover =
+                start_cfg.hot_pack_hold && start_cfg.charge_limit > 80 && probe.as_ref().is_some_and(|i| i.supported && i.limit == 80);
+            let mut smart = SmartCharge { held: leftover, ..SmartCharge::default() };
+            let mut calib = calibration::Watch::default();
+            charge::HOLDING.store(smart.held, Relaxed);
             loop {
                 n += 1;
                 if debug && n % 5 == 3 {
@@ -2811,6 +2823,8 @@ fn spawn_sampler(app: AppHandle) {
                         gpu: has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
                         battery: quiet
                             || cfg.dvr_enabled
+                            || cfg.hot_pack_hold
+                            || !cfg.full_by.is_empty()
                             || cfg.mode_auto.battery
                             || cfg.alerts.enabled && cfg.alerts.battery_low > 0
                             || has("batt")
@@ -2851,7 +2865,14 @@ fn spawn_sampler(app: AppHandle) {
                         bluetooth: bluetooth_due,
                     };
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
-                    let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
+                    let mut snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
+                    let advice = snap
+                        .cycles
+                        .as_ref()
+                        .and_then(|c| cycles::advice(c.parked_hours, snap.battery.as_ref(), charge_supported, cfg.charge_limit));
+                    if let Some(c) = Arc::make_mut(&mut snap).cycles.as_mut() {
+                        c.advice = advice;
+                    }
                     *st.snap.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
                     // How long the tunnel has carried the default route: reset when it changes.
                     {
@@ -2907,6 +2928,14 @@ fn spawn_sampler(app: AppHandle) {
                     sync_mute_menu(&st);
                     sync_nosleep(&a);
                     sync_closed_lid_awake(&st);
+                    if let Some(b) = snap.battery.as_ref() {
+                        smart_charge_tick(&mut smart, &cfg, charge_supported, b);
+                        let (next, done) = calibration::step(calib, history::unix_now(), b);
+                        calib = next;
+                        if let Some(run) = done {
+                            record_calibration(&a, &st, &run);
+                        }
+                    }
 
                     // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
                     if !powerbank {
@@ -3387,6 +3416,70 @@ fn spawn_updater(app: &AppHandle) {
     });
 }
 
+/// Smart charging state the sampler keeps between ticks (#273).
+#[derive(Default)]
+struct SmartCharge {
+    /// The limit is held at 80% for a hot pack, so the user's value is to be given back.
+    held: bool,
+    /// "Full by" already fired for this approach; see `charge::full_by_step`.
+    full_fired: bool,
+    /// A change macOS refused is not retried more than once a minute.
+    retry_at: Option<Instant>,
+}
+
+/// One sampler tick of smart charging: hold the limit while the pack is hot, and top up before the
+/// "full by" time. Changes only at a decision point, never on every tick, and only where macOS has
+/// a charge limit (`supported`).
+fn smart_charge_tick(sc: &mut SmartCharge, cfg: &Settings, supported: bool, b: &iokit::Battery) {
+    if !supported {
+        return;
+    }
+    let now = chrono::Local::now();
+    let minute = chrono::Timelike::hour(&now) * 60 + chrono::Timelike::minute(&now);
+    if let Some(target) = chrono::NaiveTime::parse_from_str(&cfg.full_by, "%H:%M")
+        .ok()
+        .map(|t| chrono::Timelike::hour(&t) * 60 + chrono::Timelike::minute(&t))
+    {
+        let (fire, fired) = charge::full_by_step(minute, target, sc.full_fired, b.on_ac);
+        sc.full_fired = fired;
+        if fire {
+            let _ = charge::run(&["full"]);
+        }
+    }
+    if sc.retry_at.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+        return;
+    }
+    if let Some(hold) = charge::hot_hold_step(cfg.hot_pack_hold, sc.held, b.temp_c, b.on_ac) {
+        // Back to the user's limit; none saved means macOS's own off (100).
+        let to = if hold {
+            80
+        } else if cfg.charge_limit == 0 {
+            100
+        } else {
+            cfg.charge_limit
+        };
+        let text = to.to_string();
+        match charge::run(&["set", text.as_str()]) {
+            Ok(_) => {
+                sc.held = hold;
+                sc.retry_at = None;
+                charge::HOLDING.store(hold, Relaxed);
+            }
+            Err(_) => sc.retry_at = Some(Instant::now()),
+        }
+    }
+}
+
+/// Logs a calibration the watch saw, and makes its day the one the calibration reminder counts from.
+fn record_calibration(app: &AppHandle, st: &AppState, run: &calibration::Entry) {
+    if let Err(e) = calibration::append(&st.data_dir, run) {
+        eprintln!("topframe: calibration log: {e}");
+    }
+    let mut c = Settings::clone(&lock(&st.cfg));
+    c.alerts.calibrated_on = history::local_date(run.ts);
+    let _ = apply_settings(app, st, c);
+}
+
 /// Every five minutes: if macOS's charge limit is no longer the one Top Frame saved (System
 /// Settings, an update or another tool changed it), say so once per change. The Battery card
 /// shows the difference and offers to reapply the saved value. Each read starts a helper process,
@@ -3399,7 +3492,8 @@ fn spawn_charge_watch(app: &AppHandle) {
             tokio::time::sleep(Duration::from_secs(300)).await;
             let st = a.state::<AppState>();
             let saved = lock(&st.cfg).charge_limit;
-            if saved == 0 {
+            // A hot-pack hold is Top Frame's own 80%, not a change made elsewhere.
+            if saved == 0 || charge::HOLDING.load(Relaxed) {
                 continue;
             }
             if let Ok(Ok(info)) = blocking(|| charge::run(&["get"])).await {
@@ -5970,6 +6064,15 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let html = cycles::report_html(&r, health, &today);
             to_json(blocking(move || save_export(&format!("topframe-battery-{today}.html"), &html)).await??)
         }
+        // The automatic calibration log (#274): one line per run the sampler saw complete.
+        "calibration_log" => {
+            let dir = st.data_dir.clone();
+            to_json(blocking(move || calibration::log(&dir)).await?)
+        }
+        "calibration_export" => {
+            let dir = st.data_dir.clone();
+            to_json(blocking(move || save_export("topframe-calibration.csv", &calibration::csv(&calibration::log(&dir)))).await??)
+        }
         // Starts the cycle totals over for a new pack; the sampler applies it at its next reading.
         "battery_cycles_reset" => {
             cycles::request_reset();
@@ -6241,6 +6344,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             // `saved` is what Top Frame last set; the card compares it with macOS's `limit`.
             let mut v = charge_json(&["get"]).await?;
             v["saved"] = json!(lock(&st.cfg).charge_limit);
+            v["holding"] = json!(charge::HOLDING.load(Relaxed));
             Ok(v)
         }
         "charge_set" => {

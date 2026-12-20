@@ -14,6 +14,7 @@ mod agents;
 mod alerts;
 mod app;
 mod bar;
+mod calibration;
 mod charge;
 mod cycles;
 mod dns;

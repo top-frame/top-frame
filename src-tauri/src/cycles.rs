@@ -146,6 +146,32 @@ pub struct Report {
     pub cycles_source: String,
     /// False when the platform gives no AC energy counter, so the avoided figures are not measured.
     pub energy_measured: bool,
+    /// The one advice line for the Battery page, see `advice`. Set by the sampler, not the tracker.
+    pub advice: Option<String>,
+}
+
+/// Hours at 95% or more on the adapter before the advice line appears: a day, not a passing top-up.
+const ADVICE_AFTER_H: f64 = 24.0;
+
+/// The advice line for the Battery page, from data already tracked: how long the pack has sat near
+/// full on AC, the current charge and pack temperature, and whether a charge limit is available
+/// (`supported`) and set (`limit`, 0 = none). Advice only; `None` until the streak is long enough.
+pub fn advice(parked_h: f64, batt: Option<&Battery>, supported: bool, limit: u32) -> Option<String> {
+    let b = batt?;
+    if parked_h < ADVICE_AFTER_H {
+        return None;
+    }
+    let temp = b.temp_c.map_or(String::new(), |t| format!(" at {t:.0} °C"));
+    let state = format!("Plugged in at {:.0}%{temp} for {parked_h:.0} h", b.percent);
+    Some(if !supported {
+        format!("{state}. This Mac has no charge limit, so unplug it once it is full and run it on battery now and then.")
+    } else if limit == 80 {
+        format!("{state}. The 80% limit is set, and a stretch on battery spares the pack too.")
+    } else if (81..100).contains(&limit) {
+        format!("{state} with the limit at {limit}%. Lowering it to 80% spares the pack most.")
+    } else {
+        format!("{state}. A charge limit of 80% in the Charge limit card would spare the pack.")
+    })
 }
 
 /// Calendar-stress weight of one AC interval: time × 2^((T−25)/9) × the share of the SoC range
@@ -465,6 +491,7 @@ impl Tracker {
             capacity_source: capacity_source.into(),
             cycles_source: cycles_source.into(),
             energy_measured: self.state.seen_acc_energy,
+            advice: None,
         })
     }
 }
@@ -829,6 +856,25 @@ mod tests {
         }
         assert!(html.contains("91%") && html.contains("Cycles used"));
         assert!(html.contains("@page") && html.contains(&r.since));
+    }
+
+    #[test]
+    fn advice_waits_for_a_real_streak_and_is_honest_about_the_mac() {
+        let b = Battery { percent: 97.0, temp_c: Some(34.2), ..Battery::default() };
+        // Under a day at 95%+: nothing to say. No battery reading: nothing either.
+        assert_eq!(advice(23.9, Some(&b), true, 0), None);
+        assert_eq!(advice(100.0, None, true, 0), None);
+        // A Mac with no charge limit gets the habit, never a limit it cannot set.
+        let no_limit = advice(41.0, Some(&b), false, 0).unwrap();
+        assert!(no_limit.starts_with("Plugged in at 97% at 34 °C for 41 h"), "{no_limit}");
+        assert!(no_limit.contains("no charge limit") && !no_limit.contains("80%"), "{no_limit}");
+        // Limit available but unset: point at 80%.
+        assert!(advice(41.0, Some(&b), true, 0).unwrap().contains("charge limit of 80%"));
+        // Limit set above 80%: the lower one is the advice.
+        assert!(advice(41.0, Some(&b), true, 90).unwrap().contains("Lowering it to 80%"));
+        // No temperature reported: the sentence leaves it out.
+        let cool = Battery { temp_c: None, ..b };
+        assert!(!advice(41.0, Some(&cool), true, 0).unwrap().contains("°C"));
     }
 
     #[test]

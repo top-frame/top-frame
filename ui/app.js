@@ -3005,7 +3005,9 @@
     const pctEl = el("div", "battpct"), bar = el("div", "battbar"), fill = el("i"), state = el("div", "battstate"), flow = el("div", "kv");
     bar.append(fill);
     const panel = el("div", "battb"); panel.append(pctEl, bar, state, flow);
-    const charge = group("Charge", panel);
+    // One advice line (#277), from the tracked data; hidden until there is something worth saying.
+    const adviceEl = el("div", "sub battadvice"); adviceEl.hidden = true;
+    const charge = group("Charge", panel, adviceEl);
     const healthRows = el("div", "kv"), healthNote = el("div", "sub"); healthNote.style.marginTop = "10px";
     const lifeFill = el("i"), lifeBar = el("div", "battbar small"); lifeBar.append(lifeFill); lifeBar.hidden = true;
     // Export the record as one HTML page, or start the totals over after a battery swap.
@@ -3022,6 +3024,9 @@
       }, "danger"),
     );
     const health = group("Health", healthRows, healthNote, batActs, batMsg);
+    // Maximum capacity over months (#266): the daily `health` the history file keeps, drawn by the History chart.
+    const trend = group("Health over time", el("div", "sub", "Maximum capacity against design, one point a day"), el("div", "history-chart"));
+    call("battery_history").then((r) => historyChart(trend, ok(r) ? r : [], "health", "%"));
     // The estimates the Overview sums up, opened out: the band, the two halves of it, and the
     // measured AC time they are derived from.
     const saveRows = el("div", "kv"), saveNote = el("div", "sub"); saveNote.style.marginTop = "10px";
@@ -3033,7 +3038,15 @@
     const limRow = el("div", "pill"), limMsg = el("div", "msg");
     const limNote = el("div", "sub", "Stops charging at the level you pick, and macOS keeps it after Top Frame quits. 80% suits a Mac that stays plugged in.");
     const limit = group("Charge limit", limRow, limMsg, limNote);
+    // Smart charging (#273): hold 80% for a hot pack, and top up before a set time. Shown only where macOS has a limit.
+    const hotRow = row("Hold 80% while the pack is hot", "Above 35 °C on the charger, the limit drops to 80% until the pack cools below 33 °C. Then your limit comes back.", onoff(S, "hot_pack_hold"));
+    const fullBy = el("input"); fullBy.type = "time"; fullBy.value = S.full_by || "";
+    fullBy.addEventListener("change", () => { S.full_by = fullBy.value; save(); });
+    const fullRow = row("Full by", "Charge to 100% once, about two hours before this time, while on the charger. Empty = off.", fullBy);
+    const smart = group("Smart charging", hotRow, fullRow, el("div", "sub", "Holds stay between 80% and 100%, because macOS does not allow a lower limit."));
+    smart.hidden = true;
     const drawLimit = (r) => {
+      smart.hidden = !(ok(r) && r.supported);
       limMsg.className = "msg";
       if (!ok(r)) { say(limMsg, r); return; }
       if (!r.supported) { limMsg.textContent = "This Mac has no charge limit (a Mac laptop with macOS 26.4 or later has one)."; limRow.replaceChildren(); return; }
@@ -3047,7 +3060,7 @@
       limMsg.textContent = "";
       // macOS changed the limit outside Top Frame (System Settings, an update or another tool): offer the saved one back.
       const shown = (v) => (v >= 100 ? "off" : v + "%");
-      if (r.saved && r.saved !== r.limit) {
+      if (r.saved && r.saved !== r.limit && !r.holding) {
         limMsg.textContent = `macOS has the charge limit ${shown(r.limit)}, not the ${shown(r.saved)} set here. `;
         limMsg.append(btn("Reapply " + shown(r.saved), async (b) => {
           b.disabled = true; const q = await call("charge_set", { limit: r.saved }); b.disabled = false;
@@ -3058,15 +3071,26 @@
     limMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawLimit);
 
     // Calibration (#274): a log of the last full cycle and an opt-in reminder (Alerts). Advice only.
-    const calRows = el("div", "kv");
-    const drawCal = () => { const day = S.alerts.calibrated_on; calRows.replaceChildren(...kvEl([["Last calibrated", day ? new Date(day + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Not logged yet"]]).childNodes); };
+    // Also shows the last run Top Frame saw complete on its own (the automatic log, #274).
+    const calRows = el("div", "kv"), calMsg = el("div", "msg");
+    const drawCal = async () => {
+      const day = S.alerts.calibrated_on, log = await call("calibration_log");
+      const last = ok(log) && log.length ? log[log.length - 1] : null;
+      const date = (ts) => new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+      calRows.replaceChildren(...kvEl([
+        ["Last calibrated", day ? date(day + "T12:00") : "Not logged yet"],
+        last ? ["Last run Top Frame saw", `${date(last.ts * 1000)}, from ${Math.round(last.start_pct)}% in ${hm(last.minutes)}${last.cycles != null ? ", " + last.cycles + " cycles" : ""}`] : null,
+      ]).childNodes);
+    };
     const calBtn = btn("I calibrated today", () => { const t = new Date(); S.alerts.calibrated_on = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; save(); drawCal(); toast("Calibration logged"); });
-    const calib = group("Calibration", calRows, wrapEl("pill", calBtn), el("div", "sub", "Optional. A full run down and an uninterrupted charge to 100% keeps the percentage reading honest; it does not improve the battery's health, which macOS looks after itself. With a charge limit on, use Charge to 100% once for the cycle. A reminder lives under Alerts."));
+    const exportCal = btn("Export calibration log", async (b) => { b.disabled = true; const r = await call("calibration_export"); b.disabled = false; if (ok(r)) toast("Calibration log saved to Downloads"); else say(calMsg, r); });
+    const calib = group("Calibration", calRows, wrapEl("pill", calBtn, exportCal), calMsg, el("div", "sub", "Optional. A full run down and an uninterrupted charge to 100% keeps the percentage reading honest; it does not improve the battery's health, which macOS looks after itself. With a charge limit on, use Charge to 100% once for the cycle. Top Frame logs a run it sees complete (down to 2% on battery, then to 100% on the charger without a break) and counts the reminder from it. A reminder lives under Alerts."));
     drawCal();
 
     const draw = (d) => {
       const b = d && d.snap && d.snap.battery;
       const c = d && d.snap && d.snap.cycles;
+      adviceEl.hidden = !(c && c.advice); adviceEl.textContent = c && c.advice ? c.advice : "";
       if (!b) {
         pctEl.textContent = "—"; state.textContent = "No battery on this Mac."; fill.style.width = "0%";
         flow.replaceChildren(); healthRows.replaceChildren(); healthNote.textContent = "";
@@ -3154,7 +3178,7 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, health, savings, ac, limit, calib];
+    return [charge, health, trend, savings, ac, limit, smart, calib];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.

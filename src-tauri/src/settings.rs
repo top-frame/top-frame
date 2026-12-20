@@ -668,6 +668,10 @@ pub struct Settings {
     /// The charge limit Top Frame last set, percent (80-100); 0 = never set. macOS's own value is
     /// compared with it, so a change made elsewhere can be noticed.
     pub charge_limit: u32,
+    /// Hold the charge limit at 80% while the pack is above 35 °C on the adapter (smart charging).
+    pub hot_pack_hold: bool,
+    /// "HH:MM": charge to 100% once, about two hours before this time. Empty = off.
+    pub full_by: String,
     /// Ping probes run half as often on battery and in Low Power Mode.
     pub slow_probes_on_battery: bool,
 }
@@ -740,6 +744,8 @@ impl Default for Settings {
             temp_full_c: 110,
             bar_history: BTreeMap::new(),
             charge_limit: 0,
+            hot_pack_hold: false,
+            full_by: String::new(),
             slow_probes_on_battery: true,
         }
     }
@@ -1064,6 +1070,9 @@ impl Settings {
         self.plan_up_mbps = if self.plan_up_mbps.is_finite() { self.plan_up_mbps.clamp(0.0, 100_000.0) } else { 0.0 };
         if self.charge_limit != 0 {
             self.charge_limit = self.charge_limit.clamp(80, 100);
+        }
+        if !self.full_by.is_empty() && chrono::NaiveTime::parse_from_str(&self.full_by, "%H:%M").is_err() {
+            self.full_by.clear();
         }
         self.app_quotas_mb.retain(|name, cap| {
             !name.is_empty() && name.len() <= 128 && name.chars().all(|c| !c.is_control()) && (1..=100_000_000).contains(cap)
