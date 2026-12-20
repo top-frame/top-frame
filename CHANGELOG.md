@@ -5,6 +5,53 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 3.2.0
+
+Implements the four open pull requests from forks and works through the open issues. Windows and Linux
+gain most of what was missing from their previews.
+
+### Added
+
+- **Hide: new apps are named** ([#306](https://github.com/top-frame/top-frame/issues/306)). When a newly launched app's menu bar icon is hidden and it is
+  in no group yet, the menu says which app it is and offers **Show** in one click.
+- **Postpone a scheduled shutdown or restart** by 10 minutes from the menu, the Toolbox card or
+  `topframe schedule postpone [min]` ([#543](https://github.com/top-frame/top-frame/issues/543)).
+- **Starts at login** card in the Toolbox: launch agents, launch daemons and login items, read only,
+  with a button to open the macOS settings page ([#508](https://github.com/top-frame/top-frame/issues/508)).
+- **Alerts:** a list of recent notices ([#432](https://github.com/top-frame/top-frame/issues/432)), an optional https webhook for every notice shown
+  ([#502](https://github.com/top-frame/top-frame/issues/502)), and an optional weekly summary ([#514](https://github.com/top-frame/top-frame/issues/514)).
+- **Keep awake** while a named Bluetooth device is connected ([#501](https://github.com/top-frame/top-frame/issues/501)) or while a full-screen app is
+  frontmost ([#500](https://github.com/top-frame/top-frame/issues/500)).
+- **Battery:** one plain line of advice from the data already tracked ([#277](https://github.com/top-frame/top-frame/issues/277)), health over time
+  ([#266](https://github.com/top-frame/top-frame/issues/266)), per-process energy use ([#289](https://github.com/top-frame/top-frame/issues/289)), a smart charging hold at 80 % for a hot pack and a full
+  charge by a set time ([#273](https://github.com/top-frame/top-frame/issues/273)), and automatic detection and export of calibration runs ([#274](https://github.com/top-frame/top-frame/issues/274)).
+- **Bluetooth:** battery levels of audio accessories while the dashboard shows them ([#507](https://github.com/top-frame/top-frame/issues/507)).
+- **Wi-Fi:** scan nearby networks from the Wi-Fi card ([#505](https://github.com/top-frame/top-frame/issues/505)) and see channel congestion ([#356](https://github.com/top-frame/top-frame/issues/356)).
+- **Disk Free** plugin in the gallery ([#236](https://github.com/top-frame/top-frame/issues/236)). The gallery is now pinned to the release tag.
+- **Debug symbols** for every platform are attached to each release (dSYM, PDB, DWARF package), so a
+  crash report can be matched to source lines ([#619](https://github.com/top-frame/top-frame/issues/619)). See CONTRIBUTING.md.
+- Windows and Linux: default gateway and VPN tunnel ([#603](https://github.com/top-frame/top-frame/issues/603)), idle time so breaks reset ([#604](https://github.com/top-frame/top-frame/issues/604)),
+  Linux fans and temperatures from hwmon ([#602](https://github.com/top-frame/top-frame/issues/602)), app icons from desktop entries ([#605](https://github.com/top-frame/top-frame/issues/605)), Windows
+  battery health and cycles ([#400](https://github.com/top-frame/top-frame/issues/400)), the keep-awake display option on GNOME ([#405](https://github.com/top-frame/top-frame/issues/405)), and the
+  dashboard opens by itself when Linux has no tray host ([#606](https://github.com/top-frame/top-frame/issues/606)).
+
+### Fixed
+
+- **Hide** requests the new menu bar assertion before it releases the old one, so icons no longer
+  flash back for a moment when switching modes ([#300](https://github.com/top-frame/top-frame/issues/300)).
+- The Bluetooth low-battery alert is keyed by device id, so two devices with the same name each get
+  one ([#430](https://github.com/top-frame/top-frame/issues/430)).
+- Disk I/O counts every physical disk, not only the first ([#337](https://github.com/top-frame/top-frame/issues/337)).
+- The call and audio keep-awake triggers are no longer offered on Windows and Linux, where they cannot
+  work ([#599](https://github.com/top-frame/top-frame/issues/599)).
+
+### Contributions
+
+- Test for the public resolver limit, [#637](https://github.com/top-frame/top-frame/pull/637) by @Maobuchiyugutou.
+- Timer commands in the CLI help and README, with input boundary tests, [#638](https://github.com/top-frame/top-frame/pull/638) by @Pybsama.
+- Notification limits in Gaming mode documented, [#641](https://github.com/top-frame/top-frame/pull/641) by @limeefun.
+- macOS keep-awake documentation clarified, [#644](https://github.com/top-frame/top-frame/pull/644) by @limeefun.
+
 ## 3.1.1
 
 ### Fixed
