@@ -18,6 +18,7 @@ your machine" until you have run it.
 | Tray item | menu bar, one item per module | one tray icon, tooltip shows the bar | one tray icon, tooltip shows the bar (needs a tray host) |
 | Dashboard, settings, history, alerts, CLI, MCP | yes | yes | yes |
 | CPU, memory, disk, network totals and rates | yes | yes (sysinfo) | yes (sysinfo) |
+| Default gateway, interface addresses, VPN tunnel | yes | yes (`route print`, sysinfo addresses; a tunnel must have a tunnel name prefix such as `wg`, `tun` or `ppp`) | yes (`/proc/net/route`, sysinfo addresses; `wg`, `tun`, `tap`, `ppp` names) |
 | Battery and power source | yes | yes (`GetSystemPowerStatus`) | yes (`/sys/class/power_supply`) |
 | Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd) |
 | Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
@@ -42,8 +43,6 @@ your machine" until you have run it.
   Wi-Fi name and signal and the per-app traffic table have no reader on these platforms yet. Those
   dashboard cards stay empty.
 - **Power control.** The charge limit, the lid action and the power helper are macOS only.
-- **Network interface addresses.** The interface list (and the VPN detection built on it) is empty
-  off macOS for now. Totals and rates still work.
 - **Mac actions.** Dark mode, Finder toggles, Now Playing and Time Machine status are macOS only.
   The dashboard does not offer them on other platforms.
 - **Plugins.** Plugin commands run only inside macOS's `sandbox-exec`. With no equivalent sandbox
@@ -100,4 +99,4 @@ shows both.
 ## Helping
 
 Open an issue naming the feature and the platform. The next useful pieces are a real Linux tray
-host check, the interface address list, and temperatures and fans on Windows.
+host check, and temperatures and fans on Windows.

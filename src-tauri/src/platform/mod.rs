@@ -139,6 +139,8 @@ pub mod hwmon;
 #[cfg(any(not(target_os = "macos"), test))]
 pub mod power;
 pub mod proc;
+#[cfg(any(not(target_os = "macos"), test))]
+pub mod route;
 
 #[cfg(target_os = "macos")]
 mod macos;
