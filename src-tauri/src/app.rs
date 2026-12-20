@@ -6517,6 +6517,20 @@ mod tests {
     }
 
     #[test]
+    fn timer_status_and_invalid_arguments_do_not_request_a_stop() {
+        assert_eq!(timer_cmd("status"), Ok(TimerCmd::Status));
+        for arg in ["0", "1441", "-1", "25m", "25 stop", "off"] {
+            assert!(timer_cmd(arg).is_err(), "{arg}");
+        }
+        for arg in ["", "stop"] {
+            assert_eq!(timer_cmd(arg), Ok(TimerCmd::Stop));
+        }
+        for minutes in [1, 25, 1440] {
+            assert_eq!(timer_cmd(&minutes.to_string()), Ok(TimerCmd::Start(minutes)));
+        }
+    }
+
+    #[test]
     fn reading_an_ended_timer_keeps_it_for_the_finishing_task() {
         let ended = Mutex::new(SystemTime::now().checked_sub(Duration::from_secs(1)).map(|end| (end, 60)));
         assert_eq!(timer_left_of(&ended), Some((0, 60)));

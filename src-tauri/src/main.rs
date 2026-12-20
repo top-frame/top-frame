@@ -97,7 +97,9 @@ Usage: topframe [COMMAND]
                       or the Mac gets too hot
   helper install      (re)install the root power helper (one password); needed to pick up
                       Low Power Mode support after an update
-  timer <minutes>     start a timer; `timer stop` cancels it
+  timer [minutes|stop|status|pause|resume]
+                      start for 1-1440 minutes, stop with no argument or `stop`,
+                      read the seconds left with `status`, or pause and resume it
   pomodoro [work [break [rounds]]] | off
                       focus rounds with breaks in minutes (default 25 / 5 / 4)
   search <text>       open the dashboard's menu bar app finder with the text typed in
