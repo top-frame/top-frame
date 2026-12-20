@@ -2401,7 +2401,6 @@ fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snaps
     });
 }
 
-/// Once per sampler tick: sessions that ran out, the battery and heat limits and the triggers.
 /// Whether the Bluetooth-device trigger holds: on while a picked device is connected, and for
 /// `grace` after the last tick that saw one. `seen` keeps that time between ticks.
 fn bt_device_hold(seen: &mut Option<Instant>, connected: bool, now: Instant, grace: Duration) -> bool {
@@ -2430,6 +2429,7 @@ fn bt_connected_names() -> Vec<String> {
     names
 }
 
+/// Once per sampler tick: sessions that ran out, the battery and heat limits and the triggers.
 fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool, privacy: (bool, bool)) {
     // The mode's session ended on its own (the battery floor was reached, or the app was told to
     // stop): leave the mode too, putting the changed settings back.

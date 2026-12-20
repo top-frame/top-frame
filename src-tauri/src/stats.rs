@@ -894,7 +894,8 @@ impl Sampler {
         let detail_bt_due = want.detail && self.n % 5 == 1;
         let alert_bt_due = want.bluetooth && self.bt_at.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(30));
         if detail_bt_due || alert_bt_due {
-            self.bt = iokit::bluetooth_with_audio();
+            // Audio accessories cost a `system_profiler` run: read them only while the dashboard shows the list.
+            self.bt = if want.detail { iokit::bluetooth_with_audio() } else { iokit::bluetooth() };
             self.bt_at = Some(Instant::now());
             s.bluetooth = self.bt.clone();
         }
