@@ -583,7 +583,10 @@ mod imp {
     /// Hides every menu bar item that is not allow-listed. Main thread only.
     pub fn activate(system_items: &[i32], bundle_ids: &[String]) -> Result<(), String> {
         let (config_cls, assertion_cls) = classes().ok_or("the macOS menu bar framework is not available")?;
-        deactivate();
+        // The live assertion stays until the new one is requested, so a list change never leaves
+        // the bar without one (#300). If macOS refuses the second, the completion clears ACTIVE
+        // and the next tick hides again, as after any failed activation.
+        let previous = ASSERTION.with(|a| a.borrow_mut().take());
         let init = sel!(initWithAllowedSystemItems:allowedBundleIdentifiers:);
         let activate = sel!(activateWithConfiguration:completionHandler:);
         // SAFETY: private API; selectors are checked first so a missing one is an error, not a crash.
@@ -591,6 +594,9 @@ mod imp {
             let has_init: bool = msg_send![config_cls, instancesRespondToSelector: init];
             let has_activate: bool = msg_send![assertion_cls, instancesRespondToSelector: activate];
             if !has_init || !has_activate {
+                invalidate(previous);
+                APPLIED.with(|a| *a.borrow_mut() = None);
+                ACTIVE.store(false, Relaxed);
                 return Err("this macOS version does not offer the menu bar assessment API".into());
             }
             let items: Vec<Retained<NSNumber>> = system_items.iter().map(|i| NSNumber::new_i32(*i)).collect();
@@ -598,7 +604,12 @@ mod imp {
             let (items, ids) = (NSArray::from_retained_slice(&items), NSArray::from_retained_slice(&ids));
             let config: Option<Retained<AnyObject>> =
                 msg_send![msg_send![config_cls, alloc], initWithAllowedSystemItems: &*items, allowedBundleIdentifiers: &*ids];
-            let config = config.ok_or("could not create the menu bar configuration")?;
+            let Some(config) = config else {
+                invalidate(previous);
+                APPLIED.with(|a| *a.borrow_mut() = None);
+                ACTIVE.store(false, Relaxed);
+                return Err("could not create the menu bar configuration".into());
+            };
             let assertion: Retained<AnyObject> = msg_send![msg_send![assertion_cls, alloc], init];
             let done = RcBlock::new(|err: *mut NSError| {
                 if !err.is_null() {
@@ -614,25 +625,46 @@ mod imp {
             ASSERTION.with(|a| *a.borrow_mut() = Some(assertion));
             APPLIED.with(|a| *a.borrow_mut() = Some((system_items.to_vec(), bundle_ids.to_vec())));
         }
+        invalidate(previous);
         Ok(())
+    }
+
+    fn invalidate(assertion: Option<Retained<AnyObject>>) {
+        let Some(assertion) = assertion else { return };
+        // SAFETY: selector checked; `invalidate` takes no arguments.
+        unsafe {
+            let invalidate = sel!(invalidate);
+            let ok: bool = msg_send![&*assertion, respondsToSelector: invalidate];
+            if ok {
+                let _: () = msg_send![&*assertion, invalidate];
+            }
+        }
     }
 
     /// Brings every icon back. Main thread only. Safe to call when nothing is hidden.
     pub fn deactivate() {
-        ASSERTION.with(|a| {
-            if let Some(assertion) = a.borrow_mut().take() {
-                // SAFETY: selector checked; `invalidate` takes no arguments.
-                unsafe {
-                    let invalidate = sel!(invalidate);
-                    let ok: bool = msg_send![&*assertion, respondsToSelector: invalidate];
-                    if ok {
-                        let _: () = msg_send![&*assertion, invalidate];
-                    }
-                }
-            }
-        });
+        invalidate(ASSERTION.with(|a| a.borrow_mut().take()));
         APPLIED.with(|a| *a.borrow_mut() = None);
         ACTIVE.store(false, Relaxed);
+    }
+
+    /// On-device check for #300: a second assertion activated while the first is live succeeds,
+    /// and stays live once the first is invalidated. Allows every item, so nothing on screen hides.
+    /// Run on macOS 27+: `cargo test --features custom-protocol swap_keeps_an_assertion_live -- --ignored`
+    #[test]
+    #[ignore = "talks to the macOS 27 menu bar server"]
+    fn swap_keeps_an_assertion_live() {
+        if !supported() {
+            return;
+        }
+        let all = running_ids();
+        activate(&ALL_SYSTEM_ITEMS, &all).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert!(is_active(), "the first assertion activated");
+        activate(&ALL_SYSTEM_ITEMS, &all).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert!(is_active(), "the swapped-in assertion stayed active after the old one was invalidated");
+        deactivate();
     }
 
     /// All running bundle IDs, not just the curated editor list. Background/login helpers and
