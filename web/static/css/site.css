@@ -3061,6 +3061,10 @@ svg {
 }
 @media (prefers-reduced-motion: reduce) { .hero-new { animation: none; } .hero-launch-link { transition: none; } }
 
+/* Quiet note under the footer: 5.0 is the last major 1.x release; Top Frame 2 is next. */
+.footer-next { width: min(86%, 68rem); margin: -.4rem auto 0; padding: 0 0 2rem; font-size: .8rem; line-height: 1.55; color: var(--muted); text-align: center; opacity: .9; }
+.footer-next b { font-weight: 630; color: var(--ink); }
+
 /* Let it snow (launch.js): full-page snowfall + the floating toggle */
 .snow-layer { position: fixed; inset: 0; z-index: 50; overflow: hidden; pointer-events: none; }
 .snow-layer[hidden] { display: none; }

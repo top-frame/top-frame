@@ -256,6 +256,13 @@
 .rel-clip { position: relative; max-width: 56rem; margin: 0 auto; border-radius: clamp(1rem, 2.4vw, 1.5rem); overflow: hidden; background: var(--rel-card); box-shadow: inset 0 0 0 1px var(--rel-card-line), 0 44px 90px -46px rgb(8 18 45 / .55), 0 18px 36px -26px rgb(8 18 45 / .3); }
 .rel-clip-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; background: #0b1024; }
 
+/* ---------- what comes after 5.0 (a quiet note before the download card) ---------- */
+.rel-next { display: flex; align-items: flex-start; gap: .85rem; max-width: 46rem; margin: 1.2rem auto 0; padding: .9rem 1.1rem; border-radius: 1.1rem; background: color-mix(in srgb, var(--surface) 70%, transparent); box-shadow: inset 0 0 0 1px var(--rel-card-line); color: var(--muted); font-size: .86rem; line-height: 1.55; }
+.rel-next-ico { flex: none; display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: .55rem; font-size: .78rem; color: #fff; background: linear-gradient(120deg, var(--rel-g1), var(--rel-g2)); box-shadow: 0 8px 16px -10px color-mix(in srgb, var(--rel-g1) 80%, transparent); }
+.rel-next strong { color: var(--ink); font-weight: 640; }
+.rel-next > div > strong { display: block; margin-bottom: .1rem; font-size: .9rem; }
+.rel-next p { margin: 0; }
+
 /* ---------- share the launch ---------- */
 .rel-share { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .55rem; margin: 1.05rem 0 0; padding: .75rem .85rem; border-radius: 1rem; background: color-mix(in srgb, var(--surface) 78%, transparent); box-shadow: inset 0 0 0 1px var(--rel-card-line); }
 .rel-share-label { font-size: .78rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-right: .15rem; }
