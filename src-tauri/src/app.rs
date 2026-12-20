@@ -74,6 +74,7 @@ struct MenuParts {
     schedule_when: MenuItem<Wry>,
     schedule_skip: CheckMenuItem<Wry>,
     schedule_cancel: MenuItem<Wry>,
+    schedule_postpone: MenuItem<Wry>,
     /// Last (title, next, enabled, skip, countdown) shown for the scheduled power submenu.
     schedule_shown: Mutex<(String, String, bool, bool, bool)>,
     pomo_skip: MenuItem<Wry>,
@@ -1515,6 +1516,7 @@ fn sync_schedule_menu(st: &AppState, force: bool) {
         let _ = m.schedule_enabled.set_checked(now.2);
         let _ = m.schedule_skip.set_checked(now.3);
         let _ = m.schedule_cancel.set_enabled(now.4);
+        let _ = m.schedule_postpone.set_enabled(now.4);
     }
 }
 
@@ -1635,27 +1637,23 @@ fn schedule_missed(st: &AppState, cfg: &ScheduleSettings, target: DateTime<Local
     }
 }
 
-/// Starts the countdown towards `target` (the action happens at the wall-clock time itself).
-fn schedule_countdown(app: &AppHandle, target: DateTime<Local>) {
+/// Counts down to `due`, then runs occurrence `target` (`due` is later after a Postpone).
+fn schedule_countdown(app: &AppHandle, target: DateTime<Local>, due: DateTime<Local>) {
     let st = app.state::<AppState>();
     let cfg = lock(&st.cfg).schedule.clone();
-    let secs = target.signed_duration_since(Local::now()).num_seconds().max(1) as u64;
+    let secs = due.signed_duration_since(Local::now()).num_seconds().max(1) as u64;
     let gen = {
         let mut rt = lock(&st.schedule);
         rt.gen += 1;
         rt.pending = Some((target, Instant::now() + Duration::from_secs(secs)));
         rt.gen
     };
-    schedule_log(&st, format!("{} at {} in {} s", lid_action_name(&cfg.action), schedule::clock(cfg.at), secs));
+    let at = due.format("%H:%M");
+    schedule_log(&st, format!("{} at {at} in {secs} s", lid_action_name(&cfg.action)));
     if cfg.notify {
         alerts::notify_sound(
             "Scheduled power",
-            &format!(
-                "Top Frame will {} at {} (in {} s). Cancel it from the menu.",
-                lid_action_name(&cfg.action),
-                schedule::clock(cfg.at),
-                secs
-            ),
+            &format!("Top Frame will {} at {at} (in {secs} s). Cancel or postpone it from the menu.", lid_action_name(&cfg.action)),
             true,
         );
     }
@@ -1664,7 +1662,7 @@ fn schedule_countdown(app: &AppHandle, target: DateTime<Local>) {
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         // Short steps against the wall clock: one long sleep would not advance while the Mac sleeps.
-        while let Some(step) = countdown_step(target, Local::now()) {
+        while let Some(step) = countdown_step(due, Local::now()) {
             tokio::time::sleep(step).await;
         }
         let st = a.state::<AppState>();
@@ -1675,8 +1673,21 @@ fn schedule_countdown(app: &AppHandle, target: DateTime<Local>) {
             }
             rt.pending = None;
         }
-        schedule_fire(&a, target);
+        schedule_fire(&a, target, due);
     });
+}
+
+/// Moves the running countdown `mins` later (#543), never into the next occurrence's warning.
+fn schedule_postpone(app: &AppHandle, mins: i64) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    let cfg = lock(&st.cfg).schedule.clone();
+    let (target, fires) = lock(&st.schedule).pending.ok_or("no scheduled action is counting down")?;
+    let due = Local::now() + chrono::Duration::seconds(secs_until(fires) as i64);
+    let next = (cfg.repeat != "once").then(|| schedule::next(target, cfg.at, &cfg.repeat)).flatten();
+    let later = schedule::postponed(due, mins, next, chrono::Duration::seconds(i64::from(cfg.warn_s)))?;
+    schedule_log(&st, format!("{} postponed to {}", schedule::key(target), later.format("%H:%M")));
+    schedule_countdown(app, target, later);
+    Ok(())
 }
 
 /// How long a countdown still sleeps before `target`, in steps of at most 5 s; None once it is reached.
@@ -1685,11 +1696,11 @@ fn countdown_step(target: DateTime<Local>, now: DateTime<Local>) -> Option<Durat
     (!left.is_zero()).then(|| left.min(Duration::from_secs(5)))
 }
 
-fn schedule_fire(app: &AppHandle, target: DateTime<Local>) {
+fn schedule_fire(app: &AppHandle, target: DateTime<Local>, due: DateTime<Local>) {
     let st = app.state::<AppState>();
     let cfg = lock(&st.cfg).schedule.clone();
     let k = schedule::key(target);
-    let late = Local::now().signed_duration_since(target).num_seconds();
+    let late = Local::now().signed_duration_since(due).num_seconds();
     {
         let mut rt = lock(&st.schedule);
         rt.last = Some(k.clone());
@@ -1746,9 +1757,9 @@ fn schedule_step_once(app: &AppHandle, st: &AppState, cfg: &ScheduleSettings, no
         return;
     }
     if now < target {
-        schedule_countdown(app, target);
+        schedule_countdown(app, target, target);
     } else if cfg.warn_s == 0 && now <= target + chrono::Duration::seconds(schedule::GRACE_S) {
-        schedule_fire(app, target);
+        schedule_fire(app, target, target);
     } else {
         schedule_missed(st, cfg, target);
     }
@@ -1781,11 +1792,11 @@ fn schedule_step_repeat(app: &AppHandle, st: &AppState, cfg: &ScheduleSettings, 
             continue;
         }
         if now < occ {
-            schedule_countdown(app, occ);
+            schedule_countdown(app, occ, occ);
             return;
         }
         if cfg.warn_s == 0 && now <= occ + chrono::Duration::seconds(schedule::GRACE_S) {
-            schedule_fire(app, occ);
+            schedule_fire(app, occ, occ);
             return;
         }
         schedule_missed(st, cfg, occ);
@@ -1946,6 +1957,15 @@ fn schedule_cli(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, Stri
         }
         ["cancel"] => {
             schedule_cancel(st, "from the command line");
+            to_json(schedule_view(st))
+        }
+        ["postpone"] => {
+            schedule_postpone(app, schedule::POSTPONE_MIN)?;
+            to_json(schedule_view(st))
+        }
+        ["postpone", n] => {
+            let mins = n.parse::<i64>().ok().filter(|m| (1..=120).contains(m)).ok_or("postpone takes minutes, 1-120")?;
+            schedule_postpone(app, mins)?;
             to_json(schedule_view(st))
         }
         ["skip"] => {
@@ -3373,6 +3393,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
     let schedule_when = MenuItem::with_id(app, "schedule_when", "Next: none", false, None::<&str>)?;
     let schedule_skip = CheckMenuItem::with_id(app, "schedule_skip", "Skip next scheduled action", true, false, None::<&str>)?;
     let schedule_cancel = MenuItem::with_id(app, "schedule_cancel", "Cancel pending action", false, None::<&str>)?;
+    let schedule_postpone = MenuItem::with_id(app, "schedule_postpone", "Postpone 10 minutes", false, None::<&str>)?;
     let schedule_menu = Submenu::with_items(
         app,
         "Scheduled power",
@@ -3383,6 +3404,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
             &PredefinedMenuItem::separator(app)?,
             &schedule_skip,
             &schedule_cancel,
+            &schedule_postpone,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "schedule_settings", "Scheduled Power Settings…", true, None::<&str>)?,
         ],
@@ -3502,6 +3524,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         schedule_when,
         schedule_skip,
         schedule_cancel,
+        schedule_postpone,
         schedule_shown: Mutex::default(),
         pomo_skip,
         mute_menu,
@@ -3741,6 +3764,11 @@ fn on_menu(app: &AppHandle, id: &str) {
         }
         "schedule_cancel" => {
             schedule_cancel(&st, "from the menu");
+        }
+        "schedule_postpone" => {
+            if let Err(e) = schedule_postpone(app, schedule::POSTPONE_MIN) {
+                alerts::notify("Scheduled power", &e);
+            }
         }
         "schedule_settings" => ui::open_section(app, "schedule"),
         "awake_extend" => awake_extend(app),
@@ -6010,6 +6038,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "schedule_cancel" => {
             schedule_cancel(&st, "from Top Frame");
+            to_json(schedule_view(&st))
+        }
+        "schedule_postpone" => {
+            schedule_postpone(app, schedule::POSTPONE_MIN)?;
             to_json(schedule_view(&st))
         }
         "schedule_skip" => {

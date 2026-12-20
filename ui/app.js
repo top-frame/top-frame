@@ -2622,6 +2622,7 @@
   function scheduleButtons(v, act) {
     const out = [];
     if (v.pending_left != null) out.push(btn("Cancel countdown", () => act("schedule_cancel"), "danger"));
+    if (v.pending_left != null) out.push(btn("Postpone 10 min", () => act("schedule_postpone")));
     if (v.enabled) out.push(btn(v.skipped ? "Don't skip" : "Skip next", () => act("schedule_skip", { on: !v.skipped })));
     out.push(btn(v.enabled ? "Turn off" : "Turn on", () => act("schedule_enable", { enabled: !v.enabled }), v.enabled ? "danger" : ""));
     return out;
