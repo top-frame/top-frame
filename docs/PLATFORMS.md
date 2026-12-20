@@ -19,7 +19,7 @@ your machine" until you have run it.
 | Dashboard, settings, history, alerts, CLI, MCP | yes | yes | yes |
 | CPU, memory, disk, network totals and rates | yes | yes (sysinfo) | yes (sysinfo) |
 | Default gateway, interface addresses, VPN tunnel | yes | yes (`route print`, sysinfo addresses; a tunnel must have a tunnel name prefix such as `wg`, `tun` or `ppp`) | yes (`/proc/net/route`, sysinfo addresses; `wg`, `tun`, `tap`, `ppp` names) |
-| Battery and power source | yes | yes (`GetSystemPowerStatus`) | yes (`/sys/class/power_supply`) |
+| Battery and power source | yes | yes (`GetSystemPowerStatus`; health, design capacity, cycles and voltage are Windows-only figures from `root\wmi`, read once per launch and left empty when the driver does not report them) | yes (`/sys/class/power_supply`) |
 | Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd; with "keep the display on" and GNOME, `gnome-session-inhibit` instead, which also stops the screensaver) |
 | Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
 | Idle time (breaks reset after idle) | yes | yes (`GetLastInputInfo`) | yes where logind reports `IdleHint` (GNOME, KDE and most desktops); otherwise 0, so breaks need a manual reset |

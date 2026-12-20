@@ -386,6 +386,71 @@ mod linux {
     }
 }
 
+/// The battery wear figures Windows reports (`root\wmi` and `Win32_Battery`): parsed from the one
+/// line the PowerShell query prints. Empty or zero fields are missing, never zero.
+#[cfg(any(windows, test))]
+mod wear {
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct Wear {
+        pub design_mah: Option<u32>,
+        pub design_mv: Option<u32>,
+        pub health: Option<f32>,
+        pub cycles: Option<u32>,
+    }
+
+    /// `design|full|cycles|voltage`. The classes report energy in mWh; mAh is that over the volts.
+    pub fn parse(line: &str) -> Option<Wear> {
+        let f: Vec<&str> = line.trim().split('|').map(str::trim).collect();
+        if f.len() != 4 {
+            return None;
+        }
+        let num = |s: &str| s.parse::<u32>().ok().filter(|v| *v > 0);
+        let design_mwh = num(f[0]);
+        let full_mwh = num(f[1]);
+        let mv = num(f[3]);
+        Some(Wear {
+            design_mah: design_mwh.zip(mv).map(|(mwh, mv)| mwh * 1000 / mv),
+            design_mv: mv,
+            health: design_mwh.zip(full_mwh).map(|(d, full)| full as f32 / d as f32 * 100.0),
+            cycles: num(f[2]),
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::parse;
+
+        #[test]
+        fn a_full_report_gives_mah_health_and_cycles() {
+            let w = parse("50000|42500|180|11400\n").unwrap();
+            assert_eq!(w.design_mah, Some(4385));
+            assert_eq!(w.design_mv, Some(11400));
+            assert!((w.health.unwrap() - 85.0).abs() < 0.01, "{:?}", w.health);
+            assert_eq!(w.cycles, Some(180));
+        }
+
+        #[test]
+        fn missing_fields_stay_none_and_are_never_zero() {
+            let w = parse("||0|").unwrap();
+            assert_eq!(w.design_mah, None);
+            assert_eq!(w.design_mv, None);
+            assert_eq!(w.health, None);
+            assert_eq!(w.cycles, None);
+            // Design and voltage known but no full-charge figure: mAh yes, health no.
+            let w = parse("50000|||11400").unwrap();
+            assert_eq!(w.design_mah, Some(4385));
+            assert_eq!(w.health, None);
+        }
+
+        #[test]
+        fn a_line_of_the_wrong_shape_is_no_report() {
+            assert!(parse("").is_none());
+            assert!(parse("50000|42500|180").is_none());
+            assert!(parse("Get-CimInstance : Access denied").is_none());
+        }
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use crate::iokit::Battery;
@@ -410,6 +475,7 @@ mod win {
         let plugged = s.ACLineStatus == 1;
         let charging = s.BatteryFlag & FLAG_CHARGING != 0;
         let minutes = (s.BatteryLifeTime != UNKNOWN_TIME).then_some(s.BatteryLifeTime / 60);
+        let wear = wear_figures();
         Some(Battery {
             percent,
             charging,
@@ -417,7 +483,47 @@ mod win {
             full: plugged && !charging && percent >= 99.5,
             minutes,
             on_ac: plugged,
+            design_mah: wear.design_mah,
+            design_mv: wear.design_mv,
+            health: wear.health,
+            cycles: wear.cycles,
             ..Battery::default()
         })
+    }
+
+    /// The wear figures, read by PowerShell on a background thread once per launch. Until it
+    /// answers (and when it never does) every field is None, so nothing shows a made-up zero.
+    fn wear_figures() -> super::wear::Wear {
+        use std::sync::{Mutex, Once};
+        static STARTED: Once = Once::new();
+        static READ: Mutex<Option<super::wear::Wear>> = Mutex::new(None);
+        STARTED.call_once(|| {
+            std::thread::spawn(|| {
+                let w = query_wear().unwrap_or_default();
+                *READ.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
+            });
+        });
+        READ.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    }
+
+    /// One PowerShell run: the three `root\wmi` battery classes plus `Win32_Battery` for the
+    /// voltage. The script prints one `design|full|cycles|voltage` line; empty fields stay empty.
+    fn query_wear() -> Option<super::wear::Wear> {
+        use std::os::windows::process::CommandExt;
+        const SCRIPT: &str = "$s = Get-CimInstance -Namespace root\\wmi -ClassName BatteryStaticData -ErrorAction SilentlyContinue | Select-Object -First 1; \
+            $f = Get-CimInstance -Namespace root\\wmi -ClassName BatteryFullChargedCapacity -ErrorAction SilentlyContinue | Select-Object -First 1; \
+            $c = Get-CimInstance -Namespace root\\wmi -ClassName BatteryCycleCount -ErrorAction SilentlyContinue | Select-Object -First 1; \
+            $v = Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1; \
+            [string]::Join('|', @($s.DesignedCapacity, $f.FullChargedCapacity, $c.CycleCount, $v.DesignVoltage))";
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+            // CREATE_NO_WINDOW: the GUI build must not flash a console.
+            .creation_flags(0x0800_0000)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        super::wear::parse(text.lines().rev().find(|l| !l.trim().is_empty())?)
     }
 }
