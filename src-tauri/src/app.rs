@@ -2485,6 +2485,8 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         let connected = bt_connected_names().iter().any(|n| a.bluetooth_devices.contains(n));
         bt_device_hold(&mut lock(&st.awake_rt).bt_seen_at, connected, Instant::now(), Duration::from_secs(60))
     };
+    let calls_ok = crate::platform::unsupported_action("trigger:calls").is_none();
+    let audio_ok = crate::platform::unsupported_action("trigger:audio").is_none();
     // Every trigger with the reason the dashboard shows; the first true one names the session.
     let fg = [
         (a.timer && timer_on, "The timer runs".to_string()),
@@ -2499,8 +2501,9 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         (a.external_display && lid::external_displays() > 0, "An external display is connected".to_string()),
         (bt_on, "A chosen Bluetooth device is connected".to_string()),
         (a.fullscreen && fullscreen_now(st), "A full-screen app is in front".to_string()),
-        (a.calls && (privacy.0 || privacy.1), "A call is on (camera or microphone in use)".to_string()),
-        (a.audio && system::audio_playing(), "Audio is playing".to_string()),
+        // Off where the readers are missing: the trigger reports unsupported instead of never firing.
+        (a.calls && calls_ok && (privacy.0 || privacy.1), "A call is on (camera or microphone in use)".to_string()),
+        (a.audio && audio_ok && system::audio_playing(), "Audio is playing".to_string()),
         (a.backup && system::backup_running(), "A Time Machine backup is running".to_string()),
         (
             {
@@ -6680,6 +6683,9 @@ pub fn run() {
             if first_run && std::env::var_os("TOPFRAME_NO_WELCOME").is_none() {
                 let _ = cfg.save(&st.cfg_path);
                 ui::welcome(&handle);
+            } else if !crate::platform::capabilities().tray_hosting {
+                // No tray host: the dashboard is the only way in, so it opens once (its note says why).
+                ui::open(&handle, "popover", None);
             }
             // Off by default: the lid action only arms at launch when you asked for that
             // (Settings › Lid action ▸ Arm again every time Top Frame starts). A leftover armed flag

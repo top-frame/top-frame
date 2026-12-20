@@ -30,7 +30,11 @@ struct SensorReader(());
 #[cfg(not(target_os = "macos"))]
 impl SensorReader {
     fn read(&mut self, _: bool) -> Sensors {
-        Sensors::default()
+        #[cfg(target_os = "linux")]
+        let fans = crate::platform::hwmon::read_hwmon(std::path::Path::new("/sys/class/hwmon")).fans;
+        #[cfg(not(target_os = "linux"))]
+        let fans = Vec::new();
+        Sensors { fans, ..Sensors::default() }
     }
     fn close(&mut self) {}
 }
@@ -396,7 +400,6 @@ fn counts_for_traffic(name: &str) -> bool {
         || is_tunnel(name))
 }
 
-#[cfg(target_os = "macos")]
 fn is_link_local(a: &std::net::IpAddr) -> bool {
     match a {
         std::net::IpAddr::V4(v) => v.is_link_local(),
@@ -473,9 +476,20 @@ pub fn ifaces() -> Vec<Iface> {
     }
     out
 }
+
+/// Windows and Linux: names and addresses from sysinfo, filtered the way the macOS list is.
 #[cfg(not(target_os = "macos"))]
 pub fn ifaces() -> Vec<Iface> {
-    vec![]
+    let Ok(nets) = sysinfo::Networks::new_with_refreshed_list() else {
+        return vec![];
+    };
+    nets.iter()
+        .filter_map(|(name, d)| {
+            let ips: Vec<String> =
+                d.ip_networks().iter().map(|n| n.addr).filter(|a| !a.is_loopback() && !is_link_local(a)).map(|a| a.to_string()).collect();
+            (!ips.is_empty()).then(|| Iface { name: name.clone(), ips, mtu: Some(d.mtu() as u32).filter(|m| *m > 0) })
+        })
+        .collect()
 }
 
 fn same_volume_mount(existing: &Vol, mount: &str) -> bool {
@@ -984,7 +998,8 @@ fn is_gpu_sensor(label: &str) -> bool {
 }
 
 fn is_cpu_sensor(label: &str) -> bool {
-    const NAMES: [&[u8]; 5] = [b"cpu", b"tdie", b"pacc", b"eacc", b"soc"];
+    // coretemp and k10temp are the Linux chip names (sysinfo labels a sensor "chip label").
+    const NAMES: [&[u8]; 7] = [b"cpu", b"tdie", b"pacc", b"eacc", b"soc", b"coretemp", b"k10temp"];
     NAMES.iter().any(|name| contains_ascii_nocase(label, name))
 }
 

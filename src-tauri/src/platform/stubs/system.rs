@@ -32,21 +32,24 @@ pub fn thermal_name(t: u8) -> &'static str {
     ["Normal", "Fair", "Serious: slowed down", "Critical: slowed down"][usize::from(t.min(3))]
 }
 
-/// Seconds since the last keyboard or mouse input: not read here yet, so breaks never auto-reset.
+/// Seconds since the last keyboard or mouse input (see platform::idle). 0 where no source exists.
 pub fn idle_secs() -> f64 {
-    0.0
+    crate::platform::idle::idle_secs()
 }
 
+/// The default route's gateway, from `/proc/net/route` or `route print` (see platform::route).
 pub fn gateway() -> Option<String> {
-    None
+    crate::platform::route::default_route()?.gateway
 }
 
-pub fn default_iface() -> Option<String> {
-    None
-}
-
-pub fn route_iface(_ifaces: &[crate::stats::Iface]) -> Option<String> {
-    default_iface()
+/// The interface that owns the default route, by name. Windows names its routes by local address,
+/// so the match also accepts an address of the interface.
+pub fn route_iface(ifaces: &[crate::stats::Iface]) -> Option<String> {
+    let r = crate::platform::route::default_route()?;
+    match ifaces.iter().find(|i| i.name == r.iface || i.ips.contains(&r.iface)) {
+        Some(i) => Some(i.name.clone()),
+        None => (!cfg!(windows)).then_some(r.iface),
+    }
 }
 
 /// Time Machine is macOS only.
@@ -54,8 +57,18 @@ pub fn backup_running() -> bool {
     false
 }
 
-pub fn vpn(_ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
-    None
+/// Tunnel name prefixes, the same rule the macOS detection uses. A Windows adapter has to carry
+/// one of these in its name to count (a WireGuard tunnel named `wg0` does).
+const TUNNELS: [&str; 6] = ["utun", "ppp", "ipsec", "tun", "tap", "wg"];
+
+/// The tunnel that owns the default route, with its first IPv4 address.
+pub fn vpn(ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
+    let route = route_iface(ifaces);
+    ifaces
+        .iter()
+        .filter(|i| route.as_deref() == Some(i.name.as_str()))
+        .filter(|i| TUNNELS.iter().any(|p| i.name.starts_with(p)))
+        .find_map(|i| i.ips.iter().find(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok()).map(|ip| (i.name.clone(), ip.clone())))
 }
 
 #[derive(Serialize)]

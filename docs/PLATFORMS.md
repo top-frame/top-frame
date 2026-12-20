@@ -18,13 +18,18 @@ your machine" until you have run it.
 | Tray item | menu bar, one item per module | one tray icon, tooltip shows the bar | one tray icon, tooltip shows the bar (needs a tray host) |
 | Dashboard, settings, history, alerts, CLI, MCP | yes | yes | yes |
 | CPU, memory, disk, network totals and rates | yes | yes (sysinfo) | yes (sysinfo) |
-| Battery and power source | yes | yes (`GetSystemPowerStatus`) | yes (`/sys/class/power_supply`) |
-| Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd) |
+| Default gateway, interface addresses, VPN tunnel | yes | yes (`route print`, sysinfo addresses; a tunnel must have a tunnel name prefix such as `wg`, `tun` or `ppp`) | yes (`/proc/net/route`, sysinfo addresses; `wg`, `tun`, `tap`, `ppp` names) |
+| Battery and power source | yes | yes (`GetSystemPowerStatus`; health, design capacity, cycles and voltage are Windows-only figures from `root\wmi`, read once per launch and left empty when the driver does not report them) | yes (`/sys/class/power_supply`) |
+| Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd; with "keep the display on" and GNOME, `gnome-session-inhibit` instead, which also stops the screensaver) |
 | Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
-| Per-app network, Wi-Fi details, sensors | yes | no | no |
+| Idle time (breaks reset after idle) | yes | yes (`GetLastInputInfo`) | yes where logind reports `IdleHint` (GNOME, KDE and most desktops); otherwise 0, so breaks need a manual reset |
+| Per-app network, Wi-Fi details | yes | no | no |
+| Temperatures and fans | yes | no (no hwmon-style reader yet) | yes, from `/sys/class/hwmon`; the card stays empty when the kernel exposes none |
+| Power rails and clocks | yes | no | no |
 | Hide and reveal menu bar icons | yes | not applicable | not applicable |
 | Charge limit, lid action, power helper | yes | no | no |
-| Menu bar folders, layouts, app icons | yes | no | no |
+| Menu bar folders, layouts | yes | no | no |
+| App icons for launchers | yes | no (needs the shell icon API; not done) | yes, for an id that names an installed desktop entry (`org.gnome.Calculator` for `org.gnome.Calculator.desktop`); the PNG from the icon theme, so SVG-only icons show none |
 | Plugins | yes (in `sandbox-exec`) | no: plugins refuse to run without the macOS sandbox | no, same reason |
 | Dashboard shows only what the platform can do | yes | yes (the "Portable build" note lists the rest) | yes |
 
@@ -35,11 +40,11 @@ your machine" until you have run it.
 - **No menu bar.** Windows and Linux get one tray icon. Its tooltip carries the same text the macOS
   bar shows, and a click opens the dashboard. Per-module tray items, folders and icon hiding are
   macOS features.
-- **Sensors, Wi-Fi details, per-app network.** Temperatures and fans, the Wi-Fi name and signal, and
-  the per-app traffic table have no reader on these platforms yet. Those dashboard cards stay empty.
+- **Sensors, Wi-Fi details, per-app network.** Power rails and clock speeds have no reader off macOS.
+  Linux reads fans and temperatures from `/sys/class/hwmon`; Windows has no sensor reader yet. The
+  Wi-Fi name and signal and the per-app traffic table have no reader on these platforms yet. Those
+  dashboard cards stay empty.
 - **Power control.** The charge limit, the lid action and the power helper are macOS only.
-- **Network interface addresses.** The interface list (and the VPN detection built on it) is empty
-  off macOS for now. Totals and rates still work.
 - **Mac actions.** Dark mode, Finder toggles, Now Playing and Time Machine status are macOS only.
   The dashboard does not offer them on other platforms.
 - **Plugins.** Plugin commands run only inside macOS's `sandbox-exec`. With no equivalent sandbox
@@ -79,7 +84,15 @@ shows both.
   connection must send the token first. See
   `docs/SECURITY_ARCHITECTURE.md`.
 - **Keep awake.** On Windows the sleep block is held by a copy of the app started with
-  `--keep-awake`, which ends when the app stops it. On Linux it is `systemd-inhibit` around `sleep`.
+  `--keep-awake`, which ends when the app stops it. On Linux it is `systemd-inhibit` around `sleep`. Linux
+  keeps the display on only when `gnome-session-inhibit` is on the PATH (GNOME); there the session is
+  held by that one process instead, which blocks idle blanking but not a manual suspend. On other
+  desktops the display may still sleep, and the status does not show the display block yet.
+- **Tray host (Linux).** The tray icon needs a StatusNotifier host on the session bus. KDE has one;
+  GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension. At launch Top Frame asks
+  the bus once (`gdbus`, or `dbus-send` when `gdbus` is missing). With no host it reports
+  `tray_hosting: false` in `topframe platform`, opens the dashboard once, and the dashboard note names
+  the extension. If neither tool exists it assumes a host, as before.
 - **Build flags.** The Windows GUI build does not own a console. `topframe <command>` attaches to
   the terminal it was started from, so its output shows in `cmd` and PowerShell.
 
@@ -96,4 +109,4 @@ shows both.
 ## Helping
 
 Open an issue naming the feature and the platform. The next useful pieces are a real Linux tray
-host check, the interface address list, and sensors on Linux (`/sys/class/hwmon`).
+host check, and temperatures and fans on Windows.

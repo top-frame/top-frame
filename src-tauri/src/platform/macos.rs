@@ -20,5 +20,6 @@ pub fn base() -> Capabilities {
         lid_action: true,
         privileged_helper: true,
         bar_layout_control: true,
+        call_audio_triggers: true,
     }
 }

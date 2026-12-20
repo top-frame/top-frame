@@ -93,6 +93,8 @@ pub struct Capabilities {
     pub privileged_helper: bool,
     /// Reorder and space out menu bar items process-wide.
     pub bar_layout_control: bool,
+    /// Keep awake while a call is on or audio plays: needs the camera, microphone and audio readers.
+    pub call_audio_triggers: bool,
 }
 
 impl Capabilities {
@@ -110,6 +112,7 @@ impl Capabilities {
             (self.lid_action, "lid action"),
             (self.privileged_helper, "power helper"),
             (self.bar_layout_control, "menu bar spacing"),
+            (self.call_audio_triggers, "call and audio triggers"),
         ] {
             if !on {
                 out.push(name);
@@ -131,9 +134,19 @@ impl Capabilities {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+pub mod desktop;
+#[cfg(any(target_os = "linux", test))]
+pub mod hwmon;
+#[cfg(any(not(target_os = "macos"), test))]
+pub mod idle;
 #[cfg(any(not(target_os = "macos"), test))]
 pub mod power;
 pub mod proc;
+#[cfg(any(not(target_os = "macos"), test))]
+pub mod route;
+#[cfg(any(target_os = "linux", test))]
+pub mod tray;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -169,6 +182,8 @@ const GATED: &[Gate] = &[
     ("wifi", |c| c.wifi, "Wi-Fi details"),
     ("sensors", |c| c.sensors, "sensors"),
     ("bar_spacing", |c| c.bar_layout_control, "menu bar spacing"),
+    ("trigger:calls", |c| c.call_audio_triggers, "the call keep-awake trigger"),
+    ("trigger:audio", |c| c.call_audio_triggers, "the audio keep-awake trigger"),
 ];
 
 /// `Some(message)` when this platform cannot do `action` yet, so the caller can return it as-is.
@@ -192,7 +207,8 @@ mod tests {
         let c = capabilities();
         assert_eq!(c.os, current().id());
         assert!(c.shared_core, "the shared core is meant to be portable");
-        assert!(c.tray_hosting, "every platform hosts the tray");
+        // A Linux desktop without a tray host (GNOME without the extension) has no tray to host.
+        assert!(c.tray_hosting || current() == Os::Linux, "every platform but Linux hosts the tray");
         if current() == Os::Macos {
             assert!(c.native);
             assert!(c.missing().is_empty(), "{:?}", c.missing());
@@ -200,7 +216,8 @@ mod tests {
         } else {
             assert!(!c.native);
             assert!(c.system_stats && c.battery && c.keep_awake, "the portable core is on Windows and Linux");
-            assert!(!c.sensors && !c.icon_hiding && !c.charge_limit && !c.bar_layout_control);
+            // Sensors depend on the machine on Linux (hwmon), so only the always-missing ones are checked.
+            assert!(!c.icon_hiding && !c.charge_limit && !c.bar_layout_control && !c.call_audio_triggers);
             assert!(c.missing().contains(&"menu bar spacing"), "{:?}", c.missing());
             assert!(c.summary().contains("Not available yet"));
         }
