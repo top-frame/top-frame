@@ -604,6 +604,9 @@ struct AwakeRt {
     net_busy_at: Option<Instant>,
     /// Last time a picked Bluetooth device was connected; its grace period runs from here.
     bt_seen_at: Option<Instant>,
+    /// Last full-screen check and its result; checked at most every three seconds.
+    fullscreen_at: Option<Instant>,
+    fullscreen: bool,
     /// Why the running trigger session runs ("Claude Code is working").
     why: String,
     /// The password dialog was cancelled: this session runs without lid-closed mode.
@@ -2384,6 +2387,16 @@ fn bt_device_hold(seen: &mut Option<Instant>, connected: bool, now: Instant, gra
     seen.is_some_and(|t| now.saturating_duration_since(t) < grace)
 }
 
+/// Whether a full-screen app is frontmost, read at most every three seconds (the tick runs more often).
+fn fullscreen_now(st: &AppState) -> bool {
+    let mut rt = lock(&st.awake_rt);
+    if rt.fullscreen_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+        rt.fullscreen_at = Some(Instant::now());
+        rt.fullscreen = mouse::fullscreen_frontmost();
+    }
+    rt.fullscreen
+}
+
 /// Names of the connected Bluetooth devices, HID peripherals and audio accessories alike.
 fn bt_connected_names() -> Vec<String> {
     let mut names: Vec<String> =
@@ -2458,6 +2471,7 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         (apps_on, "An app from your list runs".to_string()),
         (a.external_display && lid::external_displays() > 0, "An external display is connected".to_string()),
         (bt_on, "A chosen Bluetooth device is connected".to_string()),
+        (a.fullscreen && fullscreen_now(st), "A full-screen app is in front".to_string()),
         (a.calls && (privacy.0 || privacy.1), "A call is on (camera or microphone in use)".to_string()),
         (a.audio && system::audio_playing(), "Audio is playing".to_string()),
         (a.backup && system::backup_running(), "A Time Machine backup is running".to_string()),

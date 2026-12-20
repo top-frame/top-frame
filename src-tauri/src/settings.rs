@@ -95,6 +95,8 @@ pub struct AwakeSettings {
     /// Trigger: while one of these Bluetooth devices (by name) is connected. The session ends a
     /// minute after the last one drops.
     pub bluetooth_devices: Vec<String>,
+    /// Trigger: while the frontmost app fills a whole display (full-screen mode).
+    pub fullscreen: bool,
     /// Trigger: while an AI coding agent in `agent_names` is working (Claude Code, OpenCode,
     /// Kilo Code, Codex...). The session ends once every agent has been idle for `agent_idle_min`.
     pub agents: bool,
@@ -148,6 +150,7 @@ impl Default for AwakeSettings {
             net_kbps: 0,
             external_display: false,
             bluetooth_devices: vec![],
+            fullscreen: false,
             agents: false,
             agent_names: AGENT_NAMES.iter().map(|s| s.to_string()).collect(),
             agent_idle_min: 2,
