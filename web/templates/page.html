@@ -42,9 +42,6 @@
 <link rel="manifest" href="{{ get_url(path='site.webmanifest') }}">
 <link rel="preload" href="{{ get_url(path='fonts/inter.woff2') }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ get_url(path='css/site.css', cachebust=true) }}">
-{%- if kind == "release" %}
-<link rel="stylesheet" href="{{ get_url(path='release.css', cachebust=true) }}">
-{%- endif %}
 <script>try{var t=localStorage.getItem('top-frame-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.dataset.theme='dark'}catch(e){}</script>
 <style>
 .lp-head{position:sticky;top:0;z-index:5;backdrop-filter:saturate(140%) blur(22px);-webkit-backdrop-filter:saturate(140%) blur(22px);background:color-mix(in srgb,var(--paper) 78%,transparent);box-shadow:0 1px 0 var(--tint)}
@@ -104,7 +101,7 @@
 {"@type":{% if kind == "hub" %}"CollectionPage"{% else %}"Article"{% endif %},"@id":"{{ url }}#article","headline":{{ page.extra.h1 | json_encode() | safe }},"description":{{ page.description | json_encode() | safe }},"mainEntityOfPage":"{{ url }}","inLanguage":"en",{% if page.updated %}"dateModified":"{{ page.updated }}",{% endif %}"image":"{{ get_url(path='images/social.png') }}","about":{"@type":"SoftwareApplication","@id":"{{ home }}#app","name":"Top Frame","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 12 or later","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},"author":{"@type":"Organization","name":"Top Frame","url":"https://github.com/top-frame"},"publisher":{"@type":"Organization","name":"Top Frame","url":"https://github.com/top-frame","logo":{"@type":"ImageObject","url":"{{ get_url(path='icons/icon-512.png') }}"}}}
 ]}</script>
 </head>
-<body class="kind-{{ kind }}">
+<body>
 <a href="#main" class="skip-link">Skip to content</a>
 <header class="lp-head">
 <div class="lp-head-in">
@@ -118,36 +115,10 @@
 </nav>
 </div>
 </header>
-{%- if kind == "release" %}
-<div class="rel-progress" aria-hidden="true"><i></i></div>
-<section class="rel-hero" aria-labelledby="rel-title">
-<div class="rel-orbs" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i></div>
-<div class="rel-hero-in">
-<p class="rel-kicker"><span class="rel-ver">5.0</span><span>{{ page.extra.short | default(value="What is new") }}</span></p>
-<h1 id="rel-title">{{ page.extra.h1 }}</h1>
-<p class="rel-sub">{{ page.description }}</p>
-<div class="rel-actions">
-<a class="button button-dark" href="#live-demo">Try the live demo</a>
-<a class="button button-outline" href="#download">Download for macOS</a>
-<a class="rel-ghost" href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Full changelog <span aria-hidden="true">→</span></a>
-</div>
-</div>
-<div class="rel-stats" role="list" aria-label="Release highlights">
-<div class="rel-stat" role="listitem"><b data-count="33">33</b><span>verified plugins</span></div>
-<div class="rel-stat" role="listitem"><b data-count="40">40</b><span>built-in themes</span></div>
-<div class="rel-stat" role="listitem"><b data-count="2">2</b><span>insight packs</span></div>
-<div class="rel-stat" role="listitem"><b data-count="8">8</b><span>rule templates</span></div>
-<div class="rel-stat" role="listitem"><b data-count="0">0</b><span>telemetry</span></div>
-</div>
-<p class="rel-scroll"><a href="#main" aria-label="Jump to the feature list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a></p>
-</section>
-{%- endif %}
 <main id="main" class="lp">
-{%- if kind != "release" %}
 <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ home }}">Home</a><span aria-hidden="true">›</span>{% if kind == "guide" %}<a href="{{ hub }}">Guides</a><span aria-hidden="true">›</span>{% endif %}<span aria-current="page">{{ page.extra.short | default(value=page.title) }}</span></nav>
 <h1>{{ page.extra.h1 }}</h1>
 <p class="lead">{{ page.description }}</p>
-{%- endif %}
 <p class="meta">{% if page.updated %}Updated <time datetime="{{ page.updated }}">{{ page.updated | date(format="%-d %B %Y") }}</time> · {% endif %}Free and open source · <a href="{{ config.extra.repo }}/edit/main/web/content/{{ page.relative_path }}">Suggest an edit</a></p>
 <article class="doc">
 {{ page.content | safe }}
@@ -215,8 +186,5 @@ document.querySelectorAll('.commands').forEach(function (box) {
   });
 });
 </script>
-{%- if kind == "release" %}
-<script defer src="{{ get_url(path='release.js', cachebust=true) }}"></script>
-{%- endif %}
 </body>
 </html>

@@ -1,21 +1,21 @@
-/* Top Frame 5.0 release page (kind = "release" only): scroll progress line, the framed live demo,
-   reveal-on-scroll for headings / cards / the demo, count-up highlights, and smooth in-page links.
-   Nothing here is needed to read the page: without this script everything is simply visible. */
+/* Top Frame 5.0 release page (web/templates/whatsnew.html only): scroll progress, reveal on
+   scroll, count-up highlights, the live menu-bar strip, the plugin-tile spotlight, the Overview
+   tiles that reorder, the Homebrew copy button and smooth in-page links.
+   Nothing here is needed to read the page, and prefers-reduced-motion turns the motion off. */
 (() => {
   "use strict";
-  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const ready = (fn) => (document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn, { once: true }) : fn());
 
   ready(() => {
-    // --- 1. scroll progress line ---------------------------------------------------------
+    // --- scroll progress line --------------------------------------------------------------
     const bar = document.querySelector(".rel-progress");
     if (bar) {
       let raf = 0;
       const update = () => {
         raf = 0;
         const max = document.documentElement.scrollHeight - window.innerHeight;
-        const p = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-        bar.style.setProperty("--p", p.toFixed(4));
+        bar.style.setProperty("--p", (max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0).toFixed(4));
       };
       const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
       window.addEventListener("scroll", onScroll, { passive: true });
@@ -23,44 +23,11 @@
       update();
     }
 
-    // --- 2. frame the live demo iframe ---------------------------------------------------
-    const frame = document.querySelector(".doc iframe");
-    if (frame) {
-      const wrap = document.createElement("div");
-      wrap.className = "rel-demo";
-      wrap.id = "live-demo";
-      const barEl = document.createElement("div");
-      barEl.className = "rel-demo-bar";
-      const dots = document.createElement("span");
-      dots.className = "rel-demo-dots";
-      dots.setAttribute("aria-hidden", "true");
-      for (let i = 0; i < 3; i++) dots.append(document.createElement("i"));
-      const url = document.createElement("span");
-      url.className = "rel-demo-url";
-      const live = document.createElement("span");
-      live.className = "rel-demo-live";
-      live.setAttribute("aria-hidden", "true");
-      url.append(live, "Top Frame 5.0 — live demo, running on sample data");
-      const open = document.createElement("a");
-      open.className = "rel-demo-open";
-      open.href = frame.getAttribute("src") || "../app/index.html#mock";
-      open.target = "_blank";
-      open.rel = "noopener";
-      open.textContent = "Open full page \u2197";
-      open.setAttribute("aria-label", "Open the live Top Frame 5.0 demo in a new tab");
-      barEl.append(dots, url, open);
-      frame.parentNode.insertBefore(wrap, frame);
-      wrap.append(barEl, frame);
-      frame.setAttribute("loading", "eager");
-      frame.style.height = frame.style.height || "640px";
-    }
-
-    // --- 3. reveal on scroll ---------------------------------------------------------------
-    const targets = [...document.querySelectorAll(".doc h2, .doc > p, .doc ul, .rel-demo")];
+    // --- reveal on scroll ------------------------------------------------------------------
+    const reveals = [...document.querySelectorAll("[data-reveal]")];
     if (reduced || !("IntersectionObserver" in window)) {
-      // leave everything as it is: visible
-    } else if (targets.length) {
-      targets.forEach((t) => t.classList.add("rel-reveal"));
+      // nothing to do: everything stays visible
+    } else if (reveals.length) {
       document.documentElement.classList.add("rel-anim");
       let batch = 0, lastAt = 0;
       const io = new IntersectionObserver((entries) => {
@@ -69,25 +36,23 @@
         lastAt = now;
         for (const e of entries) {
           if (!e.isIntersecting) continue;
-          const d = Math.min(270, batch * 45);
+          e.target.style.setProperty("--rd", Math.min(240, batch * 45) + "ms");
           batch++;
-          e.target.style.setProperty("--rd", d + "ms");
           e.target.classList.add("in");
           io.unobserve(e.target);
         }
-      }, { rootMargin: "0px 0px -8% 0px", threshold: 0.06 });
-      targets.forEach((t) => io.observe(t));
+      }, { rootMargin: "0px 0px -7% 0px", threshold: 0.06 });
+      reveals.forEach((el) => io.observe(el));
     }
 
-    // --- 4. count-up highlights --------------------------------------------------------------
+    // --- count-up highlights -----------------------------------------------------------------
     const nums = [...document.querySelectorAll(".rel-stats b[data-count]")];
-    const fly = (el) => {
+    const count = (el) => {
       const target = parseInt(el.dataset.count, 10) || 0;
-      if (target <= 0) return;
+      if (target < 20) return; // 2 and 8 pop in place; only the big numbers count up
       const t0 = performance.now(), dur = 950;
       const step = (now) => {
-        const k = Math.min(1, (now - t0) / dur);
-        const eased = 1 - Math.pow(1 - k, 3);
+        const k = Math.min(1, (now - t0) / dur), eased = 1 - Math.pow(1 - k, 3);
         el.textContent = String(Math.round(target * eased));
         if (k < 1) requestAnimationFrame(step); else el.textContent = String(target);
       };
@@ -96,22 +61,85 @@
     };
     if (!reduced && nums.length && "IntersectionObserver" in window) {
       const io = new IntersectionObserver((entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          fly(e.target);
-          io.unobserve(e.target);
-        }
+        for (const e of entries) { if (e.isIntersecting) { count(e.target); io.unobserve(e.target); } }
       }, { threshold: 0.5 });
       nums.forEach((n) => io.observe(n));
     }
-    // staggered entrance for the highlight cards (--i drives the animation-delay)
-    document.querySelectorAll(".rel-stat").forEach((s, i) => s.style.setProperty("--i", String(i)));
 
-    // --- 5. smooth in-page links -----------------------------------------------------------
+    // --- the live menu-bar strip -------------------------------------------------------------
+    const live = {
+      cpu: document.querySelector('[data-live="cpu"]'),
+      mem: document.querySelector('[data-live="mem"]'),
+      ping: document.querySelector('[data-live="ping"]'),
+    };
+    if (!reduced && live.cpu) {
+      const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
+      const set = (el, text) => {
+        if (!el || el.textContent === text) return;
+        el.textContent = text;
+        el.classList.add("tick");
+        setTimeout(() => el.classList.remove("tick"), 480);
+      };
+      setInterval(() => {
+        set(live.cpu, Math.round(rnd(9, 58)) + "%");
+        set(live.mem, Math.round(rnd(38, 51)) + "%");
+        set(live.ping, Math.round(rnd(9, 32)) + " ms");
+      }, 1600);
+    }
+
+    // --- plugin tiles: one spotlight at a time ------------------------------------------------
+    const plugs = [...document.querySelectorAll(".art-plug .plug")];
+    if (!reduced && plugs.length) {
+      let at = 4;
+      const step = () => {
+        plugs.forEach((p, i) => p.classList.toggle("on", i === at));
+        at = (at + 1 + Math.floor(Math.random() * 3)) % plugs.length;
+      };
+      step();
+      setInterval(step, 1500);
+    }
+
+    // --- Overview tiles that reorder (FLIP) ---------------------------------------------------
+    const board = document.getElementById("ov-board");
+    if (board && board.children.length > 1 && !reduced && typeof Element.prototype.animate === "function") {
+      const tile = (i) => board.children[i];
+      const swap = () => {
+        const kids = [...board.children];
+        const before = new Map(kids.map((k) => [k, k.getBoundingClientRect()]));
+        board.append(kids[0]); // first tile goes to the end; the rest slide up into place
+        kids.forEach((k) => {
+          const a = before.get(k), b = k.getBoundingClientRect();
+          const dx = a.left - b.left, dy = a.top - b.top;
+          if (dx || dy) k.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 680, easing: "cubic-bezier(.2,.8,.2,1)" });
+        });
+      };
+      let stop = false;
+      const tick = () => { if (!stop && document.visibilityState !== "hidden") swap(); };
+      setInterval(tick, 2800);
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver((es) => { stop = !es.some((e) => e.isIntersecting); }).observe(board);
+      }
+    }
+
+    // --- copy the Homebrew commands ------------------------------------------------------------
+    document.querySelectorAll(".commands").forEach((box) => {
+      const btn = box.querySelector("button"), code = box.querySelector("code"), out = box.querySelector(".copy-feedback");
+      if (!btn || !code) return;
+      btn.hidden = false;
+      let t;
+      btn.addEventListener("click", () => {
+        const okCopy = () => { out.textContent = "Copied"; clearTimeout(t); t = setTimeout(() => { out.textContent = ""; }, 2600); };
+        const fallback = () => { getSelection().selectAllChildren(code); out.textContent = "Select and copy the commands manually."; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code.textContent).then(okCopy, fallback);
+        else fallback();
+      });
+    });
+
+    // --- smooth in-page links ------------------------------------------------------------------
     document.querySelectorAll('.rel-actions a[href^="#"], .rel-scroll a[href^="#"]').forEach((a) => {
       a.addEventListener("click", (ev) => {
         const id = a.getAttribute("href").slice(1);
-        const to = document.getElementById(id) || (id === "main" ? document.getElementById("main") : null);
+        const to = document.getElementById(id);
         if (!to) return;
         ev.preventDefault();
         try { history.pushState(null, "", "#" + id); } catch (_) { /* file: URLs */ }
