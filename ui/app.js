@@ -2942,7 +2942,9 @@
     const pctEl = el("div", "battpct"), bar = el("div", "battbar"), fill = el("i"), state = el("div", "battstate"), flow = el("div", "kv");
     bar.append(fill);
     const panel = el("div", "battb"); panel.append(pctEl, bar, state, flow);
-    const charge = group("Charge", panel);
+    // One advice line (#277), from the tracked data; hidden until there is something worth saying.
+    const adviceEl = el("div", "sub battadvice"); adviceEl.hidden = true;
+    const charge = group("Charge", panel, adviceEl);
     const healthRows = el("div", "kv"), healthNote = el("div", "sub"); healthNote.style.marginTop = "10px";
     const lifeFill = el("i"), lifeBar = el("div", "battbar small"); lifeBar.append(lifeFill); lifeBar.hidden = true;
     // Export the record as one HTML page, or start the totals over after a battery swap.
@@ -3004,6 +3006,7 @@
     const draw = (d) => {
       const b = d && d.snap && d.snap.battery;
       const c = d && d.snap && d.snap.cycles;
+      adviceEl.hidden = !(c && c.advice); adviceEl.textContent = c && c.advice ? c.advice : "";
       if (!b) {
         pctEl.textContent = "—"; state.textContent = "No battery on this Mac."; fill.style.width = "0%";
         flow.replaceChildren(); healthRows.replaceChildren(); healthNote.textContent = "";

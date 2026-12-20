@@ -2690,6 +2690,8 @@ fn spawn_sampler(app: AppHandle) {
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
             let (mut n, mut prev_captive, mut trimmed, mut watched) = (0u32, String::new(), Instant::now(), Instant::now());
             let mut apps_watched = Instant::now();
+            // Whether macOS offers a charge limit here: asked once, since the answer never changes.
+            let charge_supported = crate::platform::capabilities().charge_limit && charge::run(&["get"]).is_ok_and(|i| i.supported);
             loop {
                 n += 1;
                 if debug && n % 5 == 3 {
@@ -2785,7 +2787,14 @@ fn spawn_sampler(app: AppHandle) {
                         bluetooth: bluetooth_due,
                     };
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
-                    let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
+                    let mut snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
+                    let advice = snap
+                        .cycles
+                        .as_ref()
+                        .and_then(|c| cycles::advice(c.parked_hours, snap.battery.as_ref(), charge_supported, cfg.charge_limit));
+                    if let Some(c) = Arc::make_mut(&mut snap).cycles.as_mut() {
+                        c.advice = advice;
+                    }
                     *st.snap.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
                     // How long the tunnel has carried the default route: reset when it changes.
                     {
