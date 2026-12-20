@@ -33,6 +33,6 @@ Keeping a Mac awake with the lid closed goes through the power helper, with no p
 
 ## Compared with Amphetamine
 
-The project's [comparison table](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md) lists timed and open-ended sessions, triggers, closed-lid use, power bank mode, display-only sleep and session notifications as covered. Amphetamine is a dedicated, long-established app that does only this; Top Frame is the better fit if you also want a system monitor, network view or a battery charge limit (80 to 95 percent, using macOS's native limit on macOS 26.4 and later) in the same app.
+The project's [comparison table](@/compare.md) lists timed and open-ended sessions, triggers, closed-lid use, power bank mode, display-only sleep and session notifications as covered. Amphetamine is a dedicated, long-established app that does only this; Top Frame is the better fit if you also want a system monitor, network view or a battery charge limit (80 to 95 percent, using macOS's native limit on macOS 26.4 and later) in the same app.
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.

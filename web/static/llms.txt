@@ -28,3 +28,4 @@ Hiding menu bar icons is experimental and uses a private macOS API, so results c
 - [All guides](https://top-frame.github.io/top-frame/guides/): every Top Frame guide in one place
 - [Press kit](https://top-frame.github.io/top-frame/press/): facts, description, icon and screenshots
 - [What's new in Top Frame 5.0](https://top-frame.github.io/top-frame/whats-new-5/): every feature 5.0 adds: modules, insight packs, rules, webhooks, the plugin store, themes, and the live demo
+- [Top Frame vs Bartender, iStat Menus, Stats and more](https://top-frame.github.io/top-frame/compare/): feature-by-feature comparison with Bartender, Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente

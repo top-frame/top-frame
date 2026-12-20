@@ -2816,6 +2816,28 @@ svg {
 .js .matrix tbody tr { opacity: 0; transform: translateY(10px); transition: opacity 500ms var(--ease-out), transform 650ms var(--ease-out); transition-delay: calc(var(--i) * 45ms + 150ms); }
 .js .matrix-wrap.in tbody tr { opacity: 1; transform: none; }
 
+/* Comparison: the bundle it replaces */
+.compare .section-intro { max-width: 44em; color: var(--muted); }
+.compare-table { min-width: 44rem; }
+.compare-table th, .compare-table td { text-align: left; }
+.compare-table thead th { white-space: normal; }
+.compare-table th[scope="row"] { width: 8.5rem; }
+.compare-table thead th:last-child, .compare-us { color: var(--ink); font-weight: 600; }
+.compare-foot { margin: 0; color: var(--muted); font-size: 0.95rem; }
+.compare-foot .text-link { margin-left: 0.15rem; font-size: inherit; }
+@media (max-width: 40rem) {
+  .compare-table { display: block; min-width: 0; }
+  .compare-table thead { display: none; }
+  .compare-table tbody, .compare-table tr { display: block; }
+  .compare-table tr { padding: 0.95rem 1.1rem; border-bottom: 1px solid var(--line); }
+  .compare-table tbody tr:last-child { border-bottom: 0; }
+  .compare-table th, .compare-table td { display: block; }
+  .compare-table th[scope="row"] { position: static; width: auto; padding: 0 0 0.3rem; background: none; font-weight: 620; }
+  .compare-table td { padding: 0; border: 0; }
+  .compare-table td::before { content: attr(data-label); display: block; margin: 0.55rem 0 0.1rem; color: var(--muted); font-size: 0.78rem; font-weight: 510; line-height: 1.35; }
+  .compare-table td.compare-us { font-weight: 560; }
+}
+
 /* Downloads: sliding platform pill */
 .platform-options { position: relative; }
 .js .platform-options label:has(:checked) { background: transparent; box-shadow: none; }
@@ -2979,7 +3001,7 @@ svg {
 @keyframes zoom { from { transform: scale(1.2); } to { transform: scale(1); } }
 
 /* Keep below-the-fold sections out of rendering until needed */
-.platforms, .downloads, .privacy, .faq, .feedback, .closing, .site-footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }
+.platforms, .compare, .downloads, .privacy, .faq, .feedback, .closing, .site-footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }
 
 @media (max-width: 60rem) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.25rem 1.5rem; }

@@ -315,6 +315,7 @@ const ACTIONS = [
   ['Features', 'Section', () => go('#features')],
   ['Menu bar demo', 'Section', () => go('#menu-bar')],
   ['Platforms', 'Section', () => go('#platforms')],
+  ['Compare apps', 'Section', () => go('#compare')],
   ['Download', 'Section', () => go('#download')],
   ['Download for macOS', 'Download', () => { choose('macos'); go('#download'); }],
   ['Download for Windows', 'Download', () => { choose('windows'); go('#download'); }],

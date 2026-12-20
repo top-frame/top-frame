@@ -40,4 +40,4 @@ macOS 26 and later also ask you to allow each app's menu bar items under System 
 | Per-display behaviour | Not something Top Frame claims to match | Not implemented |
 | Beyond hiding | Focused on the menu bar | Also a system monitor, ping and DNS view, keep-awake and a charge limit |
 
-If you need hiding that works on an older macOS today, a dedicated hiding app is the safer choice. If you are on macOS 27 and want hiding plus monitoring in one small app, Top Frame fits. The full feature tables are in the [comparison document](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md) and the limits are listed under Transparency and limits in the [README](https://github.com/top-frame/top-frame#readme).
+If you need hiding that works on an older macOS today, a dedicated hiding app is the safer choice. If you are on macOS 27 and want hiding plus monitoring in one small app, Top Frame fits. The full feature tables are on the [comparison page](@/compare.md) and the limits are listed under Transparency and limits in the [README](https://github.com/top-frame/top-frame#readme).

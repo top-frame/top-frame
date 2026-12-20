@@ -50,7 +50,7 @@ Screenshots use sample data. Please do not crop the app's own interface in a way
 
 ## Fair comparisons
 
-Top Frame is often compared with Bartender, Ice, iStat Menus, Stats and Amphetamine. The project keeps a [feature comparison](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md) that says where those apps do more. Please link it rather than calling any app a "killer".
+Top Frame is often compared with Bartender, Ice, iStat Menus, Stats and Amphetamine. The project keeps a [feature comparison](@/compare.md) that says where those apps do more. Please link it rather than calling any app a "killer".
 
 ## Contact
 
