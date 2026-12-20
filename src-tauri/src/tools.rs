@@ -909,13 +909,14 @@ pub fn relaunch_after_exit(bundle: &std::path::Path) {
 
 // ---------------------------------------------------------------- keep awake
 
-/// Prevents idle sleep for as long as the returned child lives, or for `secs` seconds when given; `display`
-/// also keeps the screen on. `-w` makes `caffeinate` exit on its own when this process does.
 #[cfg(not(target_os = "macos"))]
 pub fn keep_awake(display: bool, secs: Option<u64>) -> std::io::Result<Child> {
     crate::platform::power::keep_awake_child(display, secs)
 }
 
+/// Prevents idle sleep on macOS; also prevents display sleep when `display` is `true`.
+/// `caffeinate` watches this process via `-w`; when `secs` is supplied, also
+/// pass it as the `-t` timeout.
 #[cfg(target_os = "macos")]
 pub fn keep_awake(display: bool, secs: Option<u64>) -> std::io::Result<Child> {
     let mut c = Command::new("/usr/bin/caffeinate");
