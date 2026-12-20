@@ -47,6 +47,7 @@ impl Report {
 }
 
 /// A `device_batteryLevel*` value: `"86%"` or `86`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn battery_pct(v: &serde_json::Value) -> Option<u32> {
     let n = match v {
         serde_json::Value::Number(n) => n.as_u64()?,
@@ -57,6 +58,7 @@ fn battery_pct(v: &serde_json::Value) -> Option<u32> {
 }
 
 /// Devices in one `device_connected` / `device_not_connected` list (one single-key object each).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn list(entry: &serde_json::Value, key: &str, connected: bool, out: &mut Vec<Device>) {
     let Some(arr) = entry.get(key).and_then(|v| v.as_array()) else { return };
     for item in arr {
@@ -75,6 +77,7 @@ fn list(entry: &serde_json::Value, key: &str, connected: bool, out: &mut Vec<Dev
 
 /// Parses the JSON `system_profiler SPBluetoothDataType -json` prints. Unknown or missing fields
 /// degrade to "no battery" / "radio off"; it never invents a value.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse(json: &str) -> Report {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return Report::default() };
     let Some(entries) = v.get("SPBluetoothDataType").and_then(|v| v.as_array()) else { return Report::default() };

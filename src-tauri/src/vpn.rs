@@ -6,6 +6,7 @@
 //! connected after `scutil --nc status <name>` also says so, so nothing is claimed that macOS
 //! does not confirm.
 
+#[cfg(target_os = "macos")]
 use crate::tools;
 use serde::Serialize;
 
@@ -38,6 +39,7 @@ pub struct Session {
 }
 
 /// Parsed `scutil --nc list`: one entry per line, skipping the header.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_nc_list(text: &str) -> Vec<Entry> {
     text.lines()
         .filter_map(|line| {
@@ -61,11 +63,13 @@ pub fn parse_nc_list(text: &str) -> Vec<Entry> {
 }
 
 /// The first line of `scutil --nc status`: `Connected`, `Disconnected` or an error like `No service`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_nc_status(text: &str) -> String {
     text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string()
 }
 
 /// The `InterfaceName : utun4` line of an extended `scutil --nc status`, when present.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_nc_interface(text: &str) -> Option<String> {
     let v = text.lines().find_map(|l| l.trim().strip_prefix("InterfaceName"))?.trim_start().strip_prefix(':')?.trim();
     v.starts_with("utun").then(|| v.to_string())
@@ -73,6 +77,7 @@ pub fn parse_nc_interface(text: &str) -> Option<String> {
 
 /// The `LastStatusChangeTime : 12/17/2026 13:52:51` line as Unix seconds (local time), when it
 /// parses. This is how long the session has been in its current state.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_nc_since(text: &str) -> Option<u64> {
     let v = text.lines().find_map(|l| l.trim().strip_prefix("LastStatusChangeTime"))?.trim_start().strip_prefix(':')?.trim();
     let naive = chrono::NaiveDateTime::parse_from_str(v, "%m/%d/%Y %H:%M:%S").ok()?;
@@ -81,6 +86,7 @@ pub fn parse_nc_since(text: &str) -> Option<u64> {
 
 /// `(received, sent)` bytes for an interface, from `netstat -ib`. The `<Link#N>` row carries the
 /// counters; its `Address` column is empty, so the numbers are at a fixed offset from the marker.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_netstat_iface(text: &str, iface: &str) -> Option<(u64, u64)> {
     for line in text.lines() {
         let t: Vec<&str> = line.split_whitespace().collect();
@@ -97,6 +103,7 @@ pub fn parse_netstat_iface(text: &str, iface: &str) -> Option<(u64, u64)> {
 }
 
 /// A VPN name safe to pass as a `scutil` argument.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn valid_name(name: &str) -> bool {
     let n = name.trim();
     (1..=128).contains(&n.chars().count()) && !n.starts_with('-') && !n.chars().any(char::is_control)
