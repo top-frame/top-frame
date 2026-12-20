@@ -607,6 +607,11 @@ struct AwakeRt {
     agents: agents::Agents,
     /// Last time the network moved faster than the download trigger's threshold.
     net_busy_at: Option<Instant>,
+    /// Last time a picked Bluetooth device was connected; its grace period runs from here.
+    bt_seen_at: Option<Instant>,
+    /// Last full-screen check and its result; checked at most every three seconds.
+    fullscreen_at: Option<Instant>,
+    fullscreen: bool,
     /// Why the running trigger session runs ("Claude Code is working").
     why: String,
     /// The password dialog was cancelled: this session runs without lid-closed mode.
@@ -2397,6 +2402,34 @@ fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snaps
 }
 
 /// Once per sampler tick: sessions that ran out, the battery and heat limits and the triggers.
+/// Whether the Bluetooth-device trigger holds: on while a picked device is connected, and for
+/// `grace` after the last tick that saw one. `seen` keeps that time between ticks.
+fn bt_device_hold(seen: &mut Option<Instant>, connected: bool, now: Instant, grace: Duration) -> bool {
+    if connected {
+        *seen = Some(now);
+    }
+    seen.is_some_and(|t| now.saturating_duration_since(t) < grace)
+}
+
+/// Whether a full-screen app is frontmost, read at most every three seconds (the tick runs more often).
+fn fullscreen_now(st: &AppState) -> bool {
+    let mut rt = lock(&st.awake_rt);
+    if rt.fullscreen_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+        rt.fullscreen_at = Some(Instant::now());
+        rt.fullscreen = mouse::fullscreen_frontmost();
+    }
+    rt.fullscreen
+}
+
+/// Names of the connected Bluetooth devices, HID peripherals and audio accessories alike.
+fn bt_connected_names() -> Vec<String> {
+    let mut names: Vec<String> =
+        iokit::bluetooth().into_iter().map(|d| d.name).chain(iokit::accessories().into_iter().map(|a| a.name)).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool, privacy: (bool, bool)) {
     // The mode's session ended on its own (the battery floor was reached, or the app was told to
     // stop): leave the mode too, putting the changed settings back.
@@ -2445,6 +2478,10 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         format!("{} {verb}", names.join(", "))
     };
     let ssid = snap.wifi.as_ref().and_then(|w| w.ssid.as_deref());
+    let bt_on = !a.bluetooth_devices.is_empty() && {
+        let connected = bt_connected_names().iter().any(|n| a.bluetooth_devices.contains(n));
+        bt_device_hold(&mut lock(&st.awake_rt).bt_seen_at, connected, Instant::now(), Duration::from_secs(60))
+    };
     // Every trigger with the reason the dashboard shows; the first true one names the session.
     let fg = [
         (a.timer && timer_on, "The timer runs".to_string()),
@@ -2457,6 +2494,8 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         (ssid.is_some_and(|s| a.wifi.iter().any(|n| n == s)), format!("On Wi-Fi {}", ssid.unwrap_or(""))),
         (apps_on, "An app from your list runs".to_string()),
         (a.external_display && lid::external_displays() > 0, "An external display is connected".to_string()),
+        (bt_on, "A chosen Bluetooth device is connected".to_string()),
+        (a.fullscreen && fullscreen_now(st), "A full-screen app is in front".to_string()),
         (a.calls && (privacy.0 || privacy.1), "A call is on (camera or microphone in use)".to_string()),
         (a.audio && system::audio_playing(), "Audio is playing".to_string()),
         (a.backup && system::backup_running(), "A Time Machine backup is running".to_string()),
@@ -6031,6 +6070,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json("Opening app")
         }
         "running_apps_light" => to_json(on_main(app, || hide::running_apps(false)).await.ok_or("timed out listing running apps")?),
+        "bluetooth_names" => to_json(json!({ "names": bt_connected_names() })),
         "running_apps" => {
             let apps = on_main(app, || hide::running_apps(true)).await.ok_or("timed out reading the running apps")?;
             st.trim_in.store(2, Relaxed); // the icons are big, short-lived allocations
@@ -6512,6 +6552,19 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bluetooth_device_trigger_holds_for_the_grace_period() {
+        let grace = Duration::from_secs(60);
+        let t0 = Instant::now();
+        let mut seen = None;
+        assert!(!bt_device_hold(&mut seen, false, t0, grace), "nothing connected yet");
+        assert!(bt_device_hold(&mut seen, true, t0, grace), "connects: the session starts");
+        assert!(bt_device_hold(&mut seen, false, t0 + Duration::from_secs(30), grace), "gone 30 s: still held");
+        assert!(!bt_device_hold(&mut seen, false, t0 + Duration::from_secs(60), grace), "gone a full minute: ends");
+        assert!(bt_device_hold(&mut seen, true, t0 + Duration::from_secs(70), grace), "reconnects: held again");
+        assert!(bt_device_hold(&mut seen, false, t0 + Duration::from_secs(100), grace), "the grace runs from the last sighting");
+    }
 
     #[test]
     fn only_a_normal_reveal_hides_again_by_itself() {

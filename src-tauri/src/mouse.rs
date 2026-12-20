@@ -59,38 +59,66 @@ pub enum Event {
 }
 
 #[cfg(target_os = "macos")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct QPoint {
+    x: f64,
+    y: f64,
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct QSize {
+    width: f64,
+    height: f64,
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct QRect {
+    origin: QPoint,
+    size: QSize,
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGGetDisplaysWithPoint(point: QPoint, max: u32, displays: *mut u32, count: *mut u32) -> i32;
+    fn CGGetOnlineDisplayList(max: u32, ids: *mut u32, count: *mut u32) -> i32;
+    fn CGDisplayBounds(display: u32) -> QRect;
+}
+
+#[cfg(target_os = "macos")]
 pub fn quartz_screen(p: (f64, f64)) -> [f64; 4] {
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Point {
-        x: f64,
-        y: f64,
-    }
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Size {
-        width: f64,
-        height: f64,
-    }
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Rect {
-        origin: Point,
-        size: Size,
-    }
-    #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" {
-        fn CGGetDisplaysWithPoint(point: Point, max: u32, displays: *mut u32, count: *mut u32) -> i32;
-        fn CGDisplayBounds(display: u32) -> Rect;
-    }
     let (mut id, mut count) = (0u32, 0u32);
     // SAFETY: one-element output buffer and a finite Quartz location.
-    if unsafe { CGGetDisplaysWithPoint(Point { x: p.0, y: p.1 }, 1, &mut id, &mut count) } != 0 || count == 0 {
+    if unsafe { CGGetDisplaysWithPoint(QPoint { x: p.0, y: p.1 }, 1, &mut id, &mut count) } != 0 || count == 0 {
         return [0.0; 4];
     }
     // SAFETY: `id` was returned by CGGetDisplaysWithPoint.
     let r = unsafe { CGDisplayBounds(id) };
     [r.origin.x, r.origin.y, r.size.width, r.size.height]
+}
+
+/// Bounds of every online display, in the Quartz coordinates window bounds use. Unlike the
+/// `NSScreen` frames this needs no main thread.
+#[cfg(target_os = "macos")]
+pub fn display_bounds() -> Vec<[f64; 4]> {
+    let (mut ids, mut n) = ([0u32; 16], 0u32);
+    // SAFETY: the buffer holds 16 ids and CoreGraphics writes at most `max` of them.
+    if unsafe { CGGetOnlineDisplayList(16, ids.as_mut_ptr(), &mut n) } != 0 {
+        return vec![];
+    }
+    ids[..(n as usize).min(16)]
+        .iter()
+        .map(|&id| {
+            // SAFETY: `id` came from CGGetOnlineDisplayList.
+            let r = unsafe { CGDisplayBounds(id) };
+            [r.origin.x, r.origin.y, r.size.width, r.size.height]
+        })
+        .collect()
 }
 
 /// Whether a click at Quartz point `p` landed on an ordinary window or the desktop. Clicks in a
@@ -227,6 +255,21 @@ mod imp {
                 [f.origin.x, f.origin.y, f.size.width, f.size.height]
             })
             .collect()
+    }
+
+    /// Whether the frontmost app owns a normal (layer 0) window that covers a whole display, that
+    /// is, full-screen mode. Reads only layers, owners and bounds, never titles.
+    pub fn fullscreen_frontmost() -> bool {
+        let Some(front) = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication() else { return false };
+        // SAFETY: `processIdentifier` is a plain NSRunningApplication getter returning pid_t.
+        let pid: i32 = unsafe { objc2::msg_send![&*front, processIdentifier] };
+        let pid = i64::from(pid);
+        let displays = display_bounds();
+        window_list().iter().any(|(layer, owner, r)| *layer == 0 && *owner == pid && displays.iter().any(|d| same_rect(r, d)))
+    }
+
+    fn same_rect(a: &[f64; 4], b: &[f64; 4]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1.0)
     }
 
     /// Asks macOS for Input Monitoring (the system prompt shows only while it is undecided).
@@ -372,13 +415,27 @@ mod imp {
     pub fn screen_frames() -> Vec<[f64; 4]> {
         vec![]
     }
+    pub fn fullscreen_frontmost() -> bool {
+        false
+    }
 }
 
-pub use imp::{input_monitoring, install, live, own_status_items_placed, request_input_monitoring, screen_frames, uninstall, windows};
+pub use imp::{
+    fullscreen_frontmost, input_monitoring, install, live, own_status_items_placed, request_input_monitoring, screen_frames, uninstall,
+    windows,
+};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Manual check on a Mac: full-screen an app, then run with `--ignored --nocapture`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn fullscreen_probe() {
+        eprintln!("displays {:?}\nfullscreen frontmost: {}", display_bounds(), fullscreen_frontmost());
+    }
 
     const Z: Zone = Zone { x: 0.0, y: 0.0, w: 1000.0, h: 800.0, bar_h: 30.0 };
 

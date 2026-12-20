@@ -59,7 +59,7 @@
       battery: { percent: 83, charging: true, plugged: true, on_ac: true, full: false, cycles: 497, health: 89.3, temp_c: 31.5, adapter_watts: 96, watts: 38.6, minutes: 47, design_mah: 5700, design_mv: 11500, design_cycles: 1000 },
       cycles: { actual_cycles: 497, design_cycles: 1000, used_pct: 49.7, saved_cycles: 3.3, saved_low: -3.5, saved_high: 10.1, avoided_cycles: 11.55, avoided_low: 7.9, avoided_high: 15.2, calendar_cycles: 8.25, calendar_low: 5.1, calendar_high: 11.4, design_voltage_v: 11.5, voltage_source: "pack", ac_hours_per_day: 6.6, energy_wh: 6548.5, ac_hours: 266.2, avg_ac_w: 24.6, per_30d: 24.1, today_saved: 0.16, tracked_days: 41.2, since: "2026-10-25", samples: 11842, reset_gaps: 3, parked_hours: 84.5 },
       temps: [{ label: "PMU tdie1", c: 65.8 }, { label: "PMU tdie2", c: 68.3 }, { label: "PMU tdev1", c: 56.2 }, { label: "NAND CH0 temp", c: 43 }, { label: "gas gauge battery", c: 34 }],
-      bluetooth: [{ name: "Magic Keyboard", percent: 72 }, { name: "Magic Trackpad", percent: 15 }],
+      bluetooth: [{ name: "Magic Keyboard", percent: 72 }, { name: "Magic Trackpad", percent: 15 }, { name: "AirPods Pro", percent: 64 }],
       sensors: { fans: [{ rpm: 2410, min: 2317, max: 6898 }, { rpm: 0, min: 2502, max: 7450 }], power: [["System total", 58.4], ["Power adapter", 58.4], ["GPU", 0.18]], voltage: [["Power adapter", 19.5]], current: [["Power adapter", 3.0]], system_w: 58.4, cpu_mhz: [["Efficiency cores", 1648], ["Performance cores", 3204]], gpu_mhz: 444 } },
       ping: { targets: [sum("1.1.1.1", H.p1), sum("8.8.8.8", H.p2)],
         dns: [{ server: "192.168.1.1", ms: 6.2, system: true }, { server: "1.1.1.1", ms: 11.4, system: false }, { server: "8.8.8.8", ms: 14.9, system: false }, { server: "9.9.9.9", ms: null, system: false }],
@@ -75,6 +75,7 @@
     folders_cancel: () => true, reveal_path: () => null,
     running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
     launch_app: () => "Opening app", bluetooth_set: ({ on }) => on ? "Bluetooth is on" : "Bluetooth is off",
+    bluetooth_names: () => ({ names: ["AirPods Pro", "Magic Keyboard", "Magic Trackpad"] }),
     plugin_list: () => [...pluginList], plugin_gallery: () => ({ plugins: [], themes: [{ id: "nord-light", name: "Nord Light" }, { id: "matcha", name: "Matcha" }] }), theme_install: ({ source }) => { const r = { id: source, installed_at: Date.now() }; settings.theme_install = r; return r; },
     plugin_install: ({ source }) => {
       const s = String(source).trim(), title = (w) => w ? w[0].toUpperCase() + w.slice(1) : "";
