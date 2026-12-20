@@ -45,6 +45,7 @@
 <div class="lp-head-in">
 <a class="brand" href="{{ home }}" aria-label="Top Frame home"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="32" height="32" class="night-only">Top Frame</a>
 <nav aria-label="Main">
+<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}" aria-current="page"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span></a>
 <a class="hide-sm" href="{{ home }}#features">Features</a>
 <a class="hide-sm" href="{{ home }}#faq">FAQ</a>
 <a class="hide-sm" href="{{ hub }}">Guides</a>
@@ -133,13 +134,13 @@
 <section class="rel-sec rel-feat" id="automation" aria-labelledby="f-auto-title">
 <div class="rel-feat-copy" data-reveal>
 <p class="rel-eyebrow">Automation</p>
-<h2 id="f-auto-title">Rules that act for you</h2>
+<h2 id="f-auto-title">Rules that <span class="rel-hl">act for you</span></h2>
 <p class="rel-lead">If a metric crosses a line for a sustained stretch, Top Frame can notify, run a Shortcut or shell command (double opt-in), set a charge limit or switch DNS. Conditions make a rule aware of the day, the time, the power source and the network — so “at the office, on weekdays” means exactly that.</p>
 <ul class="rel-pills">
 <li>Rules v2 conditions</li><li>8 starter templates</li><li>Per-rule cooldowns</li><li>Outgoing webhooks</li><li>HMAC-SHA256 signing</li><li>3 attempts with backoff</li>
 </ul>
 </div>
-<div class="rel-feat-art art-flow" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-flow" data-art="Rules" data-reveal aria-hidden="true">
 <div class="flow-line"><span class="flow-dot"></span></div>
 <div class="flow-node"><small>IF</small><b>CPU &gt; 90%</b><span>for 60 s</span></div>
 <div class="flow-node"><small>WHEN</small><b>Weekdays</b><span>on battery · Wi-Fi “Office”</span></div>
@@ -151,13 +152,13 @@
 <section class="rel-sec rel-feat rev" id="battery" aria-labelledby="f-batt-title">
 <div class="rel-feat-copy" data-reveal>
 <p class="rel-eyebrow">Battery</p>
-<h2 id="f-batt-title">Understood, and looked after</h2>
+<h2 id="f-batt-title">Understood, and <span class="rel-hl">looked after</span></h2>
 <p class="rel-lead">A full battery insight pack: charger wattage, a live charge-rate graph, why the Mac woke, the overnight drain and an aging forecast. Smart charging holds at your limit and tops up once before the time you pick; calibration keeps the gauge honest; and when the pack sits at 95% for days, Top Frame quietly suggests a stretch on battery.</p>
 <ul class="rel-pills">
 <li>Charge-rate graph</li><li>Overnight drain report</li><li>Aging forecast</li><li>Smart top-up</li><li>Calibration log</li><li>Heat-aware pause</li>
 </ul>
 </div>
-<div class="rel-feat-art art-batt" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-batt" data-art="Battery insights" data-reveal aria-hidden="true">
 <div class="batt-top">
 <svg class="batt-ring" viewBox="0 0 120 120" width="132" height="132">
 <circle cx="60" cy="60" r="50" class="ring-bg"/>
@@ -178,13 +179,13 @@
 <section class="rel-sec rel-feat" id="insights" aria-labelledby="f-ins-title">
 <div class="rel-feat-copy" data-reveal>
 <p class="rel-eyebrow">System insight</p>
-<h2 id="f-ins-title">The whole Mac, in plain words</h2>
+<h2 id="f-ins-title">The whole Mac, <span class="rel-hl">in plain words</span></h2>
 <p class="rel-lead">A disk fill forecast and the biggest growers, a plain-words SMART verdict, thermal history, a memory-leak hunter, a crash digest and listening ports. Plus which apps are draining the battery, live per-app network use, one-click Performance / Silent / Battery profiles, scrubbable timeline replay and the SMAppService power helper.</p>
 <ul class="rel-pills">
 <li>Disk fill forecast</li><li>Leak hunter</li><li>Crash digest</li><li>Listening ports</li><li>Energy attribution</li><li>Timeline replay</li>
 </ul>
 </div>
-<div class="rel-feat-art art-ins" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-ins" data-art="System insights" data-reveal aria-hidden="true">
 <div class="ins-row"><span>Disk fill</span><i class="ins-bar"><b style="--w:82%"></b></i><em>38 days</em></div>
 <div class="ins-row"><span>SMART</span><i class="ins-bar"><b style="--w:97%"></b></i><em>Healthy</em></div>
 <div class="ins-row"><span>Memory leak</span><i class="ins-bar warn"><b style="--w:64%"></b></i><em>1 app</em></div>
@@ -200,13 +201,14 @@
 <section class="rel-sec rel-feat rev" id="plugins" aria-labelledby="f-plug-title">
 <div class="rel-feat-copy" data-reveal>
 <p class="rel-eyebrow">Plugins</p>
-<h2 id="f-plug-title">33 plugins, verified, one click</h2>
+<h2 id="f-plug-title">33 plugins, verified, <span class="rel-hl">one click</span></h2>
 <p class="rel-lead">A real store in Settings: search, install, enable, run, remove and clear cache. Every bundled plugin is sandboxed, local and verified — checked by the plugin lint in CI, run under the app’s sandbox, with a read-only <code>data</code> permission and a “+0 MB RAM” promise. A little authoring kit lets you make your own.</p>
 <ul class="rel-pills">
 <li>33 bundled plugins</li><li>✓ Verified badge</li><li>Search &amp; categories</li><li>Detail page with README</li><li>Cache cap 16 MiB</li><li>Authoring kit + lint</li>
 </ul>
 </div>
-<div class="rel-feat-art art-plug" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-plug" data-art="Plugin store" data-reveal aria-hidden="true">
+<div class="plug-search"><span>Search 33 plugins…</span><em>✓ All verified</em></div>
 <div class="plug-grid">
 <span class="plug">🔋<small>battery</small></span><span class="plug">🌡<small>thermal</small></span><span class="plug">💽<small>disk</small></span><span class="plug">🌀<small>fan</small></span>
 <span class="plug">🧠<small>memory</small></span><span class="plug">🔐<small>firewall</small></span><span class="plug">🛰<small>public ip</small></span><span class="plug">🔒<small>tls expiry</small></span>
@@ -220,13 +222,13 @@
 <section class="rel-sec rel-feat" id="overview" aria-labelledby="f-ov-title">
 <div class="rel-feat-copy" data-reveal>
 <p class="rel-eyebrow">Overview</p>
-<h2 id="f-ov-title">Make the Overview yours</h2>
+<h2 id="f-ov-title">Make the Overview <span class="rel-hl">yours</span></h2>
 <p class="rel-lead">Drag a card by its header or a tile across the grid — or move it with the arrow keys. <b>Customize</b> turns every tile and card into a chip, without leaving the page. Click a tile for its figures in a pop-out sheet; press <kbd>⌘F</kbd> to find a card; save whole arrangements as presets; pin your favourite palette commands.</p>
 <ul class="rel-pills">
 <li>Drag &amp; keyboard reorder</li><li>Customize panel</li><li>Stats pop-outs</li><li>Find a card · ⌘F</li><li>Layout presets</li><li>Pinned commands</li>
 </ul>
 </div>
-<div class="rel-feat-art art-ov" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-ov" data-art="Overview" data-reveal aria-hidden="true">
 <div class="ov-board" id="ov-board">
 <span class="ov-tile" data-ov="0"><i>◉</i><b>CPU</b><em>24%</em><small class="ov-grip">⋮⋮</small></span>
 <span class="ov-tile" data-ov="1"><i>▤</i><b>Memory</b><em>43%</em><small class="ov-grip">⋮⋮</small></span>
@@ -241,13 +243,13 @@
 <section class="rel-sec rel-feat rev" id="themes" aria-labelledby="f-thm-title">
 <div class="rel-feat-copy" data-reveal>
 <p class="rel-eyebrow">Themes &amp; snow</p>
-<h2 id="f-thm-title">Forty themes — and a little snow</h2>
+<h2 id="f-thm-title">Forty themes — and <span class="rel-hl">a little snow</span></h2>
 <p class="rel-lead">Five new themes plus two winter ones (Gingerbread and Frosted), a shorter grid with the fifteen featured and a “More themes (25)” sheet, a theme that follows your Focus, Appearance on a schedule, and snow that drifts down the window. One palette command turns Snow and the Christmas lights on together.</p>
 <ul class="rel-pills">
 <li>40 built in</li><li>Focus theme</li><li>Scheduled light/dark</li><li>Snow · compositor-only</li><li>Festive mode</li><li>More-themes sheet</li>
 </ul>
 </div>
-<div class="rel-feat-art art-thm" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-thm" data-art="Appearance" data-reveal aria-hidden="true">
 <div class="thm-stage"><span class="thm-badge">Theme: Gingerbread</span></div>
 <div class="thm-sw wool"><i style="--c1:#ff7eb3;--c2:#ffb86b"></i><i style="--c1:#7fd3ff;--c2:#7c6cff"></i><i style="--c1:#ff9ac1;--c2:#ffd1e8"></i><i style="--c1:#39d98a;--c2:#2f6fff"></i><i style="--c1:#b07b4f;--c2:#ffd9a0"></i><i style="--c1:#ffb15e;--c2:#ff6f61"></i><i style="--c1:#9fd8ff;--c2:#e6f4ff"></i><i style="--c1:#0f172a;--c2:#3b82f6"></i></div>
 <div class="thm-snow"><span>❄</span><span>❆</span><span>❄</span><span>❅</span><span>❆</span><span>❄</span><span>❅</span><span>❆</span></div>
@@ -261,20 +263,20 @@
 <h2 id="also-title">Everything else that landed in 5.0</h2>
 </div>
 <div class="also-grid">
-<article data-reveal><b>Weather &amp; air quality</b><span>In the bar and popover, via Open-Meteo — temperature, hourly forecast and PM2.5 / AQI, no key needed.</span></article>
-<article data-reveal><b>Time Machine</b><span>Last backup, live progress and a “stale” warning, right in the menu bar.</span></article>
-<article data-reveal><b>VPN &amp; Wi-Fi detail</b><span>Interface, exit location, MTU and session bytes; signal, noise, link speed, channel, band, PHY and a roaming log.</span></article>
-<article data-reveal><b>Bluetooth &amp; audio</b><span>Peripheral battery levels for AirPods, mice and keyboards, plus the current audio output and volume.</span></article>
-<article data-reveal><b>Meetings, reminders, Focus</b><span>Opt-in modules, each asking only for its own macOS permission.</span></article>
-<article data-reveal><b>Clipboard, scratchpad, countdowns</b><span>Opt-in clipboard history with pin and search, a local note file, and “days until” items.</span></article>
-<article data-reveal><b>Icon designer &amp; overflow</b><span>Pick an SF Symbol or emoji and a width per module; low-priority modules collapse behind a chevron.</span></article>
-<article data-reveal><b>Per-app network</b><span>Live bytes per app and per-connection “Other”, plus 7-day per-app bandwidth history (opt-in).</span></article>
-<article data-reveal><b>Per-display bars</b><span>Choose which menu bar modules each display shows.</span></article>
-<article data-reveal><b>Power helper via SMAppService</b><span>With the LaunchDaemon fallback; Settings says which backend is in use and whether it is current.</span></article>
-<article data-reveal><b>CLI &amp; topframe:// verbs</b><span><code>topframe rules</code>, <code>webhooks</code>, <code>insights</code>, <code>battery-insights</code>, <code>bar-rects</code>, plugin cache clearing — and the missing commands are registered.</span></article>
-<article data-reveal><b>Accessibility pass</b><span>VoiceOver and keyboard pass across the dashboard, WAI-ARIA tabs, Reduce Motion and Increase Contrast, text size up to 200%.</span></article>
-<article data-reveal><b>Hardened by review</b><span>A two-batch independent source review of the Rust backend, UI, plugins and scripts — dozens of bugs fixed before release, plus everything from 3.1.0 and 3.1.1.</span></article>
-<article data-reveal><b>Settings › About › What’s new</b><span>The bundled changelog opens right in the window; section resets say what they reset.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">🌦</i><b>Weather &amp; air quality</b><span>In the bar and popover, via Open-Meteo — temperature, hourly forecast and PM2.5 / AQI, no key needed.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">🕰</i><b>Time Machine</b><span>Last backup, live progress and a “stale” warning, right in the menu bar.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">🛰</i><b>VPN &amp; Wi-Fi detail</b><span>Interface, exit location, MTU and session bytes; signal, noise, link speed, channel, band, PHY and a roaming log.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">🎧</i><b>Bluetooth &amp; audio</b><span>Peripheral battery levels for AirPods, mice and keyboards, plus the current audio output and volume.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">📅</i><b>Meetings, reminders, Focus</b><span>Opt-in modules, each asking only for its own macOS permission.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">📋</i><b>Clipboard, scratchpad, countdowns</b><span>Opt-in clipboard history with pin and search, a local note file, and “days until” items.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">🎨</i><b>Icon designer &amp; overflow</b><span>Pick an SF Symbol or emoji and a width per module; low-priority modules collapse behind a chevron.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">📶</i><b>Per-app network</b><span>Live bytes per app and per-connection “Other”, plus 7-day per-app bandwidth history (opt-in).</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">🖥</i><b>Per-display bars</b><span>Choose which menu bar modules each display shows.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">🔌</i><b>Power helper via SMAppService</b><span>With the LaunchDaemon fallback; Settings says which backend is in use and whether it is current.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">⌨️</i><b>CLI &amp; topframe:// verbs</b><span><code>topframe rules</code>, <code>webhooks</code>, <code>insights</code>, <code>battery-insights</code>, <code>bar-rects</code>, plugin cache clearing — and the missing commands are registered.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">♿️</i><b>Accessibility pass</b><span>VoiceOver and keyboard pass across the dashboard, WAI-ARIA tabs, Reduce Motion and Increase Contrast, text size up to 200%.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">🧪</i><b>Hardened by review</b><span>A two-batch independent source review of the Rust backend, UI, plugins and scripts — dozens of bugs fixed before release, plus everything from 3.1.0 and 3.1.1.</span></article>
+<article data-reveal><i class="also-ico" aria-hidden="true">📖</i><b>Settings › About › What’s new</b><span>The bundled changelog opens right in the window; section resets say what they reset.</span></article>
 </div>
 <div class="rel-changelog" data-reveal>
 <p>Want every line, issue by issue?</p>

@@ -94,7 +94,8 @@
 .lp-foot-in{width:min(90%,44rem);margin:0 auto;padding:2.25rem 0 3rem;font-size:.875rem;color:var(--muted);line-height:1.6}
 .lp-foot ul{display:flex;flex-wrap:wrap;gap:.35rem 1.25rem;padding:0;margin:0 0 1rem;list-style:none}
 .lp-foot ul a{color:var(--ink);text-decoration:none}.lp-foot ul a:hover{text-decoration:underline}
-@media (max-width:40rem){.lp-head nav .hide-sm{display:none}.doc table{display:block;overflow-x:auto}}
+@media (max-width:40rem){.lp-head nav .hide-sm{display:none}.doc table{display:block;overflow-x:auto}
+.lp-head-in{gap:.55rem}.lp-head nav{gap:.42rem}.lp-head nav a{white-space:nowrap}.lp-head nav a.nav-50:not(.button){padding:.32rem .55rem .32rem .48rem;font-size:.76rem}.lp-head nav a.nav-50 .nav-50-new{display:none}.lp-head .button{padding:.46rem .8rem;font-size:.86rem}}
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[
 {"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Top Frame","item":"{{ home }}"},{% if kind == "guide" %}{"@type":"ListItem","position":2,"name":"Guides","item":"{{ hub }}"},{"@type":"ListItem","position":3{% else %}{"@type":"ListItem","position":2{% endif %},"name":{{ page.extra.short | default(value=page.title) | json_encode() | safe }},"item":"{{ url }}"}]},
@@ -107,6 +108,7 @@
 <div class="lp-head-in">
 <a class="brand" href="{{ home }}" aria-label="Top Frame home"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="32" height="32" class="night-only">Top Frame</a>
 <nav aria-label="Main">
+<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="sr-only"> — the big 5.0 release: everything it adds</span></a>
 <a class="hide-sm" href="{{ home }}#features">Features</a>
 <a class="hide-sm" href="{{ home }}#faq">FAQ</a>
 <a class="hide-sm" href="{{ hub }}">Guides</a>

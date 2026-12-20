@@ -2995,8 +2995,26 @@ svg {
 
 /* Header with six links and the quick-nav button */
 .header-content { grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.5rem; }
-.desktop-nav { justify-content: center; gap: clamp(1.1rem, 2vw, 2.1rem); }
+.desktop-nav { justify-content: center; gap: clamp(.75rem, 1.15vw, 1.3rem); }
 .header-actions { gap: 0.5rem; }
+
+/* The 5.0 release tab in the main nav (home, guides and the release page) */
+.site-header nav a.nav-50, .lp-head nav a.nav-50:not(.button), .mobile-nav nav a.nav-50 {
+  display: inline-flex; align-items: center; gap: .32rem; min-height: 0; width: fit-content;
+  padding: .4rem .78rem .4rem .68rem; border-radius: 999px;
+  font-size: .8rem; font-weight: 730; line-height: 1; letter-spacing: .02em; white-space: nowrap;
+  color: #fff; text-decoration: none; opacity: 1;
+  background: linear-gradient(120deg, #2f6bff, #7c3aed 55%, #e0447c);
+  box-shadow: 0 10px 22px -12px rgb(80 80 220 / .7), inset 0 0 0 1px rgb(255 255 255 / 24%);
+  transition: transform .18s, box-shadow .18s, opacity .16s;
+}
+.site-header nav a.nav-50:hover, .lp-head nav a.nav-50:not(.button):hover, .mobile-nav nav a.nav-50:hover { opacity: 1; transform: translateY(-1px); box-shadow: 0 14px 26px -12px rgb(80 80 220 / .8), inset 0 0 0 1px rgb(255 255 255 / 32%); }
+.desktop-nav a.nav-50::after { display: none; }
+.nav-50[aria-current="page"] { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 70%), 0 10px 22px -12px rgb(80 80 220 / .7); }
+.nav-50-spark { font-size: .76rem; line-height: 1; }
+.nav-50-new { padding: .17rem .34rem; border-radius: 999px; background: rgb(255 255 255 / 24%); font-size: .56rem; font-weight: 780; letter-spacing: .09em; text-transform: uppercase; }
+.mobile-nav nav a.nav-50 { justify-content: flex-start; margin-bottom: .25rem; font-size: .9rem; }
+@media (max-width: 26rem) { .lp-head nav a.nav-50:not(.button) .nav-50-new { display: none; } }
 @container site (max-width: 66em) {
   .header-content { grid-template-columns: minmax(0, 1fr) auto; }
   .desktop-nav { display: none; }
