@@ -2693,6 +2693,7 @@ fn spawn_sampler(app: AppHandle) {
             let mut apps_watched = Instant::now();
             // Whether macOS offers a charge limit here: asked once, since the answer never changes. A limit
             // still held at 80% from an earlier run (the app quit while it held a hot pack) is given back.
+            // shortcut: that only happens when a limit above 80% was saved; with none saved, a quit mid-hold leaves 80% until the limit is changed. Upgrade by saving the hold in the settings file.
             let probe = if crate::platform::capabilities().charge_limit { charge::run(&["get"]).ok() } else { None };
             let charge_supported = probe.as_ref().is_some_and(|i| i.supported);
             let start_cfg = lock(&st.cfg).clone();
