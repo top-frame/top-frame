@@ -487,7 +487,11 @@ pub fn ifaces() -> Vec<Iface> {
         .filter_map(|(name, d)| {
             let ips: Vec<String> =
                 d.ip_networks().iter().map(|n| n.addr).filter(|a| !a.is_loopback() && !is_link_local(a)).map(|a| a.to_string()).collect();
-            (!ips.is_empty()).then(|| Iface { name: name.clone(), ips, mtu: Some(d.mtu() as u32).filter(|m| *m > 0) })
+            (!ips.is_empty()).then(|| Iface {
+                name: name.to_string_lossy().into_owned(),
+                ips,
+                mtu: Some(d.mtu() as u32).filter(|m| *m > 0),
+            })
         })
         .collect()
 }

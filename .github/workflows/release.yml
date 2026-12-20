@@ -170,7 +170,7 @@ jobs:
             test -d "$dsym"
             cp -RL "$dsym" "symbols/dsym/barwatch-${triple%%-*}.dSYM"
             uuid="$(dwarfdump --uuid "$dsym" | awk '{print $2}')"
-            dwarfdump --uuid "$bin" | grep -q "$uuid"
+            grep -q "$uuid" <<<"$(dwarfdump --uuid "$bin")"
           done
           version="$(jq -r .version src-tauri/tauri.conf.json)"
           ditto -c -k symbols/dsym "symbols/${app_name// /-}-$version-macOS-dSYM.zip"
