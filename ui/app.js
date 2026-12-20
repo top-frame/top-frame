@@ -560,6 +560,15 @@
     c.update = (d) => Q.forEach(([, , , label, on], i) => { set($(".ql", btns[i]), label(d)); const v = on(d); btns[i].classList.toggle("on", v); attr(btns[i], "aria-pressed", String(v)); });
     return c;
   }
+  // WebKit gives a card flowed into columns an empty extra fragment at the box's top-left, so the
+  // bounding rect spans from there; the union of the non-empty fragments is the real box.
+  const boxOf = (x) => {
+    const rs = [...x.getClientRects()].filter((r) => r.width && r.height);
+    if (rs.length < 2) return rs[0] || x.getBoundingClientRect();
+    const l = Math.min(...rs.map((r) => r.left)), t = Math.min(...rs.map((r) => r.top));
+    const rt = Math.max(...rs.map((r) => r.right)), bt = Math.max(...rs.map((r) => r.bottom));
+    return { left: l, top: t, right: rt, bottom: bt, width: rt - l, height: bt - t };
+  };
   const xCache = new Map();
   /** The x coordinates of an n-sample sparkline as strings, formatted once per length. */
   const xStrings = (n, W) => { if (!xCache.has(n)) xCache.set(n, Array.from({ length: n }, (_, i) => (W - (n - 1 - i) * (W / (HIST - 1))).toFixed(1))); return xCache.get(n); };
@@ -591,7 +600,7 @@
       w.classList.add("scrubbing");
     };
     w.addEventListener("pointermove", (e) => {
-      const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / Math.max(1, r.width);
+      const r = boxOf(w), x = (e.clientX - r.left) / Math.max(1, r.width);
       showSample(Math.round((x - 1) * (HIST - 1) + current.length - 1));
     });
     w.addEventListener("pointerleave", () => { if (document.activeElement !== w) w.classList.remove("scrubbing"); });
@@ -1719,9 +1728,11 @@
     // drop jump one place further on every reflow (dragging a tile right landed it two across).
     const place = (e) => {
       const n = drag.n, base = drag.base;
-      let best = null, bestD = Infinity;
+      // The card under the pointer wins; otherwise the nearest centre (tall cards in columns made
+      // "nearest centre" pick a neighbour while the pointer sat inside another card).
+      let best = base.find((g) => g.n !== n && e.clientX >= g.r.left && e.clientX <= g.r.right && e.clientY >= g.r.top && e.clientY <= g.r.bottom) || null, bestD = best ? -1 : Infinity;
       for (const g of base) {
-        if (g.n === n) continue;
+        if (g.n === n || bestD < 0) continue;
         const cx = g.r.left + g.r.width / 2, cy = g.r.top + g.r.height / 2;
         const d = (cx - e.clientX) ** 2 + (cy - e.clientY) ** 2;
         if (d < bestD) { bestD = d; best = g; }
@@ -1745,7 +1756,7 @@
       if (!drag || e.pointerId !== drag.id) return;
       if (!drag.active) {
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
-        drag.active = true; drag.base = children().map((x) => ({ n: x, r: x.getBoundingClientRect() }));
+        drag.active = true; drag.base = children().map((x) => ({ n: x, r: boxOf(x) }));
         drag.multicol = getComputedStyle(container).columnWidth !== "auto";
         drag.grid = drag.base.some((a) => drag.base.some((b) => a.n !== b.n && a.r.top < b.r.bottom - 8 && b.r.top < a.r.bottom - 8));
         drag.n.classList.add("dragging"); container.classList.add("reordering");
@@ -3348,7 +3359,7 @@
   ];
   const NAV_GROUP = { battery: "Power", ping: "Monitoring", plugins: "More" };
   /** Sections most people never open: listed only with "Show advanced settings" (search still finds them). */
-  const NAV_ADV = new Set(["powerbank", "lid", "schedule", "dvr", "plugins"]);
+  const NAV_ADV = new Set(["powerbank", "lid", "schedule"]);
   /** Marks a group or row as advanced: shown only with "Show advanced settings". */
   const adv = (n) => { n.classList.add("adv"); return n; };
   let S = null, DEFAULTS = null, saveTimer = null, ctxData = {};

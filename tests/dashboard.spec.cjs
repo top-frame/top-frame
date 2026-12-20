@@ -549,14 +549,17 @@ test("Overview Customize toggles cards and tiles in place, and cards drag by the
   await panel.getByRole("button", { name: "Done" }).click();
   await expect(panel).toBeHidden();
   const order = () => page.locator("#p-ov > .card[data-order-id]").evaluateAll((els) => els.map((e) => e.dataset.orderId));
-  const head = await page.locator('#p-ov > .card[data-order-id="cpu"] .ch').boundingBox();
-  const target = await page.locator('#p-ov > .card[data-order-id="mem"] .ch').boundingBox();
+  // The last non-empty client rect: WebKit adds an empty fragment to boxes flowed into columns,
+  // which throws off boundingBox().
+  const box = (sel) => page.locator(sel).evaluate((e) => { const r = [...e.getClientRects()].filter((q) => q.width && q.height).pop(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+  const head = await box('#p-ov > .card[data-order-id="cpu"] .ch');
+  const target = await box('#p-ov > .card[data-order-id="mem"]');
   await page.mouse.move(head.x + 40, head.y + head.height / 2);
   await page.mouse.down();
   await page.mouse.move(head.x + 40, head.y + head.height / 2 + 18, { steps: 3 });
-  // Drop past the Memory card's centre on the right-hand side: in the side-by-side grid that is
-  // "after Memory", the same as dropping below it in a single column.
-  await page.mouse.move(target.x + target.width - 24, target.y + target.height / 2, { steps: 10 });
+  // Drop on the lower part of the Memory card: "after Memory" in a single column and in the
+  // multi-column flow a wide window uses (order runs down each column).
+  await page.mouse.move(target.x + target.width - 24, target.y + target.height * 0.85, { steps: 10 });
   await page.mouse.up();
   await expect.poll(async () => { const o = await order(); return o.indexOf("cpu") > o.indexOf("mem"); }).toBe(true);
   expect((await page.evaluate(() => localStorage.getItem("bw-card-order"))).split(",")).toContain("cpu");
@@ -602,7 +605,8 @@ test("tiles pop out more stats on click and cards on double-click", async ({ pag
 
 test("tile and card pop-outs cover fans, Network and Calendar & Focus", async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 2200 });
-  await page.addInitScript(() => { localStorage.setItem("bw-view", "simple"); localStorage.setItem("bw-tiles", "cpu,fan"); });
+  // Calendar & Focus is off by default since 5.0: show every card for this test.
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "simple"); localStorage.setItem("bw-tiles", "cpu,fan"); localStorage.setItem("bw-cards", "none"); });
   await page.goto("/index.html#mock");
   await page.locator('#p-ov .tile[data-id="fan"]').click();
   await expect(page.locator("#ov-pop-t")).toHaveText("Fans");
