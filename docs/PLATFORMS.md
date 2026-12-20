@@ -22,6 +22,7 @@ your machine" until you have run it.
 | Battery and power source | yes | yes (`GetSystemPowerStatus`) | yes (`/sys/class/power_supply`) |
 | Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd) |
 | Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
+| Idle time (breaks reset after idle) | yes | yes (`GetLastInputInfo`) | yes where logind reports `IdleHint` (GNOME, KDE and most desktops); otherwise 0, so breaks need a manual reset |
 | Per-app network, Wi-Fi details | yes | no | no |
 | Temperatures and fans | yes | no (no hwmon-style reader yet) | yes, from `/sys/class/hwmon`; the card stays empty when the kernel exposes none |
 | Power rails and clocks | yes | no | no |

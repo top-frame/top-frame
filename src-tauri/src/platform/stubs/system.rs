@@ -32,9 +32,9 @@ pub fn thermal_name(t: u8) -> &'static str {
     ["Normal", "Fair", "Serious: slowed down", "Critical: slowed down"][usize::from(t.min(3))]
 }
 
-/// Seconds since the last keyboard or mouse input: not read here yet, so breaks never auto-reset.
+/// Seconds since the last keyboard or mouse input (see platform::idle). 0 where no source exists.
 pub fn idle_secs() -> f64 {
-    0.0
+    crate::platform::idle::idle_secs()
 }
 
 /// The default route's gateway, from `/proc/net/route` or `route print` (see platform::route).
