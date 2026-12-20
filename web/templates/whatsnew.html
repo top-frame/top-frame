@@ -19,14 +19,14 @@
 <meta property="og:title" content="{{ page.title }}">
 <meta property="og:description" content="{{ page.description }}">
 <meta property="og:url" content="{{ url }}">
-<meta property="og:image" content="{{ get_url(path='images/social.png') }}">
+<meta property="og:image" content="{{ get_url(path='images/social-5.png') }}">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="Top Frame menu bar app for Mac on an alpine landscape">
+<meta property="og:image:alt" content="Top Frame 5.0 — the biggest update ever. Unwrapping Christmas Eve.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ page.title }}">
 <meta name="twitter:description" content="{{ page.description }}">
-<meta name="twitter:image" content="{{ get_url(path='images/social.png') }}">
+<meta name="twitter:image" content="{{ get_url(path='images/social-5.png') }}">
 <link rel="icon" type="image/png" sizes="32x32" href="{{ get_url(path='icons/icon-32.png') }}">
 <link rel="icon" type="image/png" sizes="48x48" href="{{ get_url(path='icons/icon-48.png') }}">
 <link rel="apple-touch-icon" sizes="180x180" href="{{ get_url(path='icons/icon-180.png') }}">
@@ -45,7 +45,7 @@
 <div class="lp-head-in">
 <a class="brand" href="{{ home }}" aria-label="Top Frame home"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="32" height="32" class="night-only">Top Frame</a>
 <nav aria-label="Main">
-<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}" aria-current="page"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span></a>
+<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}" aria-current="page"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="nav-50-cd" data-cd-short data-xmas="2026-12-24T00:00:00" aria-hidden="true" hidden></span></a>
 <a class="hide-sm" href="{{ home }}#features">Features</a>
 <a class="hide-sm" href="{{ home }}#faq">FAQ</a>
 <a class="hide-sm" href="{{ hub }}">Guides</a>
@@ -111,6 +111,22 @@
 </div></div>
 
 <main id="main" class="rel-main">
+
+<!-- ───────────────────────────── the 27-second tour ───────────────────────────── -->
+<section class="rel-sec rel-clip-sec" id="watch" aria-labelledby="clip-title">
+<div class="rel-sec-head" data-reveal>
+<p class="rel-eyebrow">Watch it</p>
+<h2 id="clip-title">5.0 in 28 seconds</h2>
+<p class="rel-lead">A quick tour of the real 5.0 interface: the Health check and Quick actions, live network and process charts, the plugin store, and a theme switch with snow. Muted, looping.</p>
+</div>
+<div class="rel-clip" data-reveal>
+<video id="clip-video" class="rel-clip-video" muted loop playsinline controls preload="metadata" poster="{{ get_url(path='clip/top-frame-5-poster.jpg') }}" width="1280" height="720" aria-label="Top Frame 5.0 in 28 seconds: a tour of the dashboard, plugin store and themes">
+<source src="{{ get_url(path='clip/top-frame-5.webm') }}" type="video/webm">
+<source src="{{ get_url(path='clip/top-frame-5.mp4') }}" type="video/mp4">
+<p>Your browser can’t play the clip. <a href="{{ get_url(path='clip/top-frame-5.mp4') }}">Download it (MP4)</a>.</p>
+</video>
+</div>
+</section>
 
 <!-- ───────────────────────────── live demo ───────────────────────────── -->
 <section class="rel-sec rel-demo-sec" id="live-demo" aria-labelledby="demo-title">
@@ -249,10 +265,26 @@
 <li>40 built in</li><li>Focus theme</li><li>Scheduled light/dark</li><li>Snow · compositor-only</li><li>Festive mode</li><li>More-themes sheet</li>
 </ul>
 </div>
-<div class="rel-feat-art art-thm" data-art="Appearance" data-reveal aria-hidden="true">
-<div class="thm-stage"><span class="thm-badge">Theme: Gingerbread</span></div>
-<div class="thm-sw wool"><i style="--c1:#ff7eb3;--c2:#ffb86b"></i><i style="--c1:#7fd3ff;--c2:#7c6cff"></i><i style="--c1:#ff9ac1;--c2:#ffd1e8"></i><i style="--c1:#39d98a;--c2:#2f6fff"></i><i style="--c1:#b07b4f;--c2:#ffd9a0"></i><i style="--c1:#ffb15e;--c2:#ff6f61"></i><i style="--c1:#9fd8ff;--c2:#e6f4ff"></i><i style="--c1:#0f172a;--c2:#3b82f6"></i></div>
-<div class="thm-snow"><span>❄</span><span>❆</span><span>❄</span><span>❅</span><span>❆</span><span>❄</span><span>❅</span><span>❆</span></div>
+<div class="rel-feat-art art-thm" data-art="Appearance" data-reveal>
+<div class="thm-stage">
+<div class="thm-app" aria-hidden="true">
+<div class="thm-app-head"><span>Health check</span><em>Good</em></div>
+<div class="thm-app-row"><i class="thm-ring"><b>89</b></i><div class="thm-bars"><span></span><span></span><span></span></div></div>
+<div class="thm-app-chips"><span>Keep awake</span><span>Focus 25 min</span></div>
+</div>
+<span class="thm-badge" data-thm-name>Theme: Gingerbread</span>
+</div>
+<div class="thm-sw" role="group" aria-label="Try a Top Frame theme">
+<button type="button" class="thm-sw-btn is-on" data-thm="gingerbread" style="--c1:#b07b4f;--c2:#ffd9a0" aria-pressed="true" title="Gingerbread"><i aria-hidden="true"></i><span class="sr-only">Gingerbread</span></button>
+<button type="button" class="thm-sw-btn" data-thm="frosted" style="--c1:#7fd3ff;--c2:#e6f4ff" aria-pressed="false" title="Frosted"><i aria-hidden="true"></i><span class="sr-only">Frosted</span></button>
+<button type="button" class="thm-sw-btn" data-thm="bubbly" style="--c1:#ff7eb3;--c2:#ffb86b" aria-pressed="false" title="Bubbly"><i aria-hidden="true"></i><span class="sr-only">Bubbly</span></button>
+<button type="button" class="thm-sw-btn" data-thm="sunrise" style="--c1:#ffb15e;--c2:#ff6f61" aria-pressed="false" title="Sunrise"><i aria-hidden="true"></i><span class="sr-only">Sunrise</span></button>
+<button type="button" class="thm-sw-btn" data-thm="sakura" style="--c1:#ff9ac1;--c2:#ffd1e8" aria-pressed="false" title="Sakura"><i aria-hidden="true"></i><span class="sr-only">Sakura</span></button>
+<button type="button" class="thm-sw-btn" data-thm="matcha" style="--c1:#9bd18e;--c2:#e3f2d0" aria-pressed="false" title="Matcha"><i aria-hidden="true"></i><span class="sr-only">Matcha</span></button>
+<button type="button" class="thm-sw-btn" data-thm="aurora" style="--c1:#2ee8b5;--c2:#4d9fff" aria-pressed="false" title="Aurora"><i aria-hidden="true"></i><span class="sr-only">Aurora</span></button>
+<button type="button" class="thm-sw-btn" data-thm="synthwave-84" style="--c1:#ff7edb;--c2:#36f9f6" aria-pressed="false" title="Synthwave ’84"><i aria-hidden="true"></i><span class="sr-only">Synthwave ’84</span></button>
+</div>
+<div class="thm-snow" aria-hidden="true"><span>❄</span><span>❆</span><span>❄</span><span>❅</span><span>❆</span><span>❄</span><span>❅</span><span>❆</span></div>
 </div>
 </section>
 
@@ -292,6 +324,14 @@
 <a class="button button-dark" href="{{ dl }}">Download for macOS (.dmg)</a>
 <a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">All downloads</a>
 </div>
+<div class="rel-share">
+<span class="rel-share-label">Share the launch</span>
+<button type="button" class="rel-share-btn rel-share-copy"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy link</button>
+<a class="rel-share-btn" href="https://twitter.com/intent/tweet?text=Top%20Frame%205.0%20%E2%80%94%20the%20biggest%20update%20ever%2C%20unwrapping%20Christmas%20Eve&amp;url={{ url | urlencode }}" target="_blank" rel="noopener">Share on X</a>
+<a class="rel-share-btn" href="https://www.reddit.com/submit?url={{ url | urlencode }}&amp;title=Top%20Frame%205.0%20%E2%80%94%20the%20biggest%20update%20ever" target="_blank" rel="noopener">Reddit</a>
+<a class="rel-share-btn" href="https://news.ycombinator.com/submitlink?u={{ url | urlencode }}&amp;t=Top%20Frame%205.0" target="_blank" rel="noopener">Hacker News</a>
+<span class="rel-share-feedback copy-feedback" role="status"></span>
+</div>
 <p class="small">Or install with Homebrew. Add the project tap first; Homebrew 7 also asks you to trust a third-party tap once:</p>
 <div class="commands">
 <pre><code>brew tap top-frame/top-frame https://github.com/top-frame/top-frame
@@ -318,6 +358,8 @@ brew install --cask top-frame/top-frame/top-frame</code></pre>
 Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ config.extra.repo }}/blob/main/docs/COMPARISON.md">feature comparison</a>.
 </div>
 </footer>
+<button type="button" class="snow-toggle" aria-pressed="false" aria-label="Let it snow"><span class="snow-toggle-ico" aria-hidden="true">❄</span><span class="snow-toggle-txt">Let it snow</span></button>
+<script defer src="{{ get_url(path='launch.js', cachebust=true) }}"></script>
 <script defer src="{{ get_url(path='release.js', cachebust=true) }}"></script>
 </body>
 </html>

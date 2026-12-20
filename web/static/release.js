@@ -135,27 +135,6 @@
       });
     });
 
-    // --- the Christmas Eve countdown -----------------------------------------------------------
-    const xmas = document.querySelector(".rel-count[data-xmas]");
-    if (xmas) {
-      const target = new Date(xmas.dataset.xmas);
-      const clock = xmas.querySelector(".rel-clock");
-      const cells = {};
-      xmas.querySelectorAll("[data-cd]").forEach((el) => { cells[el.dataset.cd] = el; });
-      const pad = (n) => String(n).padStart(2, "0");
-      const tick = () => {
-        const ms = target.getTime() - Date.now();
-        if (!(ms > 0)) { xmas.classList.remove("is-ready"); xmas.classList.add("is-out"); if (clock) clock.hidden = true; return true; }
-        const s = Math.floor(ms / 1000);
-        const v = { d: Math.floor(s / 86400), h: Math.floor(s / 3600) % 24, m: Math.floor(s / 60) % 60, s: s % 60 };
-        for (const k in v) if (cells[k]) cells[k].textContent = pad(v[k]);
-        xmas.classList.add("is-ready");
-        if (clock) clock.hidden = false;
-        return false;
-      };
-      if (!tick()) setInterval(tick, 1000);
-    }
-
     // --- the demo iframe is the real 440x720 popover; Settings widens the frame to its 900 window
     const demo = document.querySelector(".rel-demo");
     const demoFrame = document.getElementById("live-frame");
@@ -165,6 +144,62 @@
       };
       demoFrame.addEventListener("load", fit);
       fit();
+    }
+
+    // --- the theme switcher: click a swatch, the Appearance preview follows ------------------------
+    const THEME_PALETTES = {
+      gingerbread: { name: "Gingerbread", bg: "#fdf3e7", panel: "#fffaf3", fg: "#3e2416", track: "rgba(62,36,22,.15)", acc: "#c0562b", acc2: "#d2691e" },
+      frosted: { name: "Frosted", bg: "#eef6fd", panel: "#ffffff", fg: "#16324a", track: "rgba(22,50,74,.14)", acc: "#2e86c8", acc2: "#7a6fd0" },
+      bubbly: { name: "Bubbly", bg: "#fdf1fb", panel: "#ffffff", fg: "#3d1747", track: "rgba(61,23,71,.14)", acc: "#ff4fb3", acc2: "#3b9dff" },
+      sunrise: { name: "Sunrise", bg: "#fff2e3", panel: "#fffaf2", fg: "#40210d", track: "rgba(64,33,13,.15)", acc: "#ff7a1a", acc2: "#e0508a" },
+      sakura: { name: "Sakura", bg: "#fff4f8", panel: "#ffffff", fg: "#3a1f2e", track: "rgba(58,31,46,.14)", acc: "#e8618c", acc2: "#6b8fe8" },
+      matcha: { name: "Matcha", bg: "#e8f0df", panel: "#f3f7eb", fg: "#253b2c", track: "rgba(37,59,44,.16)", acc: "#4f8a5b", acc2: "#c7793c" },
+      aurora: { name: "Aurora", bg: "#050c19", panel: "#0a1526", fg: "#e4f5ff", track: "rgba(228,245,255,.17)", acc: "#2ee8b5", acc2: "#4d9fff" },
+      "synthwave-84": { name: "Synthwave ’84", bg: "#241b2f", panel: "#2b2138", fg: "#f8f4ff", track: "rgba(255,255,255,.16)", acc: "#ff7edb", acc2: "#36f9f6" },
+    };
+    const artThm = document.querySelector(".art-thm");
+    const thmBtns = [...document.querySelectorAll(".thm-sw-btn")];
+    if (artThm && thmBtns.length) {
+      const pickTheme = (key) => {
+        const t = THEME_PALETTES[key];
+        if (!t) return;
+        const name = artThm.querySelector("[data-thm-name]");
+        if (name) name.textContent = "Theme: " + t.name;
+        artThm.style.setProperty("--p-bg", t.bg);
+        artThm.style.setProperty("--p-panel", t.panel);
+        artThm.style.setProperty("--p-fg", t.fg);
+        artThm.style.setProperty("--p-track", t.track);
+        artThm.style.setProperty("--p-acc", t.acc);
+        artThm.style.setProperty("--p-acc2", t.acc2);
+        for (const b of thmBtns) {
+          const on = b.dataset.thm === key;
+          b.classList.toggle("is-on", on);
+          b.setAttribute("aria-pressed", on ? "true" : "false");
+        }
+      };
+      thmBtns.forEach((b) => b.addEventListener("click", () => pickTheme(b.dataset.thm)));
+    }
+
+    // --- copy the page link to share -------------------------------------------------------------
+    document.querySelectorAll(".rel-share").forEach((box) => {
+      const btn = box.querySelector(".rel-share-copy"), out = box.querySelector(".rel-share-feedback");
+      if (!btn || !out) return;
+      let t;
+      btn.addEventListener("click", () => {
+        const say = (msg) => { out.textContent = msg; clearTimeout(t); t = setTimeout(() => { out.textContent = ""; }, 2600); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(location.href).then(() => say("Link copied"), () => say("Copy the address bar link."));
+        else say("Copy the address bar link.");
+      });
+    });
+
+    // --- the 27-second tour: play (muted, looping) only while it is on screen, never with reduced motion
+    const clip = document.getElementById("clip-video");
+    if (clip && !reduced && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver((es) => es.forEach((e) => {
+        if (e.isIntersecting) { if (clip.paused) { const p = clip.play(); if (p && p.catch) p.catch(() => {}); } }
+        else if (!clip.paused) clip.pause();
+      }), { threshold: 0.35 });
+      io.observe(clip);
     }
 
     // --- smooth in-page links ------------------------------------------------------------------

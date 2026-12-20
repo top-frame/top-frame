@@ -108,7 +108,7 @@
 <div class="lp-head-in">
 <a class="brand" href="{{ home }}" aria-label="Top Frame home"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="32" height="32" class="night-only">Top Frame</a>
 <nav aria-label="Main">
-<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="sr-only"> — the big 5.0 release: everything it adds</span></a>
+<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="nav-50-cd" data-cd-short data-xmas="2026-12-24T00:00:00" aria-hidden="true" hidden></span><span class="sr-only"> — the big 5.0 release: everything it adds</span></a>
 <a class="hide-sm" href="{{ home }}#features">Features</a>
 <a class="hide-sm" href="{{ home }}#faq">FAQ</a>
 <a class="hide-sm" href="{{ hub }}">Guides</a>
@@ -188,5 +188,7 @@ document.querySelectorAll('.commands').forEach(function (box) {
   });
 });
 </script>
+<button type="button" class="snow-toggle" aria-pressed="false" aria-label="Let it snow"><span class="snow-toggle-ico" aria-hidden="true">❄</span><span class="snow-toggle-txt">Let it snow</span></button>
+<script defer src="{{ get_url(path='launch.js', cachebust=true) }}"></script>
 </body>
 </html>

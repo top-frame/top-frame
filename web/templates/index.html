@@ -62,6 +62,7 @@
   document.documentElement.classList.add('js');
 </script>
 <script type="module" src="{{ get_url(path='site.js', cachebust=true) }}"></script>
+<script defer src="{{ get_url(path='launch.js', cachebust=true) }}"></script>
 <noscript><style>.js-only { display: none !important; }</style></noscript>
 </head>
 <body>
@@ -102,7 +103,7 @@
 <img src="images/top-frame.png" alt="" width="36" height="36" class="day-only"/>
 <img src="images/top-frame-light.png" alt="" width="36" height="36" class="night-only" loading="lazy"/>Top Frame</a>
 <nav aria-label="Main" class="desktop-nav">
-<a class="nav-50" href="{{ whatsnew }}"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="sr-only"> — the big 5.0 release: everything it adds</span></a>
+<a class="nav-50" href="{{ whatsnew }}"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="nav-50-cd" data-cd-short data-xmas="2026-12-24T00:00:00" aria-hidden="true" hidden></span><span class="sr-only"> — the big 5.0 release: everything it adds</span></a>
 <a href="#agents">Agents</a>
 <a href="#features">Features</a>
 <a href="https://github.com/top-frame/top-frame#screenshots" aria-haspopup="dialog">Screenshots</a>
@@ -212,7 +213,12 @@
 <span class="meteor" style="--d:0s;--x:72%;--y:8%"></span><span class="meteor" style="--d:3.2s;--x:38%;--y:4%"></span><span class="meteor" style="--d:6.4s;--x:88%;--y:18%"></span>
 </div>
 <div class="hero-intro">
-<div class="hero-new"><a class="new-pill" href="{{ whatsnew }}"><span class="new-tag">New</span>Top Frame 5.0 — everything it adds<span class="new-arrow" aria-hidden="true">→</span></a></div>
+<div class="hero-new hero-launch" data-xmas="2026-12-24T00:00:00">
+<span class="hero-launch-50" aria-hidden="true">5.0</span>
+<span class="hero-launch-copy"><b>Top Frame 5.0 — the biggest update ever</b><small><span class="hero-launch-pre">Unwrapping on Christmas Eve</span><span class="hero-launch-tail">&nbsp;— in</span><span class="hero-launch-out">🎁 Out now — it’s here</span></small></span>
+<span class="hero-launch-clock" role="timer" aria-label="Time until Top Frame 5.0 lands on Christmas Eve" hidden><span class="hero-launch-u"><b data-cd="d">00</b><i>days</i></span><span class="hero-launch-u"><b data-cd="h">00</b><i>hrs</i></span><span class="hero-launch-u"><b data-cd="m">00</b><i>min</i></span><span class="hero-launch-u"><b data-cd="s">00</b><i>sec</i></span></span>
+<a class="hero-launch-link" href="{{ whatsnew }}">Everything new in 5.0 <span aria-hidden="true">→</span></a>
+</div>
 <h1 id="product-title"><span class="sr-only">Top Frame: free, open-source menu bar app for Mac</span><span class="title-letters" aria-hidden="true"><span style="--i:0">T</span><span style="--i:1">o</span><span style="--i:2">p</span><span style="--i:3">&nbsp;</span><span style="--i:4">F</span><span style="--i:5">r</span><span style="--i:6">a</span><span style="--i:7">m</span><span style="--i:8">e</span></span></h1>
 <p>One free, open-source app to organize your menu bar, monitor your Mac, test your network, and manage power.</p>
 <div class="hero-actions">
@@ -1241,5 +1247,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <div class="palette-field"><svg width="20" height="20" aria-hidden="true"><use href="#i-search"></use></svg><input type="text" placeholder="Jump to a section or action…" aria-label="Search" aria-controls="palette-list" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
 <ul id="palette-list" role="listbox" aria-label="Results"></ul>
 </dialog>
+
+<button type="button" class="snow-toggle js-only" aria-pressed="false" aria-label="Let it snow"><span class="snow-toggle-ico" aria-hidden="true">❄</span><span class="snow-toggle-txt">Let it snow</span></button>
 </body>
 </html>
