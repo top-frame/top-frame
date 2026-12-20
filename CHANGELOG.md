@@ -12,13 +12,18 @@ conditions and outgoing webhooks, 33 bundled plugins with a plugin store, and a 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### Fixed in beta.3
+
+- **Blank dashboard in beta.2**: the dashboard and Settings opened as an empty window. The memory
+  saving below now turns off WebKit's accelerated drawing instead, which keeps it and draws normally.
+
 ### Fixed — memory and CPU (beta.2)
 
 - **Memory leak**: the menu bar process grew by about 20 MB an hour (183 MB after 8 hours) because the
   running-app list it polls every 2 s was never freed. It now stays near **20 MB**.
-- **"Top Frame Graphics and Media" no longer holds ~230 MB** while the dashboard is open: the dashboard
-  paints in its own web process instead of WebKit's GPU process, so the whole open dashboard needs about
-  30 MB more, and less CPU. All of it is freed a few seconds after the dashboard closes, as before.
+- **"Top Frame Graphics and Media" no longer holds ~230 MB** while the dashboard is open: it stays near
+  10 MB, at the cost of a few percent more CPU while the dashboard is open. All of it is freed a few
+  seconds after the dashboard closes, as before.
 - Live CPU meters and the sparkline no longer relayout every second; the website's live demos pause
   when scrolled out of view.
 

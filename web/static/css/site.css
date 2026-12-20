@@ -2842,27 +2842,30 @@ svg {
 /* Privacy */
 .privacy-landscape { scale: 1.12; }
 .ledger { list-style: none; margin: 1.3rem 0 1rem; padding: 0; display: grid; gap: 0.6rem; }
+/* One column: name, what it does, then the control pill underneath. A pill beside the text (auto
+   column, nowrap) crushed long rows to one letter per line on desktop and pushed rows off-screen on
+   phones. */
 .ledger li {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0.15rem 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.2rem;
   padding: 0.95rem 1.1rem;
   border-radius: 1rem;
   background: rgb(255 255 255 / 6%);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 11%);
 }
-.ledger-what { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; font-weight: 600; }
-.ledger-when { grid-column: 1; color: #c9d1e6; font-size: 0.92rem; }
+.ledger-what { font-size: 0.95rem; font-weight: 640; overflow-wrap: anywhere; }
+.ledger-when { color: #c9d1e6; font-size: 0.92rem; overflow-wrap: anywhere; }
 .ledger em {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: center;
+  justify-self: start;
+  max-width: 100%;
+  margin-top: 0.45rem;
   font-style: normal;
   font-size: 0.78rem;
   font-weight: 600;
   padding: 0.3rem 0.7rem;
-  border-radius: 99px;
-  white-space: nowrap;
+  border-radius: 0.8rem;
+  line-height: 1.35;
   color: #d4e5ff;
   background: rgb(162 199 255 / 16%);
 }
@@ -2984,8 +2987,6 @@ svg {
 }
 @media (max-width: 40rem) {
   .hero-back, .hero-chip { display: none; }
-  .ledger li { grid-template-columns: 1fr; }
-  .ledger em { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 0.4rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .js [data-reveal], .js .matrix tbody tr { opacity: 1; transform: none; }
