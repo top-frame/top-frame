@@ -6,6 +6,30 @@ line (released at the time as 2.0.0–2.4.0 and renumbered), and everything befo
 releases. **2.7.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no features
 of its own.**
 
+## 2.9.1
+
+The dashboard gets out of the way of its data, and the website becomes a live demo.
+
+### Changed
+
+- **Dashboard:** the header subtitle folds away and the bottom bar slides off while you scroll down a
+  tab; both come back when you scroll up or reach the end, so the footer no longer covers the last card.
+- **Overview tiles** draw a faint history line behind their reading, and numbers roll to new values.
+- **At a glance:** hovering a ring or a legend row highlights its pair.
+- **Keep awake** shows a countdown ring next to the time left when a timer is set.
+
+### Website
+
+- The hero is a live menu bar: its readings open the real dashboard as a dropdown, « tucks icons
+  away, and icons can be dragged across it (or moved with the arrow keys) as in the app.
+- A style picker switches the demo readings between the app's menu bar styles (number, bar, ring,
+  pie, history bars, history line, status dot).
+- The agents section shows a coding agent working beside the Keep awake card.
+- Text no longer waits to fade in while scrolling, sections are tighter, feedback moved below the FAQ,
+  and a long note in the privacy list no longer squeezes its row into a narrow column. On phones the
+  "Clear the bar" demo loads its app without a tap.
+- The old standalone landing page in `site/` is gone; `web/` is the only website.
+
 ## 2.9.0
 
 Implements the four open pull requests from forks and works through the open issues. Windows and Linux

@@ -1,0 +1,29 @@
+{#- A macOS menu bar with Top Frame in it, shared by the hero and the "Clear the bar" desktop. Set mb_pop (the dropdown id) and mb_cls first. -#}
+<div class="mac-menubar {{ mb_cls }}">
+<div class="mb-left" aria-hidden="true">
+<svg class="mb-apple" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><use href="images/marks.svg#apple"></use></svg>
+<b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
+</div>
+<div class="mb-right" data-mbar>
+<span class="mb-tuck" role="group" aria-label="Icons that hide behind the chevron">
+<button type="button" class="mb-ico" data-drag aria-label="Cloud sync"><svg><use href="#i-cloud"></use></svg></button>
+<button type="button" class="mb-ico" data-drag aria-label="Music player"><svg><use href="#i-music"></use></svg></button>
+<button type="button" class="mb-ico" data-drag aria-label="Clipboard history"><svg><use href="#i-clip"></use></svg></button>
+<button type="button" class="mb-ico" data-drag aria-label="Archive utility"><svg><use href="#i-box"></use></svg></button>
+<button type="button" class="mb-ico" data-drag aria-label="Gesture app"><svg><use href="#i-mark"></use></svg></button>
+</span>
+<button type="button" class="mb-chev" aria-expanded="true" aria-label="Hide the icons left of the chevron"><svg aria-hidden="true"><use href="#i-collapse"></use></svg><span class="mb-hint" aria-hidden="true">Tucked away. Click <b>«</b>, hover it or press <kbd>⌥⌘,</kbd></span></button>
+<button type="button" class="mb-topframe" aria-expanded="false" aria-controls="{{ mb_pop }}" aria-label="Top Frame: open or close its menu bar dropdown">
+<span class="mb-stat" data-k="cpu"><span class="mb-mini"><span>CPU</span><b>14%</b></span></span>
+<span class="mb-stat" data-k="mem"><span class="mb-mini"><span>RAM</span><b>68%</b></span></span>
+<span class="mb-stat" data-k="ping"><span class="mb-mini"><span>PING</span><b>21ms</b></span></span>
+</button>
+<span class="mb-shown" role="group" aria-label="Icons always shown">
+<button type="button" class="mb-ico" data-drag aria-label="VPN"><svg><use href="#i-vpn"></use></svg></button>
+<button type="button" class="mb-ico mb-bat" data-drag aria-label="Battery"><svg><use href="#i-battery"></use></svg></button>
+<button type="button" class="mb-ico" data-drag aria-label="Wi-Fi"><svg><use href="#i-wifi"></use></svg></button>
+</span>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-cc"></use></svg></span>
+<span class="mb-clock" data-clock aria-hidden="true">Tue Dec 15 11:37 AM</span>
+</div>
+</div>

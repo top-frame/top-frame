@@ -288,23 +288,6 @@ const counter = new IntersectionObserver(entries => {
 }, { threshold: 0.6 });
 $$('[data-count]').forEach(el => counter.observe(el));
 
-// ---- Hero: the window leans toward the pointer ------------------------------------
-const tilt = $('.product-preview .tilt');
-if (fine.matches && !calm.matches) {
-  const hero = $('.hero');
-  let frame = 0;
-  hero.addEventListener('pointermove', e => {
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const r = tilt.getBoundingClientRect();
-      tilt.style.setProperty('--rx', ((e.clientX - r.left - r.width / 2) / innerWidth * 6).toFixed(2) + 'deg');
-      tilt.style.setProperty('--ry', (-(e.clientY - r.top - r.height / 2) / innerHeight * 4).toFixed(2) + 'deg');
-    });
-  });
-  hero.addEventListener('pointerleave', () => { tilt.style.setProperty('--rx', '0deg'); tilt.style.setProperty('--ry', '0deg'); });
-}
-
 // ---- ⌘K quick navigation -------------------------------------------------------------
 const palette = $('#palette');
 const pInput = $('input', palette);
@@ -429,6 +412,8 @@ document.addEventListener('keydown', e => {
     stage.style.setProperty('--pop-left', Math.min(Math.max(centre - 198, 12), maxLeft).toFixed(1) + 'px');
   };
   fitPop();
+  // On a phone the dropdown is the whole scene, so its app loads (lazily) without waiting for a tap.
+  if (matchMedia('(max-width: 40rem)').matches) { popFrame.loading = 'lazy'; popLoad(); }
   window.addEventListener('resize', fitPop);
   if (window.ResizeObserver) new ResizeObserver(fitPop).observe(stage);
 
@@ -476,4 +461,280 @@ document.addEventListener('keydown', e => {
   fit();
   window.addEventListener('resize', fit);
   if (window.ResizeObserver) new ResizeObserver(fit).observe(phone);
+})();
+
+// ---- Menu bars: live readings, the app's drawing styles, and icon hiding you can try -----------------
+(() => {
+  const bars = $$('[data-mbar]');
+  if (!bars.length) return;
+  const LABEL = { cpu: 'CPU', mem: 'RAM', ping: 'PING' };
+  const KEYS = Object.keys(LABEL);
+  const style = { cpu: 'text', mem: 'text', ping: 'text' };
+  const val = { cpu: 14, mem: 68, ping: 21 };
+  const hist = { cpu: [], mem: [], ping: [] };
+  const walk = (v, lo, hi, s) => Math.min(hi, Math.max(lo, v + (Math.random() - 0.5) * s));
+  const step = (r = {}) => {
+    val.cpu = r.cpu ?? walk(val.cpu, 4, 92, 16);
+    val.mem = r.mem ?? walk(val.mem, 55, 78, 2.4);
+    val.ping = r.ping ?? walk(val.ping, 9, 48, 8);
+    KEYS.forEach(k => { hist[k].push(val[k]); if (hist[k].length > 12) hist[k].shift(); });
+  };
+  for (let i = 0; i < 12; i++) step();
+
+  // The hero's dropdown is the real app on sample data; once it runs, the menu bars show its numbers.
+  const heroFrame = $('#hero-pop iframe');
+  const num = (d, ...sel) => { for (const q of sel) { const n = d.querySelector(q), v = n ? parseFloat(n.textContent) : NaN; if (Number.isFinite(v)) return v; } };
+  const readApp = () => {
+    try {
+      const d = heroFrame && heroFrame.contentDocument;
+      if (!d || !d.querySelector('.app')) return {};
+      return { cpu: num(d, '.tile[data-id=cpu] b', '[data-v=cpu]'), mem: num(d, '.tile[data-id=mem] b', '[data-v=mem]'), ping: num(d, '#status-txt') };
+    } catch (e) { return {}; }
+  };
+
+  // Drawn the way the app's menu bar draws them (widget/draw.rs), in the menu bar's own ink.
+  const frac = (k, v) => Math.min(1, Math.max(0, k === 'ping' ? v / 100 : v / 100));
+  const fmt = (k, v) => k === 'ping' ? Math.round(v) + 'ms' : Math.round(v) + '%';
+  const f1 = n => n.toFixed(1);
+  function graphic(k, s) {
+    const f = frac(k, val[k]);
+    if (s === 'gauge') return `<svg class="mb-g gauge" viewBox="0 0 26 6"><rect width="26" height="6" rx="3" class="trk"/><rect width="${f1(Math.max(6, 26 * f))}" height="6" rx="3"/></svg>`;
+    if (s === 'ring') return `<svg class="mb-g ring" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" class="trk"/><circle cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="${f1(100 * f)} 100" transform="rotate(-90 8 8)"/></svg>`;
+    if (s === 'pie') return `<svg class="mb-g pie" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.8" class="rim"/><circle cx="8" cy="8" r="3.4" pathLength="100" stroke-dasharray="${f1(100 * f)} 100" transform="rotate(-90 8 8)"/></svg>`;
+    if (s === 'bars') return `<svg class="mb-g bars" viewBox="0 0 36 16">${hist[k].map((x, i) => { const h = Math.max(2, 15 * frac(k, x)); return `<rect x="${i * 3}" y="${f1(16 - h)}" width="2" height="${f1(h)}" rx="1"/>`; }).join('')}</svg>`;
+    if (s === 'line') {
+      const pts = hist[k].map((x, i) => [f1((35 * i) / Math.max(1, hist[k].length - 1)), f1(15 - 13 * frac(k, x))]);
+      const last = pts[pts.length - 1];
+      return `<svg class="mb-g line" viewBox="0 0 36 16"><path class="area" d="M0,16L${pts.map(p => p.join(',')).join('L')}L35,16Z"/><polyline points="${pts.map(p => p.join(',')).join(' ')}"/><circle cx="${last[0]}" cy="${last[1]}" r="1.7"/></svg>`;
+    }
+    // PingBar's palette: green, yellow, orange, red as latency climbs.
+    if (s === 'status') return `<i class="mb-dot" style="--c:${val.ping < 30 ? '#30d158' : val.ping < 60 ? '#ffd60a' : val.ping < 100 ? '#ff9f0a' : '#ff453a'}"></i>`;
+    return '';
+  }
+  const paint = k => {
+    const html = `${graphic(k, style[k])}<span class="mb-mini"><span>${LABEL[k]}</span><b>${fmt(k, val[k])}</b></span>`;
+    $$(`.mb-stat[data-k=${k}]`).forEach(n => { n.innerHTML = html; n.dataset.style = style[k]; });
+  };
+
+  const clockFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const clock = () => {
+    const p = Object.fromEntries(clockFmt.formatToParts(new Date()).map(x => [x.type, x.value]));
+    $$('[data-clock]').forEach(n => { n.textContent = `${p.weekday} ${p.month} ${p.day}  ${p.hour}:${p.minute} ${p.dayPeriod}`; });
+  };
+
+  const seen = new Set();
+  const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)));
+  bars.forEach(b => io.observe(b));
+  KEYS.forEach(paint);
+  clock();
+  setInterval(() => {
+    if (document.hidden || !seen.size) return;
+    step(readApp());
+    KEYS.forEach(paint);
+    clock();
+  }, 1500);
+
+  // The style playground: one choice per reading, applied to every menu bar on the page.
+  const picker = $('.mb-styles');
+  if (picker) picker.addEventListener('change', e => {
+    const r = e.target.closest('input[type=radio]');
+    if (!r) return;
+    const k = r.name.slice(4);
+    style[k] = r.value;
+    paint(k);
+  });
+
+  // ---- Hiding: the chevron tucks away every icon left of it; hover peeks; drag across it to choose.
+  const live = $('#mb-live');
+  const say = t => { if (!live) return; live.textContent = ''; setTimeout(() => { live.textContent = t; }, 40); };
+  const parts = bar => ({ chev: $('.mb-chev', bar), tuck: $('.mb-tuck', bar), shown: $('.mb-shown', bar) });
+  const syncInert = bar => { parts(bar).tuck.inert = bar.classList.contains('is-collapsed') && !bar.classList.contains('is-peek'); };
+  function setCollapsed(bar, on, quiet) {
+    const { chev } = parts(bar);
+    bar.classList.toggle('is-collapsed', on);
+    bar.classList.remove('is-peek');
+    chev.setAttribute('aria-expanded', String(!on));
+    chev.setAttribute('aria-label', on ? 'Show the hidden menu bar icons' : 'Hide the icons left of the chevron');
+    syncInert(bar);
+    if (!quiet) say(on ? 'Icons left of the chevron are hidden' : 'All icons are shown');
+  }
+  // Layout x, ignoring any running animation, so a drop target never flickers mid-move.
+  const lx = n => (n.offsetParent ? n.offsetParent.getBoundingClientRect().left : 0) + n.offsetLeft;
+  function flip(bar, mutate) {
+    const items = $$('.mb-ico, .mb-chev, .mb-topframe', bar);
+    const before = new Map(items.map(n => [n, n.getBoundingClientRect().left]));
+    mutate();
+    if (calm.matches) return;
+    items.forEach(n => {
+      n.getAnimations().forEach(a => a.cancel());
+      const dx = before.get(n) - n.getBoundingClientRect().left;
+      if (Math.abs(dx) > 0.5) n.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    });
+  }
+  const where = (bar, ico) => ico.parentNode === parts(bar).tuck ? 'hides behind the chevron' : 'always shows';
+
+  bars.forEach(bar => {
+    const { chev, tuck, shown } = parts(bar);
+    const touch = () => { bar.dataset.touched = '1'; bar.classList.remove('show-hint'); };
+    chev.addEventListener('click', () => { touch(); setCollapsed(bar, !bar.classList.contains('is-collapsed')); });
+
+    // Hovering the chevron peeks at the hidden icons, like the app's reveal on hover.
+    let peekT = 0, dragging = false;
+    const unpeek = () => { clearTimeout(peekT); peekT = setTimeout(() => { if (!dragging) { bar.classList.remove('is-peek'); syncInert(bar); } }, 450); };
+    chev.addEventListener('pointerenter', e => {
+      if (e.pointerType !== 'mouse' || !bar.classList.contains('is-collapsed')) return;
+      clearTimeout(peekT); bar.classList.add('is-peek'); syncInert(bar);
+    });
+    [chev, tuck].forEach(z => z.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') unpeek(); }));
+    tuck.addEventListener('pointerenter', () => clearTimeout(peekT));
+
+    // Drag an icon across the chevron to choose whether it hides; the others make room.
+    const place = (ico, x) => {
+      const c = lx(chev) + chev.offsetWidth / 2;
+      const group = x < c ? tuck : shown;
+      const next = [...group.children].find(n => n !== ico && x < lx(n) + n.offsetWidth / 2) || null;
+      if (ico.parentNode === group && (next ? ico.nextElementSibling === next : !ico.nextElementSibling)) return;
+      flip(bar, () => group.insertBefore(ico, next));
+    };
+    bar.addEventListener('pointerdown', e => {
+      const ico = e.target.closest('.mb-ico[data-drag]');
+      if (!ico || e.button) return;
+      e.preventDefault();
+      const x0 = e.clientX;
+      let moved = false;
+      const move = ev => {
+        if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+        if (!moved) { moved = dragging = true; touch(); ico.classList.add('is-drag'); clearTimeout(peekT); bar.classList.add('is-peek'); syncInert(bar); }
+        place(ico, ev.clientX);
+      };
+      const up = () => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.removeEventListener('pointercancel', up);
+        if (!moved) return;
+        dragging = false;
+        ico.classList.remove('is-drag');
+        unpeek();
+        say(`${ico.getAttribute('aria-label')} ${where(bar, ico)}`);
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+      document.addEventListener('pointercancel', up);
+    });
+    // Keyboard: Left and Right move a focused icon one place, across the chevron too.
+    bar.addEventListener('keydown', e => {
+      const ico = e.target.closest('.mb-ico[data-drag]');
+      if (!ico || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      e.preventDefault();
+      const left = e.key === 'ArrowLeft', seq = [...tuck.children, chev, ...shown.children], t = seq[seq.indexOf(ico) + (left ? -1 : 1)];
+      if (!t) return;
+      touch();
+      flip(bar, () => { if (t === chev) left ? tuck.append(ico) : shown.prepend(ico); else left ? t.before(ico) : t.after(ico); });
+      if (ico.parentNode === tuck && bar.classList.contains('is-collapsed')) { syncInert(bar); chev.focus(); } else ico.focus();
+      say(`${ico.getAttribute('aria-label')} ${where(bar, ico)}`);
+    });
+  });
+
+  // The app's default shortcut, ⌥⌘, (Ctrl+Alt+, elsewhere), works on the menu bar in view.
+  document.addEventListener('keydown', e => {
+    if (!(e.altKey && (e.metaKey || e.ctrlKey) && e.code === 'Comma')) return;
+    const bar = [...seen].pop();
+    if (!bar) return;
+    e.preventDefault();
+    bar.dataset.touched = '1';
+    setCollapsed(bar, !bar.classList.contains('is-collapsed'));
+  });
+
+  // The desktop demo tidies its own bar once, the first time it comes into view, and says how to undo it.
+  const demo = $('.mac [data-mbar]');
+  if (demo) new IntersectionObserver(([e], o) => {
+    if (!e.isIntersecting) return;
+    o.disconnect();
+    setTimeout(() => {
+      if (demo.dataset.touched) return;
+      setCollapsed(demo, true, true);
+      demo.classList.add('show-hint');
+      setTimeout(() => demo.classList.remove('show-hint'), 7000);
+    }, 1400);
+  }, { threshold: 0.6 }).observe(demo.closest('.mac'));
+
+  // ---- The hero's dropdown: a poster first, then the real app once the page has settled.
+  const heroPop = $('#hero-pop');
+  const desk = $('.hero-desk');
+  const heroToggle = desk && $('.mb-topframe', desk);
+  if (!heroPop || !heroToggle) return;
+  const load = () => { if (!heroFrame.getAttribute('src')) heroFrame.setAttribute('src', heroFrame.dataset.src); };
+  heroFrame.addEventListener('load', () => heroPop.classList.add('is-live'));
+  if (document.readyState === 'complete') setTimeout(load, 300);
+  else addEventListener('load', () => (window.requestIdleCallback || (fn => setTimeout(fn, 300)))(load), { once: true });
+  heroToggle.setAttribute('aria-expanded', 'true');
+  heroToggle.addEventListener('click', () => {
+    const on = !heroPop.classList.contains('is-open');
+    heroPop.classList.toggle('is-open', on);
+    heroToggle.setAttribute('aria-expanded', String(on));
+    if (on) load();
+  });
+  heroToggle.addEventListener('pointerenter', load, { once: true });
+  // The app's true 396x756 popover, scaled with the hero and hung under the item that opens it.
+  const fit = () => {
+    const w = desk.clientWidth;
+    if (!w) return;
+    const s = Math.min(0.86, Math.max(0.6, w / 1060));
+    desk.style.setProperty('--pop-scale', s.toFixed(4));
+    const d = desk.getBoundingClientRect(), t = heroToggle.getBoundingClientRect();
+    const left = t.left + t.width / 2 - d.left - 198 * s;
+    desk.style.setProperty('--pop-left', Math.max(0, Math.min(left, w - 396 * s)).toFixed(1) + 'px');
+  };
+  fit();
+  addEventListener('resize', fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(desk);
+  // Settings and Quit inside the hero app play out on the page instead of doing nothing.
+  heroFrame.addEventListener('load', () => {
+    try {
+      heroFrame.contentDocument.addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.id === 'b-set') $('#menu-bar').scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' });
+        if (b.id === 'b-quit') heroToggle.click();
+      }, true);
+    } catch (e) {}
+  });
+})();
+
+// ---- The Agents section: a coding agent at work beside the app's Keep awake card ------------------
+(() => {
+  const term = $('.agents-term');
+  if (!term) return;
+  const body = $('.term-body', term);
+  const status = $('[data-term-status]', term);
+  const LINES = [
+    ['cmd', '› claude "show jitter on the ping card"'],
+    ['', '● Reading ui/app.js'],
+    ['', '● Editing ui/app.js  +24 −6'],
+    ['', '● Running the test suite'],
+    ['ok', '  214 passed'],
+    ['done', '✓ Done. The agent goes quiet.'],
+  ];
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const show = n => { body.innerHTML = LINES.slice(0, n).map(([c, t]) => `<span class="${c}">${esc(t)}</span>`).join('\n'); };
+  const state = idle => {
+    term.dataset.state = idle ? 'idle' : 'work';
+    status.textContent = idle ? 'Agent quiet · the Mac may sleep again in 2 min' : 'Agent working · Top Frame keeps the Mac awake';
+  };
+  if (calm.matches) { show(LINES.length - 1); state(false); return; }
+  let n = 0, timer = 0, running = false;
+  const tick = () => {
+    if (!running) return;
+    if (n > LINES.length) n = 0;
+    show(n);
+    state(n === LINES.length);
+    const wait = n === LINES.length ? 4200 : n === 0 ? 700 : 1250;
+    n++;
+    timer = setTimeout(tick, wait);
+  };
+  new IntersectionObserver(([e]) => {
+    running = e.isIntersecting;
+    clearTimeout(timer);
+    if (running) tick();
+  }).observe(term);
 })();
