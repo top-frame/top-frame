@@ -352,13 +352,17 @@
     const arcEls = RINGS.map(([k]) => $(`.arp[data-k=${k}]`, c));
     const valEls = RINGS.map(([k]) => $(`[data-v=${k}]`, c));
     const battLbl = $("[data-l=batt]", c);
+    // Pointing at a ring or its row lights up the pair and dims the rest.
+    const rowEls = $$(".arow", c);
+    const light = (i) => { c.classList.toggle("hl-on", i >= 0); arcEls.forEach((a, k) => a.classList.toggle("hl", k === i)); rowEls.forEach((w, k) => w.classList.toggle("hl", k === i)); };
+    [...arcEls, ...rowEls].forEach((n, k) => { n.addEventListener("pointerenter", () => light(k % RINGS.length)); n.addEventListener("pointerleave", () => light(-1)); });
     c.update = (d) => {
       const s = d.snap, busy = [];
       RINGS.forEach(([k, label, , , f], i) => {
         const v = f(s), has = v != null, frac = has ? Math.min(1, Math.max(0, v / 100)) : 0;
         css(arcEls[i], "strokeDashoffset", (C[i] * (1 - frac)).toFixed(1));
         if (k === "batt") set(battLbl, s.battery ? "Battery" : "GPU");
-        set(valEls[i], has ? pct(v) : "—");
+        roll(valEls[i], has ? pct(v) : "—");
         if (has && k !== "batt" && v >= 90) busy.push(label + " high");
       });
       if (s.battery && !s.battery.on_ac && !s.battery.charging && s.battery.percent <= (d.battery_low_pct ?? 20)) busy.push("Battery low");
@@ -530,6 +534,7 @@
     $("#b-pin").addEventListener("click", () => pin(!$("#b-pin").classList.contains("on")));
     $("#b-quit").addEventListener("click", () => call("quit"));
     $("#b-cmd").addEventListener("click", (e) => palette(e.currentTarget)); // Safari does not focus a clicked button
+    $$(".pane").forEach((p) => p.addEventListener("scroll", () => { if (p.classList.contains("on")) syncChrome(p); }, { passive: true }));
     $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (!ok(s)) return toast(errText(s), true); const r = await call("settings_set", { settings: { ...s, paused: !s.paused } }); if (!ok(r)) toast(errText(r)); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w")) closeWindow();
@@ -748,7 +753,30 @@
     clearInterval(procTimer);
     if (t === "proc") { pollProcs(); procTimer = setInterval(pollProcs, 2000); } else call("procs_stop");
     if (t === "net" && !netInit) { netInit = true; loadDns(); }
+    syncChrome($("#p-" + t), true);
     if (lastDash) render(lastDash);
+  }
+
+  // Scrolling down folds the header's subtitle and tucks the dock away, so the cards get the room;
+  // scrolling up, reaching the end or tabbing into the dock brings it back.
+  function syncChrome(p, reset) {
+    const app = $(".app"); if (!app || !p) return;
+    const y = p.scrollTop, end = y + p.clientHeight >= p.scrollHeight - 6, last = reset ? y : p._y ?? 0;
+    app.classList.toggle("scrolled", y > 8);
+    if (reset || end || y < 60) app.classList.remove("dock-away");
+    else if (Math.abs(y - last) > 6) app.classList.toggle("dock-away", y > last);
+    if (reset || Math.abs(y - last) > 6) p._y = y;
+  }
+
+  // Numbers roll in from the direction they moved. Compositor-only, and skipped for reduced motion.
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  function roll(node, text) {
+    const old = node.textContent;
+    if (old === text) return;
+    node.textContent = text;
+    if (calm.matches || !old || old === "—" || !node.animate) return;
+    const dir = parseFloat(text) < parseFloat(old) ? -1 : 1;
+    node.animate([{ transform: `translateY(${dir * 32}%)`, opacity: 0.25 }, { transform: "none", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.2, .8, .2, 1)" });
   }
 
   // ---- Overview (built once, updated in place so rings and bars animate)
@@ -883,6 +911,27 @@
     focusModule(TILE_CARD[id] || id);
   }
 
+  // The history a tile draws faintly behind its number, and the ring colour it uses: [values, max, colour].
+  const TILE_HIST = {
+    cpu: (s) => [s.cpu_hist, 100, "--cpu-a"], mem: (s) => [s.mem_hist, 100, "--mem-a"], gpu: (s) => [s.gpu_hist, 100, "--gpu-a"],
+    down: (s) => [s.down_hist, 0, "--net-a"], up: (s) => [s.up_hist, 0, "--net-b"],
+    ping: (s, d) => { const t = bestTarget(d.ping && d.ping.targets); return t && [t.hist, 0, "--ping-a"]; },
+  };
+  /** A soft area chart under the tile's text; a lost sample (null) counts as zero. */
+  function tileSpark(t, h) {
+    const vals = h && Array.isArray(h[0]) ? h[0].slice(-40) : [];
+    let svg = t.querySelector(".tile-spark");
+    if (vals.length < 2) { if (svg) svg.remove(); return; }
+    if (!svg) {
+      svg = document.createElementNS(NS, "svg"); svg.setAttribute("class", "tile-spark"); svg.setAttribute("viewBox", "0 0 100 30");
+      svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("aria-hidden", "true"); svg.innerHTML = "<path/>";
+      svg.style.color = `var(${h[2]})`; t.append(svg);
+    }
+    const max = h[1] || Math.max(1e-9, ...vals.map((v) => v || 0)) * 1.15, n = vals.length;
+    const pts = vals.map((v, i) => `${((100 * i) / (n - 1)).toFixed(1)},${(30 - 26 * Math.min(1, (v || 0) / max)).toFixed(1)}`);
+    attr(svg.firstChild, "d", `M0,30L${pts.join("L")}L100,30Z`);
+  }
+
   function updateTiles(d) {
     const rows = tileRows(d), before = ov.tiles.dataset.k;
     ov.tiles.classList.toggle("compact", pref("tilesize", "") === "compact");
@@ -894,8 +943,9 @@
     // Only after a rebuild: re-ordering every tick moved focus away and could put a new tile first.
     if (ov.tiles.dataset.k !== before && ov.tiles.firstElementChild?.classList.contains("tile")) setupDragOrder(ov.tiles, ".tile[data-order-id]", "tile-order");
     rows.forEach(([id, , [big, small, lv]]) => {
-      const t = ov.tiles.querySelector(`.tile[data-id="${id}"]`); if (!t) return; set(t.children[1], big); set(t.children[2], small || "");
+      const t = ov.tiles.querySelector(`.tile[data-id="${id}"]`); if (!t) return; roll(t.children[1], big); set(t.children[2], small || "");
       t.classList.toggle("warn", lv === "warn"); t.classList.toggle("bad", lv === "bad"); // keeps .flash/.dragging
+      tileSpark(t, TILE_HIST[id] && TILE_HIST[id](d.snap, d));
     });
   }
 
@@ -1558,6 +1608,9 @@
 
     const awake = card("Keep awake", "power", "--disk-a", "--disk-b", ""), aRow = el("div", "pill");
     tools.awakeCv = awake.cv; tools.awakeInfo = el("div", "sub"); tools.awakeAgents = el("div", "list");
+    // A timed session shows what is left as a shrinking ring beside the time.
+    tools.awakeRing = tpl(`<svg class="cd-ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><circle class="cd-p" cx="10" cy="10" r="7.5" pathLength="100"/></svg>`);
+    tools.awakeRing.style.display = "none"; awake.cv.before(tools.awakeRing);
     [[25, "25 min"], [50, "50 min"], [90, "90 min"], [120, "2 h"], [240, "4 h"], [0, "Until I stop it"]].forEach(([m, l]) => aRow.append(btn(l, async () => { const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? "Keeping your Mac awake" : ok(r) ? "Could not start" : errText(r, "keep the Mac awake"), !ok(r)); })));
     tools.awakeStop = btn("Stop", () => call("awake_set", { on: false }).then(failToast), "danger");
     // A timed session gets the "Add time" setting's minutes more, without a gap (the backend starts the new process first).
@@ -2001,6 +2054,10 @@
       tools.awakeStop.hidden = !d.awake;
       tools.awakeMore.hidden = !(d.awake && d.awake_left > 0);
       set(tools.awakeCv, d.awake ? (d.awake_left != null ? dur(d.awake_left) + " left" : "On") : "Off");
+      const left = d.awake && d.awake_left > 0 ? d.awake_left : null;
+      tools.awakeMax = left != null ? Math.max(tools.awakeMax || 0, left) : 0;
+      tools.awakeRing.style.display = left != null ? "" : "none";
+      if (left != null) css(tools.awakeRing.lastChild, "strokeDashoffset", (100 * (1 - left / tools.awakeMax)).toFixed(1));
       const ag = d.agents || [], agKey = JSON.stringify(ag);
       swap(tools.awakeAgents, agKey, () => ag.map((x) => liRow(x.name, x.working ? "working" : "idle")));
       // The newest 20 finished sessions, from the local keep-awake log.

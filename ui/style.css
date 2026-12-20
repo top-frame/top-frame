@@ -737,3 +737,31 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .field-col .msg { margin-top: 0; }
 .app-pick { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .app-pick input[type=search] { max-width: 260px; }
+
+/* Scrolling down: the header's subtitle folds away and the dock slides out of the way (app.js syncChrome). */
+.hd .ttl span { max-height: 1.3em; transition: max-height .3s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
+.app.scrolled .hd { padding-bottom: 4px; }
+.app.scrolled .hd .ttl span { max-height: 0; opacity: 0; }
+.hd { transition: padding .3s cubic-bezier(.2, .8, .2, 1); }
+.app > .ft, .app::after { transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .25s; }
+.app.dock-away > .ft:not(:focus-within) { transform: translateY(calc(100% + 20px)); opacity: 0; }
+.app.dock-away:not(:has(.ft:focus-within))::after { opacity: 0; }
+/* A tile's history sits faintly behind its number. */
+.tiles .tile { overflow: hidden; isolation: isolate; }
+.tile > :is(small, b, span) { position: relative; z-index: 1; }
+.tile-spark { position: absolute; inset: auto 0 0 0; z-index: 0; width: 100%; height: 48%; pointer-events: none; }
+.tile-spark path { fill: currentColor; opacity: .16; transition: d .6s cubic-bezier(.2, .8, .2, 1); }
+.tile.warn .tile-spark { color: var(--warn) !important; }
+.tile.bad .tile-spark { color: var(--bad) !important; }
+
+/* Pointing at a ring or its row highlights the pair. */
+.rings .arp { transition: stroke-dashoffset 1s var(--spring), opacity .2s; }
+.arow { transition: opacity .2s; }
+.rings-card.hl-on .arp:not(.hl), .rings-card.hl-on .arow:not(.hl) { opacity: .28; }
+/* Keep awake: a timed session's countdown ring. */
+.cd-ring { width: 15px; height: 15px; flex: none; transform: rotate(-90deg); }
+.cd-ring circle { fill: none; stroke-width: 2.6; stroke: currentColor; opacity: .2; }
+.cd-ring .cd-p { opacity: 1; stroke: var(--disk-a, var(--accent)); stroke-linecap: round; stroke-dasharray: 100; transition: stroke-dashoffset 1s linear; }
+@media (prefers-reduced-motion: reduce) {
+  .hd, .hd .ttl span, .app > .ft, .app::after, .tile-spark path, .cd-ring .cd-p { transition: none; }
+}
