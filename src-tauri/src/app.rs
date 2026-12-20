@@ -6,7 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, charge, cycles, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, network_tools, ping,
+    agents, alerts, bar, calibration, charge, cycles, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, network_tools,
+    ping,
     ping::lock,
     plugins, rpc, schedule,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -2698,6 +2699,7 @@ fn spawn_sampler(app: AppHandle) {
             let leftover =
                 start_cfg.hot_pack_hold && start_cfg.charge_limit > 80 && probe.as_ref().is_some_and(|i| i.supported && i.limit == 80);
             let mut smart = SmartCharge { held: leftover, ..SmartCharge::default() };
+            let mut calib = calibration::Watch::default();
             charge::HOLDING.store(smart.held, Relaxed);
             loop {
                 n += 1;
@@ -2861,6 +2863,11 @@ fn spawn_sampler(app: AppHandle) {
                     sync_closed_lid_awake(&st);
                     if let Some(b) = snap.battery.as_ref() {
                         smart_charge_tick(&mut smart, &cfg, charge_supported, b);
+                        let (next, done) = calibration::step(calib, history::unix_now(), b);
+                        calib = next;
+                        if let Some(run) = done {
+                            record_calibration(&a, &st, &run);
+                        }
                     }
 
                     // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
@@ -3302,6 +3309,16 @@ fn smart_charge_tick(sc: &mut SmartCharge, cfg: &Settings, supported: bool, b: &
             Err(_) => sc.retry_at = Some(Instant::now()),
         }
     }
+}
+
+/// Logs a calibration the watch saw, and makes its day the one the calibration reminder counts from.
+fn record_calibration(app: &AppHandle, st: &AppState, run: &calibration::Entry) {
+    if let Err(e) = calibration::append(&st.data_dir, run) {
+        eprintln!("topframe: calibration log: {e}");
+    }
+    let mut c = Settings::clone(&lock(&st.cfg));
+    c.alerts.calibrated_on = history::local_date(run.ts);
+    let _ = apply_settings(app, st, c);
 }
 
 /// Every five minutes: if macOS's charge limit is no longer the one Top Frame saved (System
@@ -5782,6 +5799,15 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let today = history::local_date(history::unix_now());
             let html = cycles::report_html(&r, health, &today);
             to_json(blocking(move || save_export(&format!("topframe-battery-{today}.html"), &html)).await??)
+        }
+        // The automatic calibration log (#274): one line per run the sampler saw complete.
+        "calibration_log" => {
+            let dir = st.data_dir.clone();
+            to_json(blocking(move || calibration::log(&dir)).await?)
+        }
+        "calibration_export" => {
+            let dir = st.data_dir.clone();
+            to_json(blocking(move || save_export("topframe-calibration.csv", &calibration::csv(&calibration::log(&dir)))).await??)
         }
         // Starts the cycle totals over for a new pack; the sampler applies it at its next reading.
         "battery_cycles_reset" => {

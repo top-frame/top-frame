@@ -3008,10 +3008,20 @@
     limMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawLimit);
 
     // Calibration (#274): a log of the last full cycle and an opt-in reminder (Alerts). Advice only.
-    const calRows = el("div", "kv");
-    const drawCal = () => { const day = S.alerts.calibrated_on; calRows.replaceChildren(...kvEl([["Last calibrated", day ? new Date(day + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Not logged yet"]]).childNodes); };
+    // Also shows the last run Top Frame saw complete on its own (the automatic log, #274).
+    const calRows = el("div", "kv"), calMsg = el("div", "msg");
+    const drawCal = async () => {
+      const day = S.alerts.calibrated_on, log = await call("calibration_log");
+      const last = ok(log) && log.length ? log[log.length - 1] : null;
+      const date = (ts) => new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+      calRows.replaceChildren(...kvEl([
+        ["Last calibrated", day ? date(day + "T12:00") : "Not logged yet"],
+        last ? ["Last run Top Frame saw", `${date(last.ts * 1000)}, from ${Math.round(last.start_pct)}% in ${hm(last.minutes)}${last.cycles != null ? ", " + last.cycles + " cycles" : ""}`] : null,
+      ]).childNodes);
+    };
     const calBtn = btn("I calibrated today", () => { const t = new Date(); S.alerts.calibrated_on = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; save(); drawCal(); toast("Calibration logged"); });
-    const calib = group("Calibration", calRows, wrapEl("pill", calBtn), el("div", "sub", "Optional. A full run down and an uninterrupted charge to 100% keeps the percentage reading honest; it does not improve the battery's health, which macOS looks after itself. With a charge limit on, use Charge to 100% once for the cycle. A reminder lives under Alerts."));
+    const exportCal = btn("Export calibration log", async (b) => { b.disabled = true; const r = await call("calibration_export"); b.disabled = false; if (ok(r)) toast("Calibration log saved to Downloads"); else say(calMsg, r); });
+    const calib = group("Calibration", calRows, wrapEl("pill", calBtn, exportCal), calMsg, el("div", "sub", "Optional. A full run down and an uninterrupted charge to 100% keeps the percentage reading honest; it does not improve the battery's health, which macOS looks after itself. With a charge limit on, use Charge to 100% once for the cycle. Top Frame logs a run it sees complete (down to 2% on battery, then to 100% on the charger without a break) and counts the reminder from it. A reminder lives under Alerts."));
     drawCal();
 
     const draw = (d) => {
