@@ -27,7 +27,7 @@ tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
-# No `multithread` (rayon) and no `user`/`gpu`: only what the sampler reads.
+# No `multithread` (rayon) and no `user`: `gpu` IS enabled for the GPU card and energy attribution.
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk", "network", "component", "gpu"] }
 surge-ping = "0.9"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "io-util", "sync", "macros", "process"] }

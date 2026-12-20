@@ -16,7 +16,7 @@
     if (text != null) e.textContent = text;
     return e;
   };
-  const wrapEl = (cls, ...kids) => { const d = el("div", cls); d.append(...kids); return d; };
+  const wrapEl = (cls, ...kids) => { const d = el("div", cls); d.append(...kids.filter((k) => k != null)); return d; };
   const tplCache = new Map();
   /** Builds an element from a trusted static template (never put data into these). */
   const tpl = (html) => {
@@ -1104,7 +1104,7 @@
       }
       case "rings": {
         set("At a glance", pct(s.cpu), "CPU, memory, disk and battery");
-        RINGS.forEach(([k, label, , , f]) => { const v = f(s); kv([label, v == null ? "—" : pct(v)]); });
+        RINGS.forEach(([k, label, , , f]) => { const v = f(s); kv([k === "batt" && !s.battery ? "GPU" : label, v == null ? "—" : pct(v)]); });
         break;
       }
       case "mem": {
@@ -1332,7 +1332,7 @@
     // Stale: older than three refresh intervals, never flagged under 30 minutes.
     const stale = !!w && !!w.fetched && now - w.fetched > Math.max(3 * (weatherRefreshMin || 15) * 60, 1800);
     set(ov.weather.cv, w ? wxTemp(w.temp_c) : "—");
-    swap(ov.weather.body, JSON.stringify([w, air, err, aerr, weatherUnit]) + "|" + Math.floor(now / 60000), () => {
+    swap(ov.weather.body, JSON.stringify([w, air, err, aerr, weatherUnit]) + "|" + Math.floor(now / 60), () => {
       if (!w) return [el("div", "sub", !err || err === "set a location" ? "Set a location in Settings › Menu bar." : err)];
       const out = [];
       out.push(el("div", "sub", `${w.place || "Weather"}${stale ? " · stale" : ""}${w.fetched ? " · updated " + agoText(w.fetched) : ""}`));
@@ -1357,7 +1357,7 @@
     if (!tm) return;
     const now = Math.floor(Date.now() / 1000);
     set(ov.tm.cv, tm.off ? "Off" : tm.running ? (tm.percent != null ? tm.percent + "%" : "Running") : tm.last ? agoText(tm.last).replace(" ago", "") : "—");
-    swap(ov.tm.body, JSON.stringify([tm, staleH]) + "|" + Math.floor(now / 60000), () => {
+    swap(ov.tm.body, JSON.stringify([tm, staleH]) + "|" + Math.floor(now / 60), () => {
       const out = [];
       if (tm.off) return [el("div", "sub", "Time Machine off — no backup destinations are configured.")];
       const rows = [];
@@ -1428,9 +1428,15 @@
     swap(ov.bt.body, JSON.stringify(b), () => [listEl(rows)]);
   }
   function drawAudioCard(d) {
-    const a = audioRt.data || d.snap.audio;
+    // A fresh snapshot may show an output again after a temporary "unavailable" cache entry; prefer
+    // it over the stale cached object, and let the availability check retry (Astra F10).
+    const a = d.snap.audio && d.snap.audio.available !== false ? d.snap.audio : (audioRt.data || d.snap.audio);
     hide(ov.audio, !a || a.available === false);
-    if (!a || a.available === false) return;
+    if (!a || a.available === false) {
+      if (audioRt.data && audioRt.data.available === false && Date.now() - audioRt.at >= 5000) audioRt.at = 0;
+      freshAudio();
+      return;
+    }
     freshAudio();
     set(ov.audio.cv, a.muted ? "Muted" : a.volume != null ? Math.round(a.volume) + "%" : "—");
     swap(ov.audio.body, JSON.stringify([a, audioRt.msg]), () => {
@@ -1499,6 +1505,7 @@
     let drag = null;
     const canStart = (n, t) => {
       if (n.classList.contains("tile")) return true;
+      if (t.closest(".drag-grip")) return true; // the grip is role=button for the keyboard, but drags too
       if (t.closest("button, a, input, select, textarea, [role=button]")) return false;
       return !!t.closest(".drag-grip, .ch");
     };
@@ -1522,10 +1529,11 @@
       }
       if (!best) return;
       const r = best.r;
-      // Siblings that shared this row at drag start (a grid, or the tiles) are ordered left/right;
-      // a single column of cards is ordered up/down.
-      const rowMates = base.filter((g) => g.n !== n && g.r.top < r.bottom - 8 && g.r.bottom > r.top + 8).length;
-      const sideways = rowMates > 0; // a row of one item is a single column: compare up/down
+      // Is this a multi-column layout (two cards side by side, or the tile grid)? Then order
+      // left/right; a single column of cards is ordered up/down. Decided from the layout, not by
+      // counting row-mates around the target (which counted the target itself and made every
+      // single-column drag horizontal — Astra F16).
+      const sideways = drag.grid;
       const after = sideways ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
       const next = after ? best.n.nextSibling : best.n;
       if (next !== n) container.insertBefore(n, next);
@@ -1535,6 +1543,7 @@
       if (!drag.active) {
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
         drag.active = true; drag.base = children().map((x) => ({ n: x, r: x.getBoundingClientRect() }));
+        drag.grid = drag.base.some((a) => drag.base.some((b) => a.n !== b.n && a.r.top < b.r.bottom - 8 && b.r.top < a.r.bottom - 8));
         drag.n.classList.add("dragging"); container.classList.add("reordering");
         document.body.classList.add("reordering");
         try { drag.n.setPointerCapture(e.pointerId); } catch (_) { /* the window listeners still see it */ }
@@ -1554,6 +1563,7 @@
     addEventListener("pointercancel", finish);
     container.addEventListener("keydown", (e) => {
       const n = e.target.closest(selector); if (!n) return;
+      if (!n.classList.contains("tile") && !e.target.closest(".drag-grip")) return;
       const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]; if (!step) return;
       const a = children(), i = a.indexOf(n), dest = i + step; if (dest < 0 || dest >= a.length) return;
       e.preventDefault(); container.insertBefore(n, step > 0 ? a[dest].nextSibling : a[dest]); saveOrder(); n.focus();
@@ -1571,7 +1581,7 @@
       p.classList.toggle("simple", simple);
       $$("button", ov.vseg).forEach((b) => { const on = (b.dataset.v === "simple") === simple; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
       const hidden = off.split(",");
-      $$("#p-ov > .card").forEach((c) => c.classList.toggle("off", hidden.includes(c.dataset.m.split(" ")[0])));
+      $$("#p-ov > .card").forEach((c) => { if (c.dataset.m) c.classList.toggle("off", hidden.includes(c.dataset.m.split(" ")[0])); });
     }
     return simple;
   }
@@ -1785,7 +1795,7 @@
 
   function updatePower(x) {
     const w = (v) => (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)) + " W", mhz = (v) => (v >= 1000 ? (v / 1000).toFixed(2) + " GHz" : v.toFixed(0) + " MHz");
-    if (x.system_w != null) set(ov.pwr.cv, x.system_w.toFixed(0) + " W");
+    set(ov.pwr.cv, x.system_w != null ? x.system_w.toFixed(0) + " W" : "");
     const rows = [
       ...x.fans.map((f, i) => [`Fan ${x.fans.length > 1 ? i + 1 : ""}`.trim(), f.rpm > 0 ? `${f.rpm.toFixed(0)} rpm` : `off (${f.min.toFixed(0)}–${f.max.toFixed(0)} rpm)`]),
       ...x.cpu_mhz.map(([n, v]) => [n, mhz(v)]),
@@ -1834,7 +1844,7 @@
           li.append(el("span", "", sv.name + (sv.enabled === false ? " (off)" : "")), btn(on ? "Disconnect" : "Connect", async (b) => {
             b.disabled = true; ov.vpn.msg.className = "msg";
             const r = await call("vpn_set", { name: sv.name, connect: !on }); b.disabled = false;
-            if (ok(r)) { ov.vpn.msg.textContent = ""; toast(on ? `Disconnect requested: ${sv.name}` : `Connect requested: ${sv.name}`); } else { ov.vpn.msg.className = "msg err"; ov.vpn.msg.textContent = errText(r); }
+            if (done(r)) { ov.vpn.msg.textContent = ""; toast(on ? `Disconnect requested: ${sv.name}` : `Connect requested: ${sv.name}`); } else { ov.vpn.msg.className = "msg err"; ov.vpn.msg.textContent = errText(r); }
           }, "mini"));
           svList.append(li);
         });
@@ -1906,12 +1916,14 @@
     return s < 90 ? dur(s) + " ago" : s < 5400 ? Math.floor(s / 60) + " min ago" : s < 172800 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago";
   };
   function updateWifi(w, roam) {
-    const r = ov.wifi.r, conn = w.on && w.rssi !== 0;
+    // macOS withholds the signal number as 0 while still joined: association is shown by the SSID /
+    // BSSID, so an RSSI of 0 alone must not turn the card into "Not connected" (Astra F21).
+    const r = ov.wifi.r, conn = w.on && (w.rssi !== 0 || !!(w.ssid || w.bssid));
     if (!ov.wifi.sw.disabled) ov.wifi.sw.checked = w.on;
     const bars = !conn ? 0 : wifiBars(w.rssi);
     [...r.sig.children].forEach((b, i) => b.classList.toggle("on", i < bars));
     r.sig.classList.toggle("off", !conn);
-    const q = !conn ? null : bars >= 4 ? ["Excellent", ""] : bars === 3 ? ["Good", ""] : bars === 2 ? ["Fair", "warn"] : bars === 1 ? ["Weak", "bad"] : ["Poor", "bad"];
+    const q = !conn ? null : w.rssi === 0 ? ["Signal not reported", ""] : bars >= 4 ? ["Excellent", ""] : bars === 3 ? ["Good", ""] : bars === 2 ? ["Fair", "warn"] : bars === 1 ? ["Weak", "bad"] : ["Poor", "bad"];
     const qk = q ? q[0] : "";
     swap(r.q, qk, () => (q ? [chip(q[0], q[1])] : []));
     swap(r.name, !w.on ? "off" : !conn ? "idle" : w.ssid ? "n:" + w.ssid : "a:" + w.name_access, () => (
@@ -1991,6 +2003,7 @@
     }
     const naTimer = setInterval(async () => {
       if (!na.isConnected) return clearInterval(naTimer);
+      if (tab !== "net" || window.__hidden) return;
       const r = await call("net_mon");
       if (ok(r)) { naLast = r; drawByApp(); } else say(naMsg, r);
       drawHist();
@@ -2001,15 +2014,17 @@
     // the live monitor above is reporting. Off by default: nothing is written, and nothing is read.
     const ah = card("App bandwidth history", "archive", "--net-a", "--misc-b", "");
     const ahMsg = el("div", "sub", "Reading…"), ahKv = el("div"), ahBars = el("div", "ubars"), ahList = el("div", "list"), ahHead = el("div", "pill");
-    let ahHours = 24, ahAt = 0;
-    const ahSel = select([["1", "1 hour"], ["6", "6 hours"], ["24", "24 hours"], ["168", "7 days"]], () => String(ahHours), (v) => { ahHours = Number(v); ahAt = 0; drawHist(); });
+    let ahHours = 24, ahAt = 0, ahGen = 0;
+    const ahSel = select([["1", "1 hour"], ["6", "6 hours"], ["24", "24 hours"], ["168", "7 days"]], () => String(ahHours), (v) => { ahHours = Number(v); ahAt = 0; ahGen += 1; drawHist(); });
     ahSel.setAttribute("aria-label", "Bandwidth history period");
     ahSel.style.flex = "none"; ahSel.style.width = "auto";
     ahHead.append(ahSel, el("span", "mut small", "The last 7 days are kept. Older samples are deleted automatically."));
     async function drawHist() {
       if (Date.now() - ahAt < 30000) return;   // a 30 s poll is plenty for a per-minute series
       ahAt = Date.now();
+      const gen = ahGen;
       const r = await call("net_apps_history", { hours: ahHours });
+      if (gen !== ahGen) return; // a newer period was picked while this reply was in flight
       if (!ok(r)) { say(ahMsg, r); return; }
       const apps = r.apps || [], buckets = r.buckets || [], empty = !r.enabled || !apps.length;
       ahMsg.className = "sub";
@@ -2378,7 +2393,7 @@
     tools.timerStop = btn("Stop", async () => { const r = await call("timer_stop"); if (!done(r)) toast(errText(r)); }, "danger");
     tRow.append(tools.timerMore, tools.timerStop);
     const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes, or until 18:30"; tIn.style.flex = "1";
-    const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45) or a time (18:30)"); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r)); };
+    const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45) or a time (18:30)"); return; } const r = await call("timer_start", { secs: m * 60 }); toast(done(r) ? `Timer: ${dur(m * 60)}` : errText(r)); };
     tIn.addEventListener("keydown", (e) => { if (e.key === "Enter") startTimer(); });
     tCustom.append(tIn, btn("Start", startTimer));
     timer.append(tRow, tCustom, el("div", "sub", "Notifies you when it ends. Add the Timer module to the menu bar to watch it count down."));
@@ -2423,7 +2438,7 @@
     const busy = async (b, text, f) => { b.disabled = true; ntMsg.className = "msg"; ntMsg.textContent = text; try { await f(); } finally { b.disabled = false; } };
     const ntRow2 = el("div", "pill");
     ntRow2.append(
-      btn("Check port", (b) => busy(b, "Connecting…", async () => { const r = await call("port_check", { host: ntHost.value.trim(), port: Number(ntPort.value) }); ntOut.replaceChildren(); say(ntMsg, r, ok(r) ? `Port ${ntPort.value} is open: connected in ${ms(r)}` : ""); })),
+      btn("Check port", (b) => busy(b, "Connecting…", async () => { const host = ntHost.value.trim(), port = Number(ntPort.value); const r = await call("port_check", { host, port }); ntOut.replaceChildren(); say(ntMsg, r, ok(r) ? `Port ${port} is open: connected in ${ms(r)}` : ""); })),
       btn("Look up", (b) => busy(b, "Resolving…", async () => { const r = await call("dns_lookup", { host: ntHost.value.trim() }); say(ntMsg, r, ok(r) ? `${r.ips.length} address${r.ips.length === 1 ? "" : "es"} in ${ms(r.ms)}` : ""); ntOut.replaceChildren(...(ok(r) ? r.ips.map((ip) => liRow(ip, "")) : [])); })));
     const ntRow3 = el("div", "pill");
     ntRow3.append(wol, btn("Wake", (b) => busy(b, "Sending…", async () => { const r = await call("wake_on_lan", { mac: wol.value.trim() }); if (ok(r)) setPref("wol", wol.value.trim()); say(ntMsg, r, ok(r) ? r : ""); })));
@@ -2477,7 +2492,6 @@
     hFind.addEventListener("keydown", (e) => { if (e.key === "Enter") { const first = $(".approw", hList); if (first) first.click(); } });
     tools.hideFind = hFind;
     tools.loadApps = async () => {
-      if (appsCache) return;
       const [a, s] = await Promise.all([call("running_apps"), call("settings_get")]);
       if (ok(a)) appsCache = a.filter((x) => x.id !== "com.apple.systemuiserver");
       if (ok(s)) { hideCfg = s.hide; appFolders = s.layouts?.folders || []; }
@@ -2659,16 +2673,22 @@
   function buildScratchpadCard() {
     const c = card("Scratchpad", "keyboard", "--misc-a", "--temp-a"), ta = el("textarea"), msg = el("div", "msg");
     ta.rows = 5; ta.placeholder = "A quick note"; ta.setAttribute("aria-label", "Scratchpad");
-    let loaded = false, t = null;
+    let loaded = false, t = null, edits = 0;
     const saveNote = async () => {
       t = null; msg.className = "msg"; msg.textContent = "Saving…";
-      const r = await call("scratchpad_set", { text: ta.value });
+      const text = ta.value;
+      const r = await call("scratchpad_set", { text });
       if (ok(r)) { msg.className = "msg"; msg.textContent = "Saved" + (r && r.bytes != null ? ` · ${r.bytes} bytes` : ""); } else { msg.className = "msg err"; msg.textContent = errText(r); }
     };
-    ta.addEventListener("input", () => { clearTimeout(t); t = setTimeout(saveNote, 400); });
+    ta.addEventListener("input", () => { edits += 1; clearTimeout(t); t = setTimeout(saveNote, 400); });
     ta.addEventListener("change", () => { if (t) { clearTimeout(t); saveNote(); } });
     addEventListener("pagehide", () => { if (t) { clearTimeout(t); call("scratchpad_set", { text: ta.value }); } });
-    c.refresh = async () => { if (loaded) return; loaded = true; const r = await call("scratchpad_get"); if (ok(r) && typeof r === "string") ta.value = r; else if (!ok(r)) say(msg, r); };
+    c.refresh = async () => {
+      if (loaded) return;
+      const r = await call("scratchpad_get");
+      if (ok(r) && typeof r === "string") { loaded = true; if (!edits && !ta.value) ta.value = r; }
+      else if (!ok(r)) say(msg, r); // not marked loaded: a later refresh can retry
+    };
     c.append(el("div", "sub", "A plain text note, saved on this Mac. It stays out of the clipboard."), ta, msg);
     return c;
   }
@@ -2767,7 +2787,7 @@
     if (p.description) info.append(el("small", "", p.description));
     const acts = el("div", "pill");
     if (msg) acts.append(btn("Run now", async (b) => { b.disabled = true; msg.className = "msg"; msg.textContent = `Running ${p.name || p.id}…`; const x = await call("plugin_run", { id: p.id }); b.disabled = false; pluginList(true).then(() => drawPluginSurfaces()); if (!ok(x)) { msg.className = "msg err"; msg.textContent = errText(x); } else { msg.className = "msg"; msg.textContent = (x.output || "Ran with no output").slice(0, 2000); } }));
-    if (window.TopFramePlugins?.hasOpen?.(p)) acts.append(btn("Open", async (b) => { b.disabled = true; const x = await call("plugin_open", { id: p.id }); b.disabled = false; if (!ok(x)) toast(errText(x)); }));
+    if (window.TopFramePlugins?.hasOpen?.(p)) acts.append(btn("Open", async (b) => { b.disabled = true; const x = await call("plugin_open", { id: p.id }); b.disabled = false; if (!done(x)) toast(errText(x)); }));
     if (window.TopFramePlugins?.hasGuide?.(p)) acts.append(btn("Guide", () => call("open_url", { url: p.guide })));
     r.append(info, acts); return r;
   }
@@ -2956,7 +2976,7 @@
 
   // Switches the menu bar, the CLI and the dashboard also flip. Unless this page changed one,
   // the live value wins: an older copy here must not switch Pause or Hide back on a save.
-  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"], [(o) => o.schedule, "enabled"]];
+  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o, "clipboard_enabled"], [(o) => o, "clipboard_remember_n"], [(o) => o, "clipboard_clear_on_quit"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"], [(o) => o.schedule, "enabled"]];
   let base = null;
   const snapLive = (o) => LIVE.map(([f, k]) => f(o)[k]);
   let saving = null;
@@ -2969,6 +2989,7 @@
     return job;
   }
   async function saveOnce() {
+    if (!S) return; // dashboard process: only the Settings window owns a settings object
     const fresh = await call("settings_get");
     if (ok(fresh) && base) LIVE.forEach(([f, k], i) => { if (f(S)[k] === base[i]) f(S)[k] = f(fresh)[k]; });
     // Controls retain references into S. Capture what is actually sent so edits made while the
@@ -3319,12 +3340,12 @@
       on.setAttribute("aria-label", "Rule enabled");
       on.addEventListener("change", async () => {
         const q = await call("rules_toggle", { id: r.id, enabled: on.checked });
-        if (!ok(q)) { on.checked = !on.checked; return say(rulesMsg, q); }
+        if (!ok(q) || q.found === false) { on.checked = !on.checked; return say(rulesMsg, ok(q) ? "That rule no longer exists." : q); }
         void drawRules();
       });
       const del = btn("Delete", async (b) => {
         b.disabled = true; const q = await call("rules_delete", { id: r.id }); b.disabled = false;
-        if (ok(q)) { toast("Rule deleted"); void drawRules(); } else say(rulesMsg, q);
+        if (ok(q) && q.removed !== false) { toast("Rule deleted"); void drawRules(); } else say(rulesMsg, ok(q) ? "That rule no longer exists." : q);
       });
       return row(label, desc, wrapEl("pill", on, del));
     };
@@ -3352,10 +3373,13 @@
       const disp = el("select"); disp.replaceChildren(new Option("Any display", ""), new Option("External display connected", "ext"), new Option("No external display", "builtin"));
       disp.setAttribute("aria-label", "Rule display condition");
       const add = btn("Add rule", async (b) => {
+        if (value.value.trim() === "" || hold.value.trim() === "") { say(rulesMsg, "Enter a number for the value and a hold time in seconds."); return; }
+        const valueNum = Number(value.value), holdNum = Number(hold.value);
+        if (!Number.isFinite(valueNum) || !Number.isFinite(holdNum) || holdNum < 0) { say(rulesMsg, "The value and hold time must be numbers (hold 0 or more)."); return; }
         b.disabled = true;
         const q = await call("rules_add", { rule: {
           name: name.value, metric: metric.value, cmp: cmp.value,
-          value: Number(value.value), hold_s: Number(hold.value),
+          value: valueNum, hold_s: holdNum,
           action: action.value, arg: arg.value, allow_command: allow.checked,
           days: [...pickedDays].sort(), from_min: minsOf(from.value), to_min: minsOf(to.value),
           on_ac: power.value === "ac" ? true : power.value === "battery" ? false : null,
@@ -3383,6 +3407,7 @@
     let templates = [];
     const tplSel = el("select"); tplSel.setAttribute("aria-label", "Rule template");
     const addTpl = btn("Add template", async (b) => {
+      if (tplSel.value === "") { say(rulesMsg, "Choose a template first."); return; }
       const t = templates[Number(tplSel.value)];
       if (!t) { say(rulesMsg, "Choose a template first."); return; }
       b.disabled = true;
@@ -3610,7 +3635,7 @@
       cb.addEventListener("change", () => { A.schedule_days = A.schedule_days.filter((x) => x !== i); if (cb.checked) A.schedule_days.push(i); A.schedule_days.sort(); l.classList.toggle("on", cb.checked); save(); });
       l.append(cb, document.createTextNode(n)); days.append(l);
     });
-    const time = (k, label) => { const i = el("input"); i.type = "time"; i.setAttribute("aria-label", label); i.value = hhmm(A[k] ?? 0); i.addEventListener("change", () => { const [h, m] = i.value.split(":").map(Number); if (Number.isFinite(h)) { A[k] = h * 60 + (m || 0); save(); } }); return i; };
+    const time = (k, label) => { const i = el("input"); i.type = "time"; i.setAttribute("aria-label", label); i.value = hhmm(A[k] ?? 0); i.addEventListener("change", () => { const [h, m] = i.value.split(":").map(Number); if (i.value && Number.isFinite(h)) { A[k] = h * 60 + (m || 0); save(); } }); return i; };
     w.append(el("div", "t", "Schedule"), days, wrapEl("pill", el("span", "mut small", "From"), time("schedule_from", "From"), el("span", "mut small", "to"), time("schedule_to", "To")));
     return w;
   }
@@ -3762,7 +3787,7 @@
     const poll = async () => { if (!info.isConnected) return clearInterval(timer); draw(await call("schedule_status")); };
     const timer = setInterval(poll, 1000); call("schedule_status").then(draw);
     const at = el("input"); at.type = "time"; at.value = hhmm(C.at ?? 0); at._settingPath = settingPath(C, "at");
-    at.addEventListener("change", () => { const [h, m] = at.value.split(":").map(Number); if (Number.isFinite(h)) { C.at = h * 60 + (m || 0); save(); } });
+    at.addEventListener("change", () => { const [h, m] = at.value.split(":").map(Number); if (at.value && Number.isFinite(h)) { C.at = h * 60 + (m || 0); save(); } });
     const controls = () => [
       group("Schedule",
         row("Run on a clock", "Off by default. The action happens at the time itself, not at some point after it", onoff(C, "enabled")),
@@ -4167,7 +4192,7 @@
     const smartMsg = el("div", "msg"), smartPill = el("div", "pill");
     const byIn = el("input"); byIn.type = "time"; byIn.value = hhmm(S.charge_full_by ?? 420);
     byIn._settingPath = settingPath(S, "charge_full_by");
-    byIn.addEventListener("change", () => { const [h, m] = byIn.value.split(":").map(Number); if (Number.isFinite(h)) { S.charge_full_by = h * 60 + (m || 0); save(); } });
+    byIn.addEventListener("change", () => { const [h, m] = byIn.value.split(":").map(Number); if (byIn.value && Number.isFinite(h)) { S.charge_full_by = h * 60 + (m || 0); save(); } });
     const smart = group("Smart charging",
       row("Hold, then top up by a time", "Sits at the limit above and charges to 100% so the pack is full by the time you set; macOS drops back to the limit afterwards", onoff(S, "charge_smart")),
       row("Full by", "Local, 24-hour. The top-up starts about 45 minutes before this", byIn),
@@ -4249,7 +4274,8 @@
       const packT = d.snap.temps.find((t) => t.label.toLowerCase().includes("battery"));
       // macOS reports minutes to full or empty; the rate that implies answers what those minutes
       // do not: how long a top-up or a stretch to 80% actually takes.
-      const rateH = b.minutes ? (b.charging ? 100 - b.percent : b.percent) / (b.minutes / 60) : null;
+      const rateRaw = b.minutes ? (b.charging ? 100 - b.percent : b.percent) / (b.minutes / 60) : null;
+      const rateH = rateRaw != null && Number.isFinite(rateRaw) && rateRaw > 0 ? rateRaw : null;
       flow.replaceChildren(...kvEl([
         b.adapter_watts ? ["Adapter", b.adapter_watts + " W"] : null,
         sysW != null ? ["System power", sysW.toFixed(1) + " W"] : null,

@@ -62,7 +62,16 @@ if [ -z "$urls" ]; then
   exit 0
 fi
 
-raw=$(/usr/bin/curl -q -sS --connect-timeout 3 --max-time 5 $urls 2>/dev/null) || raw=""
+# --max-time applies per transfer, so a single curl with five URLs could take five times the
+# budget. Give the whole fetch one deadline and each request only what is left (Astra F33).
+raw=""
+deadline=$(( $(/bin/date +%s) + 5 ))
+for u in $urls; do
+  left=$(( deadline - $(/bin/date +%s) ))
+  [ "$left" -le 0 ] && break
+  part=$(/usr/bin/curl -q -sS --connect-timeout 2 --max-time "$left" "$u" 2>/dev/null) || part=""
+  raw="$raw$part"
+done
 
 printf '%s' "$raw" | /usr/bin/jq -r 'select(type == "object") | [
   ((.id // 0) | tostring), ((.score // 0) | tostring), ((.descendants // 0) | tostring),

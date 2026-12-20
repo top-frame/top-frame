@@ -26,11 +26,14 @@ max=$(num MaxCapacity)
 design=$(num DesignCapacity)
 full=$(num FullChargeCapacity)
 
+# Health is the pack's full-charge capacity over its design capacity, the same rule Battery Plus
+# documents: a top-level MaxCapacity of 100 can still be a 94% pack. Only when the capacities are
+# missing does a 1-100 MaxCapacity stand in (Astra F12).
 health=''
-if [ -n "$max" ] && [ "$max" -ge 1 ] && [ "$max" -le 100 ]; then
-  health=$max
-elif [ -n "$full" ] && [ -n "$design" ] && [ "$design" -gt 0 ]; then
+if [ -n "$full" ] && [ -n "$design" ] && [ "$design" -gt 0 ]; then
   health=$(( full * 100 / design ))
+elif [ -n "$max" ] && [ "$max" -ge 1 ] && [ "$max" -le 100 ]; then
+  health=$max
 fi
 
 if [ -n "$health" ] && [ -n "$cycles" ]; then
@@ -55,5 +58,9 @@ else
   printf 'Cycle count: not reported\n'
 fi
 if [ -n "$charge" ]; then
+  # Raw mAh counters (MaxCapacity above 100) become a percentage of the full-charge capacity.
+  if [ -n "$full" ] && [ "$full" -gt 0 ] && [ "$charge" -gt 100 ]; then
+    charge=$(( charge * 100 / full ))
+  fi
   printf 'Charge: %s%%\n' "$charge"
 fi

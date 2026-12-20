@@ -124,9 +124,28 @@ pub fn charge_graph(samples: &[Value], now: u64, minutes: u32, recording: bool) 
         return graph;
     }
     graph.available = true;
-    let lo = graph.points.iter().enumerate().min_by(|a, b| a.1.percent.total_cmp(&b.1.percent)).map(|(i, _)| i).unwrap_or(0);
-    let hi = graph.points[lo..].iter().enumerate().max_by(|a, b| a.1.percent.total_cmp(&b.1.percent)).map(|(i, _)| i + lo).unwrap_or(lo);
-    if hi > lo {
+    // The graph is the largest chronological rise in the window: scan once keeping the lowest
+    // point seen so far, and keep the biggest later-minus-earlier difference. Starting at the
+    // window's global minimum missed a real charge that was followed by a deeper discharge
+    // (Astra F24/F22).
+    let mut best: Option<(usize, usize)> = None;
+    let mut lowest = 0usize;
+    for i in 1..graph.points.len() {
+        if graph.points[i].percent < graph.points[lowest].percent {
+            lowest = i;
+        }
+        let rise = graph.points[i].percent - graph.points[lowest].percent;
+        if rise > 0.0 {
+            let better = match best {
+                None => true,
+                Some((lo, hi)) => rise > graph.points[hi].percent - graph.points[lo].percent,
+            };
+            if better {
+                best = Some((lowest, i));
+            }
+        }
+    }
+    if let Some((lo, hi)) = best {
         let (a, b) = (&graph.points[lo], &graph.points[hi]);
         let hours = (b.ts - a.ts) as f32 / 3600.0;
         if hours > 0.0 && b.percent > a.percent {
@@ -230,7 +249,15 @@ pub fn sleep_diag(events: &[PowerEvent], now: u64) -> Sleep {
     let in_window = |e: &PowerEvent| e.ts >= since && e.ts <= now + 3600;
     let sleeps_24h = events.iter().filter(|e| e.kind == "Sleep" && in_window(e)).count() as u32;
     let darkwakes_24h = events.iter().filter(|e| e.kind == "DarkWake" && in_window(e)).count() as u32;
-    let asleep_24h_s = events.iter().filter(|e| e.kind == "Sleep" && in_window(e)).filter_map(|e| e.secs).sum();
+    let asleep_24h_s: u64 = events
+        .iter()
+        .filter(|e| e.kind == "Sleep")
+        .filter_map(|e| {
+            let secs = e.secs? as i64;
+            let overlap = (e.ts + secs).min(now) - e.ts.max(since);
+            (overlap > 0).then_some(overlap as u64)
+        })
+        .sum();
     let mut counts: BTreeMap<String, u32> = BTreeMap::new();
     for e in events.iter().filter(|e| matches!(e.kind.as_str(), "Wake" | "DarkWake") && e.ts >= since && e.ts <= now + 3600) {
         *counts.entry(e.reason.clone()).or_default() += 1;

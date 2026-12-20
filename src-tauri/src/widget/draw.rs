@@ -380,7 +380,9 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
                 "line" => {
                     // A slim bar that leans when revealed.
                     let (top, bottom) = if *open { (12.5, 5.5) } else { (9.0, 9.0) };
-                    stroke(&polyline(&[(x + 9.0 * S - (top - 9.0) * S, 15.0 * S), (x + 9.0 * S + (bottom - 9.0) * S, 3.0 * S)]), 2.6, 1.0);
+                    // x of the two ends: both 9 when closed (a vertical bar); 12.5 top / 5.5 bottom
+                    // when revealed, so the bar actually leans instead of translating (Astra F61/F31).
+                    stroke(&polyline(&[(x + top * S, 15.0 * S), (x + bottom * S, 3.0 * S)]), 2.6, 1.0);
                 }
                 "circle" => {
                     let ring = NSBezierPath::bezierPathWithOvalInRect(NSRect::new(

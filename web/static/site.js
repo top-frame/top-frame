@@ -65,7 +65,6 @@ document.addEventListener('pointerdown', e => disclosures.forEach(d => { if (d.o
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   disclosures.forEach(d => { if (d.open) { d.open = false; $('summary', d).focus({ preventScroll: true }); } });
-  closeCpu();
 });
 disclosures.forEach(d => $('.popover', d).addEventListener('click', e => { if (e.target.closest('a')) d.open = false; }));
 

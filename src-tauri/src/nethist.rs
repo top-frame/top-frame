@@ -12,12 +12,13 @@
 //! on the hot path.
 
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use std::sync::Mutex;
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
     io::{self, Write},
     path::Path,
-    sync::Mutex,
 };
 
 const DAY: u64 = 86_400;
@@ -70,6 +71,7 @@ fn accumulate(by: &mut BTreeMap<String, (u64, u64)>, name: &str, sent: u64, rece
 }
 
 /// The sample a caller's per-app bytes become, before any disk I/O.
+#[cfg(test)]
 fn sample(now: u64, apps: &[(String, u64, u64)]) -> Sample {
     let mut by: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     for (name, sent, received) in apps {
@@ -107,12 +109,14 @@ fn prune(path: &Path, now: u64) -> io::Result<()> {
 }
 
 /// Keeps the one-sample-a-minute and once-a-day-compaction state between calls.
+#[cfg(test)]
 #[derive(Default)]
 pub struct Recorder {
     last_minute: Option<u64>,
     pruned_day: Option<u64>,
 }
 
+#[cfg(test)]
 impl Recorder {
     /// Appends a sample unless this minute already has one. A report with no traffic writes
     /// nothing (and does not consume the minute, so later traffic in it is still kept).
@@ -138,16 +142,69 @@ impl Recorder {
     }
 }
 
+#[cfg(test)]
 static RECORDER: Mutex<Recorder> = Mutex::new(Recorder { last_minute: None, pruned_day: None });
 
 /// The app's one recorder. `enabled` is `net_apps_history`: off means nothing is written and, on
 /// a fresh install, no file is created.
+#[cfg(test)]
 pub fn record(dir: &Path, now: u64, apps: &[(String, u64, u64)], enabled: bool) -> io::Result<()> {
     if !enabled {
         return Ok(());
     }
     let mut r = RECORDER.lock().unwrap_or_else(|e| e.into_inner());
     r.record(dir, now, apps).map(|_| ())
+}
+
+/// Accumulates non-overlapping byte deltas into the current minute and writes one sample when
+/// the minute rolls over. The live monitor reports differences between consecutive process
+/// counter snapshots, so these sums are the actual traffic of that minute instead of a sampled
+/// rolling-window rate (Astra A1 F12 / A2 F11).
+#[derive(Default)]
+pub struct MinuteAcc {
+    minute: Option<u64>,
+    by: BTreeMap<String, (u64, u64)>,
+    pruned_day: Option<u64>,
+}
+
+impl MinuteAcc {
+    /// Adds this report's per-app bytes. A finished minute is written as its own sample, stamped
+    /// at the start of that minute.
+    pub fn add(&mut self, dir: &Path, now: u64, apps: &[(String, u64, u64)]) -> io::Result<()> {
+        let minute = now / MINUTE;
+        if self.minute.is_some_and(|m| m != minute) {
+            let done = self.minute.take();
+            let mut by = std::mem::take(&mut self.by);
+            if let Some(m) = done {
+                by.retain(|_, (s, r)| *s + *r > 0);
+                if !by.is_empty() {
+                    self.write(dir, m * MINUTE, &mut by)?;
+                }
+            }
+        }
+        self.minute = Some(minute);
+        for (name, sent, received) in apps {
+            if *sent > 0 || *received > 0 {
+                accumulate(&mut self.by, name, *sent, *received);
+            }
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, dir: &Path, ts: u64, by: &mut BTreeMap<String, (u64, u64)>) -> io::Result<()> {
+        let apps = rank(std::mem::take(by), TOP_N);
+        if apps.is_empty() {
+            return Ok(());
+        }
+        fs::create_dir_all(dir)?;
+        let path = dir.join(FILE);
+        let day = ts / DAY;
+        if self.pruned_day != Some(day) {
+            self.pruned_day = Some(day);
+            prune(&path, ts)?;
+        }
+        append(&path, &Sample { ts, apps })
+    }
 }
 
 // ---------------------------------------------------------------- query

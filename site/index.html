@@ -230,9 +230,15 @@ document.querySelectorAll('.copybtn').forEach(function(b){
   b.addEventListener('click', function(){
     var el=document.getElementById(b.dataset.copy);
     if(!el) return;
+    var t=b.textContent;
+    function fail(){
+      b.textContent='Copy failed — select the text'; setTimeout(function(){b.textContent=t},1600);
+      try { var r=document.createRange(); r.selectNodeContents(el); var sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch(_) {}
+    }
+    if(!navigator.clipboard||!navigator.clipboard.writeText){ fail(); return; }
     navigator.clipboard.writeText(el.innerText.trim()).then(function(){
-      var t=b.textContent; b.textContent='Copied'; setTimeout(function(){b.textContent=t},1200);
-    });
+      b.textContent='Copied'; setTimeout(function(){b.textContent=t},1200);
+    }).catch(fail);
   });
 });
 </script>

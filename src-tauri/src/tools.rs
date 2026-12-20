@@ -606,12 +606,27 @@ fn keep_rollback(bundle: &std::path::Path, version: &str) {
     }
 }
 
+/// One update at a time: a manual install while the automatic updater is mid-download used to share
+/// the same staging and rollback paths (Astra F52).
+static UPDATING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct UpdateGuard;
+impl Drop for UpdateGuard {
+    fn drop(&mut self) {
+        UPDATING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Installs the latest release over `bundle` when it is newer than `current`. `Ok(None)`: up to
 /// date. Nothing is touched unless the download matches the release's SHA-256, passes
 /// `codesign --verify`, and matches the app ID and promised version; the old app is put back if the
 /// swap fails half way.
 pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::path::Path) -> Result<Option<String>, String> {
     use std::fs;
+    if UPDATING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("an update is already in progress".into());
+    }
+    let _guard = UpdateGuard;
     // If the API is rate-limited (403), the redirect still gives the tag and the known release
     // naming gives the download URLs, so updating never depends on the rate-limited API.
     let api = latest_release(&["-q", "-fsSL", "-m", "15"], 20, "").ok();
@@ -713,13 +728,31 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
 
 /// A crash between the two renames of `update_bundle` leaves no app at `bundle`: put the previous
 /// one back from `.TopFrame-previous.app`. Returns whether it did.
+///
+/// It also handles the only launch that is possible after such a crash — the surviving copy is
+/// `.TopFrame-previous.app` itself: launched from there, its own path is `bundle`, so the missing
+/// destination is rebuilt from the bundle's CFBundleName (`Top Frame.app`) and the old copy is
+/// renamed back to it (Astra F20/F8).
 pub fn restore_interrupted_update(bundle: &std::path::Path) -> bool {
     let Some(parent) = bundle.parent() else { return false };
     let old = parent.join(".TopFrame-previous.app");
-    if bundle.exists() || !old.exists() {
+    if !old.exists() {
         return false;
     }
-    std::fs::rename(&old, bundle).is_ok()
+    if !bundle.exists() {
+        return std::fs::rename(&old, bundle).is_ok();
+    }
+    let from_previous = bundle.file_name().is_some_and(|n| n == ".TopFrame-previous.app");
+    if !from_previous {
+        return false;
+    }
+    let name = plist_value(&bundle.join("Contents/Info.plist"), "CFBundleName").filter(|n| !n.is_empty() && !n.contains('/') && n != "..");
+    let Some(name) = name else { return false };
+    let dest = parent.join(format!("{name}.app"));
+    if dest.exists() {
+        return false;
+    }
+    std::fs::rename(&old, &dest).is_ok()
 }
 
 /// Opens `bundle` again once this process has exited (after an update).

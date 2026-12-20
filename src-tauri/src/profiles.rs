@@ -130,17 +130,6 @@ fn apply_list(sys: &impl System, want: &[(Knob, bool)]) -> (Vec<Change>, Vec<Kno
     (applied, failed)
 }
 
-/// Puts every recorded change back, newest first.
-fn restore_list(sys: &impl System, applied: &[Change]) -> Vec<Knob> {
-    let mut failed = Vec::new();
-    for change in applied.iter().rev() {
-        if !sys.set(change.knob, change.was) {
-            failed.push(change.knob);
-        }
-    }
-    failed
-}
-
 /// The profile state: the hand-picked choice, the profile in effect and what it changed.
 #[derive(Default)]
 pub struct Rt {
@@ -184,13 +173,23 @@ impl Rt {
 
     /// Switches to `to` (or back to nothing). `manual` decides whether password knobs take part.
     fn switch(&mut self, sys: &impl System, to: Option<Profile>, manual: bool) -> Outcome {
-        let mut failed = restore_list(sys, &self.applied);
-        self.applied.clear();
+        // Put back everything recorded; a knob that could not be restored stays on the list with
+        // its original value, so a retry (or quit) still knows about it (Astra A1 F11 / A2 F6).
+        let mut failed = Vec::new();
+        let mut still = Vec::new();
+        for change in self.applied.iter().rev() {
+            if !sys.set(change.knob, change.was) {
+                failed.push(change.knob);
+                still.push(*change);
+            }
+        }
+        still.reverse();
+        self.applied = still;
         self.active = to;
         if let Some(profile) = to {
             let want: Vec<(Knob, bool)> = if manual { profile.knobs().to_vec() } else { profile.automatic().collect() };
             let (applied, mut more) = apply_list(sys, &want);
-            self.applied = applied;
+            self.applied.extend(applied);
             failed.append(&mut more);
         }
         Outcome { profile: to, failed }

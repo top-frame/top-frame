@@ -71,13 +71,21 @@ impl Engine {
     /// Emits one low battery alert per connected peripheral until it recovers or disconnects.
     pub fn evaluate_bluetooth(&mut self, devices: &[(String, u32)]) -> Vec<Alert> {
         self.bluetooth_low.retain(|name| devices.iter().any(|(n, pct)| n == name && *pct <= 15));
-        let mut out = Vec::new();
+        // One combined alert for everything that newly dropped low: the delivery queue dedupes by
+        // `key`, so separate alerts with the same key would overwrite one another and lose a
+        // warning the latch would not repeat (Astra F31/F24).
+        let mut fresh: Vec<String> = Vec::new();
         for (name, percent) in devices.iter().filter(|(_, pct)| *pct <= 15) {
             if self.bluetooth_low.insert(name.clone()) {
-                out.push(Alert { key: "bluetooth_low", title: "Bluetooth battery low".into(), body: format!("{name} is at {percent}%.") });
+                fresh.push(format!("{name} is at {percent}%"));
             }
         }
-        out
+        if fresh.is_empty() {
+            return Vec::new();
+        }
+        let body =
+            if fresh.len() == 1 { format!("{}.", fresh[0]) } else { format!("{} devices are low: {}.", fresh.len(), fresh.join(", ")) };
+        vec![Alert { key: "bluetooth_low", title: "Bluetooth battery low".into(), body }]
     }
 
     fn cooled(&mut self, key: &'static str, now: u64, cooldown_s: u64) -> bool {

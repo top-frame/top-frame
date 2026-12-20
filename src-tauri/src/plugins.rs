@@ -894,20 +894,39 @@ fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
         .iter()
         .filter_map(|name| fs::read(dst.join(name)).ok().map(|bytes| ((*name).to_string(), bytes)))
         .collect();
-    if let Err(e) = fs::remove_dir_all(&dst) {
+    // Reinstall without destroying the working copy first (Astra F4): build the replacement in a
+    // staging folder beside it, restore the user's saved env/state there, then swap. Any failed
+    // copy or write leaves the installed plugin and its settings untouched.
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tag = format!("{}-{nanos}", std::process::id());
+    let stage = base.join(format!(".reinstall-{id}-{tag}"));
+    let _ = fs::remove_dir_all(&stage);
+    if let Err(e) = fs::create_dir_all(&stage) {
         return Some(Err(e.to_string()));
     }
-    let result = install_dir(base, &path);
-    if result.is_ok() {
-        for (name, bytes) in keep {
-            let _ = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create(true).truncate(true), 0o600)
-                .open(dst.join(name))
-                .and_then(|mut f| f.write_all(&bytes));
+    let result = (|| -> Result<(), String> {
+        install_dir(&stage, &path)?;
+        let staged = stage.join(id);
+        for (name, bytes) in &keep {
+            let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create(true).truncate(true), 0o600)
+                .open(staged.join(name))
+                .map_err(|e| e.to_string())?;
+            f.write_all(bytes).map_err(|e| e.to_string())?;
         }
-    }
+        let old = base.join(format!(".previous-{id}-{tag}"));
+        let _ = fs::remove_dir_all(&old);
+        fs::rename(&dst, &old).map_err(|e| e.to_string())?;
+        if let Err(e) = fs::rename(&staged, &dst) {
+            let _ = fs::rename(&old, &dst);
+            return Err(e.to_string());
+        }
+        let _ = fs::remove_dir_all(&old);
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&stage);
     // Re-read the record after restoring the files, so the reply already shows the kept state.
     Some(match result {
-        Ok(_) => checked_manifest(&dst).map(|m| record(&dst, &m)),
+        Ok(()) => checked_manifest(&dst).map(|m| record(&dst, &m)),
         Err(e) => Err(e),
     })
 }
@@ -1566,7 +1585,11 @@ pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
             Ok::<(), tauri::Error>(())
         })?;
     } else {
+        // tray_parts() just registered every dropdown link above; reset_trays() clears that map
+        // along with the old trays, so put the freshly built links back after it (Astra F18).
+        let fresh_links = PLUGIN_LINK_TARGETS.with(|links| links.borrow().clone());
         reset_trays(app);
+        PLUGIN_LINK_TARGETS.with(|links| *links.borrow_mut() = fresh_links);
         let mut built = Vec::new();
         for (id, (name, menu, icon, template)) in wanted.into_iter().rev() {
             let builder = TrayIconBuilder::with_id(format!("plugin-{id}"));
@@ -1718,6 +1741,8 @@ mod tests {
         assert!(output.contains(&host), "plugin clock is not on the host timezone: got {output:?}, host offset {host}");
     }
 
+    // `serve_once` is macOS-only, so this test only builds where the sandbox helper exists.
+    #[cfg(target_os = "macos")]
     #[test]
     fn installed_script_runs_with_isolated_environment_and_private_outputs() {
         let (port, hit, server) = serve_once();

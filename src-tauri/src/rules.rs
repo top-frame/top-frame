@@ -154,8 +154,16 @@ pub struct Store {
 #[derive(Clone, Copy)]
 struct Watch {
     since: u64,
+    /// The sampler tick this watch was last evaluated on, to notice suspended time.
+    last: u64,
     fired: bool,
 }
+
+/// A gap between rule evaluations longer than this is unobserved time (monitoring paused, the Mac
+/// slept, a long sampler stall): a sustained condition starts timing afresh instead of counting it.
+/// Sampler ticks are about a second apart, so 30 s is well beyond normal jitter while still catching
+/// a real pause.
+const MAX_OBSERVATION_GAP_S: u64 = 30;
 
 impl Store {
     pub fn load(path: &Path) -> Self {
@@ -177,42 +185,60 @@ impl Store {
         &self.list
     }
 
-    /// Adds a rule, assigning an id when it has none (or a duplicate), and persists.
+    /// Adds a rule, assigning an id when it has none (or a duplicate), and persists. The live list
+    /// is only changed once the save succeeds, so a failed save cannot leave an unsaved rule active.
     pub fn add(&mut self, mut rule: Rule) -> io::Result<Rule> {
         rule.sanitize();
         let seen: HashSet<String> = self.list.iter().map(|r| r.id.clone()).collect();
         if rule.id.is_empty() || seen.contains(&rule.id) {
             rule.id = unique(&seen);
         }
+        let before = self.list.clone();
+        let evicted = if self.list.len() >= 200 { self.list.first().map(|r| r.id.clone()) } else { None };
         self.list.push(rule.clone());
         if self.list.len() > 200 {
             self.list.remove(0);
         }
-        self.save()?;
+        if let Err(e) = self.save() {
+            self.list = before;
+            return Err(e);
+        }
+        // The evicted rule's hold timer goes with it, or a later rule reusing the id would inherit it.
+        if let Some(id) = evicted {
+            self.watches.remove(&id);
+        }
         Ok(rule)
     }
 
     pub fn delete(&mut self, id: &str) -> io::Result<bool> {
-        let before = self.list.len();
+        let before = self.list.clone();
+        let had = before.len();
         self.list.retain(|r| r.id != id);
-        self.watches.remove(id);
-        if self.list.len() == before {
+        if self.list.len() == had {
             return Ok(false);
         }
-        self.save()?;
+        if let Err(e) = self.save() {
+            self.list = before;
+            return Err(e);
+        }
+        self.watches.remove(id);
         Ok(true)
     }
 
     /// Turns one rule on or off. A rule switched off forgets its hold timer, so it restarts clean.
     pub fn set_enabled(&mut self, id: &str, on: bool) -> io::Result<bool> {
+        let before = self.list.clone();
         match self.list.iter_mut().find(|r| r.id == id) {
             Some(rule) => rule.enabled = on,
             None => return Ok(false),
         }
+        if let Err(e) = self.save() {
+            self.list = before;
+            return Err(e);
+        }
         if !on {
             self.watches.remove(id);
         }
-        self.save()?;
         Ok(true)
     }
 
@@ -270,10 +296,13 @@ fn advance(
             watches.remove(&rule.id);
             continue;
         }
-        let w = watches.entry(rule.id.clone()).or_insert(Watch { since: now, fired: false });
-        if now < w.since {
-            // The clock stepped back: time the stretch afresh instead of believing the future.
-            *w = Watch { since: now, fired: false };
+        let w = watches.entry(rule.id.clone()).or_insert(Watch { since: now, last: now, fired: false });
+        let gap = now.saturating_sub(w.last);
+        w.last = now;
+        if now < w.since || (w.since != now && gap > MAX_OBSERVATION_GAP_S) {
+            // The clock stepped back, or monitoring was paused/suspended between samples: time the
+            // stretch afresh instead of counting time nobody observed (Astra A1 F10).
+            *w = Watch { since: now, last: now, fired: false };
         }
         if !w.fired && now.saturating_sub(w.since) >= rule.hold_s {
             w.fired = true;

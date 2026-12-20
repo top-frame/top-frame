@@ -504,7 +504,9 @@ fn want_nosleep(st: &AppState) -> bool {
     };
     lock(&st.lid).armed || {
         let rt = lock(&st.awake_rt);
-        !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.agents.working(idle))
+        // A stopped session (manual stop, low battery, too hot) must also release lid-closed
+        // sleep prevention for the agent trigger (Astra A2 F5).
+        !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.active && !rt.blocked && rt.agents.working(idle))
     }
 }
 
@@ -938,6 +940,9 @@ fn lid_test(app: &AppHandle, secs: u64) -> Result<(), String> {
     if !lid_watch(app) {
         return Err("this Mac has no lid".into());
     }
+    if lock(&st.lid).armed {
+        return Err("the lid action is armed — disarm it before running a dry-run test".into());
+    }
     lock(&st.lid).test_until = Some(Instant::now() + Duration::from_secs(secs));
     lid_log(&st, format!("test for {secs} s: close and open the lid, nothing will run (the Mac may sleep as usual)"));
     Ok(())
@@ -1224,7 +1229,8 @@ fn sync_schedule_menu(st: &AppState, force: bool) {
     }
 }
 
-/// Ends a running countdown; true if one was running.
+/// Ends a running countdown; true if one was running. Internal cancel: used when the schedule is
+/// retimed, turned off or skipped, where the occurrence is handled by the caller.
 fn schedule_cancel(st: &AppState, why: &str) -> bool {
     let cancelled = {
         let mut rt = lock(&st.schedule);
@@ -1236,6 +1242,38 @@ fn schedule_cancel(st: &AppState, why: &str) -> bool {
     }
     sync_schedule_menu(st, true);
     cancelled
+}
+
+/// A user pressed Cancel / `topframe schedule cancel`. Unlike the internal cancel above, this must
+/// consume the occurrence — otherwise the next sampler tick sees the same occurrence in its warning
+/// window and starts the countdown again (Astra F2/F3).
+fn schedule_user_cancel(st: &AppState, why: &str) -> bool {
+    let pending = {
+        let mut rt = lock(&st.schedule);
+        rt.gen += 1;
+        rt.pending.take()
+    };
+    let cfg = lock(&st.cfg).schedule.clone();
+    let Some((target, _)) = pending else {
+        sync_schedule_menu(st, true);
+        return false;
+    };
+    let k = schedule::key(target);
+    {
+        let mut rt = lock(&st.schedule);
+        rt.last = Some(k.clone());
+        if rt.skipped.as_deref() == Some(k.as_str()) {
+            rt.skipped = None;
+        }
+    }
+    if cfg.repeat == "once" {
+        update_cfg(st, |c| c.schedule.enabled = false);
+    }
+    schedule_save(st);
+    schedule_log(st, format!("{k}: cancelled ({why}); it will not run"));
+    sync_schedule_menu(st, true);
+    st.wake();
+    true
 }
 
 /// Keeps the runtime in step after the schedule settings changed: a new time or repeat makes an
@@ -1305,8 +1343,15 @@ fn schedule_set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
 fn schedule_handled(st: &AppState, k: &str, why: &str) {
     {
         let mut rt = lock(&st.schedule);
-        rt.skipped = None;
-        rt.last = Some(k.to_string());
+        // A skip only belongs to its own occurrence; an older missed occurrence must not clear it.
+        if rt.skipped.as_deref() == Some(k) {
+            rt.skipped = None;
+        }
+        // Occurrence keys sort chronologically: keep a monotonic watermark so a newer handled
+        // occurrence is never replaced by an older one (Astra F2/F3).
+        if rt.last.as_deref().is_none_or(|l| k > l) {
+            rt.last = Some(k.to_string());
+        }
         rt.pending = None;
     }
     schedule_save(st);
@@ -1376,6 +1421,12 @@ fn schedule_countdown(app: &AppHandle, target: DateTime<Local>) {
             }
             rt.pending = None;
         }
+        // If the wall clock was moved backwards during the countdown, the target is still ahead:
+        // wait out the new remaining time instead of firing early (Astra F50).
+        if Local::now() < target {
+            schedule_countdown(&a, target);
+            return;
+        }
         schedule_fire(&a, target);
     });
 }
@@ -1431,6 +1482,9 @@ fn schedule_step_once(app: &AppHandle, st: &AppState, cfg: &ScheduleSettings, no
         }
     };
     let k = schedule::key(target);
+    if lock(&st.schedule).last.as_deref() == Some(k.as_str()) {
+        return;
+    }
     if lock(&st.schedule).skipped.as_deref() == Some(k.as_str()) {
         schedule_handled(st, &k, "skipped as asked");
         schedule_once_off(st, "skipped");
@@ -1462,7 +1516,8 @@ fn schedule_step_repeat(app: &AppHandle, st: &AppState, cfg: &ScheduleSettings, 
             let rt = lock(&st.schedule);
             (rt.last.clone(), rt.skipped.clone())
         };
-        if last.as_deref() == Some(k.as_str()) {
+        // Already handled anything at or before the watermark: never re-process old occurrences.
+        if last.as_deref().is_some_and(|l| k.as_str() <= l) {
             continue;
         }
         let lead = chrono::Duration::seconds(i64::from(cfg.warn_s));
@@ -1635,7 +1690,7 @@ fn schedule_cli(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, Stri
             to_json(schedule_view(st))
         }
         ["cancel"] => {
-            schedule_cancel(st, "from the command line");
+            schedule_user_cancel(st, "from the command line");
             to_json(schedule_view(st))
         }
         ["skip"] => {
@@ -1944,34 +1999,62 @@ struct VpnGeo {
     value: Option<String>,
     /// The public IP the lookup saw, which is the exit address while a tunnel carries the route.
     ip: Option<String>,
+    /// The tunnel (interface + address) the cached value belongs to.
+    tunnel: Option<String>,
     at: Option<Instant>,
     busy: bool,
+    /// Bumped when the tunnel changes or ends, so a late reply for an earlier tunnel is ignored.
+    gen: u64,
 }
 
 /// One lookup every 15 minutes while it can be seen; the value is dropped when the tunnel ends.
 fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snapshot) {
     // `try_lock` throughout: the sampler must never wait for a lock a reply thread holds, or the
     // two wait on each other (the dashboard froze on exactly that in 2.4.0).
-    if !cfg.vpn_geo || s.vpn.is_none() {
+    // Demand-driven: the lookup only runs while the stat can actually be seen — the VPN module is
+    // in the bar, or a dashboard/settings window is open (Astra F15).
+    let seen = cfg.bar.iter().any(|b| b == "vpn") || st.ui_open.load(Relaxed) > 0;
+    let key = s.vpn.as_ref().map(|(i, a)| format!("{i}|{a}"));
+    if !cfg.vpn_geo || !seen || key.is_none() {
         if let Ok(mut g) = st.vpn_geo.try_lock() {
-            g.value = None;
-            g.ip = None;
+            if g.tunnel.is_some() || g.value.is_some() || g.ip.is_some() || g.at.is_some() || g.busy {
+                g.gen += 1;
+                g.tunnel = None;
+                g.value = None;
+                g.ip = None;
+                g.at = None;
+                g.busy = false;
+            }
         }
         return;
     }
-    {
+    let my_gen = {
         let Ok(mut g) = st.vpn_geo.try_lock() else { return };
+        // A different tunnel (or a reconnect) invalidates the cached location and its cooldown: one
+        // tunnel's exit must never be shown, or delay, another (Astra F17/F22).
+        if g.tunnel != key {
+            g.gen += 1;
+            g.tunnel = key;
+            g.value = None;
+            g.ip = None;
+            g.at = None;
+            g.busy = false;
+        }
         if g.busy || g.at.is_some_and(|t| t.elapsed() < Duration::from_secs(900)) {
             return;
         }
         g.busy = true;
-    }
+        g.gen
+    };
     let a = app.clone();
     thread::spawn(move || {
         let found = tools::vpn_location();
         let st = a.state::<AppState>();
         {
             let mut g = lock(&st.vpn_geo);
+            if g.gen != my_gen {
+                return; // an answer for a tunnel that is no longer up
+            }
             g.value = found.as_ref().map(|(place, _)| place.clone());
             g.ip = found.and_then(|(_, ip)| ip);
             g.at = Some(Instant::now());
@@ -2310,7 +2393,11 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         (rt.blocked, rt.by_trigger)
     };
     let on = awake_on(st);
-    if want && !on && !blocked {
+    // Never start a new session that the safety limits would immediately stop: below the battery
+    // floor (on battery) or at/above the heat limit (Astra A1 F48).
+    let unsafe_start = floor > 0 && batt.is_some_and(|b| !b.plugged && b.percent <= floor as f32)
+        || max_temp > 0 && snap.cpu_temp.is_some_and(|t| t >= max_temp as f32);
+    if want && !on && !blocked && !unsafe_start {
         awake_start_with(app, None, true, a.display && !only_bg);
     } else if !want && on && by_trigger {
         match &done {
@@ -2622,8 +2709,24 @@ fn spawn_sampler(app: AppHandle) {
                 schedule_tick(&a, &st);
                 if cfg.paused {
                     // Keep-awake keeps its own books while monitoring pauses: a timed session must
-                    // still end (and run its end action) on time.
-                    let snap = st.snapshot();
+                    // still end (and run its end action) on time. A protected session (power bank,
+                    // or keep awake with a battery floor or heat limit) gets a fresh minimal
+                    // battery/temperature sample instead of judging safety by a stale snapshot
+                    // (Astra A1 F5 / A2 F4).
+                    let guarded = awake_on(&st)
+                        && (powerbank_on(&st)
+                            || cfg.awake.low_battery > 0
+                            || cfg.awake.max_temp_c > 0
+                            || cfg.powerbank.min_battery > 0
+                            || cfg.powerbank.max_temp_c > 0);
+                    let snap = if guarded {
+                        let want = stats::Want { battery: true, temps: true, quiet: true, ..Default::default() };
+                        let fresh = crate::platform::proc::autorelease(|| sampler.tick(&want));
+                        *st.snap.write().unwrap_or_else(|e| e.into_inner()) = fresh.clone();
+                        fresh
+                    } else {
+                        st.snapshot()
+                    };
                     awake_tick(&a, &st, &cfg, &snap, timer.is_some(), (false, false));
                     sync_awake_text(&st);
                     let a2 = a.clone();
@@ -2647,6 +2750,28 @@ fn spawn_sampler(app: AppHandle) {
                     let has = |m: &str| !quiet && cfg.bar.iter().any(|b| b == m);
                     let chart = |m: &str| has(m) && matches!(bar::style_of(&cfg, m), "bars" | "line");
                     let aw = &cfg.awake;
+                    // Enabled automation rules are consumers too: ask the sampler for what they
+                    // measure, or a temp/disk/battery/SSID rule stops seeing fresh data once the
+                    // dashboard closes (Astra A1 F9 / A2 F10).
+                    let (rule_temps, rule_disk, rule_batt, rule_wifi) = {
+                        let store = lock(&st.rules);
+                        let (mut t, mut d, mut b, mut w) = (false, false, false, false);
+                        for r in store.rules().iter().filter(|r| r.enabled) {
+                            match r.metric.as_str() {
+                                "temp" => t = true,
+                                "disk" => d = true,
+                                "battery" => b = true,
+                                _ => {}
+                            }
+                            if !r.ssid.is_empty() {
+                                w = true;
+                            }
+                            if r.on_ac.is_some() {
+                                b = true;
+                            }
+                        }
+                        (t, d, b, w)
+                    };
                     let want = stats::Want {
                         charts: [chart("cpu"), chart("mem"), chart("gpu"), chart("net"), false],
                         quiet,
@@ -2664,19 +2789,22 @@ fn spawn_sampler(app: AppHandle) {
                             // Battery-health day rollover (#266) and smart-charge decisions (#273) both
                             // need a fresh sample even when nothing else asks for the battery.
                             || battery_day_due
-                            || cfg.charge_smart,
+                            || cfg.charge_smart
+                            || rule_batt,
                         // The "running hot" alert too: without it the alert never saw a temperature.
                         // Power bank mode reads it even when quiet: its safety stop needs it.
                         temps: mode == Some(modes::Mode::Cooldown)
                             || dvr_due
                             || (!quiet && (has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0))
-                            || (quiet && (aw.max_temp_c > 0 || cfg.powerbank.max_temp_c > 0)),
+                            || (quiet && (aw.max_temp_c > 0 || cfg.powerbank.max_temp_c > 0))
+                            || rule_temps,
                         // The Wi-Fi module itself, the network trigger (which needs the name) or its alert.
-                        wifi: !quiet
-                            && (has("wifi")
-                                || !aw.wifi.is_empty()
-                                || !cfg.metered_wifi.is_empty()
-                                || cfg.alerts.enabled && cfg.alerts.wifi_change),
+                        wifi: rule_wifi
+                            || !quiet
+                                && (has("wifi")
+                                    || !aw.wifi.is_empty()
+                                    || !cfg.metered_wifi.is_empty()
+                                    || cfg.alerts.enabled && cfg.alerts.wifi_change),
                         // The VPN card and `topframe status` need the tunnels on every ordinary
                         // sample, not only while the heavy dashboard sampling runs. In the
                         // read-as-little-as-possible modes they are still read while the dashboard
@@ -2685,10 +2813,11 @@ fn spawn_sampler(app: AppHandle) {
                         detail: !quiet && (ui || st.now_ms() < st.mcp_detail_until.load(Relaxed)),
                         net_apps: (cfg.net_apps && cost == modes::Cost::Normal || !cfg.app_quotas_mb.is_empty()) && !quiet,
                         sensors: dvr_due || !quiet && (has("power") || has("fan")),
-                        disk: !quiet
-                            && (has("disk")
-                                || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0
-                                || cfg.insights.enabled && cfg.insights.disk_forecast),
+                        disk: rule_disk
+                            || !quiet
+                                && (has("disk")
+                                    || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0
+                                    || cfg.insights.enabled && cfg.insights.disk_forecast),
                         disk_io: dvr_due,
                         bluetooth: bluetooth_due,
                         // Only while the module is in the bar: a disabled module reads nothing.
@@ -2832,6 +2961,9 @@ fn spawn_sampler(app: AppHandle) {
                         } else {
                             None
                         };
+                        // The retention setting applies to both recording paths: the full DVR and
+                        // the Timeline-only writer share the recorder (Astra F16).
+                        recorder.keep_days = u64::from(cfg.dvr_keep_days);
                         if cfg.dvr_enabled && !quiet {
                             if disk_health_date.as_deref() != Some(today.as_str()) {
                                 disk_health_date = Some(today.clone());
@@ -2848,7 +2980,6 @@ fn spawn_sampler(app: AppHandle) {
                                 recorder.charge_limit = charge::run(&["get"]).ok().filter(|info| info.supported).map(|info| info.limit);
                             }
                             let outage = matches!(event, Some(history::Event::Started));
-                            recorder.keep_days = u64::from(cfg.dvr_keep_days);
                             let _ = recorder.record(&st.data_dir, now, &snap, outage);
                         } else if cfg.timeline_enabled && !quiet {
                             // Timeline without the full DVR: write the gauge sample only. No disk
@@ -2858,13 +2989,18 @@ fn spawn_sampler(app: AppHandle) {
                         }
                         // The disk fill forecast's history: one free-space row per local day,
                         // written off the sampler thread. Reads nothing when the pack is off.
-                        if cfg.insights.enabled && cfg.insights.disk_forecast && insight_day.as_deref() != Some(today.as_str()) {
+                        // Only once a real startup-disk reading exists; the boot volume's own totals
+                        // are recorded, never the largest mounted volume (Astra F13/F14/F20).
+                        if cfg.insights.enabled
+                            && cfg.insights.disk_forecast
+                            && snap.disk_total > 0
+                            && insight_day.as_deref() != Some(today.as_str())
+                        {
                             insight_day = Some(today.clone());
                             let path = st.data_dir.clone();
-                            let vols: Vec<(String, u64, u64)> =
-                                snap.disks.iter().map(|v| (v.name.clone(), v.total, v.total.saturating_sub(v.used))).collect();
+                            let (total, free) = (snap.disk_total, snap.disk_total.saturating_sub(snap.disk_used));
                             tauri::async_runtime::spawn(async move {
-                                let _ = blocking(move || insights::record_space(&path, now, &vols)).await;
+                                let _ = blocking(move || insights::record_space(&path, now, total, free)).await;
                             });
                         }
                         // Battery health is a battery feature: today's row accrues even with the
@@ -3469,7 +3605,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "schedule_cancel" => {
-            schedule_cancel(&st, "from the menu");
+            schedule_user_cancel(&st, "from the menu");
         }
         "schedule_settings" => ui::open_section(app, "schedule"),
         id if id.starts_with("awake_") => {
@@ -3910,7 +4046,9 @@ pub fn hide_toggle(app: &AppHandle) {
         return;
     }
     let st = app.state::<AppState>();
-    let saved = lock(&st.cfg).hide.clone(); // `hide_rules` locks the settings again
+    // The same effective hide configuration the hide path uses: a selected layout can replace the
+    // hide lists, so checking the base settings could open Settings instead of toggling (Astra F49).
+    let saved = st.effective_cfg().hide.clone();
     let rules = hide_rules(&st, &saved);
     if hide::hides_nothing(&rules) {
         // Nothing is picked to hide yet: a toggle would silently do nothing, so show where to pick.
@@ -4170,6 +4308,8 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         || old.bar != new.bar
         || old.bar_mode != new.bar_mode
         || old.bar_displays != new.bar_displays
+        || old.bar_overflow != new.bar_overflow
+        || old.bar_priority != new.bar_priority
         || old.hide.enabled != new.hide.enabled
         || old.hide.chevron != new.hide.chevron
     {
@@ -4315,9 +4455,16 @@ fn charge_tick(st: &AppState, cfg: &Settings, snap: &stats::Snapshot) {
     let now = Local::now();
     let today = history::local_date(history::unix_now());
     let now_min = chrono::Timelike::hour(&now) * 60 + chrono::Timelike::minute(&now);
-    // Start the day's top-up once, when its window opens.
-    if !rt.topping && rt.day.as_deref() != Some(today.as_str()) && charge::due(now_min, cfg.charge_full_by, charge::TOPUP_LEAD_MIN) {
-        rt.day = Some(today);
+    // Start the day's top-up once, when its window opens. Identify it by the deadline's date, not
+    // the current date, so a window that crosses midnight cannot top up twice for one deadline
+    // (Astra A2 F15).
+    let deadline_day = if now_min > cfg.charge_full_by {
+        (now.date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string()
+    } else {
+        today.clone()
+    };
+    if !rt.topping && rt.day.as_deref() != Some(deadline_day.as_str()) && charge::due(now_min, cfg.charge_full_by, charge::TOPUP_LEAD_MIN) {
+        rt.day = Some(deadline_day);
         match charge::run(&["full"]) {
             // A 100 % limit means there is no limit to hold, so nothing to top up towards.
             Ok(info) if info.supported && info.limit < 100 => {
@@ -4337,18 +4484,18 @@ fn charge_tick(st: &AppState, cfg: &Settings, snap: &stats::Snapshot) {
         if let Some(t) = batt.temp_c {
             match charge::heat(rt.paused, t) {
                 charge::Heat::Pause => {
-                    rt.paused = true;
+                    // Only record the state the command actually reached: on failure the next tick
+                    // retries instead of trusting a pause that never happened (Astra A1 F7 / A2 F14).
                     let hold = rt.hold.max(charge::MIN_LIMIT).to_string();
-                    if let Err(e) = charge::run(&["set", &hold]) {
-                        eprintln!("topframe: smart charging could not pause the top-up: {e}");
+                    match charge::run(&["set", &hold]) {
+                        Ok(_) => rt.paused = true,
+                        Err(e) => eprintln!("topframe: smart charging could not pause the top-up: {e}"),
                     }
                 }
-                charge::Heat::Resume => {
-                    rt.paused = false;
-                    if let Err(e) = charge::run(&["full"]) {
-                        eprintln!("topframe: smart charging could not resume the top-up: {e}");
-                    }
-                }
+                charge::Heat::Resume => match charge::run(&["full"]) {
+                    Ok(_) => rt.paused = false,
+                    Err(e) => eprintln!("topframe: smart charging could not resume the top-up: {e}"),
+                },
                 charge::Heat::Keep => {}
             }
         }
@@ -5104,12 +5251,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         // F3/F4: ask macOS for Calendar or Reminders access. The prompt belongs to the system; the
         // cache is cleared so the next background probe reads the real status.
         "personal_request" => {
-            let reminders = match str_arg(&args, "kind")? {
-                "events" => false,
-                "reminders" => true,
+            // `personal::request(true)` asks for Calendar/events, `false` for Reminders.
+            let entity_is_event = match str_arg(&args, "kind")? {
+                "events" => true,
+                "reminders" => false,
                 _ => return Err("kind must be `events` or `reminders`".into()),
             };
-            app.run_on_main_thread(move || personal::request(reminders)).map_err(|e| e.to_string())?;
+            app.run_on_main_thread(move || personal::request(entity_is_event)).map_err(|e| e.to_string())?;
             if let Ok(mut c) = st.personal.try_lock() {
                 c.at = None;
             }
@@ -5376,8 +5524,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let now = history::unix_now();
             let ins = cfg.insights.clone();
             let dir = st.data_dir.clone();
-            let vols: Vec<(String, u64, u64)> =
-                st.snapshot().disks.iter().map(|v| (v.name.clone(), v.total, v.total.saturating_sub(v.used))).collect();
+            let disk = {
+                let snap = st.snapshot();
+                (snap.disk_total, snap.disk_total.saturating_sub(snap.disk_used))
+            };
             // The in-memory half, cloned out so no lock is held across the shell-outs.
             let (thermal, memory_leaks) = {
                 let rt = lock(&st.insights);
@@ -5386,7 +5536,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             };
             // Every probe that forks or scans a folder, on the blocking pool.
             let ins2 = ins.clone();
-            let shell = blocking(move || insights::collect(&dir, &ins2, &vols, now)).await?;
+            let shell = blocking(move || insights::collect(&dir, &ins2, disk, now)).await?;
             // Fold the reading into the port watch here, so opens and closes come from real looks.
             let ports = if ins.ports {
                 lock(&st.insights).ports.observe(now, &shell.ports, shell.ports_error.clone())
@@ -5633,12 +5783,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let dir = st.data_dir.clone();
             to_json(
                 blocking(move || {
-                    let report = netmon::report();
+                    // History is fed from consecutive counter snapshots (actual bytes per minute),
+                    // not from the rolling window's rate delta (Astra A1 F12 / A2 F11).
                     if enabled {
-                        let apps: Vec<(String, u64, u64)> = report.apps.iter().map(|a| (a.name.clone(), a.tx, a.rx)).collect();
-                        let _ = nethist::record(&dir, history::unix_now(), &apps, enabled);
+                        netmon::report_with_history(&dir)
+                    } else {
+                        netmon::report()
                     }
-                    report
                 })
                 .await?,
             )
@@ -5881,7 +6032,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(schedule_view(&st))
         }
         "schedule_cancel" => {
-            schedule_cancel(&st, "from Top Frame");
+            schedule_user_cancel(&st, "from Top Frame");
             to_json(schedule_view(&st))
         }
         "schedule_skip" => {
@@ -6221,6 +6372,9 @@ pub fn run() {
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
         RunEvent::Exit => {
             let st = app.state::<AppState>();
+            // The keep-awake child (caffeinate / systemd-inhibit / --keep-awake) must not outlive
+            // the app on any platform (Astra F19).
+            awake_kill(&st);
             // Put back what a profile changed, so quitting does not leave Spotlight or Time Machine
             // paused with no Restore button left (#B1).
             lock(&st.profiles).restore_on_quit(&profiles::Os);

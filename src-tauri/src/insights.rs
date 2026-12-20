@@ -134,6 +134,9 @@ pub fn read_ports() -> Result<Vec<Port>, String> {
 pub struct PortWatch {
     live: HashMap<String, (u64, Port)>,
     events: VecDeque<PortEvent>,
+    /// Whether a first successful reading has seeded `live`. An empty list is a valid reading, so
+    /// "no ports open" must not be mistaken for "not initialised" (Astra F30).
+    seeded: bool,
 }
 
 impl PortWatch {
@@ -142,7 +145,8 @@ impl PortWatch {
     pub fn observe(&mut self, now: u64, ports: &[Port], unavailable: Option<String>) -> PortView {
         if unavailable.is_none() {
             let current: HashSet<String> = ports.iter().map(Port::key).collect();
-            if self.live.is_empty() {
+            if !self.seeded {
+                self.seeded = true;
                 for p in ports {
                     self.live.insert(p.key(), (now, p.clone()));
                 }
@@ -255,6 +259,11 @@ fn max2(a: Option<u64>, b: Option<u64>) -> Option<u64> {
 /// macOS refuses to describe, or an older system).
 pub fn parse_smart(plist: &str) -> Option<Smart> {
     let status = plist_str(plist, "SMARTStatus");
+    // "Not Supported" (or an unknown word) says nothing about the disk's health: it is not a failure.
+    let status_unknown = status.as_deref().is_some_and(|st| {
+        let st = st.trim();
+        st.eq_ignore_ascii_case("Not Supported") || st.eq_ignore_ascii_case("Unsupported") || st.eq_ignore_ascii_case("Unknown")
+    });
     let life_used = plist_num(plist, "PERCENTAGE_USED").map(|n| n as u32);
     let spare = plist_num(plist, "AVAILABLE_SPARE").map(|n| n as u32);
     let threshold = plist_num(plist, "AVAILABLE_SPARE_THRESHOLD").map(|n| n as u32);
@@ -273,6 +282,7 @@ pub fn parse_smart(plist: &str) -> Option<Smart> {
     };
     match status.as_deref() {
         Some("Verified") | Some("Verified ") => {}
+        Some(other) if status_unknown => bump(1, format!("macOS reports the SMART status as {other}")),
         Some(other) => bump(2, format!("macOS reports the disk as {other}")),
         None => bump(1, "macOS does not expose a SMART status for this disk".into()),
     }
@@ -292,8 +302,9 @@ pub fn parse_smart(plist: &str) -> Option<Smart> {
         }
     }
     let verdict = match rank {
-        0 if status.is_some() => "Good",
+        0 if status.is_some() && !status_unknown => "Good",
         0 => "Unknown",
+        1 if status_unknown && reasons.len() == 1 => "Unknown",
         1 => "Watch",
         _ => "Failing",
     };
@@ -690,16 +701,20 @@ pub fn load_space(dir: &Path) -> Vec<DiskPoint> {
     fs::read_to_string(space_path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// Record today's free space for the main volume if it is not already there. Called off the
-/// sampler thread at most once a day; harmless to call more often (it is a no-op after the first).
-pub fn record_space(dir: &Path, now: u64, vols: &[(String, u64, u64)]) -> std::io::Result<()> {
-    let Some((_name, total, free)) = vols.iter().max_by_key(|(_, total, _)| *total) else { return Ok(()) };
+/// Record today's free space for the startup volume if it is not already there. The caller passes
+/// the boot volume's own totals (the sampler's `disk_total` / `disk_used`), never the largest
+/// mounted volume — an attached external drive must not become the forecast's disk (Astra F13/F20).
+/// Called off the sampler thread at most once a day; harmless to call more often (no-op after the first).
+pub fn record_space(dir: &Path, now: u64, total: u64, free: u64) -> std::io::Result<()> {
+    if total == 0 {
+        return Ok(());
+    }
     let date = history::local_date(now);
     let mut points = load_space(dir);
     if points.iter().any(|p| p.date == date) {
         return Ok(());
     }
-    points.push(DiskPoint { date, total: *total, free: *free });
+    points.push(DiskPoint { date, total, free: free.min(total) });
     while points.len() > DISK_CAP {
         points.remove(0);
     }
@@ -777,7 +792,7 @@ pub fn crash_dir() -> PathBuf {
 
 /// Run every on-demand probe. Called on the blocking pool, so it may fork freely; the caller folds
 /// `ports` into the `PortWatch` afterwards so opens and closes come from real readings.
-pub fn collect(dir: &Path, ins: &InsightSettings, vols: &[(String, u64, u64)], now: u64) -> Shell {
+pub fn collect(dir: &Path, ins: &InsightSettings, disk: (u64, u64), now: u64) -> Shell {
     let mut notes = Vec::new();
     let (ports, ports_error) = if ins.ports {
         match read_ports() {
@@ -811,9 +826,7 @@ pub fn collect(dir: &Path, ins: &InsightSettings, vols: &[(String, u64, u64)], n
     };
     let fc = if ins.disk_forecast {
         // Record today's row first, so a first look seeds the history instead of waiting for a tick.
-        if !vols.is_empty() {
-            let _ = record_space(dir, now, vols);
-        }
+        let _ = record_space(dir, now, disk.0, disk.1);
         Some(forecast(&load_space(dir), ins.forecast_days, now))
     } else {
         notes.push("the disk forecast is switched off".into());

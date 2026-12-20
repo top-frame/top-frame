@@ -67,7 +67,7 @@ pub fn last(dir: &Path) -> io::Result<Option<Entry>> {
 /// Records "I calibrated today". The pack's start and end charge are not known from a stamp, so
 /// they are left at 0; the date and the manual flag are the point.
 pub fn stamp(dir: &Path, now: u64) -> io::Result<Entry> {
-    let entry = Entry { date: history::local_date(now), ts: now, end_pct: 100, manual: true, ..Default::default() };
+    let entry = Entry { date: history::local_date(now), ts: now, manual: true, ..Default::default() };
     append(dir, &entry)?;
     Ok(entry)
 }
@@ -245,7 +245,7 @@ mod tests {
         let d = dir("roundtrip");
         assert!(last(&d).unwrap().is_none(), "missing file reads as empty");
         let manual = stamp(&d, T0).unwrap();
-        assert!(manual.manual && manual.date.len() == 10 && manual.end_pct == 100);
+        assert!(manual.manual && manual.date.len() == 10 && manual.end_pct == 0, "an unknown end is 0, like start");
         let auto = Entry {
             date: "2026-01-02".into(),
             ts: T0 + 100,

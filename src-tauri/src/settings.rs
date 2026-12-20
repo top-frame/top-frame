@@ -912,7 +912,11 @@ pub fn normalize_target(raw: &str) -> Option<String> {
     let rest = rest.trim_start_matches('/');
     let (host, port) = rest.rsplit_once(':')?;
     let port: u16 = port.parse().ok().filter(|p| *p > 0)?;
-    let host = normalize_host(host).filter(|h| !h.contains(':'))?;
+    // `normalize_host` strips brackets, so a bracketed IPv6 literal comes back as an address with
+    // colons in it; store it bracketed again (`tcp:[2606:4700::1111]:443`) because the prober
+    // splits this form on the last colon (Astra F33).
+    let host = normalize_host(host)?;
+    let host = if host.contains(':') { format!("[{host}]") } else { host };
     Some(format!("tcp:{host}:{port}"))
 }
 
@@ -1226,13 +1230,17 @@ impl Settings {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        // A successful save accepts the reset, so the notice goes away with it.
-        Self::clear_bad_note(path);
         // One temp name per write: two saves at once must not rename each other's half file.
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-        crate::history::replace_file(&tmp, path, &serde_json::to_vec_pretty(self).map_err(io::Error::other)?)
+        let res = crate::history::replace_file(&tmp, path, &serde_json::to_vec_pretty(self).map_err(io::Error::other)?);
+        // A successful save accepts the reset, so the notice goes away — only once it really saved
+        // (a failed save must keep the notice, Astra F59/F30).
+        if res.is_ok() {
+            Self::clear_bad_note(path);
+        }
+        res
     }
 }
 
@@ -1401,6 +1409,7 @@ mod tests {
         assert_eq!(normalize_target("tcp:1.2.3.4:22").as_deref(), Some("tcp:1.2.3.4:22"));
         assert_eq!(normalize_target("tcp:example.com"), None); // port required
         assert_eq!(normalize_target("tcp:example.com:0"), None);
+        assert_eq!(normalize_target("tcp:[2606:4700::1111]:443").as_deref(), Some("tcp:[2606:4700::1111]:443"));
         assert_eq!(normalize_target("tcp:bad host:80"), None);
         assert_eq!(normalize_target("8.8.8.8").as_deref(), Some("8.8.8.8"));
         assert_eq!(normalize_target("HTTPS://Example.COM/Status?x=1#top").as_deref(), Some("https://example.com/Status?x=1"));

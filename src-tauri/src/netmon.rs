@@ -13,7 +13,8 @@
 //! #262 before it can ship. This module only measures; nothing here stops traffic.
 
 use serde::Serialize;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -172,21 +173,71 @@ const FIRST_RATE_GAP: Duration = Duration::from_millis(400);
 
 static MON: Mutex<Option<Window>> = Mutex::new(None);
 
+/// Distinct byte totals for the per-app history: consecutive snapshots of the process-lifetime
+/// counters give non-overlapping interval traffic, which `nethist::MinuteAcc` sums per minute.
+struct HistState {
+    prev: HashMap<u32, (String, u64, u64)>,
+    acc: crate::nethist::MinuteAcc,
+}
+
+static HIST: Mutex<Option<HistState>> = Mutex::new(None);
+
+fn feed_history(dir: &Path, newest: &[Proc]) {
+    let mut hg = HIST.lock().unwrap_or_else(|e| e.into_inner());
+    let st = hg.get_or_insert_with(|| HistState { prev: HashMap::new(), acc: crate::nethist::MinuteAcc::default() });
+    let mut by: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    for p in newest {
+        if let Some((_, prx, ptx)) = st.prev.get(&p.pid) {
+            let rx = p.rx.saturating_sub(*prx);
+            let tx = p.tx.saturating_sub(*ptx);
+            if rx + tx > 0 {
+                let e = by.entry(p.name.clone()).or_default();
+                e.0 += tx;
+                e.1 += rx;
+            }
+        }
+    }
+    st.prev = newest.iter().map(|p| (p.pid, (p.name.clone(), p.rx, p.tx))).collect();
+    let apps: Vec<(String, u64, u64)> = by.into_iter().map(|(n, (s, r))| (n, s, r)).collect();
+    if let Err(e) = st.acc.add(dir, crate::history::unix_now(), &apps) {
+        eprintln!("topframe: per-app history: {e}");
+    }
+}
+
 /// Takes a reading, refreshes the window and returns the ranked per-process list. Blocking: the
 /// first call sleeps `FIRST_RATE_GAP`; later calls only pay one nettop run.
 pub fn report() -> Report {
-    let mut mon = MON.lock().unwrap_or_else(|e| e.into_inner());
-    let w = mon.get_or_insert_with(|| Window::new(WINDOW));
-    if let Some(procs) = snapshot() {
-        w.push(Instant::now(), procs);
-    }
-    if w.len() < 2 {
-        std::thread::sleep(FIRST_RATE_GAP);
+    report_inner(None)
+}
+
+/// As `report`, and also feeds the per-app history in `dir` with the actual bytes transferred
+/// between this reading and the previous one (Astra A1 F12 / A2 F11).
+pub fn report_with_history(dir: &Path) -> Report {
+    report_inner(Some(dir))
+}
+
+fn report_inner(history_dir: Option<&Path>) -> Report {
+    let (report, newest) = {
+        let mut mon = MON.lock().unwrap_or_else(|e| e.into_inner());
+        let w = mon.get_or_insert_with(|| Window::new(WINDOW));
+        let mut newest: Option<Vec<Proc>> = None;
         if let Some(procs) = snapshot() {
+            newest = Some(procs.clone());
             w.push(Instant::now(), procs);
         }
+        if w.len() < 2 {
+            std::thread::sleep(FIRST_RATE_GAP);
+            if let Some(procs) = snapshot() {
+                newest = Some(procs.clone());
+                w.push(Instant::now(), procs);
+            }
+        }
+        (w.report(), newest)
+    };
+    if let (Some(dir), Some(procs)) = (history_dir, newest.as_deref()) {
+        feed_history(dir, procs);
     }
-    w.report()
+    report
 }
 
 #[cfg(test)]

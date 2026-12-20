@@ -9,7 +9,7 @@ set -u
 
 host=${TLS_HOST:-github.com}
 case "$host" in
-  ""|*[!A-Za-z0-9.-]*|.*|*-*)
+  ""|*[!A-Za-z0-9.-]*|.*|*.|-*|*-|*..*)
     printf 'TLS ?\n'
     printf -- '---\n'
     printf 'Host "%s" is not a plain hostname\n' "$host"
@@ -49,8 +49,11 @@ if [ -z "$epoch" ]; then
 fi
 
 now=$(/bin/date +%s)
-days=$(( (epoch - now) / 86400 ))
-if [ "$days" -lt 0 ]; then
+seconds=$(( epoch - now ))
+days=$(( seconds / 86400 ))
+# Compare the timestamp itself: integer division truncates toward zero, so a certificate that
+# expired an hour ago used to read as "0 days" instead of expired (Astra F32).
+if [ "$seconds" -lt 0 ]; then
   printf 'TLS expired\n'
   printf -- '---\n'
   printf 'Host: %s:443\n' "$host"

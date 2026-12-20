@@ -813,6 +813,10 @@ impl Sampler {
         if want.detail {
             s.cores =
                 if self.load.cores.is_empty() { self.sys.cpus().iter().map(|c| c.usage()).collect() } else { self.load.cores.clone() };
+        }
+        // Volume list for the dashboard detail view, and for the background disk-forecast row
+        // (which runs with no dashboard open — Astra F14/F13).
+        if want.detail || want.disk {
             s.disks = self.vols.clone();
         }
         if want.detail || want.bluetooth {

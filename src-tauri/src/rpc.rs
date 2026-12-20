@@ -30,8 +30,11 @@ use tokio::net::{TcpListener as Listener, TcpStream as Stream};
 #[cfg(unix)]
 use tokio::net::{UnixListener as Listener, UnixStream as Stream};
 
-/// Largest request we accept (settings are the biggest payload).
-const MAX_REQUEST: u64 = 64 * 1024;
+/// Largest request we accept. Settings used to be the biggest payload; now a scratchpad note
+/// (up to 1 MB), an export (8 MiB) or a pasted plugin (64 KiB, before JSON escaping) can be
+/// larger, so the transport must not reject payloads the commands themselves accept (Astra
+/// F38/F27). 16 MiB leaves room for JSON escaping on top of the 8 MiB export ceiling.
+const MAX_REQUEST: u64 = 16 * 1024 * 1024;
 
 #[cfg(all(unix, not(target_os = "linux")))]
 const DEFAULT_NAME: &str = "topframe.sock";

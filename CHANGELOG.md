@@ -211,6 +211,32 @@ switch it on.
   brightness filter), and the Settings window starts with the running-apps scan in parallel with its
   other boot calls.
 
+### Fixed — independent bug-hunt pass (Astra reviews, December 2026)
+
+A two-batch source review of the 5.0 snapshot (Rust backend; UI, plugins, scripts, sites and docs) reported findings, all fixed before release:
+
+**Power, safety and scheduling**
+- The lid dry-run test refuses to start while the real lid action is armed, so its "nothing runs" promise is true.
+- Cancelling a scheduled power countdown consumes that occurrence; it no longer restarts on the next sampler tick.
+- Repeating schedules keep a monotonic handled-occurrence watermark (and clear a skip only for its own occurrence), so an old occurrence cannot run twice.
+- A countdown whose wall clock moved backwards waits for the new remaining time instead of firing early.
+- Pausing monitoring still takes a minimal fresh battery/temperature sample while power bank or a safety-limited keep-awake session is active; a trigger cannot start a session below the battery floor or at the heat limit.
+- Smart charging: the "never while hot" preset enables hot-pack protection; pause/resume state is committed only after the command succeeds; a midnight-crossing top-up is keyed by its deadline date (one top-up per deadline).
+- Agent lid mode only holds sleep off while a session is actually active (a manual or safety stop ends it); the keep-awake child is stopped on app exit on every platform.
+- Calendar and Reminders permission requests are no longer swapped; day bounds use calendar midnights (DST).
+- Manual calibration stamps keep the unknown end at 0; an unsupported SMART status is Unknown, not Failing; the charge-rate graph finds the largest chronological rise; the 24-hour sleep figure clips overlaps; the port watcher seeds once instead of on every empty list.
+- Rules engine: enabled rules request the measurements they use (temperature, disk, battery, Wi-Fi, charger); a gap in observations restarts a sustained-condition hold; failed rule saves roll back the in-memory list; evicted rules drop their watches.
+- Profiles keep a failed restoration's original value for retry; `hide_toggle` uses the effective (layout) hide rules; overflow and priority changes rebuild the bar; Timeline-only recording honours `dvr_keep_days`.
+
+**Updates, plugins, data**
+- A bundled-plugin reinstall stages the replacement beside the installed copy and swaps, so a failed copy cannot destroy the plugin or its saved settings; plugin dropdown links survive a tray rebuild.
+- Interrupted-update recovery also works from the surviving previous copy; concurrent updates are single-flight; the RPC frame limit is 16 MiB so 1 MB scratchpads and 8 MiB exports are reachable.
+- Per-app bandwidth history records actual bytes from consecutive counter snapshots instead of summing rolling-window deltas; the disk forecast records the boot volume's own totals (never the largest mounted volume) and only after a real reading.
+- The VPN exit lookup only runs while the VPN module or a window can see it, and its cache/cooldown is keyed by tunnel so a reconnect starts fresh.
+- Plugins: battery-plus keeps records separated across DVR files, battery-health uses the documented health/charge math, tls-expiry accepts valid hyphenated hosts and flags certificates expired within a day, hackernews uses one shared 5 s fetch budget, pb-watch treats an RPC failure as unknown rather than the session ending.
+- Dashboard and UI: the portable-build platform note no longer breaks the Overview view filter; the scratchpad's late initial read cannot erase typing; dashboard range selectors no longer POST null settings; VPN actions report success for null replies; plugin actions treat null as success; the per-app monitor only polls while the Network tab is visible; the audio card recovers after temporary unavailability; weather and Time Machine stale checks tick every minute; the ring pop-out labels GPU correctly; the power card clears stale wattage; a withheld Wi-Fi signal is not "not connected"; card grips drag, single-column card drags order up/down, arrow keys don't steal arrows from controls; rule and template forms validate inputs and honour removed/found flags; cleared time inputs no longer save midnight; battery estimates never divide by a zero rate.
+- Installer and sites: `install.sh` checks the downloaded build runs before replacing the working copy and restores the previous app if the installed copy fails; the Homebrew cask matches the latest published release; the Zola site's Escape handler no longer calls an undefined function; landing-page copy buttons handle failure.
+
 ## 3.0.1
 
 ### Improved

@@ -157,8 +157,11 @@ impl Cache {
 pub fn day_bounds() -> (i64, i64, i64) {
     use chrono::{Local, TimeZone};
     let now = Local::now();
-    let start = now.date_naive().and_hms_opt(0, 0, 0).and_then(|d| Local.from_local_datetime(&d).single());
-    let end = start.map(|s| s + chrono::Duration::days(1));
+    let today = now.date_naive();
+    // Calendar midnights, not +24 h: a DST day is 23 or 25 hours long (Astra F27/F23).
+    let midnight = |d: chrono::NaiveDate| d.and_hms_opt(0, 0, 0).and_then(|m| Local.from_local_datetime(&m).earliest());
+    let start = midnight(today);
+    let end = midnight(today + chrono::Duration::days(1));
     (now.timestamp(), start.map_or(now.timestamp(), |s| s.timestamp()), end.map_or(now.timestamp(), |e| e.timestamp()))
 }
 

@@ -220,7 +220,7 @@ pub const PRESETS: &[(&str, &str, bool, u32, bool)] = &[
     ("hold", "Just hold at the limit", false, 7 * 60, true),
     ("morning", "Full by 07:00", true, 7 * 60, true),
     ("early", "Full by 05:30", true, 5 * 60 + 30, true),
-    ("chill", "Full by 07:00, never while hot", true, 7 * 60, false),
+    ("chill", "Full by 07:00, never while hot", true, 7 * 60, true),
 ];
 
 /// The preset with this value as `(label, smart, full_by, hot_pause)`, or `None`.
