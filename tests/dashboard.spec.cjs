@@ -569,7 +569,7 @@ test("Overview Customize toggles cards and tiles in place, and cards drag by the
   // Reset layout puts the built-in order back.
   await page.getByRole("button", { name: "Customize" }).click();
   await panel.getByRole("button", { name: "Reset layout" }).click();
-  await expect.poll(async () => (await order()).indexOf("cpu")).toBe(2);
+  await expect.poll(async () => (await order()).indexOf("cpu")).toBe(4); // after Health check, Quick actions, rings and timeline
 });
 
 test("tiles pop out more stats on click and cards on double-click", async ({ page }) => {

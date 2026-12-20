@@ -380,6 +380,8 @@
     keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.4"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7.5 14h9"/>',
     music: '<path d="M9 17.5V5.5l11-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="15.5" r="2.5"/>',
     wrench: '<path d="M15 4a5 5 0 0 0-4.6 6.9L3.5 17.8a1.8 1.8 0 0 0 2.6 2.6l6.9-6.9A5 5 0 0 0 20 9l-3 1.2L14.8 8 16 5z"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+    heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
     gift: '<rect x="3" y="8.5" width="18" height="12.5" rx="2"/><path d="M2.5 8.5h19v3.6h-19zM12 8.5v12.5M12 8.5S10.7 3.5 8.2 3.5a2.3 2.3 0 0 0 0 5M12 8.5s1.3-5 3.8-5a2.3 2.3 0 0 1 0 5"/>',
   };
   const sprite = document.createElementNS(NS, "svg"); sprite.setAttribute("class", "icon-sprite"); sprite.setAttribute("aria-hidden", "true");
@@ -437,6 +439,125 @@
       const t = d.paused ? ["Paused", "warn"] : busy.length ? [busy.join(" · "), "bad"] : memLevel(s.mem_pressure) === "warn" ? ["Memory tight", "warn"] : ["All good", ""];
       set(r.verdict, t[0]); r.verdict.className = "chip " + t[1];
     };
+    return c;
+  }
+  // ------------------------------------------------------------ 5.0: health check, quick actions, report
+  /** What needs attention, worst first: [{ lv: "bad" | "warn" | "info", t, s, go }] plus a 0–100 score.
+      `go` names an action the card maps to a button. Pure: reads only the dash it is given. */
+  function healthCheck(d) {
+    const s = d.snap || {}, out = [], add = (lv, t, sub, go) => out.push({ lv, t, s: sub || "", go: go || "" });
+    if (d.paused) add("warn", "Monitoring is paused", "The numbers below are frozen", "resume");
+    const p = d.ping || {}, best = bestTarget(p.targets), state = (p.captive || {}).state;
+    if (state === "offline" || (best && best.last == null && best.samples > 0)) add("bad", "No internet connection", best ? `${best.host} does not answer` : "Every host is unreachable", "net");
+    else if (state === "portal") add("warn", "Network wants a sign-in", "A captive portal holds the connection", "net");
+    else if (best && best.last != null) {
+      const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10;
+      if (best.loss >= bad) add("bad", `Packet loss ${best.loss.toFixed(0)}%`, `To ${best.host}: calls and games will stutter`, "net");
+      else if (best.loss >= warn) add("warn", `Packet loss ${best.loss.toFixed(1)}%`, `To ${best.host}`, "net");
+      if (best.last > (d.ping_warn_ms || 200)) add("warn", `Slow network: ${ms(best.last)}`, `Round trip to ${best.host}`, "net");
+    }
+    if (s.cpu >= 90) add("bad", `CPU at ${pct(s.cpu)}`, "Something is working hard", "proc");
+    else if (s.cpu >= 75) add("warn", `CPU busy at ${pct(s.cpu)}`, "See what is using it", "proc");
+    const ml = memLevel(s.mem_pressure);
+    if (ml) add(ml, ml === "bad" ? "Memory pressure critical" : "Memory is tight", `${gbn(s.mem_used || 0)} of ${gbn(s.mem_total || 0)} GB in use`, "proc");
+    if (s.swap_total && s.swap_used > 0.75 * s.swap_total) add("warn", `Swap at ${size(s.swap_used)}`, "macOS is paging to disk", "proc");
+    if (s.disk_total) {
+      const free = s.disk_total - s.disk_used, fp = (100 * free) / s.disk_total;
+      if (fp < 5) add("bad", "Startup disk almost full", `${gbn(free)} GB free: updates and swap can fail`, "disk");
+      else if (fp < 10) add("warn", "Startup disk filling up", `${gbn(free)} GB free (${fp.toFixed(0)}%)`, "disk");
+    }
+    if (s.thermal >= 2) add(s.thermal >= 3 ? "bad" : "warn", `Thermal state: ${THERMAL[s.thermal]}`, "macOS is slowing the Mac to cool it", "temp");
+    else if (s.cpu_temp >= 95) add("bad", `CPU at ${tmp(s.cpu_temp)}`, "Running very hot", "temp");
+    else if (s.cpu_temp >= 85) add("warn", `CPU at ${tmp(s.cpu_temp)}`, "Running warm", "temp");
+    const b = s.battery;
+    if (b) {
+      const low = d.battery_low_pct ?? 20;
+      if (!b.on_ac && !b.charging && b.percent <= low) add(b.percent <= Math.max(5, low / 2) ? "bad" : "warn", `Battery at ${b.percent}%`, b.minutes != null ? `About ${hm(b.minutes)} left` : "Plug in soon", "batt");
+      if (b.health != null && b.health < 80) add("warn", `Battery health ${b.health.toFixed(0)}%`, "Below 80%: Apple recommends service", "battery");
+    }
+    (s.bluetooth || []).filter((x) => x.percent != null && x.percent <= 15).forEach((x) => add("warn", `${x.name} at ${x.percent}%`, "Charge it soon", "bt"));
+    if (s.uptime > 14 * 86400) add("info", `Up ${uptime(s.uptime)}`, "A restart clears memory leaks and pending updates", "");
+    const day = Math.floor(Date.now() / 1000) - 86400, drops = (d.outages || []).filter((o) => o.start >= day).length;
+    if (drops) add("info", `${drops} connection drop${drops === 1 ? "" : "s"} today`, "See the outage log", "net");
+    const rank = { bad: 0, warn: 1, info: 2 };
+    out.sort((a, z) => rank[a.lv] - rank[z.lv]);
+    const score = Math.max(0, 100 - out.reduce((n, f) => n + (f.lv === "bad" ? 25 : f.lv === "warn" ? 9 : 2), 0));
+    return { score, items: out };
+  }
+  /** Highest value per metric since the dashboard opened (cleared when the window is reopened). */
+  const peaks = { since: Date.now(), cpu: 0, mem: 0, down: 0, up: 0, temp: 0 };
+  function trackPeaks(s) {
+    peaks.cpu = Math.max(peaks.cpu, s.cpu || 0);
+    peaks.mem = Math.max(peaks.mem, (100 * (s.mem_used || 0)) / Math.max(1, s.mem_total || 1));
+    peaks.down = Math.max(peaks.down, s.net_down || 0); peaks.up = Math.max(peaks.up, s.net_up || 0);
+    if (s.cpu_temp != null) peaks.temp = Math.max(peaks.temp, s.cpu_temp);
+  }
+  const HEALTH_VERDICT = (n) => (n >= 90 ? "Healthy" : n >= 70 ? "Needs a look" : n >= 40 ? "Struggling" : "In trouble");
+  /** The whole state as Markdown, for a chat, an issue or a note. */
+  function reportText(d) {
+    const s = d.snap || {}, h = healthCheck(d), now = new Date();
+    const mark = { bad: "🔴", warn: "🟠", info: "🔵" };
+    const rows = TILES.map(([, label, f]) => { try { const v = f(s, d); return v ? `| ${label} | ${v[0]} | ${v[1] || ""} |` : null; } catch (_) { return null; } }).filter(Boolean);
+    return [
+      `# ${s.host || "Mac"} — Top Frame report`, "",
+      `${[s.os, s.uptime ? "up " + uptime(s.uptime) : "", now.toLocaleString()].filter(Boolean).join(" · ")}`, "",
+      `## Health: ${h.score}/100 (${HEALTH_VERDICT(h.score)})`, "",
+      ...(h.items.length ? h.items.map((f) => `- ${mark[f.lv]} **${f.t}**${f.s ? " — " + f.s : ""}`) : ["- ✅ Nothing needs attention"]), "",
+      "## Now", "", "| Metric | Value | Detail |", "| --- | --- | --- |", ...rows, "",
+      `## Peaks since ${new Date(peaks.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`, "",
+      `CPU ${pct(peaks.cpu)} · Memory ${pct(peaks.mem)} · ↓ ${rate(peaks.down)}/s · ↑ ${rate(peaks.up)}/s${peaks.temp ? " · " + tmp(peaks.temp) : ""}`, "",
+    ].join("\n");
+  }
+  const copyReport = async () => toast(lastDash && (await copyText(reportText(lastDash))) ? "Report copied as Markdown" : "Could not copy");
+  function healthCard() {
+    const c = nameCard(tpl(`<section class="card health-card" style="--a:var(--ok);--b:var(--ping-b)"><div class="ch">${badge("heart", "--ping-a", "--ping-b")}<div class="ct">Health check</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
+      <div class="health"><div class="hscore" data-r="score"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="trk" cx="32" cy="32" r="27"/><circle class="prg" data-r="arc" cx="32" cy="32" r="27"/></svg><b data-r="n">—</b></div><div class="hlist" data-r="list"></div></div>
+      <div class="hfoot"><span class="sub grow" data-r="peaks">—</span><button class="link" data-r="copy">Copy report</button></div></section>`));
+    const r = refs(c), C = 2 * Math.PI * 27;
+    r.arc.style.strokeDasharray = C.toFixed(1);
+    r.copy.addEventListener("click", copyReport);
+    r.copy.title = "Copy health, numbers and peaks as Markdown (⌘⇧R)";
+    const GO = {
+      proc: ["Processes", () => selectTab("proc")], net: ["Network", () => selectTab("net")], resume: ["Resume", () => $("#b-pause").click()],
+      disk: ["Disk", () => focusModule("disk")], temp: ["Sensors", () => focusModule("temp")], batt: ["Battery", () => focusModule("batt")],
+      battery: ["Settings", () => call("open_settings", { section: "battery" })], bt: ["Devices", () => focusModule("bt")],
+    };
+    c.update = (d) => {
+      const h = healthCheck(d), lv = h.score >= 90 ? "" : h.score >= 60 ? "warn" : "bad";
+      css(r.arc, "strokeDashoffset", (C * (1 - h.score / 100)).toFixed(1));
+      c.style.setProperty("--hc", `var(--${lv || "ok"})`);
+      set(r.n, String(h.score));
+      set(r.verdict, HEALTH_VERDICT(h.score)); r.verdict.className = "chip " + lv;
+      attr(r.score, "aria-label", `Health score ${h.score} of 100`);
+      swap(r.list, JSON.stringify(h.items), () => (h.items.length ? h.items.slice(0, 5) : [{ lv: "ok", t: "Everything looks healthy", s: "CPU, memory, disk, network and power are fine", go: "" }]).map((f) => {
+        const row = tpl(`<div class="hrow"><i class="hdot"></i><div class="grow"><b></b><small></small></div></div>`); row.classList.add(f.lv);
+        $("b", row).textContent = f.t; $("small", row).textContent = f.s;
+        if (GO[f.go]) row.append(btn(GO[f.go][0], GO[f.go][1], "mini"));
+        return row;
+      }));
+      set(r.peaks, `Peaks since open · CPU ${pct(peaks.cpu)} · Mem ${pct(peaks.mem)} · ↓ ${rate(peaks.down)}/s${peaks.temp ? " · " + tmp(peaks.temp) : ""}`);
+    };
+    return c;
+  }
+  /** One-tap actions that otherwise live in menus, Tools or the palette. Each button shows its state. */
+  function quickCard() {
+    const c = nameCard(tpl(`<section class="card quick-card"><div class="ch">${badge("bolt", "--disk-a", "--disk-b")}<div class="ct">Quick actions</div><div class="grow"></div><button class="link" data-r="more" title="All commands (⌘K)">More</button></div><div class="qgrid" data-r="grid"></div></section>`));
+    const r = refs(c), did = (t) => (x) => toast(x && x.__error ? x.__error : t, !!(x && x.__error));
+    r.more.addEventListener("click", (e) => palette(e.currentTarget));
+    const Q = [
+      ["awake", "power", "--temp-b", (d) => (d.awake ? "Awake" : "Keep awake"), (d) => !!d.awake, async (d) => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
+      ["timer", "clock", "--temp-a", (d) => (d.timer ? mmss(d.timer[0]) : "Focus 25 min"), (d) => !!d.timer, async (d) => did(d.timer ? "Timer stopped" : "Focus timer started")(await (d.timer ? call("timer_stop") : call("timer_start", { secs: 1500 })))],
+      ["hide", "eyeoff", "--gpu-b", (d) => (d.hide === "hidden" ? "Icons hidden" : "Hide icons"), (d) => d.hide === "hidden", async (d) => did(d.hide === "hidden" ? "Icons shown" : "Icons hidden")(await call("hide_mode", { mode: d.hide === "hidden" ? "all" : "hidden" })), true],
+      ["speed", "activity", "--ping-a", () => "Speed test", () => false, () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
+    ];
+    const btns = Q.map(([id, ico, col, , , act, mac]) => {
+      const b = tpl(`<button class="qbtn" aria-pressed="false"><span class="ib" style="--a:var(${col})">${icon(ico)}</span><span class="ql"></span></button>`);
+      b.dataset.q = id; if (mac) b.dataset.mac = "1";
+      b.addEventListener("click", async () => { if (!lastDash || b.disabled) return; b.disabled = true; try { await act(lastDash); } finally { b.disabled = false; } });
+      return b;
+    });
+    r.grid.append(...btns);
+    c.update = (d) => Q.forEach(([, , , label, on], i) => { set($(".ql", btns[i]), label(d)); const v = on(d); btns[i].classList.toggle("on", v); attr(btns[i], "aria-pressed", String(v)); });
     return c;
   }
   const xCache = new Map();
@@ -570,7 +691,9 @@
   // VPN rides with the network numbers: the state, the tunnel and the exit location when one is known.
   const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up,vpn";
   // Cards of the detailed view, by menu bar module id (the first word of data-m).
-  const CARDS = [["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["audio", "Audio output"], ["clock", "Clocks"], ["vpn", "VPN"], ["weather", "Weather"], ["timemachine", "Time Machine"], ["countdown", "Countdowns"], ["personal", "Calendar & Focus"], ["battin", "Battery insights"]];
+  /** Cards hidden until you pick them in Customize: a first look shows only what most people check. */
+  const CARDS_OFF = "rings,timeline,gpu,temp,power,bt,audio,clock,vpn,weather,timemachine,countdown,personal,battin,wifi";
+  const CARDS = [["health", "Health check"], ["quick", "Quick actions"], ["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["audio", "Audio output"], ["clock", "Clocks"], ["vpn", "VPN"], ["weather", "Weather"], ["timemachine", "Time Machine"], ["countdown", "Countdowns"], ["personal", "Calendar & Focus"], ["battin", "Battery insights"]];
 
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = pref("sensors", "grouped") === "all", procsMoreBuilt = false, focusWasOn = false;
@@ -586,10 +709,10 @@
     root.innerHTML = `<div class="app">
       <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="status off" id="status" title="Network details (2)"><i></i><span id="status-txt">…</span></button><button class="pinb" id="b-pin" title="Keep the dashboard open (⌘P)" aria-label="Keep the dashboard open" aria-pressed="false">${icon("pin")}</button><button class="pinb" id="b-cmd" title="Commands (⌘K)" aria-label="Commands">${icon("search")}</button></header>
       <nav class="seg" id="tabs" role="tablist" aria-label="Dashboard"><i class="thumb" aria-hidden="true"></i>
-        <button id="tab-ov" role="tab" data-t="ov" class="on" aria-controls="p-ov" aria-selected="true" tabindex="0">${icon("gauge")}Overview</button>
-        <button id="tab-net" role="tab" data-t="net" aria-controls="p-net" aria-selected="false" tabindex="-1">${icon("globe")}Network</button>
-        <button id="tab-proc" role="tab" data-t="proc" aria-controls="p-proc" aria-selected="false" tabindex="-1">${icon("list")}Processes</button>
-        <button id="tab-tools" role="tab" data-t="tools" aria-controls="p-tools" aria-selected="false" tabindex="-1">${icon("sliders")}Tools</button></nav>
+        <button id="tab-ov" role="tab" data-t="ov" class="on" aria-controls="p-ov" aria-selected="true" tabindex="0">${icon("gauge")}Overview<kbd aria-hidden="true">⌘1</kbd></button>
+        <button id="tab-net" role="tab" data-t="net" aria-controls="p-net" aria-selected="false" tabindex="-1">${icon("globe")}Network<kbd aria-hidden="true">⌘2</kbd></button>
+        <button id="tab-proc" role="tab" data-t="proc" aria-controls="p-proc" aria-selected="false" tabindex="-1">${icon("list")}Processes<kbd aria-hidden="true">⌘3</kbd></button>
+        <button id="tab-tools" role="tab" data-t="tools" aria-controls="p-tools" aria-selected="false" tabindex="-1">${icon("sliders")}Tools<kbd aria-hidden="true">⌘4</kbd></button></nav>
       <main><div id="badnote" class="msg err" hidden></div><section id="p-ov" role="tabpanel" aria-labelledby="tab-ov" class="pane on"></section><section id="p-net" role="tabpanel" aria-labelledby="tab-net" class="pane"></section><section id="p-proc" role="tabpanel" aria-labelledby="tab-proc" class="pane"></section><section id="p-tools" role="tabpanel" aria-labelledby="tab-tools" class="pane"></section></main>
       <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast" role="status" aria-live="polite"></div><div class="toast" id="toast-alert" role="alert"></div></div>`;
     $("#tabs").style.setProperty("--tabs", TABS.length);
@@ -646,6 +769,7 @@
       // An open dialog or sheet owns the keys; hidden sheets stay in the DOM (the Overview pop-out), so only visible ones count.
       if ([...document.querySelectorAll('[aria-modal="true"]')].some((m) => m.getClientRects().length > 0)) return;
       if ((e.metaKey && e.key >= "1" && e.key <= "4") || (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-4]$/.test(e.key) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || ""))) { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
+      if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "r") { e.preventDefault(); copyReport(); }
       if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "c") { e.preventDefault(); if (lastDash) copyText(JSON.stringify(lastDash, null, 2)).then((copied) => toast(copied ? "Snapshot copied" : "Could not copy")); }
       const editable = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
       if (!editable && tab === "proc" && e.key === "/") { e.preventDefault(); tools.procQ?.focus(); }
@@ -661,10 +785,10 @@
       if (e.key === "?" && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "")) { e.preventDefault(); cheats(); }
       // Roving tab stop: arrows, Home and End move focus (and selection) between the tabs.
       const onTab = document.activeElement && document.activeElement.closest("#tabs button[data-t]");
-      if (onTab && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
+      if (onTab && ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
         e.preventDefault();
         const at = TABS.indexOf(onTab.dataset.t);
-        const i = e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : (at + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
+        const i = e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : (at + (e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : TABS.length - 1)) % TABS.length;
         selectTab(TABS[i]); $(`#tabs button[data-t=${TABS[i]}]`).focus();
       }
     });
@@ -698,6 +822,8 @@
       ["activity", "--ping-a", "Run a speed test", "", () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
       ["globe", "--net-b", "Flush the DNS cache", "", async () => did("DNS cache flushed")(await call("dns_flush"))],
       ["globe", "--net-b", "Copy IP address", "", async () => { const nx = await call("net_extra"); const ip = primaryIp(d.snap, ok(nx) ? nx.iface : ""); toast(ip && (await copyText(ip)) ? `Copied ${ip}` : "No network address", !ip); }, "ip address local lan copy"],
+      ["heart", "--ping-a", "Copy health report (Markdown)", "⌘⇧R", copyReport, "report markdown summary share issue bug"],
+      ["heart", "--ping-a", "Health check", "", () => { selectTab("ov"); focusModule("health"); }, "doctor diagnose slow problems score"],
       ["archive", "--misc-a", "Copy stats as text", "", async () => toast(lastDash && (await copyText(tileText(lastDash))) ? "Copied" : "Could not copy")],
       ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor")],
       ["pin", "--wifi-a", "Pin the dashboard open", "⌘P", () => $("#b-pin").click()],
@@ -820,7 +946,7 @@
   }
 
   /** Shortcuts for the ? cheat sheet and Settings › Shortcuts: one table, so the two lists cannot drift. [keys, label, scope?]. */
-  const SHORTCUTS = [["⌘1 – ⌘4", "Dashboard tabs"], ["⌘K", "Command palette"], ["⌘P", "Keep the dashboard open"], ["⌘⇧C", "Copy the snapshot as JSON"], ["⌘,", "Settings"], ["?", "This list"],
+  const SHORTCUTS = [["⌘1 – ⌘4", "Dashboard tabs"], ["⌘K", "Command palette"], ["⌘P", "Keep the dashboard open"], ["⌘⇧C", "Copy the snapshot as JSON"], ["⌘⇧R", "Copy the health report as Markdown"], ["⌘,", "Settings"], ["?", "This list"],
     ["esc  ⌘W", "Close"], ["/", "Filter processes", "Processes tab"], ["j  k", "Move through lists", "Processes and Network tabs"], ["⌘F", "Search settings", "Settings window"]];
   console.assert(new Set(SHORTCUTS.map(([k]) => k)).size === SHORTCUTS.length, "duplicate shortcut keys");
   /** The keyboard shortcut cheat sheet (? in the dashboard). */
@@ -969,6 +1095,8 @@
     // and the aging forecast, in one RPC. Fetched at most every 15 s and only while the card is on.
     ov.battin = glanceCard("Battery insights", "bolt", "--batt-a", "--misc-a", "battin", drawBattInsightsCard);
     ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
+    ov.health = healthCard(); ov.quick = quickCard();
+    [["health", ov.health], ["quick", ov.quick]].forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k; c.tabIndex = 0; const g = el("span", "drag-grip"); g.title = "Drag to reorder"; g.setAttribute("aria-hidden", "true"); $(".ch", c).append(g); });
     // Menu bar module ids, so a click on a menu bar item can open its card.
     Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, audio: ov.audio, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId); const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
     ov.rings.dataset.orderId = "rings"; ov.rings.tabIndex = 0; ov.rings.setAttribute("aria-labelledby", ov.rings._ctId); const ringsGrip = el("span", "drag-grip"); ringsGrip.title = "Drag to reorder"; $(".ch", ov.rings).append(ringsGrip);
@@ -1027,7 +1155,7 @@
     // Copy the numbers as one line, e.g. for a chat or a bug report.
     const copy = el("button", "link", "Copy"); copy.title = "Copy these numbers as text";
     copy.addEventListener("click", async () => { if (!lastDash) return; toast((await copyText(tileText(lastDash))) ? "Copied" : "Could not copy"); });
-    ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
+    ov.view.append(ov.vseg, el("span", "grow"), cust);
     ov.tiles = el("section", "tiles");
     ov.plugins = overviewPluginsCard();
     p.append(ov.view, ov.customPanel = (() => {
@@ -1052,7 +1180,7 @@
         return wrapEl("div", null, el("div", "t", label), chips);
       };
       const tilesRow = rowOf("Numbers (Simple view)", "tiles", TILE_DEFAULT, TILES, false);
-      const cardsRow = rowOf("Cards (Detailed view)", "cards", "", CARDS, true);
+      const cardsRow = rowOf("Cards (Detailed view)", "cards", CARDS_OFF, CARDS, true);
       const hint = el("div", "hint", "To arrange: drag a card by its header or grip, and drag tiles left, right, up or down. With a grip or a tile focused, the arrow keys move it too. The order is saved on this Mac.");
       const reset = btn("Reset layout", () => {
         setPref("card-order", ""); setPref("tile-order", "");
@@ -1082,13 +1210,13 @@
       presetBox.append(el("div", "t", "Layout presets"), wrapEl("pill", pIn, savePreset), pChips);
       box.append(head, tilesRow, cardsRow, hint, wrapEl("pill", reset, btn("Open Dashboard settings", () => call("open_settings", { section: "dashboard" }), "link")), presetBox);
       return box;
-    })(), ov.tiles, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.battin, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.personal, ov.plugins);
+    })(), ov.health, ov.tiles, ov.quick, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.battin, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.personal, ov.plugins);
     {
       // Open/close the Customize panel; its chips are rebuilt from the stored list when it opens,
       // so a change made in Settings while it was closed shows up ticked.
       const panel = ov.customPanel, chips = () => panel.querySelectorAll(".mods");
       const rebuild = () => {
-        const defs = [[TILE_DEFAULT, "tiles", false], ["", "cards", true]], items = [TILES, CARDS];
+        const defs = [[TILE_DEFAULT, "tiles", false], [CARDS_OFF, "cards", true]], items = [TILES, CARDS];
         chips().forEach((box, n) => {
           const list = pref(defs[n][1], defs[n][0]).split(",").filter(Boolean);
           [...box.children].forEach((lab, i) => { const cb = lab.querySelector("input"); if (cb) cb.checked = list.includes(items[n][i][0]) !== defs[n][2]; });
@@ -1605,7 +1733,11 @@
       // counting row-mates around the target (which counted the target itself and made every
       // single-column drag horizontal — Astra F16).
       const sideways = drag.grid;
-      const after = sideways ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+      // In a multi-column box the order runs down each column, so up/down decides; across the
+      // middle third of a card the right half means "after", like the grid.
+      const cy = r.top + r.height / 2, third = r.height / 6;
+      const after = drag.multicol ? (Math.abs(e.clientY - cy) < third ? e.clientX > r.left + r.width / 2 : e.clientY > cy)
+        : sideways ? e.clientX > r.left + r.width / 2 : e.clientY > cy;
       const next = after ? best.n.nextSibling : best.n;
       if (next !== n) container.insertBefore(n, next);
     };
@@ -1614,6 +1746,7 @@
       if (!drag.active) {
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
         drag.active = true; drag.base = children().map((x) => ({ n: x, r: x.getBoundingClientRect() }));
+        drag.multicol = getComputedStyle(container).columnWidth !== "auto";
         drag.grid = drag.base.some((a) => drag.base.some((b) => a.n !== b.n && a.r.top < b.r.bottom - 8 && b.r.top < a.r.bottom - 8));
         drag.n.classList.add("dragging"); container.classList.add("reordering");
         document.body.classList.add("reordering");
@@ -1647,7 +1780,7 @@
 
   /** Applies the view preference; true for the simple view. Read every tick: the settings window may change it. */
   function applyView() {
-    const simple = pref("view", "detailed") === "simple", off = pref("cards", "");
+    const simple = pref("view", "detailed") === "simple", off = pref("cards", CARDS_OFF);
     const p = $("#p-ov"), key = (simple ? "s" : "d") + off;
     if (p.dataset.view !== key) {
       p.dataset.view = key;
@@ -1950,7 +2083,10 @@
   }
 
   function updateOverview(d) {
-    if (applyView()) { syncPluginSurfaces(); updateTiles(d); return; } // the simple view skips all the graphs
+    const simple = applyView(), on0 = (c) => !c.classList.contains("off");
+    if (on0(ov.health)) ov.health.update(d);
+    if (on0(ov.quick)) ov.quick.update(d);
+    if (simple) { syncPluginSurfaces(); updateTiles(d); return; } // the simple view skips all the graphs
     syncPluginSurfaces();
     const s = d.snap, on = (c) => !c.classList.contains("off");
     if (on(ov.rings)) ov.rings.update(d);
@@ -3098,6 +3234,7 @@
     // A Focus starting or ending flips the Focus theme rule straight away.
     const fNow = !!(d.personal && d.personal.focus && d.personal.focus.state === "active");
     if (fNow !== focusWasOn) { focusWasOn = fNow; applyTheme(); }
+    if (d.snap) trackPeaks(d.snap);
     platformNote(d.platform);
     const p = d.ping || { targets: [], captive: {} }, best = bestTarget(p.targets), first = best && best.last != null ? best : null, state = (p.captive || {}).state, s = d.snap;
     let cls = "off", txt = "No data", st0 = "Network details (2)";
@@ -3206,9 +3343,12 @@
     ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
     ["dvr", "System history", "activity", "#34c759", "The last 24 hours of CPU, memory, battery and disk, with an incident report you can export."],
     ["plugins", "Plugins", "plug", "#af52de", "Local plugin panels. They read the dashboard and never leave the Mac."],
+    ["thanks", "Thanks", "heart", "#ff375f", "Top Frame is free because of the people and projects below."],
     ["about", "About", "info", "#636366", "Version, updates, backup and scripting."],
   ];
   const NAV_GROUP = { battery: "Power", ping: "Monitoring", plugins: "More" };
+  /** Sections most people never open: listed only with "Show advanced settings" (search still finds them). */
+  const NAV_ADV = new Set(["powerbank", "lid", "schedule", "dvr", "plugins"]);
   /** Marks a group or row as advanced: shown only with "Show advanced settings". */
   const adv = (n) => { n.classList.add("adv"); return n; };
   let S = null, DEFAULTS = null, saveTimer = null, ctxData = {};
@@ -3327,6 +3467,19 @@
   const group = (title, ...rows) => { const c = el("section", "group"); if (title) c.append(el("h2", "", title)); c.append(...rows); return c; };
   const note = (t, err) => el("div", "msg" + (err ? " err" : ""), t);
   /** Checkbox chips for a comma list in web storage (shared with the dashboard). `hiddenList`: the list names what is unticked. */
+  /** A choice as picture cards (a tiny menu bar that shows the option), like a segmented control you can see. */
+  function optionCards(opts, get, setv) {
+    const box = el("div", "optcards"); box.setAttribute("role", "radiogroup");
+    const draw = () => box.replaceChildren(...opts.map(([v, label, kind]) => {
+      const on = String(get()) === String(v);
+      const b = tpl(`<button class="optcard" role="radio"><div class="optprev"><div class="optbar"><i></i><i></i><i></i><em>›</em><i></i><i></i><i></i></div></div><span></span></button>`);
+      b.dataset.kind = kind || v; $("span", b).textContent = label; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1;
+      b.addEventListener("click", () => { setv(v); draw(); box.querySelector(".on")?.focus(); });
+      b.addEventListener("keydown", (e) => { const i = opts.findIndex(([x]) => String(x) === String(v)), n = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0; if (n) { e.preventDefault(); setv(opts[(i + n + opts.length) % opts.length][0]); draw(); box.querySelector(".on")?.focus(); } });
+      return b;
+    }));
+    draw(); return box;
+  }
   function prefChips(k, d, items, hiddenList) {
     const box = el("div", "mods"), cur = () => pref(k, d).split(",").filter(Boolean);
     items.forEach(([id, label]) => box.append(checkLabel(label, cur().includes(id) !== hiddenList, (on) => {
@@ -3341,7 +3494,7 @@
   function dashboardGroups() {
     const viewSel = prefSelect([["simple", "Simple: just the numbers"], ["detailed", "Detailed: cards with graphs"]], "view", "detailed");
     const tiles = el("div", "set col"); tiles.append(el("div", "t", "Numbers in the simple view"), prefChips("tiles", TILE_DEFAULT, TILES, false));
-    const cards = el("div", "set col"); cards.append(el("div", "t", "Cards in the detailed view"), prefChips("cards", "", CARDS, true));
+    const cards = el("div", "set col"); cards.append(el("div", "t", "Cards in the detailed view"), prefChips("cards", CARDS_OFF, CARDS, true));
     return [
       group("View",
         row("Dashboard style", "Simple shows only percentages and values, like a status board. Also on the Overview tab", viewSel),
@@ -3351,7 +3504,7 @@
       group("Units",
         row("Temperature", null, prefSelect([["c", "Celsius"], ["f", "Fahrenheit"]], "temp", "c")),
         row("Network speeds", null, prefSelect([["bytes", "Bytes (MB/s)"], ["bits", "Bits (Mbit/s)"]], "units", "bytes"))),
-      group("Motion", (() => { const c = prefSelect([["off", "Off"], ["snappy", "Snappy"], ["expressive", "Expressive"]], "animation", "snappy"); c.addEventListener("change", () => applyMotion()); return row("Animation speed", "Reduce motion in the dashboard and settings", c); })()),
+      group("Motion", (() => { const w = el("div", "set col"); w.append(el("div", "t", "Animation"), optionCards([["off", "Instant", "m-off"], ["snappy", "Snappy", "m-snappy"], ["expressive", "Expressive", "m-expr"]], () => pref("animation", "snappy"), (v) => { setPref("animation", v); applyMotion(); flash("Saved"); })); return w; })()),
       adv(group("Memory",
         row("Keep the dashboard ready after closing", "Reopening within this time is instant; after it, all its memory is freed. Off is lightest", select([[0, "Off"], [5, "5 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"]], () => S.ui_keep_s ?? 5, (v) => (S.ui_keep_s = v))))),
       (() => {
@@ -3904,7 +4057,7 @@
       note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts.")));
     if (apps) {
       // Layout editor: drag app chips between the three sections (or use the arrow on a chip, or ← → on a focused chip).
-      const LANES = [["visible", "Visible", "Always shown"], ["hidden", "Hidden", "Back on reveal"], ["always", "Always hidden", "Only on reveal all"]];
+      const LANES = [["visible", "Visible", "Always there when you need them", "eye"], ["hidden", "Hidden", "Out of the way, back with a hover or a click", "eyeoff"], ["always", "Always hidden", "Only when you reveal everything", "eyeoff"]];
       const lanes = el("div", "lanes");
       // Sorted apps that are not running stay in the editor (dimmed), so a quit app can still be moved or forgotten.
       const laneApps = () => { const on = new Set(apps.map((a) => a.id)); return [...apps, ...[...new Set([...H.visible, ...(H.hidden || []), ...H.always_hidden])].filter((id) => !on.has(id)).map((id) => ({ id, name: id.split(".").pop(), off: true }))]; };
@@ -3912,28 +4065,39 @@
       // With many menu bar apps the lanes get long: a filter narrows every lane at once.
       const find = el("input", "lane-find"); find.type = "search"; find.placeholder = "Filter apps"; find.setAttribute("aria-label", "Filter apps");
       find.addEventListener("input", () => draw());
-      const draw = () => lanes.replaceChildren(...LANES.map(([id, title, sub], li) => {
-        const lane = el("div", "lane"); lane.append(el("div", "lane-h", title), el("small", "", sub));
+      // A live picture of the menu bar: the chevron and the Visible apps, as they will sit next to the clock.
+      const preview = el("div", "mblive"); preview.setAttribute("aria-hidden", "true");
+      const drawPreview = () => {
+        const vis = laneApps().filter((a) => !a.off && SECTION_OF(H, a.id) === "visible").slice(0, 9);
+        const clock = el("span", "mbclock", new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
+        preview.replaceChildren(el("b", "", "Top Frame"), el("span", "grow"), ...(H.chevron ? [el("span", "mbchev", "›")] : []), ...vis.map((a) => { const i = appIcon(a); i.title = a.name; return i; }), clock);
+      };
+      const draw = () => { drawPreview(); lanes.replaceChildren(...LANES.map(([id, title, sub, ico], li) => {
+        const lane = el("div", "lane"), box = el("div", "lane-box"), hd = tpl(`<div class="lane-hd">${icon(ico)}<b></b><small></small></div>`);
+        $("b", hd).textContent = title; $("small", hd).textContent = sub; lane.append(hd, box);
         const move = (app, to) => { moveApp(H, app, to); save(); draw(); };
         const q = find.value.trim().toLowerCase();
         laneApps().filter((a) => !(S.layouts?.folders || []).some((f) => f.apps.includes(a.id)) && SECTION_OF(H, a.id) === id && (!q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q))).forEach((a) => {
-          const chip = el("div", a.off ? "achip off" : "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = a.off ? `${a.id} (not running)` : a.name;
-          const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title);
-          chip.append(appIcon(a), el("span", "grow", a.name), next);
-          if (a.off) { const x = btn("×", () => forget(a.id), "mini"); x.title = "Forget " + a.id; x.setAttribute("aria-label", x.title); chip.append(x); }
+          const chip = el("div", a.off ? "achip off" : "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = (a.off ? `${a.id} (not running)` : a.name) + " · drag, or ← → to move";
+          chip.setAttribute("aria-label", `${a.name}, ${title}`);
+          const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini amove"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title);
+          const tile = el("span", "atile"), ic = appIcon(a); tile.append(ic); if (ic.classList.contains("none")) tile.append(el("em", "", (a.name || "?").trim().charAt(0).toUpperCase()));
+          chip.append(tile, el("span", "grow", a.name), next);
+          if (a.off) { const x = btn("×", () => forget(a.id), "mini aforget"); x.title = "Forget " + a.id; x.setAttribute("aria-label", x.title); chip.append(x); }
           chip.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", a.id); e.dataTransfer.effectAllowed = "move"; chip.classList.add("drag"); });
           chip.addEventListener("dragend", () => chip.classList.remove("drag"));
           chip.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); move(a.id, LANES[(li + (e.key === "ArrowRight" ? 1 : 2)) % 3][0]); } });
-          lane.append(chip);
+          box.append(chip);
         });
+        if (!box.children.length) box.append(el("span", "lane-empty", q ? "No match" : "Drag apps here"));
         lane.addEventListener("dragover", (e) => { e.preventDefault(); lane.classList.add("over"); });
         lane.addEventListener("dragleave", (e) => { if (!lane.contains(e.relatedTarget)) lane.classList.remove("over"); });
         lane.addEventListener("drop", (e) => { e.preventDefault(); lane.classList.remove("over"); const app = e.dataTransfer.getData("text/plain"); if (app && SECTION_OF(H, app) !== id) move(app, id); });
         return lane;
-      }));
+      })); };
       redrawLanes = draw;
       draw();
-      const r1 = el("div", "set col"); r1.append(el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
+      const r1 = el("div", "set col"); r1.append(preview, el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
       const sys = el("div", "mods");
       SYS.forEach(([id, label]) => sys.append(checkLabel(label, H.system_items.includes(id), (on) => { H.system_items = H.system_items.filter((x) => x !== id); if (on) H.system_items.push(id); save(); })));
       const r2 = el("div", "set col"); r2.append(el("div", "t", "System items that stay visible"), sys);
@@ -4277,6 +4441,33 @@
     return [group("Backup", wrap)];
   }
 
+  /** Thanks: the people, the projects and the apps Top Frame stands on. Links open in the browser. */
+  const REPO = "https://github.com/top-frame/top-frame";
+  const linkBtn = (label, url) => btn(label, () => call("open_url", { url }), "mini");
+  function thanksGroups() {
+    const hero = el("div", "thanks-hero");
+    hero.append(tpl(`<div class="thanks-heart" aria-hidden="true">${icon("heart")}</div>`), el("b", "", "Thank you for using Top Frame"),
+      el("p", "", "No account, no telemetry, no subscription. It stays that way because people build, test, report and share it."));
+    const acts = el("div", "pill");
+    acts.append(btn("Star on GitHub", () => call("open_url", { url: REPO }), "primary"), linkBtn("Report a bug", REPO + "/issues/new?template=bug_report.yml"), linkBtn("Suggest a feature", REPO + "/issues/new?template=feature_request.yml"),
+      btn("Copy link to share", async () => flash((await copyText(REPO)) ? "Link copied" : "Could not copy"), "mini"));
+    hero.append(acts);
+    const people = [["OLLAMA123", "Creator and maintainer"], ["Sollama123", "Creator and maintainer"]];
+    const BUILT = [["Rust", "The language every line of the menu bar process is written in", "https://www.rust-lang.org"], ["Tauri", "The on-demand dashboard and this window", "https://tauri.app"],
+      ["sysinfo", "Processes, disks and network counters", "https://crates.io/crates/sysinfo"], ["Tokio", "The async runtime behind ping and the probes", "https://tokio.rs"],
+      ["surge-ping", "ICMP ping without root", "https://crates.io/crates/surge-ping"], ["objc2", "Safe bindings to AppKit and CoreWLAN", "https://github.com/madsmtm/objc2"],
+      ["Serde", "Settings, history and every message between the two processes", "https://serde.rs"], ["chrono & chrono-tz", "World clocks and schedules", "https://crates.io/crates/chrono"]];
+    const IDEAS = [["Bartender, Ice and Dimble", "Showed that a menu bar can be tidy"], ["iStat Menus and Stats", "Set the bar for menu bar monitoring"], ["PingBar", "Network health at a glance"], ["Amphetamine", "Keep-awake done thoughtfully"]];
+    return [
+      group(null, hero),
+      group("Made by", ...people.map(([n, what]) => row(n, what, linkBtn("GitHub", "https://github.com/" + n)))),
+      group("You", row("Everyone who filed an issue", "Every bug report and idea shaped a release.", linkBtn("Issues", REPO + "/issues?q=is%3Aissue")),
+        row("Testers of the Windows and Linux previews", "Running a preview build and saying what broke is the hardest help to give.", null),
+        row("Plugin and theme authors", "The gallery exists because of you.", linkBtn("Plugins guide", REPO + "/blob/main/docs/PLUGINS.md"))),
+      group("Built on", ...BUILT.map(([n, what, url]) => row(n, what, linkBtn("Open", url))), note("And the many more crates listed in Cargo.lock. Thank you to every maintainer.")),
+      group("Inspired by", ...IDEAS.map(([n, what]) => row(n, what, null)), note("Different apps with their own makers. Top Frame is not affiliated with any of them.")),
+    ];
+  }
   function aboutGroups() {
     const msg = el("div", "msg"), bar2 = el("div", "pill");
     bar2.append(
@@ -4606,19 +4797,19 @@
     ];
   }
 
-  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, battery: batteryGroups, about: aboutGroups };
+  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, battery: batteryGroups, thanks: thanksGroups, about: aboutGroups };
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "dvr_keep_days", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled", "insights"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
     alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups"],
-    awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: []
+    awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
   };
   const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme", "theme-install"] };
   function resetSection(id, refresh) {
     if (!DEFAULTS) return;
     (SECTION_FIELDS[id] || []).forEach((key) => { if (key in DEFAULTS) S[key] = JSON.parse(JSON.stringify(DEFAULTS[key])); });
-    const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: "", "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy", lights: "", snow: "", "schedule-dark": "20:00", "schedule-light": "07:00", "focus-theme": "", "theme-install": "" };
+    const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: CARDS_OFF, "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy", lights: "", snow: "", "schedule-dark": "20:00", "schedule-light": "07:00", "focus-theme": "", "theme-install": "" };
     (sectionPrefKeys[id] || []).forEach((key) => setPref(key, defaults[key]));
     if (sectionPrefKeys[id]) { applyTheme(); applyMotion(); } // a reset is visible at once, not on the next tick (#79)
     if (refresh) saveNow().then(() => refresh());
@@ -5232,6 +5423,7 @@
       r.content.classList.remove("q"); // cards rise in again (not while typing a search)
       const groups = BUILDERS[id]();
       const heading = wrapEl("settings-heading", el("h1", "", title), btn("Reset section", () => resetSection(id, () => show(id)), "mini"));
+      if (id === "thanks") $(".btn", heading)?.remove(); // nothing to reset
       r.content.replaceChildren(heading, el("p", "lead", lead), ...groups);
       const changed = !!$$(".modified", r.content).length;
       const nav = $(`.nav[data-id=${id}]`, shell); if (nav) { nav.classList.toggle("changed", changed); nav.title = changed ? "Has settings changed from defaults" : title; }
@@ -5239,12 +5431,13 @@
       try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
     };
     SECTIONS.forEach(([id, title, ico, color]) => {
-      if (NAV_GROUP[id]) r.nav.append(el("div", "nav-h", NAV_GROUP[id]));
-      const n = tpl(`<button class="nav" data-id="${id}"><div class="ib sq" style="--t:${color}">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => show(id)); r.nav.append(n);
+      if (NAV_GROUP[id]) r.nav.append(el("div", NAV_ADV.has(id) ? "nav-h adv" : "nav-h", NAV_GROUP[id]));
+      if (id === "thanks") r.nav.append(el("hr", "nav-sep"));
+      const n = tpl(`<button class="nav" data-id="${id}"><div class="ib sq" style="--t:${color}">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => show(id)); if (NAV_ADV.has(id)) n.classList.add("adv"); r.nav.append(n);
     });
     // Fewer choices by default: the rarely needed ones wait behind one switch.
     const advSw = checkbox("sw sm", pref("adv", "") === "1");
-    const applyAdv = () => r.content.classList.toggle("adv-on", advSw.checked);
+    const applyAdv = () => { r.content.classList.toggle("adv-on", advSw.checked); shell.classList.toggle("adv-on", advSw.checked); };
     advSw.addEventListener("change", () => { setPref("adv", advSw.checked ? "1" : ""); applyAdv(); });
     const advRow = el("label", "advsw"); advRow.append(el("span", "", "Show advanced settings"), advSw); shell.querySelector(".side").append(advRow);
     applyAdv();
@@ -5328,12 +5521,18 @@
   }
   // A dashboard kept ready after closing comes back: fresh data first, then the window shows.
   window.__reopen = async (f) => {
+    Object.assign(peaks, { since: Date.now(), cpu: 0, mem: 0, down: 0, up: 0, temp: 0 });
     window.__hidden = false; shown.done = false; clocksCache = null; // world clocks may have changed meanwhile
     if (f) { focusModule.done = true; pendingFocus = f; } // applied after the fresh render, not under the old one (#121)
     await tickOnce(); // straight away, even if an older tick is still waiting for its answer
     tools.loadApps?.(); // the menu bar app list may have changed while the dashboard was away
     const a = $(".app"); if (a) { a.style.animation = "none"; void a.offsetWidth; a.style.animation = ""; } // materialise again
   };
+  console.assert((() => {
+    const base = { snap: { cpu: 10, mem_used: 1, mem_total: 8, disk_used: 10, disk_total: 100, mem_pressure: 1, uptime: 60, bluetooth: [] }, ping: { targets: [] } };
+    const fine = healthCheck(base), hot = healthCheck({ ...base, snap: { ...base.snap, cpu: 95, disk_used: 97 } });
+    return fine.score === 100 && !fine.items.length && hot.items.length === 2 && hot.items[0].lv === "bad" && hot.score === 50;
+  })(), "healthCheck");
   applyTheme(); applyMotion();
   if (VIEW === "settings") buildSettings();
   else { buildPopover(); tick(); setInterval(tick, 1000); }
