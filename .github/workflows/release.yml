@@ -17,6 +17,10 @@ on:
         description: Publish the release and update the Homebrew cask
         type: boolean
         default: true
+      prerelease:
+        description: Pre-release suffix such as beta.1 (tag v<version>-<suffix>); leaves Latest and the cask alone
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -213,6 +217,13 @@ jobs:
         run: |
           version="$(jq -r .version src-tauri/tauri.conf.json)"
           tag="v$version"
+          # A pre-release gets its own tag and the pre-release flag, so releases/latest (the updater) skips it.
+          pre="${{ inputs.prerelease }}"
+          flags=()
+          title="$APP_NAME $version"
+          if [ -n "$pre" ]; then
+            tag="v$version-$pre"; flags=(--prerelease --latest=false); title="$APP_NAME $version ($pre)"
+          fi
           # A pushed tag must match the version it publishes (v0.13.0 for 0.13.0).
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match version $version"; exit 1
@@ -240,13 +251,13 @@ jobs:
           } > notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* symbols/* --clobber
-            gh release edit "$tag" --title "$APP_NAME $version" --notes-file notes.md
+            gh release edit "$tag" --title "$title" --notes-file notes.md "${flags[@]}"
           else
-            gh release create "$tag" dist/* symbols/* --target "$GITHUB_SHA" --title "$APP_NAME $version" --notes-file notes.md
+            gh release create "$tag" dist/* symbols/* --target "$GITHUB_SHA" --title "$title" --notes-file notes.md "${flags[@]}"
           fi
 
       - name: Update the Homebrew cask
-        if: github.ref_type == 'tag' || inputs.publish
+        if: (github.ref_type == 'tag' || inputs.publish) && !inputs.prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -297,5 +308,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="v$(jq -r .version src-tauri/tauri.conf.json)"
+          pre="${{ inputs.prerelease }}"
+          if [ -n "$pre" ]; then tag="$tag-$pre"; fi
           ls -la dist
           gh release upload "$tag" dist/* --clobber

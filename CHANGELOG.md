@@ -12,6 +12,23 @@ conditions and outgoing webhooks, 33 bundled plugins with a plugin store, and a 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### Added — a calmer, simpler dashboard
+
+- **Health check**: one card that scores the Mac out of 100 and lists only what needs attention (CPU,
+  memory, swap, disk, heat, battery, network, uptime, recent outages), each with a button that fixes or
+  opens it. **Copy report** (⌘⇧R) puts a Markdown summary on the clipboard for a bug report.
+- **Quick actions**: Keep awake, a 25-minute timer, Hide icons and a speed test, one click each; More
+  opens every command (⌘K).
+- **Fewer cards by default**: the Overview starts with the essentials; everything else is one switch away
+  in Customize.
+- **Any window shape**: on a wide window the tabs move into a sidebar and the cards flow into columns;
+  narrow and short windows keep the single column.
+- **Settings restyle**: a System Settings–style sidebar with the selected row in your accent color, large
+  titles, grouped boxes, picture cards for Motion, and a Hide icons editor with a live menu bar preview
+  and icon tiles. Advanced sections stay hidden until you turn them on.
+- **Thanks page** in Settings: the people and open-source projects Top Frame is built on.
+- Merged everything from 2.9.0 (alert history, weekly summary, startup items, Wi-Fi scan and more).
+
 ### Added — the menu bar and its popover
 
 - **Weather and air quality** in the bar and popover (Open-Meteo, no key): temperature, condition, hourly
