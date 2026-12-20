@@ -20,12 +20,6 @@
         ],
         "createdAt": "2026-12-12T02:22:05.320Z",
         "reason": "claude: purple/cyan come from user-selectable themes (Dracula, Synthwave, Ocean) in themes.css; pre-existing, intentional"
-      },
-      {
-        "rule": "overused-font",
-        "value": "inter",
-        "createdAt": "2026-12-20T11:22:08.625Z",
-        "reason": "DESIGN.md (project design system) specifies Inter as the website typeface"
       }
     ]
   }
