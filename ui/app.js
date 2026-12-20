@@ -2410,6 +2410,21 @@
   }
 
   const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  // Checkboxes for the connected Bluetooth devices, plus any picked device that is now away so it can be unticked.
+  function btDevicePicker(A) {
+    const box = el("div", "mods"), picked = () => A.bluetooth_devices || [];
+    const paint = (connected) => {
+      const names = [...new Set([...connected, ...picked()])];
+      box.replaceChildren(...(names.length ? names.map((n) => checkLabel(n, picked().includes(n), (on) => {
+        const list = picked().filter((x) => x !== n);
+        if (on) list.push(n);
+        A.bluetooth_devices = list; save();
+      })) : [el("span", "sub", "No Bluetooth devices connected")]));
+    };
+    paint([]);
+    call("bluetooth_names").then((r) => paint(ok(r) && Array.isArray(r.names) ? r.names : []));
+    return box;
+  }
   function scheduleRow(A) {
     const days = el("div", "daychips"), w = el("div", "set col");
     A.schedule_days = A.schedule_days || [];
@@ -2457,6 +2472,7 @@
         row("While these apps run", "Process names, comma separated", list(() => A.apps, (v) => (A.apps = v), "Xcode, Zoom")),
         row("On these Wi-Fi networks", "Network names, comma separated. macOS asks once to let Top Frame read the name (Location Services); your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
         row("While an external display is connected", null, onoff(A, "external_display")),
+        row("While a Bluetooth device is connected", "Tick the devices. The session ends a minute after the last one drops; names stay on this Mac", btDevicePicker(A)),
         row("During calls", "While the camera or the microphone is in use", onoff(A, "calls")),
         row("While audio plays", "Music, videos, calls: anything playing sound", onoff(A, "audio")),
         row("While a Time Machine backup runs", "Keeps the Mac awake until the backup finishes", onoff(A, "backup")),

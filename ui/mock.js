@@ -75,6 +75,7 @@
     folders_cancel: () => true, reveal_path: () => null,
     running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
     launch_app: () => "Opening app", bluetooth_set: ({ on }) => on ? "Bluetooth is on" : "Bluetooth is off",
+    bluetooth_names: () => ({ names: ["AirPods Pro", "Magic Keyboard", "Magic Trackpad"] }),
     plugin_list: () => [...pluginList], plugin_gallery: () => ({ plugins: [], themes: [{ id: "nord-light", name: "Nord Light" }, { id: "matcha", name: "Matcha" }] }), theme_install: ({ source }) => { const r = { id: source, installed_at: Date.now() }; settings.theme_install = r; return r; },
     plugin_install: ({ source }) => {
       const s = String(source).trim(), title = (w) => w ? w[0].toUpperCase() + w.slice(1) : "";
