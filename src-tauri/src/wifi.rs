@@ -14,6 +14,8 @@ pub struct Wifi {
     /// Received signal strength in dBm (about -30 great, -90 unusable); 0 when not connected.
     pub rssi: i32,
     pub noise: i32,
+    /// Signal-to-noise ratio in dB (`rssi - noise`); 0 when the noise reading is unavailable.
+    pub snr: i32,
     /// Link speed in Mbit/s.
     pub tx_rate: f64,
     pub channel: u32,
@@ -23,7 +25,20 @@ pub struct Wifi {
     pub phy: &'static str,
     /// Can the network name be read: `allowed`, `ask` (not decided yet), `denied`, or `off`
     /// (Location Services switched off for the whole Mac). Empty while the name is known.
+    /// Can the network name be read: `allowed`, `ask` (not decided yet), `denied`, `restricted` (a profile
+    /// or parental controls block it, so the user cannot change it), or `off` (Location Services switched
+    /// off for the whole Mac). Empty while the name is known.
     pub name_access: &'static str,
+}
+
+/// `rssi - noise` in dB; 0 when either reading is missing (CoreWLAN reports 0 for unknown).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn snr_db(rssi: i32, noise: i32) -> i32 {
+    if rssi != 0 && noise != 0 {
+        rssi - noise
+    } else {
+        0
+    }
 }
 
 impl Wifi {
@@ -147,13 +162,15 @@ pub fn read() -> Option<Wifi> {
                 }
                 let ch = iface.wlanChannel();
                 let ssid = iface.ssid().map(|s| s.to_string());
+                let noise = iface.noiseMeasurement() as i32;
                 let name_access = if ssid.is_some() { "" } else { location::status() };
                 Some(Wifi {
                     on: true,
                     ssid,
                     bssid: iface.bssid().map(|s| s.to_string()),
                     rssi,
-                    noise: iface.noiseMeasurement() as i32,
+                    noise,
+                    snr: snr_db(rssi, noise),
                     tx_rate: iface.transmitRate(),
                     channel: ch.as_ref().map_or(0, |c| c.channelNumber() as u32),
                     band: match ch.map(|c| c.channelBand()) {
@@ -173,6 +190,18 @@ pub fn read() -> Option<Wifi> {
 #[cfg(not(target_os = "macos"))]
 pub fn read() -> Option<Wifi> {
     None
+}
+
+/// `CLAuthorizationStatus` (the raw value) to `name_access`. 1 is restricted: a profile or parental
+/// controls block it, so the user cannot change it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn authorization(st: i32) -> &'static str {
+    match st {
+        0 => "ask",
+        1 => "restricted",
+        3 | 4 => "allowed",
+        _ => "denied",
+    }
 }
 
 /// macOS only tells apps the Wi-Fi network name when Location Services allow it, and an app
@@ -204,11 +233,7 @@ pub mod location {
         if !enabled.as_bool() {
             return "off";
         }
-        match st {
-            0 => "ask",
-            3 | 4 => "allowed",
-            _ => "denied",
-        }
+        super::authorization(st)
     }
 
     /// Shows the system's permission prompt (main thread). The manager has to outlive the
@@ -243,6 +268,21 @@ pub mod location {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_authorization_keeps_restricted_apart_from_denied() {
+        // Values of CLAuthorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 and 4 allowed.
+        let st = authorization;
+        assert_eq!((st(0), st(1), st(2), st(3), st(4)), ("ask", "restricted", "denied", "allowed", "allowed"));
+    }
+
+    #[test]
+    fn snr_is_rssi_minus_noise_or_unknown() {
+        assert_eq!(snr_db(-70, -90), 20);
+        assert_eq!(snr_db(-70, -75), 5);
+        assert_eq!(snr_db(-70, 0), 0, "no noise reading");
+        assert_eq!(snr_db(0, -90), 0, "not associated");
+    }
 
     #[test]
     fn signal_bars() {

@@ -49,7 +49,7 @@ else
 fi
 
 if [ "$bad" != 0 ]; then
-  echo "This build would strand every installed copy; see CONTRIBUTING.md › Compatibility." >&2
+  echo "This build would strand every installed copy; the header of scripts/check-frozen-identity.sh explains why." >&2
   exit 1
 fi
 echo "  intact"

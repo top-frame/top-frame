@@ -1,0 +1,15 @@
+# Top Frame
+
+> Top Frame is a free, open-source (GPL-3.0-or-later) menu bar app for macOS 12 and later. It hides menu bar icons, monitors CPU, GPU, memory, battery and temperatures, tests your network (ping, DNS, captive portal) and manages power. Windows 10/11 and Linux x86_64 have smaller preview builds. No telemetry and no account. A free alternative to Bartender, Ice, Hidden Bar, Stats and iStat Menus.
+
+Hiding menu bar icons is experimental and uses a private macOS API, so results can vary after macOS updates. The Mac app is ad-hoc signed, not notarized by Apple.
+
+## Links
+
+- [Website](https://top-frame.github.io/top-frame/): features, screenshots, downloads and FAQ
+- [Download and install](https://top-frame.github.io/top-frame/#download): Homebrew, DMG, ZIP, Windows EXE/MSI, Linux DEB/AppImage
+- [Source code and README](https://github.com/top-frame/top-frame): documentation, limits and license
+- [Latest release](https://github.com/top-frame/top-frame/releases/latest)
+- [Platform comparison](https://github.com/top-frame/top-frame/blob/main/docs/PLATFORMS.md)
+- [Report an issue](https://github.com/top-frame/top-frame/issues)
+

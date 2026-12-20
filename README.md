@@ -187,6 +187,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 - Sessions of any length up to 24 h, until a clock time (type `18:30`) or open-ended — from the dashboard, the menu, `topframe awake 30` or `topframe://awake?minutes=30`. Optionally let the display sleep.
 - **Triggers**: on the power adapter, above a battery level, while the CPU is busy, while chosen apps run, on chosen Wi-Fi networks, with an external display, during a download, on a call, while audio plays, or on a weekly schedule.
 - **AI agents**: stays awake while Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI or Aider is working, then lets the Mac sleep once it is done — with a notification. Agents can keep working with the lid closed.
+- **Keep awake with the lid closed** uses macOS's built-in, process-scoped sleep assertion, not an administrator helper. Closed-lid operation requires AC power and a Mac in its supported clamshell setup (external display and input devices); otherwise macOS can still put the Mac to sleep. The assertion ends with the session, including when its timer expires.
 - **Power bank mode**: charge a phone from a Mac sitting lid-closed in a bag. Keeps the ports powered, sleeps the screen, turns on Low Power Mode, quiets Top Frame and stops on a battery floor or a CPU-temperature limit.
 
 ### 4. Menu Bar Manager
@@ -398,7 +399,7 @@ Settings and recorded history stay on your Mac. Top Frame has no telemetry or ac
 - ICMP / TCP probes to the targets you configure;
 - DNS latency checks to your system resolver and the built-in public resolvers `1.1.1.1`, `8.8.8.8` and `9.9.9.9`, every 20 seconds while **Probe DNS resolvers** is on (on by default). This fixed probe list is not the same as the DNS servers configured for macOS;
 - an HTTP request to `captive.apple.com` once a minute for portal detection (switch off in Settings);
-- `api.ipify.org` every 10 minutes **only if** you turn on "Show public IP";
+- `api.ipify.org` over HTTPS every 10 minutes **only if** you turn on "Show public IP";
 - `ipinfo.io` for the VPN exit IP and approximate city/country every 15 minutes while a VPN is connected and VPN location is enabled (on by default; switch it off in Settings);
 - `api.github.com` every 6 hours while automatic update checks are enabled (on by default), and when you check for updates manually. Turn off automatic checks in Settings to stop the scheduled requests; `github.com` serves a release download only when you choose to install an available update.
 - `raw.githubusercontent.com` when you open the plugin gallery or install an item from it; gallery entries are checksum-pinned, not verified. The plugins in the store ship with the app and are verified: checked, sandboxed, tested with each other, and they add 0 MB to Top Frame.
@@ -426,6 +427,18 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 ---
 
 ## Documentation
+
+Step-by-step guides live on the website: [hide menu bar icons](https://top-frame.github.io/top-frame/bartender-alternative/) ·
+[system monitor](https://top-frame.github.io/top-frame/istat-menus-alternative/) ·
+[temperatures](https://top-frame.github.io/top-frame/mac-temperature-monitor/) ·
+[network](https://top-frame.github.io/top-frame/network-monitor/) ·
+[Wi-Fi and VPN](https://top-frame.github.io/top-frame/wifi-vpn-menu-bar/) ·
+[keep awake](https://top-frame.github.io/top-frame/keep-mac-awake/) ·
+[AI agents](https://top-frame.github.io/top-frame/keep-mac-awake-ai-agents/) ·
+[charge limit](https://top-frame.github.io/top-frame/battery-charge-limit/) ·
+[pomodoro](https://top-frame.github.io/top-frame/pomodoro-timer-menu-bar/) ·
+[all guides](https://top-frame.github.io/top-frame/guides/) ·
+[press kit](https://top-frame.github.io/top-frame/press/).
 
 | Doc | What |
 |---|---|

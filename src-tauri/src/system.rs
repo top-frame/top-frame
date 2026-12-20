@@ -143,25 +143,41 @@ pub fn parse_gateway(text: &str) -> Option<String> {
 /// The first VPN tunnel with an IPv4 address: (interface, address). macOS keeps a few `utun`
 /// interfaces of its own, but those carry only link-local IPv6 (already filtered out).
 pub fn vpn(ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
-    vpn_on_route(ifaces, default_iface().as_deref())
+    vpn_on_route(ifaces, route_iface(ifaces).as_deref())
 }
 
-/// The default route's interface, cached for a few seconds. `vpn` runs on every sampler tick
-/// while the dashboard is open (and on every tick with the VPN alert on), and each uncached
-/// call spawned `/sbin/route` — a fork, an exec and a wait, once a second, for a value that
-/// changes only when the network does. A tunnel that appears or disappears is therefore
-/// noticed within `TTL` seconds rather than within one tick.
-fn default_iface() -> Option<String> {
-    const TTL: Duration = Duration::from_secs(5);
-    static CACHE: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+/// The default route's interface for these interfaces (cached; see `default_iface`).
+pub fn route_iface(ifaces: &[crate::stats::Iface]) -> Option<String> {
+    default_iface(ifaces_key(ifaces))
+}
+
+/// A fingerprint of the interfaces and their addresses: a tunnel coming up or going down, or a
+/// switch between Wi-Fi and Ethernet, changes it.
+fn ifaces_key(ifaces: &[crate::stats::Iface]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for f in ifaces {
+        (&f.name, &f.ips).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// The default route's interface, cached until the interfaces change. `vpn` runs on every
+/// ordinary sampler tick, and each uncached call spawns `/sbin/route` (a fork, an exec and a
+/// wait) for a value that changes only when the network does. Re-reading it when the interface
+/// fingerprint changes, and at least every `TTL` for a route change that keeps the same
+/// addresses, keeps an idle Mac from spawning a process every few seconds.
+fn default_iface(key: u64) -> Option<String> {
+    const TTL: Duration = Duration::from_secs(60);
+    static CACHE: Mutex<Option<(Instant, u64, Option<String>)>> = Mutex::new(None);
     let mut cache = lock(&CACHE);
-    let stale = cache.as_ref().is_none_or(|(at, _)| at.elapsed() >= TTL);
+    let stale = cache.as_ref().is_none_or(|(at, k, _)| *k != key || at.elapsed() >= TTL);
     if stale {
         let found = run_timeout("/sbin/route", &["-n", "get", "default"], 2).and_then(|s| parse_route_interface(&s));
-        *cache = Some((Instant::now(), found.clone()));
+        *cache = Some((Instant::now(), key, found.clone()));
         return found;
     }
-    cache.as_ref().and_then(|(_, v)| v.clone())
+    cache.as_ref().and_then(|(_, _, v)| v.clone())
 }
 
 /// The tunnel that owns the default route. Picking the first tunnel and then checking the route
@@ -238,6 +254,21 @@ pub struct Backup {
 /// `tmutil status` (no Full Disk Access needed).
 pub fn time_machine() -> Option<Backup> {
     Some(parse_tmutil(&run_timeout("/usr/bin/tmutil", &["status"], 3)?))
+}
+
+/// Whether a Time Machine backup is running. `tmutil` is asked at most every 30 s, because the
+/// keep-awake triggers are checked on every sampler tick.
+pub fn backup_running() -> bool {
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    match *last {
+        Some((at, running)) if at.elapsed() < std::time::Duration::from_secs(30) => running,
+        _ => {
+            let running = time_machine().is_some_and(|b| b.running);
+            *last = Some((std::time::Instant::now(), running));
+            running
+        }
+    }
 }
 
 pub fn parse_tmutil(text: &str) -> Backup {
@@ -428,6 +459,25 @@ pub fn toggles() -> Toggles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn route_cache_key_follows_interface_changes() {
+        let en0 = crate::stats::Iface { name: "en0".into(), ips: vec!["192.168.1.2".into()], ..Default::default() };
+        let tun = crate::stats::Iface { name: "utun4".into(), ips: vec!["100.64.0.2".into()], ..Default::default() };
+        let base = ifaces_key(std::slice::from_ref(&en0));
+        assert_eq!(base, ifaces_key(std::slice::from_ref(&en0)), "same interfaces, same key: no new `route` spawn");
+        assert_ne!(base, ifaces_key(&[en0.clone(), tun]), "a tunnel coming up re-reads the route");
+        let moved = crate::stats::Iface { ips: vec!["10.0.0.5".into()], ..en0 };
+        assert_ne!(base, ifaces_key(&[moved]), "a new address re-reads the route");
+    }
+
+    #[test]
+    fn backup_trigger_starts_while_running_and_ends_when_it_stops() {
+        let running = parse_tmutil("Backup session status:\n{\n    BackupPhase = Copying;\n    Percent = \"0.42\";\n    Running = 1;\n}");
+        let stopped = parse_tmutil("{\n    Running = 0;\n}");
+        assert!(running.running && running.phase == "Copying");
+        assert!(!stopped.running);
+    }
 
     #[test]
     fn parsers() {

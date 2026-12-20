@@ -308,6 +308,77 @@ duplicate submissions, no paid placement.
 - **The website**: keep the existing pages current. Do not create duplicate landing pages for
   launch keywords.
 
+### Submitted (2026-12-17, version 3.0.1)
+
+| List | Status | Link |
+| --- | --- | --- |
+| awesome-mac | Already open since 2026-12-12; links updated to `top-frame/top-frame` | https://github.com/jaywcjlove/awesome-mac/pull/5856 |
+| open-source-mac-os-apps | URL correction opened | https://github.com/serhii-londar/open-source-mac-os-apps/pull/3080 |
+| awesome-macOS | Not opened: GitHub refused the pull request (the list currently accepts pull requests from collaborators only). The entry below is ready if that changes. | — |
+
+Also open from earlier, links updated to `top-frame/top-frame` on 2026-12-17:
+https://github.com/guyzyl/awesome-macos-apps/pull/78 and https://github.com/gendotnew/macos-apps/pull/363.
+
+### Ready entries (prepared 2026-12-17)
+
+Checked 2026-12-17 against each list's README and contribution guide. Star count at check time:
+12. See the table above for what was submitted. Any PR opened from these entries uses the
+project's authorized account, as stated at the top of this file.
+
+**awesome-mac** (`jaywcjlove/awesome-mac`): ready
+
+- Repo: https://github.com/jaywcjlove/awesome-mac
+- Section: `### Menu Bar Tools`. Insert between `Today` and `Topnotchers`.
+- Rules (`docs/CONTRIBUTING.md`): one PR per suggestion, title case, one-sentence description,
+  alphabetical order within the section. Badges: `[![][OSS]]` links to the repo, `![][FREE]` for free.
+- Uncertain: `![][NAT]` assumes the menu bar UI counts as a native app. The dashboard is a Tauri web
+  view. Drop `![][NAT]` if the maintainers read it differently.
+- PR title: `Add Top Frame to Menu Bar Tools`
+
+```markdown
+* [Top Frame](https://github.com/top-frame/top-frame) - Free menu bar app that hides menu bar icons (macOS 27, experimental), monitors CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, pings hosts, checks DNS, and keeps the Mac awake. [![][OSS]](https://github.com/top-frame/top-frame) ![][FREE] ![][NAT]
+```
+
+**iCHAIT/awesome-macOS**: ready, but PRs need endorsement
+
+- Repo: https://github.com/iCHAIT/awesome-macOS
+- Section: `### Utilities`. Insert between `TextBar` and `Typeeto`.
+- Rules (`.github/contributing.md`): capitalized titles, alphabetical order within the category,
+  short descriptions ending with a full stop, primary link to the website and the OSS symbol
+  linking to the source. The list has no Electron apps (Top Frame is Tauri, not Electron).
+- The README says PRs are included only after they collect endorsement votes. Expect the PR to wait.
+- PR title: `Add Top Frame to Utilities`
+
+```markdown
+- [Top Frame](https://top-frame.github.io/top-frame/) - Free menu bar app that hides icons on macOS 27 (experimental), monitors system stats, pings hosts, and keeps the Mac awake. [![Open-Source Software][OSS Icon]](https://github.com/top-frame/top-frame) ![Freeware][Freeware Icon]
+```
+
+**serhii-londar/open-source-mac-os-apps**: already listed, URL needs correcting
+
+- Repo: https://github.com/serhii-londar/open-source-mac-os-apps
+- Status: Top Frame is listed three times in `README.md` (Menubar, System and Utilities), pointing
+  at `https://github.com/OLLAMA123/top-frame` and the `ollama123.github.io` site. The GitHub API
+  resolves that repo to `top-frame/top-frame`, so the link works through a redirect, but it is
+  not the canonical URL. No new entry.
+- Rules (`CONTRIBUTING.md`): edit `applications.json`, not `README.md`. One app per PR. Keep the
+  alphabetical order by `title`. Descriptions end with a full stop.
+- Correction PR, if the owner wants it: change `repo_url` to `https://github.com/top-frame/top-frame`
+  and `official_site` to `https://top-frame.github.io/top-frame/`.
+- PR title: `Update Top Frame repository URL`
+
+**rust-unofficial/awesome-rust**: blocked by rule
+
+- Repo: https://github.com/rust-unofficial/awesome-rust
+- Rule (`CONTRIBUTING.md`): accepted when `(stars > 50 | downloads > 2000)`. Top Frame has 12
+  stars. A crates.io search for `top-frame` found no matching crate. No entry. Re-check when the
+  repo passes 50 stars.
+
+**tauri-apps/awesome-tauri**: no matching section
+
+- Repo: https://github.com/tauri-apps/awesome-tauri
+- The list has Guides and Tutorials, Articles, Templates, Plugins and Integrations. It has no app
+  showcase. Top Frame is an app, not a template or plugin. No entry.
+
 ---
 
 ## 6. Do not

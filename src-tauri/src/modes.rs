@@ -26,6 +26,28 @@ impl Mode {
         }
     }
 
+    /// The name the Modes menu and `modes list` show.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Gaming => "Gaming",
+            Self::Work => "Work",
+            Self::Meeting => "Meeting",
+            Self::BatterySaver => "Battery Saver",
+            Self::Cooldown => "Cooldown",
+        }
+    }
+
+    /// The key the mode has in settings (`alerts.mode_groups`), the same as its serde name.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Gaming => "gaming",
+            Self::Work => "work",
+            Self::Meeting => "meeting",
+            Self::BatterySaver => "battery_saver",
+            Self::Cooldown => "cooldown",
+        }
+    }
+
     pub fn cost(self) -> Cost {
         match self {
             Self::Work => Cost::Normal,
@@ -113,7 +135,9 @@ impl Runtime {
         if candidate != self.blocked {
             self.blocked = None;
         }
-        if self.auto != candidate {
+        // The active automatic mode stays in force while a different one waits out its 3 s warning.
+        // Only the trigger going away ends it (Undo clears it separately).
+        if candidate.is_none() {
             self.auto = None;
         }
         let Some(target) = candidate.filter(|m| self.manual.is_none() && self.blocked != Some(*m) && self.auto != Some(*m)) else {
@@ -146,11 +170,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mode_labels_match_the_modes_menu_and_round_trip_through_parse() {
+        let labels: Vec<_> = Mode::ALL.iter().map(|m| m.label()).collect();
+        assert_eq!(labels, ["Gaming", "Work", "Meeting", "Battery Saver", "Cooldown"]);
+        for mode in Mode::ALL {
+            assert_eq!(Mode::parse(mode.key()), Some(mode));
+        }
+    }
+
+    #[test]
     fn safety_blocks_overlay_without_losing_manual_selection() {
         let rt = Runtime { manual: Some(Mode::Gaming), ..Default::default() };
         assert_eq!(rt.effective(true, false), None);
         assert_eq!(rt.effective(false, true), None);
         assert_eq!(rt.effective(false, false), Some(Mode::Gaming));
+    }
+
+    #[test]
+    fn a_switch_between_automatic_modes_keeps_the_current_one_until_confirmed() {
+        let mut rt = Runtime::default();
+        let now = Instant::now();
+        rt.observe(Some(Mode::Meeting), now);
+        rt.observe(Some(Mode::Meeting), now + Duration::from_secs(3));
+        assert_eq!(rt.requested(), Some(Mode::Meeting));
+        // The trigger switches to Battery Saver: Meeting stays until the 3 s warning has passed.
+        assert_eq!(rt.observe(Some(Mode::BatterySaver), now + Duration::from_secs(4)), Some(Mode::BatterySaver));
+        assert_eq!(rt.requested(), Some(Mode::Meeting));
+        assert!(rt.observe(Some(Mode::BatterySaver), now + Duration::from_secs(6)).is_none());
+        assert_eq!(rt.requested(), Some(Mode::Meeting));
+        rt.observe(Some(Mode::BatterySaver), now + Duration::from_secs(7));
+        assert_eq!(rt.requested(), Some(Mode::BatterySaver));
     }
 
     #[test]

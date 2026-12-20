@@ -19,13 +19,28 @@ pub struct QuotaAlert {
 }
 
 /// Per-day alert latch for configured per-app quotas. Totals come from persisted daily history.
+/// The latch is saved to `path` too, so a relaunch on the same day does not alert again.
 #[derive(Default)]
 pub struct QuotaMonitor {
+    path: Option<std::path::PathBuf>,
     date: String,
     fired: HashSet<String>,
 }
 
 impl QuotaMonitor {
+    /// A monitor whose latch is read from and saved to `path`.
+    pub fn at(path: std::path::PathBuf) -> Self {
+        let (date, fired): (String, HashSet<String>) =
+            std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        Self { path: Some(path), date, fired }
+    }
+
+    fn save(&self) {
+        if let (Some(path), Ok(text)) = (&self.path, serde_json::to_string(&(&self.date, &self.fired))) {
+            let _ = std::fs::write(path, text);
+        }
+    }
+
     pub fn evaluate_totals(
         &mut self,
         date: &str,
@@ -35,6 +50,7 @@ impl QuotaMonitor {
         if self.date != date {
             self.date = date.to_string();
             self.fired.clear();
+            self.save();
         }
         let mut alerts = Vec::new();
         for (app, limit) in quotas {
@@ -47,11 +63,15 @@ impl QuotaMonitor {
                 alerts.push(QuotaAlert { app: app.clone(), used, limit: *limit });
             }
         }
+        if !alerts.is_empty() {
+            self.save();
+        }
         alerts
     }
 }
 
-/// One connection line: (pid, key, bytes in, bytes out).
+/// One connection line: (pid, key, bytes in, bytes out). `socks` counts the wildcard sockets merged
+/// into the key (1 for a real connection).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conn {
     pub pid: u32,
@@ -59,7 +79,11 @@ pub struct Conn {
     pub key: String,
     pub rx: u64,
     pub tx: u64,
+    pub socks: u32,
 }
+
+/// Counters per key from one reading: (bytes in, bytes out, sockets merged into the key).
+type Counters = HashMap<String, (u64, u64, u32)>;
 
 fn is_conn(line: &str) -> bool {
     ["tcp4 ", "tcp6 ", "udp4 ", "udp6 "].iter().any(|p| line.starts_with(p))
@@ -95,28 +119,37 @@ pub fn parse(text: &str) -> Vec<Conn> {
         let wild = head.ends_with("<->*:*") || head.ends_with("<->*.*");
         let key = if wild { format!("{pid} {}", &head[..4]) } else { format!("{pid} {head}") };
         match out.iter_mut().find(|c| c.key == key) {
-            Some(c) => (c.rx, c.tx) = (c.rx + rx, c.tx + tx),
-            None => out.push(Conn { pid: *pid, name: name.clone(), key, rx, tx }),
+            Some(c) => {
+                (c.rx, c.tx) = (c.rx + rx, c.tx + tx);
+                c.socks += u32::from(wild);
+            }
+            None => out.push(Conn { pid: *pid, name: name.clone(), key, rx, tx, socks: 1 }),
         }
     }
     out
 }
 
 /// Bytes each connection moved since the previous reading. A new connection counts in full; a
-/// counter that went down is a new connection reusing the key.
-pub fn deltas(prev: &HashMap<String, (u64, u64)>, cur: &[Conn]) -> Vec<(u32, String, u64, u64)> {
+/// counter that went down is a new connection reusing the key. A wildcard group whose socket count
+/// changed lost or gained a socket, and its sum moved by that socket's bytes; the survivors' share
+/// of the move cannot be told apart, so that reading only re-primes the group (shortcut: the
+/// survivors' bytes in that one window are not counted).
+pub fn deltas(prev: &Counters, cur: &[Conn]) -> Vec<(u32, String, u64, u64)> {
     cur.iter()
         .filter_map(|c| {
-            let (pr, pt) = prev.get(&c.key).copied().unwrap_or((0, 0));
-            let rx = if c.rx >= pr { c.rx - pr } else { c.rx };
-            let tx = if c.tx >= pt { c.tx - pt } else { c.tx };
+            let (pr, pt, socks) = prev.get(&c.key).copied().unwrap_or((0, 0, c.socks));
+            let (rx, tx) = if socks != c.socks {
+                (0, 0)
+            } else {
+                (if c.rx >= pr { c.rx - pr } else { c.rx }, if c.tx >= pt { c.tx - pt } else { c.tx })
+            };
             (rx + tx > 0).then(|| (c.pid, c.name.clone(), rx, tx))
         })
         .collect()
 }
 
-fn counters(conns: &[Conn]) -> HashMap<String, (u64, u64)> {
-    conns.iter().map(|c| (c.key.clone(), (c.rx, c.tx))).collect()
+fn counters(conns: &[Conn]) -> Counters {
+    conns.iter().map(|c| (c.key.clone(), (c.rx, c.tx, c.socks))).collect()
 }
 
 pub fn snapshot() -> Option<Vec<Conn>> {
@@ -179,7 +212,7 @@ pub fn app_name(pid: u32, fallback: &str) -> String {
 /// Running per-app counter: diff of consecutive snapshots, names cached per pid.
 #[derive(Default)]
 pub struct Tracker {
-    prev: Option<HashMap<String, (u64, u64)>>,
+    prev: Option<Counters>,
     names: HashMap<u32, String>,
 }
 
@@ -280,6 +313,29 @@ tcp4 127.0.0.1:5000<->127.0.0.1:3000,10,10,
         let next = SAMPLE.replace(",500,60,", ",800,60,").replace(",400,40,", ",5,1,");
         let d = deltas(&prev, &parse(&next));
         assert_eq!(d, vec![(812, "Google Chrome H".to_string(), 300, 0), (812, "Google Chrome H".to_string(), 5, 1)]);
+    }
+
+    #[test]
+    fn wildcard_groups_count_only_while_their_membership_holds() {
+        let two = ",bytes_in,bytes_out,\nGoogle Chrome H.812,2000,0,\nudp4 *:*<->*:*,1000,0,\nudp4 *:*<->*:*,1000,0,\n";
+        let one = ",bytes_in,bytes_out,\nGoogle Chrome H.812,1000,0,\nudp4 *:*<->*:*,1000,0,\n";
+        // One of the two sockets closed: the sum dropped by its bytes, which are not new traffic.
+        assert!(deltas(&counters(&parse(two)), &parse(one)).is_empty());
+        // The surviving group then counts its own growth.
+        let grown = one.replace("1000,0,\n", "1100,0,\n");
+        assert_eq!(deltas(&counters(&parse(one)), &parse(&grown)), vec![(812, "Google Chrome H".to_string(), 100, 0)]);
+        // A socket joining the group carries its lifetime total: not counted.
+        assert!(deltas(&counters(&parse(one)), &parse(two)).is_empty());
+    }
+
+    #[test]
+    fn quota_latch_survives_a_relaunch() {
+        let path = std::env::temp_dir().join(format!("topframe-quota-latch-{}.json", std::process::id()));
+        let limits = HashMap::from([("Cloud Backup".to_string(), 100)]);
+        let totals = std::collections::BTreeMap::from([("Cloud Backup".to_string(), (100, 0))]);
+        assert_eq!(QuotaMonitor::at(path.clone()).evaluate_totals("2026-12-09", &totals, &limits).len(), 1);
+        assert!(QuotaMonitor::at(path.clone()).evaluate_totals("2026-12-09", &totals, &limits).is_empty());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

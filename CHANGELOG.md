@@ -236,6 +236,77 @@ A two-batch source review of the 5.0 snapshot (Rust backend; UI, plugins, script
 - Plugins: battery-plus keeps records separated across DVR files, battery-health uses the documented health/charge math, tls-expiry accepts valid hyphenated hosts and flags certificates expired within a day, hackernews uses one shared 5 s fetch budget, pb-watch treats an RPC failure as unknown rather than the session ending.
 - Dashboard and UI: the portable-build platform note no longer breaks the Overview view filter; the scratchpad's late initial read cannot erase typing; dashboard range selectors no longer POST null settings; VPN actions report success for null replies; plugin actions treat null as success; the per-app monitor only polls while the Network tab is visible; the audio card recovers after temporary unavailability; weather and Time Machine stale checks tick every minute; the ring pop-out labels GPU correctly; the power card clears stale wattage; a withheld Wi-Fi signal is not "not connected"; card grips drag, single-column card drags order up/down, arrow keys don't steal arrows from controls; rule and template forms validate inputs and honour removed/found flags; cleared time inputs no longer save midnight; battery estimates never divide by a zero rate.
 - Installer and sites: `install.sh` checks the downloaded build runs before replacing the working copy and restores the previous app if the installed copy fails; the Homebrew cask matches the latest published release; the Zola site's Escape handler no longer calls an undefined function; landing-page copy buttons handle failure.
+## 3.1.1
+
+### Fixed
+
+- Windows and Linux builds of 3.1.0 did not compile: new macOS-only code (fan stall, charger
+  deficit, paging rates, Time Machine and route lookups, per-interface traffic) now has stubs there.
+
+## 3.1.0
+
+Fixes for about 300 issues filed on 2026-12-18 and 2026-12-19, plus three security fixes. The full list
+is in the release pull request.
+
+### Fixed
+
+- **Keep awake with the lid closed now works on battery.** 3.0.2 used only the clamshell-mode
+  assertion, which macOS honours only on AC power with an external display, so closing the lid
+  still slept the Mac. Sessions you start now also switch sleep off through the power helper (one
+  password dialog, the first time). The option is on by default and is turned on once for existing
+  settings; declining the password switches it off again. Normal sleep returns when the session ends.
+- **Security:** installing a plugin from a folder no longer copies that folder's saved state and
+  secrets (`.env.json`, `.topframe-state.json`); the public IP lookup uses HTTPS; `install.sh`
+  refuses a release without `SHA256SUMS.txt`; the website build checks Zola's checksum.
+
+
+### Added
+
+- **Let-it-drain nudge** ([#279](https://github.com/top-frame/top-frame/issues/279)). Top Frame now
+  counts how long the pack has sat at 95 % or more on the adapter (kept across restarts; only a real
+  drop below 95 % starts it over). Set **Settings › Alerts › Suggest a stretch on battery after** to a
+  number of days and it says so once per stretch — never at launch, never repeated. The Battery page
+  shows the streak under *Time on AC*. Off by default; advice only, there is no active discharge.
+- **Battery calibration log and reminder** (first slice of
+  [#274](https://github.com/top-frame/top-frame/issues/274)). The Battery page has a **Calibration**
+  card with **I calibrated today**, and **Settings › Alerts › Remind me to calibrate every** (months,
+  off by default) reminds you once when the next one is due. The copy says plainly that calibration
+  keeps the percentage honest and does not improve battery health.
+- **Website guides** for keeping the Mac awake while an AI coding agent works, CPU and GPU
+  temperatures and fans, Wi-Fi and VPN status, and the pomodoro timer, plus a guides index and a
+  press kit with facts, descriptions, the icon and screenshots.
+
+### Improved
+
+- The menu bar process no longer spawns `/sbin/route` every few seconds to find the VPN route: it
+  re-reads it only when the network interfaces change, and at least once a minute.
+- Reading the network interfaces no longer allocates a name for every address entry on every tick.
+- Network byte totals are copied for the quit-time save every 15 s instead of on every tick with
+  traffic.
+- The memory leak detector watches every process, not only the 12 largest, so a leak that slips out
+  of the top list keeps its history.
+- Website: redesigned guide pages (header, breadcrumb, styled tables and code, a copy button, more
+  guides as cards, a footer), a proper 404 page, Article and breadcrumb structured data, complete
+  social preview tags and sitemap dates. The hero's status dot animates on the compositor.
+- Dashboard: toasts are announced to VoiceOver, the tab lens and holiday lights respect Reduce Motion
+  and repaint less.
+
+### Fixed
+
+- Timers and pomodoros that ran out while the Mac slept now end within seconds of waking, instead of
+  picking up where the paused clock left off.
+- On a phone, the guide pages' Homebrew commands no longer made the page wider than the screen.
+- A failed plugin list read no longer refetches and rebuilds the plugin rows every second.
+- A helper process whose status could not be read is now stopped and reaped instead of left behind.
+- The website's live demo showed version 2.6.0.
+
+## 3.0.2
+
+### Improved
+
+- Keep-awake sessions with the lid closed now use macOS's process-scoped clamshell-mode assertion
+  instead of installing the privileged power helper. macOS requires AC power, an external display
+  and input devices for clamshell mode; the assertion ends when the session ends or its timer expires.
 
 ## 3.0.1
 

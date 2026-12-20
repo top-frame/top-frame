@@ -85,7 +85,11 @@ mod mcl {
             // SAFETY: returns an NSArray of NSNumbers (or nil) and takes an NSError**.
             let list: Option<Retained<NSArray<NSNumber>>> =
                 unsafe { msg_send![&*c, availableChargeLimitsWithError: &mut e as *mut *mut NSError] };
+            if !e.is_null() {
+                return Err(err_text(e));
+            }
             let mut limits: Vec<u8> = list.map(|l| l.iter().map(|n| n.as_u8()).collect()).unwrap_or_default();
+            // Only a successful empty answer from macOS gets the usual steps; an error returned above.
             if limits.is_empty() {
                 limits = vec![80, 85, 90, 95, 100];
             }
@@ -138,7 +142,9 @@ pub fn child_main(args: &[String]) -> i32 {
             _ => Err("use: --charge set <80-100>".into()),
         },
         Some("full") => mcl::full_once(),
-        _ => mcl::info(),
+        // Only an empty list or an explicit `get` reads; a typo must not look like success.
+        None | Some("get") => mcl::info(),
+        _ => Err("use: --charge get|set <80-100>|full".into()),
     };
     match res {
         Ok(i) => {
@@ -159,6 +165,16 @@ pub fn run(args: &[&str]) -> Result<Info, String> {
     a.extend_from_slice(args);
     let out = crate::tools::run_timeout(&exe.to_string_lossy(), &a, 10).ok_or("the charge helper did not answer")?;
     parse(&out)
+}
+
+/// One step of the drift watch: `saved` is the limit Top Frame last set (0 = none), `told` the
+/// macOS value already reported. Returns the new `told` and whether to send a notice now.
+pub fn watch_step(saved: u32, reading: &Info, told: Option<u32>) -> (Option<u32>, bool) {
+    if saved == 0 || !reading.supported || u32::from(reading.limit) == saved {
+        return (None, false);
+    }
+    let now = Some(u32::from(reading.limit));
+    (now, told != now)
 }
 
 pub fn parse(out: &str) -> Result<Info, String> {
@@ -251,6 +267,16 @@ impl Default for Rt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drift_is_reported_once_per_change() {
+        let at = |limit| Info { supported: true, limit, limits: vec![] };
+        assert_eq!(watch_step(80, &at(80), None), (None, false), "in line: nothing to say");
+        assert_eq!(watch_step(80, &at(100), None), (Some(100), true), "changed: notify once");
+        assert_eq!(watch_step(80, &at(100), Some(100)), (Some(100), false), "same change: silent");
+        assert_eq!(watch_step(80, &at(80), Some(100)), (None, false), "back in line");
+        assert_eq!(watch_step(0, &at(100), None), (None, false), "never set: nothing to compare");
+    }
 
     #[test]
     fn answers_parse() {

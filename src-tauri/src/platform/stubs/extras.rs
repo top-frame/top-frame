@@ -2,7 +2,9 @@
 //! Nothing here has a portable equivalent yet, so the actions do nothing and no app icon is found.
 #![allow(dead_code)]
 
-pub fn open_app(_bundle: &str) {}
+pub fn open_app(_bundle: &str) -> Result<(), String> {
+    Err(crate::platform::unsupported("opening apps"))
+}
 
 pub fn run_shortcut(_name: &str) {}
 

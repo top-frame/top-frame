@@ -164,7 +164,7 @@ API).
 - Add a headless Playwright smoke test for the mock Settings pages to CI.
 - Measure memory after each release; keep zero WebKit processes while the dashboard is closed.
 - Keep the tag/version check and the SHA256SUMS verification in the release workflow.
-- Keep `Casks/top-frame.rb` version and SHA updated by the workflow; run `brew style` before tagging.
+- Keep `Casks/top-frame.rb` version and SHA updated by the workflow.
 
 ## The build brief
 

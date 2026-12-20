@@ -89,7 +89,7 @@ pub struct Battery {
     pub temp_c: Option<f32>,
     /// Rated wattage of the connected charger.
     pub adapter_watts: Option<u32>,
-    /// Absolute power flow in watts (negative number = discharging is shown via `charging`).
+    /// Absolute power flow in watts: `Voltage` times the current behind `amperage_ma`.
     pub watts: Option<f32>,
     pub minutes: Option<u32>,
     /// Battery current, mA. Positive = charging, negative = discharging.
@@ -116,14 +116,135 @@ pub fn is_on_ac(plugged: bool, amperage_ma: i32) -> bool {
     plugged && amperage_ma > AC_DISCHARGE_MA
 }
 
+/// Seconds a charger must stay rated below the Mac's draw before the notice shows.
+pub const DEFICIT_SECS: u64 = 300;
+
+/// Tracks a charger rated below what the Mac draws, which drains the battery while plugged in.
+#[derive(Default)]
+pub struct Deficit {
+    since: Option<u64>,
+    sum_w: f64,
+    n: u32,
+}
+
+impl Deficit {
+    /// The rated watts and the average draw, once the deficit has lasted `DEFICIT_SECS`. An unknown
+    /// rating or draw, or a draw within the rating, starts the count again.
+    pub fn observe(&mut self, now: u64, rated: Option<u32>, draw_w: Option<f32>) -> Option<(u32, f32)> {
+        let (Some(rated), Some(draw)) = (rated, draw_w) else {
+            *self = Self::default();
+            return None;
+        };
+        if draw <= rated as f32 {
+            *self = Self::default();
+            return None;
+        }
+        let since = *self.since.get_or_insert(now);
+        self.sum_w += f64::from(draw);
+        self.n += 1;
+        (now.saturating_sub(since) >= DEFICIT_SECS).then(|| (rated, (self.sum_w / f64::from(self.n)) as f32))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn deficit_needs_a_known_rating_and_a_sustained_draw() {
+        let mut d = Deficit::default();
+        assert_eq!(d.observe(0, None, Some(50.0)), None, "unknown wattage never shows");
+        assert_eq!(d.observe(10, Some(30), Some(20.0)), None, "within the rating");
+        assert_eq!(d.observe(100, Some(30), Some(45.0)), None);
+        assert_eq!(d.observe(399, Some(30), Some(45.0)), None, "only 299 s below the rating");
+        assert_eq!(d.observe(400, Some(30), Some(35.0)), Some((30, (125.0_f64 / 3.0) as f32)), "300 s, averaged over the run");
+        assert_eq!(d.observe(401, Some(30), Some(20.0)), None, "back within the rating resets the run");
+        assert_eq!(d.observe(402, None, Some(45.0)), None, "unknown wattage resets too");
+        assert_eq!(d.observe(900, Some(30), Some(45.0)), None);
+    }
+
     #[test]
     fn ac_discharge_boundary_is_shared() {
         assert!(is_on_ac(true, -99));
         assert!(!is_on_ac(true, AC_DISCHARGE_MA));
         assert!(!is_on_ac(false, 500));
+    }
+
+    fn props(pairs: &[(&'static str, CFType)]) -> Props {
+        let pairs: Vec<(CFString, CFType)> = pairs.iter().map(|(k, v)| (CFString::from_static_string(k), v.clone())).collect();
+        Props::Dict(CFDictionary::from_CFType_pairs(&pairs))
+    }
+    fn num(v: i64) -> CFType {
+        CFNumber::from(v).as_CFType()
+    }
+    fn flag(v: bool) -> CFType {
+        CFBoolean::from(v).as_CFType()
+    }
+    fn nested(pairs: &[(&'static str, CFType)]) -> CFType {
+        let Props::Dict(d) = props(pairs) else { unreachable!() };
+        d.as_CFType()
+    }
+
+    #[test]
+    fn battery_health_comes_from_the_nested_capacities() {
+        let p = props(&[
+            ("CurrentCapacity", num(50)),
+            ("MaxCapacity", num(100)),
+            ("BatteryData", nested(&[("DesignCapacity", num(5000)), ("AppleRawMaxCapacity", num(4500)), ("DesignVoltage", num(11400))])),
+            ("TimeRemaining", num(65535)),
+            ("Voltage", num(12000)),
+            ("Amperage", num(-1000)),
+            ("ExternalConnected", flag(false)),
+        ]);
+        let b = parse_battery(&p).unwrap();
+        assert_eq!(b.percent, 50.0);
+        assert_eq!(b.health, Some(90.0));
+        assert_eq!(b.design_mah, Some(5000));
+        assert_eq!(b.design_mv, Some(11400));
+        assert_eq!(b.minutes, None, "65535 is the not-yet-known sentinel");
+        assert_eq!(b.amperage_ma, Some(-1000));
+        assert_eq!(b.watts, Some(12.0), "absolute value of 12 V times 1 A");
+        assert!(!b.on_ac);
+    }
+
+    #[test]
+    fn flat_battery_keys_and_instant_current_fallback() {
+        let p = props(&[
+            ("CurrentCapacity", num(80)),
+            ("MaxCapacity", num(100)),
+            ("DesignCapacity", num(6000)),
+            ("AppleRawMaxCapacity", num(5400)),
+            ("TimeRemaining", num(75)),
+            ("Temperature", num(3050)),
+            ("Voltage", num(12000)),
+            ("InstantAmperage", num(0)),
+            ("Amperage", num(500)),
+            ("ExternalConnected", flag(true)),
+            ("IsCharging", flag(true)),
+        ]);
+        let b = parse_battery(&p).unwrap();
+        assert_eq!(b.health, Some(90.0));
+        assert_eq!(b.minutes, Some(75));
+        assert_eq!(b.temp_c, Some(30.5));
+        assert_eq!(b.amperage_ma, Some(500), "a zero InstantAmperage falls back to Amperage");
+        assert_eq!(b.watts, Some(6.0));
+        assert!(b.on_ac && b.charging);
+    }
+
+    #[test]
+    fn watts_and_milliamps_come_from_the_same_reading() {
+        let p = props(&[("CurrentCapacity", num(50)), ("Voltage", num(12000)), ("InstantAmperage", num(-500)), ("Amperage", num(1000))]);
+        let b = parse_battery(&p).unwrap();
+        assert_eq!(b.amperage_ma, Some(-500));
+        assert_eq!(b.watts, Some(6.0));
+    }
+
+    #[test]
+    fn bluetooth_keeps_identically_named_devices_without_an_address() {
+        let mut seen = vec![];
+        assert!(is_new_device(&mut seen, None));
+        assert!(is_new_device(&mut seen, None));
+        assert!(is_new_device(&mut seen, Some("aa-bb".into())));
+        assert!(!is_new_device(&mut seen, Some("aa-bb".into())), "the same address is one device");
     }
 }
 
@@ -137,9 +258,11 @@ fn parse_battery(p: &Props) -> Option<Battery> {
     // macOS "Maximum Capacity" is AppleRawMaxCapacity / DesignCapacity (Nominal reads ~2 pts high).
     let raw_max = cap("AppleRawMaxCapacity").or_else(|| cap("FullChargeCapacity")).or_else(|| cap("NominalChargeCapacity"));
     let minutes = p.int("TimeRemaining").filter(|m| (1..65535).contains(m)).map(|m| m as u32);
-    let ma = p.int("InstantAmperage").filter(|v| *v != 0).or_else(|| p.int("Amperage")).unwrap_or(0) as i32;
-    let watts = match (p.int("Voltage"), p.int("Amperage")) {
-        (Some(mv), Some(ma)) => Some((mv as f64 * ma as f64 / 1e6).abs() as f32),
+    // One current reading feeds both `amperage_ma` and `watts`, so they always describe the same flow.
+    let amps = p.int("InstantAmperage").filter(|v| *v != 0).or_else(|| p.int("Amperage"));
+    let ma = amps.unwrap_or(0) as i32;
+    let watts = match (p.int("Voltage"), amps) {
+        (Some(mv), Some(a)) => Some((mv as f64 * a as f64 / 1e6).abs() as f32),
         _ => None,
     };
     let tele = p.dict("PowerTelemetryData");
@@ -192,12 +315,26 @@ pub struct Device {
     pub percent: u32,
 }
 
+/// Whether a device with this Bluetooth address is new. Entries without an address are always
+/// new: identical peripherals share a product name, so the name cannot tell them apart.
+fn is_new_device(seen: &mut Vec<String>, address: Option<String>) -> bool {
+    match address {
+        Some(a) if seen.contains(&a) => false,
+        Some(a) => {
+            seen.push(a);
+            true
+        }
+        None => true,
+    }
+}
+
 /// Battery level of connected Apple/HID Bluetooth peripherals (keyboard, mouse, trackpad...).
 pub fn bluetooth() -> Vec<Device> {
     let mut out: Vec<Device> = vec![];
+    let mut seen = vec![];
     for_each(c"AppleDeviceManagementHIDEventService", |p| {
         let (Some(pct), Some(name)) = (p.int("BatteryPercent"), p.text("Product")) else { return };
-        if (0..=100).contains(&pct) && !out.iter().any(|d| d.name == name) {
+        if (0..=100).contains(&pct) && is_new_device(&mut seen, p.text("DeviceAddress")) {
             out.push(Device { name, percent: pct as u32 });
         }
     });

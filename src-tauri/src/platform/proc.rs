@@ -95,7 +95,7 @@ pub fn group_alive(pid: u32) -> bool {
     }
 }
 
-/// Lowers the scheduling priority of `pid` by `nice` (unix). Windows: no-op, returns 0.
+/// Lowers the scheduling priority of `pid` by `nice` (unix). Windows: returns -1 (not supported).
 pub fn set_priority(pid: u32, nice: i32) -> i32 {
     #[cfg(unix)]
     {
@@ -105,7 +105,7 @@ pub fn set_priority(pid: u32, nice: i32) -> i32 {
     #[cfg(windows)]
     {
         let _ = (pid, nice);
-        0
+        -1
     }
 }
 

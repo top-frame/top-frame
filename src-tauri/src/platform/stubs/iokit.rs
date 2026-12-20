@@ -42,3 +42,13 @@ pub struct Device {
 pub fn bluetooth() -> Vec<Device> {
     Vec::new()
 }
+
+/// Charger-deficit tracking needs the adapter rating and system power, read on macOS only.
+#[derive(Default)]
+pub struct Deficit(());
+
+impl Deficit {
+    pub fn observe(&mut self, _now: u64, _rated: Option<u32>, _draw_w: Option<f32>) -> Option<(u32, f32)> {
+        None
+    }
+}

@@ -45,6 +45,15 @@ class PagesReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "found 2"):
                 set_config_version(config, "2.5.2")
 
+    def test_cask_check_needs_only_the_dmg(self):
+        item = {"tag_name": "v2.5.2", "draft": False, "prerelease": False,
+                "assets": [{"name": "Top-Frame-2.5.2-macOS.dmg", "digest": "sha256:" + "a" * 64}]}
+        self.assertEqual(release_version(item, assets=False), "2.5.2")
+        with tempfile.TemporaryDirectory() as temp:
+            cask = Path(temp) / "top-frame.rb"
+            cask.write_text('version "2.5.2"\nsha256 "' + "a" * 64 + '"\n', encoding="utf-8")
+            check_cask(cask, "2.5.2", item)
+
     def test_cask_must_match_version_and_release_digest(self):
         item = release()
         with tempfile.TemporaryDirectory() as temp:

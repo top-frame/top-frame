@@ -222,6 +222,11 @@ fn is_cli_command(cmd: &str) -> bool {
     COMMANDS.contains(&cmd)
 }
 
+/// A first word that is neither a flag nor a command (`topframe toggel`).
+fn is_unknown_command(arg: &str) -> bool {
+    !arg.starts_with('-') && !is_cli_command(arg)
+}
+
 fn cli(cmd: &str, arg: Option<&str>) -> i32 {
     match cmd {
         "help" => print!("{HELP}"),
@@ -286,6 +291,11 @@ fn main() {
             platform::proc::attach_console();
             std::process::exit(cli(cmd, (args.len() > 2).then(|| args[2..].join(" ")).as_deref()))
         }
+        // A mistyped command must not quietly start the menu bar app.
+        Some(cmd) if is_unknown_command(cmd) => {
+            eprintln!("topframe: unknown command '{cmd}'\nRun `topframe help` for the list of commands.");
+            std::process::exit(1);
+        }
         _ => {
             // Undo a crash between the two renames of an update, if this copy still knows its bundle.
             if let Some(bundle) = tools::own_bundle() {
@@ -307,6 +317,13 @@ mod tests {
         }
         assert!(!is_cli_command("not-a-command"));
         assert!(!is_cli_command("mcp"), "mcp is handled by its own mode before the command table");
+    }
+
+    #[test]
+    fn mistyped_commands_are_not_app_launches() {
+        assert!(is_unknown_command("toggel"));
+        assert!(!is_unknown_command("toggle"));
+        assert!(!is_unknown_command("--ui"), "flags keep their existing handling");
     }
 
     #[test]

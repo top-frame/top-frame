@@ -10,6 +10,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Builds on the declared minimum (rust-version in src-tauri/Cargo.toml), not on stable.
+  msrv:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read declared minimum Rust version
+        id: msrv
+        run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Check on the minimum Rust version
+        run: cargo check --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
   check:
     runs-on: macos-latest
     steps:
@@ -25,7 +41,7 @@ jobs:
       - name: Clippy
         run: |
           set +e
-          cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.jsonl" 2>&1
+          cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.jsonl" 2>&1
           result=$?
           python3 - "$RUNNER_TEMP/clippy.jsonl" <<'PY'
           import json, sys
@@ -56,7 +72,7 @@ jobs:
           cat "$RUNNER_TEMP/clippy.jsonl"
           exit "$result"
       - name: Tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
+        run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
       - name: Plugin lint (every bundled plugin is verified)
         run: |
           status=0
@@ -86,16 +102,36 @@ jobs:
         run: for file in ui/*.js; do node --check "$file" || exit; done
       - name: Pages and release metadata tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Lint Homebrew cask and workflows
+        run: |
+          brew install actionlint
+          brew style Casks/top-frame.rb
+          actionlint
       - name: Check Homebrew cask against latest published release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > "$RUNNER_TEMP/latest-release.json"
           python3 scripts/pages_release.py --release-json "$RUNNER_TEMP/latest-release.json" --check-cask Casks/top-frame.rb
+      - name: Dashboard dependencies
+        run: npm ci --ignore-scripts
+      - name: Playwright version
+        id: playwright
+        run: node -p "'version=' + require('./package.json').devDependencies['@playwright/test']" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        id: browser-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Playwright browsers
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium webkit
+      - name: Playwright browser cache status
+        run: |
+          echo "Playwright browser cache hit: ${{ steps.browser-cache.outputs.cache-hit == 'true' }}"
       - name: Dashboard regression tests
         run: |
-          npm ci --ignore-scripts
-          npx playwright install chromium
           set +e
           PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/playwright.json" npm run test:ui -- --reporter=json
           result=$?
@@ -127,7 +163,7 @@ jobs:
                                   props.append("file=" + escape(source))
                               if location.get("line"):
                                   props.append("line=" + str(location["line"]))
-                              title = spec.get("title", "Playwright test failed")
+                              title = f"[{test.get('projectName', '?')}] " + spec.get("title", "Playwright test failed")
                               props.append("title=" + escape(title))
                               details = [error.get("message", result.get("status", "failed"))]
                               if error.get("stack"):

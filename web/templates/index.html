@@ -118,7 +118,7 @@
 </nav>
 <div class="header-actions flex items-center">
 <button type="button" class="icon-button palette-open js-only" aria-label="Quick navigation" aria-keyshortcuts="Meta+K Control+K" title="Quick navigation (⌘K)">
-<svg width="20" height="20" aria-hidden="true"><use href="#i-search"></use></svg></button>
+<svg width="20" height="20" aria-hidden="true"><use href="#i-search"></use></svg><span class="palette-key" hidden></span></button>
 <button type="button" class="icon-button theme-toggle js-only">
 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-moon day-only" aria-hidden="true">
 <path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401">
@@ -212,6 +212,7 @@
 <h1 id="product-title"><span class="sr-only">Top Frame: free, open-source menu bar app for Mac</span><span class="title-letters" aria-hidden="true"><span style="--i:0">T</span><span style="--i:1">o</span><span style="--i:2">p</span><span style="--i:3">&nbsp;</span><span style="--i:4">F</span><span style="--i:5">r</span><span style="--i:6">a</span><span style="--i:7">m</span><span style="--i:8">e</span></span></h1>
 <p>One free, open-source app to organize your menu bar, monitor your Mac, test your network, and manage power.</p>
 <div class="hero-actions">
+<p class="phone-note" hidden>Top Frame is a Mac app. Open this page on your Mac to download it.</p>
 <div class="download-split button-dark">
 <a href="{{ dl }}macOS.dmg" class="mac-download" download="" aria-haspopup="dialog">
 <svg class="shrink-0" width="21" height="21" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
@@ -256,6 +257,8 @@
 </div>
 </details>
 </div>
+<a class="checksum-hint" data-checksum="windows" href="{{ dlbase }}SHA256SUMS-windows.txt" hidden>SHA-256 checksums</a>
+<a class="checksum-hint" data-checksum="linux" href="{{ dlbase }}SHA256SUMS-linux.txt" hidden>SHA-256 checksums</a>
 <a href="https://github.com/top-frame/top-frame" class="button github-button" aria-label="View on GitHub">
 <svg class="shrink-0" width="21" height="21" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
 <use href="images/marks.svg#github">
@@ -314,7 +317,7 @@
 <li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Optional: keep going with the lid closed, and run a command or sleep when it finishes.</span></li>
 </ul>
 <p class="agents-actions" data-reveal style="--i:4">
-<a class="text-link" href="{{ get_url(path='@/keep-mac-awake.md') }}">How the agent trigger works<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<a class="text-link" href="{{ get_url(path='@/keep-mac-awake-ai-agents.md') }}">How the agent trigger works<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 <path d="M7 7h10v10">
 </path>
 <path d="M7 17 17 7">
@@ -1102,6 +1105,13 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <li><a href="{{ get_url(path='@/keep-mac-awake.md') }}">Keep Mac awake</a></li>
 <li><a href="{{ get_url(path='@/battery-charge-limit.md') }}">Battery charge limit</a></li>
 <li><a href="{{ get_url(path='@/network-monitor.md') }}">Network monitor</a></li>
+<li><a href="{{ get_url(path='@/keep-mac-awake-ai-agents.md') }}">Keep awake for AI agents</a></li>
+<li><a href="{{ get_url(path='@/mac-temperature-monitor.md') }}">Temperature monitor</a></li>
+<li><a href="{{ get_url(path='@/wifi-vpn-menu-bar.md') }}">Wi-Fi and VPN status</a></li>
+<li><a href="{{ get_url(path='@/pomodoro-timer-menu-bar.md') }}">Pomodoro timer</a></li>
+<li><a href="{{ get_url(path='@/guides.md') }}">All guides</a></li>
+<li><a href="{{ get_url(path='@/press.md') }}">Press kit</a></li>
+<li><a href="{{ get_url(path='@/cli.md') }}">Command line reference</a></li>
 </ul>
 </div>
 <div>
@@ -1186,6 +1196,36 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <p>Open the downloaded DMG, drag <strong>Top Frame</strong> to Applications and open it. The app is ad-hoc signed, not notarized by Apple.</p>
 <p>If macOS blocks the first launch, check the file against the <a href="{{ dlbase }}SHA256SUMS.txt">release checksums</a>. If you trust it, choose <strong>Open Anyway</strong> in System Settings › Privacy &amp; Security, or run <code>xattr -dr com.apple.quarantine "/Applications/Top Frame.app"</code> once.</p>
 <p>Download didn’t start? <a href="{{ dl }}macOS.dmg" download>Retry DMG</a> or visit the <a href="{{ config.extra.repo }}/releases/latest">latest release</a>.</p>
+</div>
+<a href="#download" class="button button-dark" data-close>Other installation options</a>
+</div>
+</dialog>
+
+<dialog class="modal install-help" id="windows-install-help" aria-labelledby="windows-install-help-title">
+<div class="dialog-body">
+<button type="button" class="close-btn icon-button" aria-label="Close" data-close><svg width="23" height="23"><use href="#i-x"></use></svg></button>
+<img src="images/top-frame.png" alt="" width="52" height="52" class="day-only"><img src="images/top-frame-light.png" alt="" width="52" height="52" class="night-only">
+<h2 id="windows-install-help-title">Install Top Frame on Windows</h2>
+<p class="help-release">v{{ v }} · Windows 10/11 · x64 preview</p>
+<div class="prose">
+<p>Run the setup EXE for a guided install, or open the MSI with Windows Installer. Windows installers are unsigned, so SmartScreen may warn before the first launch.</p>
+<p>To check the download first, compare it with the <a href="{{ dlbase }}SHA256SUMS-windows.txt">Windows checksums</a>. Only continue if you trust the file.</p>
+<p>Download didn’t start? <a href="{{ dl }}Windows-x64-setup.exe" download>Retry setup EXE</a> or visit the <a href="{{ config.extra.repo }}/releases/latest">latest release</a>.</p>
+</div>
+<a href="#download" class="button button-dark" data-close>Other installation options</a>
+</div>
+</dialog>
+
+<dialog class="modal install-help" id="linux-install-help" aria-labelledby="linux-install-help-title">
+<div class="dialog-body">
+<button type="button" class="close-btn icon-button" aria-label="Close" data-close><svg width="23" height="23"><use href="#i-x"></use></svg></button>
+<img src="images/top-frame.png" alt="" width="52" height="52" class="day-only"><img src="images/top-frame-light.png" alt="" width="52" height="52" class="night-only">
+<h2 id="linux-install-help-title">Install Top Frame on Linux</h2>
+<p class="help-release">v{{ v }} · Linux x86_64 · preview</p>
+<div class="prose">
+<p>For the AppImage, mark the file as executable first: <code>chmod +x Top-Frame-{{ v }}-Linux-x86_64.AppImage</code>, then run it. On Debian or Ubuntu, open the DEB with your package installer instead.</p>
+<p>The tray icon needs a tray host. On GNOME, enable the AppIndicator extension.</p>
+<p>To check the download first, compare it with the <a href="{{ dlbase }}SHA256SUMS-linux.txt">Linux checksums</a>. Only continue if you trust the file.</p>
 </div>
 <a href="#download" class="button button-dark" data-close>Other installation options</a>
 </div>

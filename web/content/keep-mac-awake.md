@@ -1,9 +1,15 @@
 +++
 title = "Keep your Mac awake: free menu bar app with timers and triggers"
 description = "Top Frame can keep a Mac awake for a set time, until a clock time or when an app runs, even with the lid closed. Free and open source, an Amphetamine-style option."
+updated = 2026-12-15
 template = "page.html"
 [extra]
+short = "Keep your Mac awake"
+blurb = "Timers, triggers, AI agents and closed-lid sessions."
 h1 = "Keep your Mac awake with a free menu bar app"
+llms_title = "Keep your Mac awake"
+llms_blurb = "timers, triggers, AI agents, lid closed"
+llms_order = 3
 +++
 
 Macs sleep to save power, which is a problem during a long download, a build, a presentation or a task running in the background. macOS ships a `caffeinate` command, and many people use an app such as Amphetamine. Top Frame has a keep-awake feature of its own, built into the same small menu bar app.

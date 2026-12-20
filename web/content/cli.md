@@ -1,0 +1,74 @@
++++
+title = "topframe command line reference: every command with an example"
+description = "Every topframe command: toggle and hide menu bar icons, awake, timer, pomodoro, power bank, lid, schedule, charge limit, status and more, each with an example and what it prints."
+template = "page.html"
+[extra]
+short = "Command line"
+blurb = "Every topframe command, with an example."
+h1 = "The topframe command line"
+llms_title = "topframe command line reference"
+llms_blurb = "every command with an example"
+llms_order = 10
++++
+
+`topframe` is the command line client for the menu bar app. Each command sends a request to the running Top Frame and prints its reply, so start the app first. A command that needs no app (`help`, `version`, `guide`, `platform`) works without it. Run `topframe help` for the same list on your Mac.
+
+Examples below use the `topframe` name on the path. Run the binary from the app bundle if the name is not on your path: `"/Applications/Top Frame.app/Contents/MacOS/barwatch"`.
+
+## Menu bar icons
+
+- `topframe toggle`: reveal the hidden icons, or hide them again. Example: `$ topframe toggle`. The icons move; the command prints the app's reply.
+- `topframe hide`: hide the icons. Example: `$ topframe hide`. The menu bar section is hidden.
+- `topframe reveal` (alias `topframe show`): reveal the Hidden section. Example: `$ topframe reveal`.
+- `topframe reveal-all` (alias `topframe show-all`): reveal everything, including Always Hidden. Example: `$ topframe reveal-all`.
+- `topframe move <app> visible|hidden|always-hidden|forget`: put a menu bar app's icon in that section. Example: `$ topframe move Tailscale hidden`. Reply: the app's reply to the move.
+- `topframe layout`: print the Hide sections as JSON. Example: `$ topframe layout`. Expected output: a JSON object with `visible`, `hidden` and `always_hidden` lists. `topframe layout set JSON|FILE` sets them.
+- `topframe separator add|remove` (alias `topframe add-separator` and `topframe remove-separator`): add or remove a menu bar separator. Example: `$ topframe separator add`.
+- `topframe folder [list|cycle|open NAME]`: inspect or open a menu bar folder. Example: `$ topframe folder list`.
+- `topframe snapshot [list|save NAME|restore NAME|delete NAME]`: manage menu bar layout snapshots. Example: `$ topframe snapshot save before-meeting`.
+
+## Windows and the dashboard
+
+- `topframe open` (aliases `topframe dashboard`): open the dashboard. Example: `$ topframe open`. The popover window appears under the menu bar.
+- `topframe settings`: open the settings window. Example: `$ topframe settings`.
+- `topframe search <text>`: open the menu bar app finder with the text typed in. Example: `$ topframe search wifi`.
+- `topframe theme install ID|URL`: apply a built-in or validated color theme. Example: `$ topframe theme install ID`, with `ID` replaced by a theme's name. Expected output: the app's reply; an unknown theme is an error.
+
+## Monitoring and state
+
+- `topframe status`: print the current state as JSON. Example: `$ topframe status`. Expected output: one JSON object with the mode, timers and monitoring state.
+- `topframe stats`: print CPU, memory, disk, network, battery and ping as plain text. Example: `$ topframe stats`.
+- `topframe pause` and `topframe resume`: stop or restart monitoring. Example: `$ topframe pause`.
+- `topframe doctor`: inspect the live sampler and the config. Example: `$ topframe doctor`. Expected output: JSON diagnostics, useful when a reading looks stuck.
+- `topframe dvr [minutes]`: read the local history of samples. Example: `$ topframe dvr 10`.
+
+## Keep awake, timers and modes
+
+- `topframe awake [on|off|min]`: keep the Mac awake, for `<min>` minutes (1 to 1440) or until stopped. With no argument it toggles. Example: `$ topframe awake 90`. Expected output: the app's reply; the Mac then stays awake for that many minutes, or until `topframe awake off`.
+- `topframe timer <minutes>`: start a timer for 1 to 1440 minutes. Example: `$ topframe timer 25`. `topframe timer stop` cancels it.
+- `topframe pomodoro [work [break [rounds]]]`: focus rounds with breaks, in minutes. The default is 25 / 5 / 4. Example: `$ topframe pomodoro 50 10 3`. `topframe pomodoro off` stops it.
+- `topframe powerbank [on|off]`: power bank mode, which keeps the Mac awake with the lid closed and stops before the battery is drained or the Mac gets too hot. Example: `$ topframe powerbank on`.
+- `topframe mode [name|off|status|list]`: inspect or select a runtime mode. Example: `$ topframe mode list`. `topframe mode off` turns the current mode off.
+- `topframe helper install`: reinstall the root power helper (asks for your password once). Needed to pick up Low Power Mode support after an update. Example: `$ topframe helper install`.
+
+## Lid, schedule and charge limit
+
+- `topframe lid [on|off|min]`: arm the lid action (power off on lid close) for `<min>` minutes, or run `topframe lid skip`, `cancel`, `status`, `preview`, `report` or `test [seconds]`. Example: `$ topframe lid 60`.
+- `topframe schedule [HH:MM|on|off|cancel|skip|status]`: shut down or restart at a clock time, every day by default. Example: `$ topframe schedule 23:30 restart`. `topframe schedule status` reports the schedule.
+- `topframe charge [80-100|off|full]`: battery charge limit on macOS 26.4 and later. It stops charging at that level, switches the limit off, or charges to 100% once. Example: `$ topframe charge 80`. With no argument it prints the current limit.
+
+## Plugins, updates and the app
+
+- `topframe plugin [list|install SOURCE|enable ID|disable ID|run ID|remove ID]`: manage sandboxed local plugins. Example: `$ topframe plugin list`. `SOURCE` can be an app code such as `kiosk`, a folder, plugin JSON, or `gallery:ID`.
+- `topframe update`: install the latest release now. Example: `$ topframe update`. Expected output: a quoted message, `"up to date (VERSION)"` when you already have the latest, or `"updated to TAG, restarting"`.
+- `topframe guide`: print how to make your own app show up in the menu bar. Example: `$ topframe guide`. Works without the app running.
+- `topframe platform`: print what this build can do on this operating system, as text and JSON. Example: `$ topframe platform`.
+- `topframe quit`: quit the menu bar app. Example: `$ topframe quit`.
+
+## Automation and help
+
+- `topframe mcp`: serve local MCP over stdio, for an AI agent to call. `topframe mcp token` prints a token; put it in `TOPFRAME_MCP_TOKEN` to let the agent use the tools that change things. Example: `$ topframe mcp token`. The keep-awake guide covers agent setup.
+- `topframe help` (or `topframe --help`): print the command list. Example: `$ topframe help`. Expected output: the usage text.
+- `topframe version` (or `topframe --version`): print the version. Example: `$ topframe version`. Expected output: `topframe` followed by the version number.
+
+Links with the same actions also work from a browser or script: `topframe://toggle`, `topframe://reveal-all`, `topframe://timer?minutes=25`, `topframe://move?icon=Tailscale&to=hidden`.

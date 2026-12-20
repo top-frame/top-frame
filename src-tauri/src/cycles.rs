@@ -16,8 +16,17 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+
+/// Set by the dashboard's reset action; the sampler clears the totals at its next battery reading.
+static RESET_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Asks for the totals to start over (a new battery pack). Takes effect on the next reading.
+pub fn request_reset() {
+    RESET_REQUESTED.store(true, Ordering::SeqCst);
+}
 
 /// Fallback nominal pack voltage, used only when the pack does not report `DesignVoltage`
 /// (4,629 mAh × 11.58 V ≈ 53.6 Wh).
@@ -89,6 +98,9 @@ pub struct State {
     /// Reset to zero once the SoC falls below `HIGH_SOC_RESET`, so only a real stretch counts.
     pub high_ac_s: f64,
     pub days: BTreeMap<String, Day>,
+    /// The pack has ever reported controller energy (`AccumulatedSystemEnergyConsumed`). False on
+    /// platforms that give no such counter, so "0 saved" is not shown as a measurement.
+    pub seen_acc_energy: bool,
 }
 
 /// The numbers the dashboard shows. Cheap to clone; no history is included.
@@ -129,6 +141,13 @@ pub struct Report {
     pub since: String,
     pub samples: u64,
     pub reset_gaps: u32,
+    /// Design capacity used for the figures (mAh), and where each design value came from:
+    /// "pack" when the battery reported it, "fallback" when a built-in value stands in.
+    pub design_mah: u32,
+    pub capacity_source: String,
+    pub cycles_source: String,
+    /// False when the platform gives no AC energy counter, so the avoided figures are not measured.
+    pub energy_measured: bool,
 }
 
 /// Calendar-stress weight of one AC interval: time × 2^((T−25)/9) × the share of the SoC range
@@ -166,6 +185,8 @@ pub struct Tracker {
     /// The first reading after a launch only rebaselines: time the app was not running is not
     /// attributed to either power source.
     fresh: bool,
+    /// The existing file could not be read or moved aside: keep it untouched.
+    keep_file: bool,
 }
 
 impl Drop for Tracker {
@@ -178,8 +199,22 @@ impl Drop for Tracker {
 impl Tracker {
     pub fn new(dir: &Path) -> Self {
         let path = dir.join("battery_cycles.json");
-        let state = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Self { path, state, saved: Instant::now(), dirty: false, fresh: true }
+        let mut keep_file = false;
+        let state = match fs::read(&path) {
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+                // Keep the bad bytes for inspection; if that fails, never write over them.
+                eprintln!("topframe: battery cycles: {} is unreadable ({e}), moved aside", path.display());
+                keep_file = fs::rename(&path, path.with_extension("json.bad")).is_err();
+                State::default()
+            }),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => State::default(),
+            Err(e) => {
+                eprintln!("topframe: battery cycles: cannot read {} ({e}), not saving over it", path.display());
+                keep_file = true;
+                State::default()
+            }
+        };
+        Self { path, state, saved: Instant::now(), dirty: false, fresh: true, keep_file }
     }
 
     #[cfg(test)]
@@ -189,7 +224,13 @@ impl Tracker {
 
     /// Feeds one fresh battery reading. `now` is Unix seconds.
     pub fn observe(&mut self, b: &Battery, now: u64) {
+        if RESET_REQUESTED.swap(false, Ordering::SeqCst) {
+            self.reset(now);
+        }
         self.state.version = 1;
+        if b.acc_energy.is_some() {
+            self.state.seen_acc_energy = true;
+        }
         if let Some(c) = b.cycles {
             self.state.actual_cycles = c;
         }
@@ -207,7 +248,6 @@ impl Tracker {
         }
         let on_ac = b.on_ac;
         let day = crate::history::local_date(now);
-
         // A real dip below the reset level ends the "let it drain" stretch (#279). Done even on a
         // fresh baseline, so a restart cannot keep a stretch the pack has already left.
         if b.percent < HIGH_SOC_RESET {
@@ -278,6 +318,23 @@ impl Tracker {
         }
     }
 
+    /// Starts the totals over for a new pack: energy, time, stress and day history go, and the
+    /// start date becomes `now`. Design values stay until the new pack reports its own.
+    pub fn reset(&mut self, now: u64) {
+        let old = std::mem::take(&mut self.state);
+        self.state = State {
+            version: old.version,
+            first_seen: now,
+            design_mah: old.design_mah,
+            design_mv: old.design_mv,
+            design_cycles: old.design_cycles,
+            seen_acc_energy: old.seen_acc_energy,
+            ..State::default()
+        };
+        self.dirty = true;
+        let _ = self.save();
+    }
+
     fn baseline(&mut self, b: &Battery, now: u64, day: String, on_ac: bool) {
         self.state.last_seen = now;
         self.state.last_acc_e = b.acc_energy;
@@ -310,6 +367,7 @@ impl Tracker {
         }
         if dn > dt * 1.2 && dp > 0.0 {
             // The counter also covers older time: use the average power over its batch instead.
+            // Assumes acc_power accumulates milliwatts per batch sample (not confirmed on hardware).
             (Some(dp / dn / 1000.0 * (dt / 3600.0)), dt)
         } else if dn < dt * 0.8 {
             // The Mac slept: count only the energy the controller actually accumulated.
@@ -326,7 +384,7 @@ impl Tracker {
     }
 
     pub fn save(&mut self) -> io::Result<()> {
-        if !self.dirty {
+        if !self.dirty || self.keep_file {
             return Ok(());
         }
         self.trim();
@@ -360,6 +418,8 @@ impl Tracker {
             return None;
         }
         let design_mah = if self.state.design_mah > 0 { self.state.design_mah } else { 4629 };
+        let capacity_source = if self.state.design_mah > 0 { "pack" } else { "fallback" };
+        let cycles_source = if self.state.design_cycles > 0 { "pack" } else { "fallback" };
         let voltage = design_voltage_v(self.state.design_mv);
         let design_v = voltage.unwrap_or(DESIGN_VOLTAGE_V);
         let design_wh = design_mah as f64 / 1000.0 * design_v;
@@ -404,8 +464,50 @@ impl Tracker {
             since: crate::history::local_date(self.state.first_seen),
             samples: self.state.samples,
             reset_gaps: self.state.reset_gaps,
+            design_mah,
+            capacity_source: capacity_source.into(),
+            cycles_source: cycles_source.into(),
+            energy_measured: self.state.seen_acc_energy,
         })
     }
+}
+
+/// A one-page, self-contained HTML record of the battery figures: no scripts, fonts, images or
+/// links, so it prints the same anywhere. `health` is macOS's maximum capacity against design.
+pub fn report_html(r: &Report, health: Option<f32>, today: &str) -> String {
+    let full_mah = health.map(|h| f64::from(r.design_mah) * f64::from(h) / 100.0);
+    let row = |k: &str, v: String| format!("<tr><th>{k}</th><td>{v}</td></tr>");
+    let cycles_note = if r.capacity_source == "fallback" || r.cycles_source == "fallback" { " (estimated)" } else { "" };
+    let mut rows = vec![
+        row("Health", health.map_or("not reported".into(), |h| format!("{h:.0}%"))),
+        row("Cycles used", format!("{} of {}{cycles_note}", r.actual_cycles, r.design_cycles)),
+        row("Rated life used", format!("{:.1}%", r.used_pct)),
+        row("Design capacity", format!("{} mAh ({})", r.design_mah, r.capacity_source)),
+        row("Full charge capacity", full_mah.map_or("not reported".into(), |m| format!("{m:.0} mAh"))),
+        row("Calendar wear at high charge", format!("{:.0} to {:.0} cycles", r.calendar_low, r.calendar_high)),
+    ];
+    rows.push(if r.energy_measured {
+        row(
+            "Cycles avoided on AC",
+            format!("{:.0} to {:.0} (net of calendar wear: {:.0} to {:.0})", r.avoided_low, r.avoided_high, r.saved_low, r.saved_high),
+        )
+    } else {
+        row("Cycles avoided on AC", "not measured on this platform".into())
+    });
+    rows.push(row("First record", r.since.clone()));
+    format!(
+        "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Battery report {today}</title>\
+<style>@page{{size:A4;margin:18mm}}body{{font:14px -apple-system,Helvetica,Arial,sans-serif;color:#111;max-width:720px;margin:24px auto}}\
+h1{{font-size:22px;margin:0 0 4px}}p{{color:#555;margin:4px 0 16px}}table{{width:100%;border-collapse:collapse}}\
+th,td{{text-align:left;padding:8px 6px;border-bottom:1px solid #ddd;vertical-align:top}}th{{width:40%;font-weight:600}}\
+.note{{font-size:12px;color:#555;margin-top:16px}}</style></head><body>\
+<h1>Battery report</h1><p>Generated {today} by Top Frame. Estimates use this Mac's own counters since {since}.</p>\
+<table>{rows}</table>\
+<p class=\"note\">Cycle and wear estimates are models: the band is the spread the model supports, and a negative saving is a real result, \
+not a bug. Values marked estimated use a built-in fallback because the battery did not report them.</p></body></html>\n",
+        since = r.since,
+        rows = rows.concat(),
+    )
 }
 
 fn counter_reset(prev: Option<u64>, now: Option<u64>) -> bool {
@@ -603,6 +705,114 @@ mod tests {
         // Single day of 600 s AC, so measured AC hours/day = 1/6 h and the 30-day figure is 30x net.
         assert!((r.ac_hours_per_day - 600.0 / 3600.0).abs() < 1e-9, "{}", r.ac_hours_per_day);
         assert!((r.per_30d - 30.0 * (r.avoided_cycles - r.calendar_cycles)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn interval_energy_picks_the_right_counter_for_each_case() {
+        let mut t = tracker("interval");
+        t.observe(&batt(Some(10_000_000), Some(0), Some(1000), true), T0);
+        // (energy delta µWh, power delta, count delta, wall seconds) -> (expected Wh, covered seconds)
+        let cases = [
+            // Counts match the wall time: the energy counter is used as is.
+            ((1_000_000, 0, 300, 300.0), (1.0, 300.0)),
+            // The counter covers 600 s of a 300 s interval at 15 W: average power is used.
+            ((0, 9_000_000, 600, 300.0), (1.25, 300.0)),
+            // The Mac slept for most of the interval: only the 100 accumulated seconds count.
+            ((2_000_000, 0, 100, 300.0), (2.0, 100.0)),
+            // No energy progress: falls back to the instantaneous system power.
+            ((0, 0, 300, 300.0), (1.25, 300.0)),
+        ];
+        for ((de, dp, dn, dt), (wh, covered)) in cases {
+            let b = Battery {
+                acc_energy: Some(10_000_000 + de),
+                acc_power: Some(dp),
+                acc_count: Some(1000 + dn),
+                ..batt(None, None, None, true)
+            };
+            let (e, c) = t.interval_energy(&b, dt);
+            assert!(e.is_some_and(|e| (e - wh).abs() < 1e-9) && (c - covered).abs() < 1e-9, "{e:?} {c}");
+        }
+    }
+
+    #[test]
+    fn unreadable_totals_are_moved_aside_not_overwritten() {
+        let t = tracker("garbage");
+        let path = t.path().to_path_buf();
+        let garbage = b"{\"energy_wh\": \"not a number\"";
+        fs::write(&path, garbage).unwrap();
+        let dir = path.parent().unwrap().to_path_buf();
+        drop(t);
+        let mut t = Tracker::new(&dir);
+        t.observe(&batt(Some(10_000_000), Some(1_000_000), Some(100), true), T0);
+        assert_eq!(fs::read(path.with_extension("json.bad")).unwrap(), garbage);
+        assert!(!t.keep_file);
+    }
+
+    #[test]
+    fn reset_clears_totals_and_keeps_design_values() {
+        let mut t = tracker("reset-pack");
+        t.observe(&batt(Some(10_000_000), Some(150_000_000), Some(1000), true), T0);
+        t.observe(&batt(Some(11_250_000), Some(154_500_000), Some(1300), true), T0 + 300);
+        assert!(t.report(T0 + 300).unwrap().energy_wh > 0.0);
+        t.reset(T0 + 1000);
+        assert_eq!(t.state.energy_wh, 0.0);
+        assert_eq!(t.state.ac_s, 0.0);
+        assert!(t.state.days.is_empty());
+        assert_eq!(t.state.design_mah, 4629);
+        assert_eq!(t.state.design_cycles, 1000);
+        assert_eq!(t.state.first_seen, T0 + 1000);
+        // The next reading rebaselines instead of crediting the time since the old pack.
+        t.observe(&batt(Some(20_000_000), Some(300_000_000), Some(2000), true), T0 + 1100);
+        let r = t.report(T0 + 1100).unwrap();
+        assert_eq!(r.energy_wh, 0.0);
+        assert_eq!(r.since, crate::history::local_date(T0 + 1000));
+        assert_eq!(r.samples, 1);
+    }
+
+    #[test]
+    fn missing_design_values_are_marked_as_fallbacks() {
+        let mut t = tracker("fallback-labels");
+        let mut b = batt(Some(10_000_000), Some(1_000_000), Some(100), true);
+        b.design_mah = None;
+        b.design_cycles = None;
+        b.design_mv = None;
+        t.observe(&b, T0);
+        let r = t.report(T0).unwrap();
+        assert_eq!((r.capacity_source.as_str(), r.cycles_source.as_str()), ("fallback", "fallback"));
+        assert_eq!(r.design_mah, 4629);
+        assert_eq!(r.voltage_source, "fallback");
+        let mut b = batt(Some(10_000_000), Some(1_000_000), Some(100), true);
+        b.design_mah = Some(5000);
+        t.observe(&b, T0 + 1);
+        let r = t.report(T0 + 1).unwrap();
+        assert_eq!((r.capacity_source.as_str(), r.cycles_source.as_str()), ("pack", "pack"));
+        assert_eq!(r.design_mah, 5000);
+    }
+
+    #[test]
+    fn energy_is_marked_unmeasured_without_an_ac_counter() {
+        let mut t = tracker("unmeasured");
+        let mut b = batt(None, None, None, true);
+        b.acc_energy = None;
+        t.observe(&b, T0);
+        t.observe(&batt(None, None, None, true), T0 + 300);
+        assert!(!t.report(T0 + 300).unwrap().energy_measured);
+        t.observe(&batt(Some(10_000_000), Some(1_000_000), Some(100), true), T0 + 600);
+        assert!(t.report(T0 + 600).unwrap().energy_measured);
+    }
+
+    #[test]
+    fn report_html_is_one_self_contained_page() {
+        let mut t = tracker("html");
+        t.observe(&batt(Some(10_000_000), Some(150_000_000), Some(1000), true), T0);
+        t.observe(&batt(Some(11_250_000), Some(154_500_000), Some(1300), true), T0 + 300);
+        let r = t.report(T0 + 300).unwrap();
+        let html = report_html(&r, Some(91.0), "2026-12-18");
+        for bad in ["http", "<script", "<link", "<img", "src=", "@import", "url("] {
+            assert!(!html.contains(bad), "contains {bad}");
+        }
+        assert!(html.contains("91%") && html.contains("Cycles used"));
+        assert!(html.contains("@page") && html.contains(&r.since));
     }
 
     #[test]

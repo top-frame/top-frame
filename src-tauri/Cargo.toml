@@ -5,7 +5,7 @@ description = "Top Frame — lightweight macOS menu bar monitor and manager. Hid
 authors = ["OLLAMA123", "Sollama123"]
 license = "GPL-3.0-or-later"
 edition = "2021"
-rust-version = "1.92"
+rust-version = "1.95"
 repository = "https://github.com/top-frame/top-frame"
 homepage = "https://top-frame.github.io/top-frame/"
 keywords = ["macos", "menu-bar", "system-monitor", "bartender", "ping"]
@@ -27,7 +27,7 @@ tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
-# No `multithread` (rayon) and no `user`: `gpu` IS enabled for the GPU card and energy attribution.
+# No `multithread` (rayon) and no `user`. `gpu` stays on: stats.rs reads GPU load through `Gpus`.
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk", "network", "component", "gpu"] }
 surge-ping = "0.9"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "io-util", "sync", "macros", "process"] }
@@ -46,7 +46,7 @@ io-kit-sys = "0.5"
 # Private macOS 27 menu bar API (hide module) + running app list.
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSValue", "NSError", "NSObject", "NSDictionary", "NSGeometry", "NSData", "NSKeyValueObserving"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSValue", "NSError", "NSObject", "NSDictionary", "NSGeometry", "NSData", "NSKeyValueObserving", "NSDate", "NSDateFormatter", "NSLocale"] }
 objc2-core-wlan = "0.3"
 # SMAppService registration for the power helper's bundled-daemon path (macOS 13+, signed bundle
 # only). The LaunchDaemon path needs nothing extra and stays the fallback for unsigned builds.

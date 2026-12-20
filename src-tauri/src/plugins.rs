@@ -30,6 +30,7 @@ const MAX_PASTE: usize = 64 * 1024;
 const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v0.20.0/gallery/index.json";
 const GALLERY_INDEX_SHA256: &str = "9acfc3d03ae33dac17291c0189057dd5953334079375479ddef3f9d9f411a22f";
 const EMBEDDED_GALLERY: &[u8] = include_bytes!("../../gallery/index.json");
+const GALLERY_MACOS_ONLY: &str = "The plugin gallery is available on macOS only.";
 static TEMP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -222,9 +223,16 @@ fn blocked_env_key(key: &str) -> bool {
         || key.starts_with("GIT_CONFIG_")
 }
 
-fn copy_tree(src: &Path, dst: &Path, total: &mut u64) -> Result<(), String> {
+/// Files Top Frame keeps per plugin (state, saved secrets, run lock, cache). A source folder's own
+/// copies are never installed, so a folder cannot arrive enabled or carry secrets in.
+const RUNTIME_FILES: [&str; 4] = [".topframe-state.json", ".env.json", ".running", "cache"];
+
+fn copy_tree(src: &Path, dst: &Path, total: &mut u64, skip: &[&str]) -> Result<(), String> {
     for ent in fs::read_dir(src).map_err(|e| e.to_string())? {
         let ent = ent.map_err(|e| e.to_string())?;
+        if skip.iter().any(|s| ent.file_name() == *s) {
+            continue;
+        }
         let meta = fs::symlink_metadata(ent.path()).map_err(|e| e.to_string())?;
         if meta.file_type().is_symlink() {
             return Err("plugin package cannot contain symlinks".into());
@@ -233,7 +241,7 @@ fn copy_tree(src: &Path, dst: &Path, total: &mut u64) -> Result<(), String> {
         if meta.is_dir() {
             fs::create_dir(&to).map_err(|e| e.to_string())?;
             crate::platform::proc::set_mode(&to, 0o700).map_err(|e| e.to_string())?;
-            copy_tree(&ent.path(), &to, total)?;
+            copy_tree(&ent.path(), &to, total, &[])?;
         } else if meta.is_file() {
             *total += meta.len();
             if *total > MAX_TREE {
@@ -249,8 +257,58 @@ fn copy_tree(src: &Path, dst: &Path, total: &mut u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Top-level manifest keys this build reads. `script` is the paste-only entry text.
+const KNOWN_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "entry",
+    "refreshSeconds",
+    "timeoutSeconds",
+    "environment",
+    "permissions",
+    "render",
+    "urlScheme",
+    "description",
+    "guide",
+    "open",
+    "script",
+];
+/// One warning per top-level key the manifest does not know; a near miss names the key it meant.
+/// Unknown keys are only reported: the install still succeeds, as it always has.
+fn unknown_key_warnings(raw: &Value) -> Vec<String> {
+    let Some(obj) = raw.as_object() else { return vec![] };
+    obj.keys()
+        .filter(|key| !KNOWN_KEYS.contains(&key.as_str()))
+        .map(|key| {
+            let lower = key.to_ascii_lowercase();
+            let near = KNOWN_KEYS
+                .iter()
+                .map(|known| (edit_distance(&lower, &known.to_ascii_lowercase()), known))
+                .min()
+                .filter(|(distance, _)| *distance <= 2);
+            match near {
+                Some((_, known)) => format!("unknown key \"{key}\" is ignored; did you mean \"{known}\"?"),
+                None => format!("unknown key \"{key}\" is ignored"),
+            }
+        })
+        .collect()
+}
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut row = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            row.push((prev[j] + usize::from(ca != *cb)).min(prev[j + 1] + 1).min(row[j] + 1));
+        }
+        prev = row;
+    }
+    prev[b.len()]
+}
+
 fn install_dir(base: &Path, src: &Path) -> Result<Value, String> {
     let m = checked_manifest(src)?;
+    let raw: Value = fs::read(src.join("plugin.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     fs::create_dir_all(root(base)).map_err(|e| e.to_string())?;
     crate::platform::proc::set_mode(root(base), 0o700).map_err(|e| e.to_string())?;
     let dst = base.join(&m.id);
@@ -259,14 +317,16 @@ fn install_dir(base: &Path, src: &Path) -> Result<Value, String> {
     }
     fs::create_dir(&dst).map_err(|e| e.to_string())?;
     crate::platform::proc::set_mode(&dst, 0o700).map_err(|e| e.to_string())?;
-    let result = copy_tree(src, &dst, &mut 0);
+    let result = copy_tree(src, &dst, &mut 0, &RUNTIME_FILES);
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&dst);
         return Err(e);
     }
     let installed = checked_manifest(&dst)?;
     // Report the same record shape as `list`, so the CLI's install output and the UI agree.
-    Ok(record(&dst, &installed))
+    let mut made = record(&dst, &installed);
+    made["warnings"] = json!(unknown_key_warnings(&raw));
+    Ok(made)
 }
 
 fn sha256_bytes(bytes: &[u8]) -> Result<String, String> {
@@ -402,6 +462,10 @@ static GALLERY_CACHE: GalleryCache = std::sync::OnceLock::new();
 /// opening Settings lag for as long as curl took), so the result is cached: a success forever, a
 /// failure for `GALLERY_RETRY`. Remote bytes must equal the embedded, SHA-pinned index.
 pub fn gallery() -> Result<Value, String> {
+    // The pinned check and the download use /usr/bin/shasum and /usr/bin/curl, which only macOS has.
+    if !cfg!(target_os = "macos") {
+        return Err(GALLERY_MACOS_ONLY.into());
+    }
     let cache = GALLERY_CACHE.get_or_init(|| std::sync::Mutex::new(None));
     let now = std::time::Instant::now();
     {
@@ -483,6 +547,12 @@ pub fn install_gallery(base: &Path, source: &str) -> Result<Value, String> {
     if let Some(result) = install_bundled(base, source) {
         return result;
     }
+    let (manifest, code) = gallery_parts(source)?;
+    stage_and_install(base, &manifest, &code, "plugin-stage")
+}
+
+/// The manifest and script of a pinned gallery plugin, after its SHA-256 has been checked.
+fn gallery_parts(source: &str) -> Result<(Manifest, Vec<u8>), String> {
     let index = gallery()?;
     let entries = index["plugins"].as_array().ok_or("gallery plugins unavailable")?;
     let entry = entries
@@ -497,35 +567,110 @@ pub fn install_gallery(base: &Path, source: &str) -> Result<Value, String> {
     }
     let mut manifest: Manifest = serde_json::from_value(entry["manifest"].clone()).map_err(|e| e.to_string())?;
     validate_manifest(&mut manifest)?;
-    stage_and_install(base, &manifest, &code, "plugin-stage")
+    Ok((manifest, code))
 }
 
-/// Write a manifest and its entry script into a fresh mode-0700 staging package, then move it into
-/// the store. Shared by the gallery, paste and code paths so they cannot drift apart.
+/// The pinned gallery with each entry's install state: `installed`, and `updateAvailable` when the
+/// installed script's SHA-256 is not the pinned one.
+pub fn gallery_status(base: &Path) -> Result<Value, String> {
+    let mut index = gallery()?;
+    let installed = dirs(base)?;
+    if let Some(entries) = index["plugins"].as_array_mut() {
+        for entry in entries.iter_mut() {
+            let Some(id) = entry["manifest"]["id"].as_str() else { continue };
+            let Some((p, m)) = installed.iter().find(|(_, m)| m.id == id) else { continue };
+            let pinned = entry["sha256"].as_str().unwrap_or_default().to_owned();
+            let differs = fs::read(p.join(&m.entry)).ok().and_then(|bytes| sha256_bytes(&bytes).ok()).is_some_and(|h| h != pinned);
+            entry["installed"] = json!(true);
+            entry["updateAvailable"] = json!(differs);
+        }
+    }
+    Ok(index)
+}
+
+/// Write a manifest and its entry script into a fresh mode-0700 package at `staging`. Shared by the
+/// install and update paths, so the checks cannot drift apart.
+fn write_package(staging: &Path, manifest: &Manifest, script: &[u8]) -> Result<(), String> {
+    fs::create_dir(staging).map_err(|e| e.to_string())?;
+    crate::platform::proc::set_mode(staging, 0o700).map_err(|e| e.to_string())?;
+    let manifest_bytes = serde_json::to_vec_pretty(manifest).map_err(|e| e.to_string())?;
+    let mut mf = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o600)
+        .open(staging.join("plugin.json"))
+        .map_err(|e| e.to_string())?;
+    mf.write_all(&manifest_bytes).map_err(|e| e.to_string())?;
+    let entry = Path::new(&manifest.entry);
+    // `validate_manifest` already refused absolute paths and `..`; create any named subfolder.
+    if let Some(parent) = entry.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(staging.join(parent)).map_err(|e| e.to_string())?;
+    }
+    let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o700)
+        .open(staging.join(entry))
+        .map_err(|e| e.to_string())?;
+    f.write_all(script).map_err(|e| e.to_string())?;
+    crate::platform::proc::set_file_mode(&f, 0o700).map_err(|e| e.to_string())
+}
+
+/// Write a manifest and its entry script into a staging package, then move it into the store.
+/// Shared by the gallery, paste and code paths so they cannot drift apart.
 fn stage_and_install(base: &Path, manifest: &Manifest, script: &[u8], label: &str) -> Result<Value, String> {
     let staging = temp_path(label);
-    fs::create_dir(&staging).map_err(|e| e.to_string())?;
-    crate::platform::proc::set_mode(&staging, 0o700).map_err(|e| e.to_string())?;
-    let result = (|| {
-        let manifest_bytes = serde_json::to_vec_pretty(manifest).map_err(|e| e.to_string())?;
-        let mut mf = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o600)
-            .open(staging.join("plugin.json"))
-            .map_err(|e| e.to_string())?;
-        mf.write_all(&manifest_bytes).map_err(|e| e.to_string())?;
-        let entry = Path::new(&manifest.entry);
-        // `validate_manifest` already refused absolute paths and `..`; create any named subfolder.
-        if let Some(parent) = entry.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::create_dir_all(staging.join(parent)).map_err(|e| e.to_string())?;
-        }
-        let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o700)
-            .open(staging.join(entry))
-            .map_err(|e| e.to_string())?;
-        f.write_all(script).map_err(|e| e.to_string())?;
-        crate::platform::proc::set_file_mode(&f, 0o700).map_err(|e| e.to_string())?;
-        install_dir(base, &staging)
-    })();
+    let result = write_package(&staging, manifest, script).and_then(|_| install_dir(base, &staging));
     let _ = fs::remove_dir_all(&staging);
     result
+}
+
+/// Replace an installed plugin's `plugin.json` and entry script with a newer package. The new package
+/// is checked in staging first, so a failed check leaves the installed version as it was. Its
+/// `.env.json`, state and enabled flag are kept.
+pub fn update(base: &Path, source: &str) -> Result<Value, String> {
+    let source = source.trim();
+    let (manifest, script, warnings) = if source.starts_with('{') {
+        let (m, s, w) = paste_parts(source)?;
+        (m, s.into_bytes(), w)
+    } else if let Some(id) = source.strip_prefix("gallery:") {
+        let (m, s) = gallery_parts(id.trim())?;
+        (m, s, vec![])
+    } else if source.starts_with("http://") || source.starts_with("https://") {
+        let (m, s) = gallery_parts(source)?;
+        (m, s, vec![])
+    } else {
+        return Err("update takes a pasted plugin JSON or a gallery id".into());
+    };
+    let dst = root(base).join(&manifest.id);
+    if !dst.join("plugin.json").is_file() {
+        return Err("plugin is not installed; install it first".into());
+    }
+    if dst.join(".running").exists() {
+        return Err("stop plugin before updating it".into());
+    }
+    let staging = temp_path("plugin-update");
+    let result = write_package(&staging, &manifest, &script)
+        .and_then(|_| checked_manifest(&staging).map(|_| ()))
+        .and_then(|_| swap_in(&staging, &dst, &manifest));
+    let _ = fs::remove_dir_all(&staging);
+    result?;
+    let mut made = record(&dst, &manifest);
+    made["warnings"] = json!(warnings);
+    Ok(made)
+}
+
+/// Copy the checked `plugin.json` and entry over the installed ones, one file at a time through a
+/// temp name, then drop the old entry script if the entry was renamed.
+fn swap_in(staging: &Path, dst: &Path, manifest: &Manifest) -> Result<(), String> {
+    let old_entry = fs::read(dst.join("plugin.json")).ok().and_then(|b| serde_json::from_slice::<Manifest>(&b).ok()).map(|m| m.entry);
+    for rel in [PathBuf::from("plugin.json"), PathBuf::from(&manifest.entry)] {
+        if let Some(parent) = rel.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(dst.join(parent)).map_err(|e| e.to_string())?;
+        }
+        let tmp = dst.join(format!(".update-{}.tmp", std::process::id()));
+        let _ = fs::remove_file(&tmp);
+        fs::copy(staging.join(&rel), &tmp).map_err(|e| e.to_string())?;
+        fs::rename(&tmp, dst.join(&rel)).map_err(|e| e.to_string())?;
+    }
+    if let Some(old) = old_entry.filter(|old| *old != manifest.entry) {
+        let _ = fs::remove_file(dst.join(old));
+    }
+    Ok(())
 }
 
 /// Install from one string. In order: a pasted JSON blob (`{…}`), a `gallery:ID` or allowlisted
@@ -568,6 +713,18 @@ pub fn install(base: &Path, source: &str) -> Result<Value, String> {
 /// nothing is downloaded and nothing is fetched — the convention is fixed (`state`, `state --json`,
 /// `<code>://open`). Refused unless the name is also a usable URL scheme.
 pub fn install_code(base: &Path, code: &str) -> Result<Value, String> {
+    let (manifest, script) = code_parts(code)?;
+    stage_and_install(base, &manifest, script.as_bytes(), "plugin-code")
+}
+
+/// The exact script `install_code` would write, shown before anything is written. Installing the same
+/// code afterwards writes these bytes, because both come from `code_parts`.
+pub fn code_preview(code: &str) -> Result<Value, String> {
+    let (manifest, script) = code_parts(code)?;
+    Ok(json!({"id": manifest.id, "name": manifest.name, "entry": manifest.entry, "script": script}))
+}
+
+fn code_parts(code: &str) -> Result<(Manifest, String), String> {
     let code = code.trim().to_ascii_lowercase();
     if !valid_url_scheme(&code) {
         return Err("a code is a short lowercase app name like `kiosk`; otherwise use a folder, pasted JSON, or gallery:ID".into());
@@ -592,8 +749,7 @@ pub fn install_code(base: &Path, code: &str) -> Result<Value, String> {
         category: None,
     };
     validate_manifest(&mut manifest)?;
-    let script = bridge_script(&code, &name);
-    stage_and_install(base, &manifest, script.as_bytes(), "plugin-code")
+    Ok((manifest, bridge_script(&code, &name)))
 }
 
 /// `build-status` -> `Build Status`.
@@ -620,13 +776,13 @@ fn bridge_script(code: &str, name: &str) -> String {
 # Top Frame bridge for "{code}", written on your Mac — nothing was downloaded.
 # The app answers `{code} state` with one short line; this prints it and offers to open it.
 BIN=""
-for p in /usr/local/bin/{code} /opt/homebrew/bin/{code} "$HOME/.local/bin/{code}"; do
+for p in /usr/local/bin/{code} /opt/homebrew/bin/{code}; do
   [ -x "$p" ] && BIN="$p" && break
 done
 if [ -z "$BIN" ]; then
   printf '%s\n' '{name} not installed'
 else
-  line=$("$BIN" state 2>/dev/null)
+  line=$("$BIN" state 2>/dev/null | awk 'NF{{print; exit}}')
   printf '%s\n' "${{line:-{name} unavailable}}"
 fi
 printf -- '---\n'
@@ -640,6 +796,14 @@ printf 'Open {name} | href={code}://open\n'
 /// rules rather than the local-folder ones: no network permission, and the script is written as a
 /// fresh non-symlink file at mode 0700 inside a mode 0700 package.
 pub fn install_paste(base: &Path, text: &str) -> Result<Value, String> {
+    let (manifest, script, warnings) = paste_parts(text)?;
+    let mut made = stage_and_install(base, &manifest, script.as_bytes(), "plugin-paste")?;
+    made["warnings"] = json!(warnings);
+    Ok(made)
+}
+
+/// The manifest, script and unknown-key warnings of a pasted plugin, checked as a paste is.
+fn paste_parts(text: &str) -> Result<(Manifest, String, Vec<String>), String> {
     if text.len() > MAX_PASTE {
         return Err("pasted plugin exceeds 64 KiB".into());
     }
@@ -651,6 +815,7 @@ pub fn install_paste(base: &Path, text: &str) -> Result<Value, String> {
     if script.len() > MAX_PASTE {
         return Err("the plugin script exceeds 64 KiB".into());
     }
+    let warnings = unknown_key_warnings(&v);
     // `script` is not a manifest field; keep it out of the plugin.json that gets written.
     if let Some(obj) = v.as_object_mut() {
         obj.remove("script");
@@ -662,8 +827,30 @@ pub fn install_paste(base: &Path, text: &str) -> Result<Value, String> {
     if manifest.permissions.network || manifest.permissions.data {
         return Err("a pasted plugin cannot ask for network access or to read your recordings; install a folder if you need it".into());
     }
+    Ok((manifest, script, warnings))
+}
 
-    stage_and_install(base, &manifest, script.as_bytes(), "plugin-paste")
+/// An installed plugin as one pasteable JSON object: its manifest fields and its script. Saved
+/// environment values, run history and state are never included. A plugin with more than one file
+/// cannot be carried in one paste, so it is refused rather than exported without the rest.
+pub fn export(base: &Path, id: &str) -> Result<Value, String> {
+    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    let only_entry = |name: &std::ffi::OsStr| {
+        name == "plugin.json" || name == "cache" || name.to_string_lossy().starts_with('.') || name == m.entry.as_str()
+    };
+    let flat_entry = Path::new(&m.entry).components().count() == 1;
+    let stray = fs::read_dir(&p).map_err(|e| e.to_string())?.flatten().any(|ent| !only_entry(&ent.file_name()));
+    if !flat_entry || stray {
+        return Err("this plugin has other files, so it cannot be exported as one JSON object; share the folder instead".into());
+    }
+    let script = fs::read_to_string(p.join(&m.entry)).map_err(|_| "plugin script is not readable UTF-8 text, so it cannot be exported")?;
+    let mut v = serde_json::to_value(&m).map_err(|e| e.to_string())?;
+    v["script"] = json!(script);
+    let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+    if text.len() > MAX_PASTE {
+        return Err("this plugin is larger than 64 KiB, so it cannot be exported as JSON; share the folder instead".into());
+    }
+    Ok(json!({"id": m.id, "json": text, "network": m.permissions.network}))
 }
 
 fn dirs(base: &Path) -> Result<Vec<(PathBuf, Manifest)>, String> {
@@ -677,7 +864,8 @@ fn dirs(base: &Path) -> Result<Vec<(PathBuf, Manifest)>, String> {
             }
         }
     }
-    out.sort_by_key(|a| a.1.name.to_lowercase());
+    // A stored menu bar order comes first; plugins without one keep alphabetical order after it.
+    out.sort_by_cached_key(|(p, m)| (state(p)["order"].as_u64().unwrap_or(u64::MAX), m.name.to_lowercase()));
     Ok(out)
 }
 fn state_path(p: &Path) -> PathBuf {
@@ -697,9 +885,15 @@ fn write_state(p: &Path, v: &Value) -> Result<(), String> {
     crate::platform::proc::set_file_mode(&f, 0o600).map_err(|e| e.to_string())?;
     f.write_all(&serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
+/// The granted variables that hold a saved value, by name only: the values stay in `.env.json`.
+fn env_saved(p: &Path, m: &Manifest) -> Vec<String> {
+    let saved: serde_json::Map<String, Value> =
+        fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    m.environment.iter().filter(|key| saved.contains_key(key.as_str())).cloned().collect()
+}
 fn record(p: &Path, m: &Manifest) -> Value {
     let s = state(p);
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"cacheBytes":cache_bytes(&p.join("cache"))})
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"openTarget":open_url(m, &s["items"]),"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"envSaved":env_saved(p, m),"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"order":s["order"],"truncated":s["truncated"].as_bool().unwrap_or(false),"droppedBytes":s["droppedBytes"],"droppedLines":s["droppedLines"],"cacheBytes":cache_bytes(&p.join("cache"))})
 }
 /// Where the plugins that ship with Top Frame are read from. `TOPFRAME_PLUGINS_DIR` overrides it
 /// (the sandbox and tests use that); a bundled app keeps them in Contents/Resources/plugins, and a
@@ -1044,6 +1238,26 @@ pub fn clear_cache(base: &Path, id: &str) -> Result<Value, String> {
     crate::platform::proc::set_mode(&cache, 0o700).map_err(|e| e.to_string())?;
     Ok(json!({"id": id, "cleared_bytes": before}))
 }
+/// Move a menu bar plugin one place up or down among the menu bar plugins. Every plugin's position
+/// is then stored as `order` in its state file, so the new order survives a restart.
+pub fn move_plugin(base: &Path, id: &str, up: bool) -> Result<Value, String> {
+    let mut all = dirs(base)?;
+    let bar = |m: &Manifest| matches!(m.render.as_str(), "menu-bar" | "both");
+    let at = all.iter().position(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    if !bar(&all[at].1) {
+        return Err("only menu bar plugins can be moved".into());
+    }
+    let neighbour =
+        if up { all[..at].iter().rposition(|(_, m)| bar(m)) } else { all[at + 1..].iter().position(|(_, m)| bar(m)).map(|i| at + 1 + i) };
+    let Some(other) = neighbour else { return Ok(json!({"id":id,"moved":false})) };
+    all.swap(at, other);
+    for (i, (p, _)) in all.iter().enumerate() {
+        let mut s = state(p);
+        s["order"] = json!(i);
+        write_state(p, &s)?;
+    }
+    Ok(json!({"id":id,"moved":true}))
+}
 pub fn remove(base: &Path, id: &str) -> Result<Value, String> {
     // A broken plugin can carry a folder name that is not a valid id (#B17); any one path component
     // is removable, never a path that could leave `plugins/`.
@@ -1084,8 +1298,13 @@ pub fn set_env(base: &Path, id: &str, values: &Value) -> Result<Value, String> {
     if object.len() > m.environment.len() {
         return Err("environment contains an ungranted variable".into());
     }
-    let mut safe: serde_json::Map<String, Value> =
-        fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let path = p.join(".env.json");
+    // Only a missing file starts empty: a corrupt one must not be rewritten with just this request's keys.
+    let mut safe: serde_json::Map<String, Value> = match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "saved environment file is corrupt; fix or remove .env.json")?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(e) => return Err(e.to_string()),
+    };
     for (key, value) in object {
         if !m.environment.iter().any(|allowed| allowed == key) {
             return Err(format!("environment variable {key} is not granted by plugin.json"));
@@ -1099,19 +1318,33 @@ pub fn set_env(base: &Path, id: &str, values: &Value) -> Result<Value, String> {
         if value.len() > 4096 || value.contains('\0') {
             return Err("environment value exceeds 4096 bytes or contains NUL".into());
         }
+        // Redaction replaces every occurrence in the output, so a one-character value would mangle it.
+        if !value.is_empty() && value.chars().count() < 4 {
+            return Err(format!("environment value for {key} must be at least 4 characters"));
+        }
         if !value.is_empty() {
             safe.insert(key.clone(), json!(value));
         }
     }
-    let path = p.join(".env.json");
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err("plugin environment file cannot be a symlink".into());
     }
-    let mut file = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create(true).truncate(true), 0o600)
-        .open(path)
+    // Write a whole new file, then rename it over the old one: a crash never leaves a partial save.
+    let tmp = p.join(format!(".env.json.{}.tmp", std::process::id()));
+    let _ = fs::remove_file(&tmp);
+    let bytes = serde_json::to_vec(&safe).map_err(|e| e.to_string())?;
+    let mut file = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o600)
+        .open(&tmp)
         .map_err(|e| e.to_string())?;
-    crate::platform::proc::set_file_mode(&file, 0o600).map_err(|e| e.to_string())?;
-    file.write_all(&serde_json::to_vec(&safe).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let written = crate::platform::proc::set_file_mode(&file, 0o600)
+        .and_then(|_| file.write_all(&bytes))
+        .and_then(|_| file.sync_all())
+        .map_err(|e| e.to_string());
+    drop(file);
+    if let Err(e) = written.and_then(|_| fs::rename(&tmp, &path).map_err(|e| e.to_string())) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
     Ok(json!({"saved":true}))
 }
 
@@ -1144,19 +1377,40 @@ fn acquire_run_lock(p: &Path) -> Result<RunLock, String> {
     Err("plugin is already running".into())
 }
 
-fn read_limited(mut r: impl Read) -> String {
-    let mut b = Vec::new();
+/// Appends what `r` produces to `sink` as it arrives, so a reader can keep what came before a hang.
+/// Returns how many bytes were past `OUTPUT_LIMIT` and so were not kept.
+fn read_limited(mut r: impl Read, sink: &std::sync::Mutex<Vec<u8>>) -> usize {
     let mut chunk = [0u8; 4096];
+    let mut dropped = 0;
     loop {
         match r.read(&mut chunk) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
+                let mut b = sink.lock().unwrap_or_else(|e| e.into_inner());
                 let keep = n.min(OUTPUT_LIMIT.saturating_sub(b.len()));
                 b.extend_from_slice(&chunk[..keep]);
+                dropped += n - keep;
             }
         }
     }
-    String::from_utf8_lossy(&b).into_owned()
+    dropped
+}
+/// A pipe being read in the background: its bytes so far, and the dropped byte count once it reaches end of file.
+type Pipe = (std::sync::Arc<std::sync::Mutex<Vec<u8>>>, std::sync::mpsc::Receiver<usize>);
+/// Waits up to a second for the pipe to close, then keeps whatever it has. A child that left the
+/// process group can hold the pipe open, and the output the script printed must still survive.
+/// The dropped count is 0 when the pipe was still open, so the caller also checks for a full buffer.
+fn drained(pipe: Pipe) -> (String, usize) {
+    let (sink, done) = pipe;
+    let dropped = done.recv_timeout(Duration::from_secs(1)).unwrap_or(0);
+    let bytes = sink.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    (String::from_utf8_lossy(&bytes).into_owned(), dropped)
+}
+/// What the limits cut from one run: bytes past the byte cap and lines past the 500-line cap.
+fn cut_notice(dropped_bytes: usize, output: &str) -> Value {
+    let dropped_lines = output.lines().count().saturating_sub(500);
+    let truncated = dropped_bytes > 0 || dropped_lines > 0 || output.len() >= OUTPUT_LIMIT;
+    json!({"truncated": truncated, "droppedBytes": dropped_bytes, "droppedLines": dropped_lines})
 }
 fn redact_secrets(mut text: String, values: &Value) -> String {
     if let Some(vars) = values.as_object() {
@@ -1211,14 +1465,25 @@ pub fn parse_output(output: &str) -> Vec<Value> {
         .collect()
 }
 pub fn run(base: &Path, id: &str) -> Result<Value, String> {
+    execute(base, id, false)
+}
+/// Runs a plugin once, enabled or not, so its output can be looked at. Same sandbox and environment as
+/// `run`, but its state file is never written: nothing is scheduled, and a timeout does not pause it.
+/// Its output stays in the card and never reaches the menu bar.
+pub fn preview(base: &Path, id: &str) -> Result<Value, String> {
+    execute(base, id, true)
+}
+fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
     let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
     let p = fs::canonicalize(p).map_err(|e| format!("cannot resolve installed plugin path: {e}"))?;
     let mut s = state(&p);
-    if !s["enabled"].as_bool().unwrap_or(false) {
-        return Err("enable plugin before running".into());
-    }
-    if s["paused"].as_bool().unwrap_or(false) {
-        return Err("plugin paused after exceeding its runtime budget".into());
+    if !preview {
+        if !s["enabled"].as_bool().unwrap_or(false) {
+            return Err("enable plugin before running".into());
+        }
+        if s["paused"].as_bool().unwrap_or(false) {
+            return Err("plugin paused after exceeding its runtime budget".into());
+        }
     }
     let _run_lock = acquire_run_lock(&p)?;
     let sandbox = Path::new("/usr/bin/sandbox-exec");
@@ -1289,10 +1554,15 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
     let err = child.stderr.take().unwrap();
     // Read through channels, not `join`: a child that left the process group (`setsid`) can hold
     // the pipes open after the run ends, and a join would then wait for it forever.
-    let reader = |pipe: Box<dyn std::io::Read + Send>| {
+    let reader = |pipe: Box<dyn std::io::Read + Send>| -> Pipe {
+        let sink = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let (tx, rx) = std::sync::mpsc::channel();
-        thread::spawn(move || tx.send(read_limited(pipe)));
-        rx
+        let writer = sink.clone();
+        thread::spawn(move || {
+            let dropped = read_limited(pipe, &writer);
+            let _ = tx.send(dropped);
+        });
+        (sink, rx)
     };
     let (ot, et) = (reader(Box::new(out)), reader(Box::new(err)));
     let deadline = Duration::from_secs(m.timeout_seconds as u64);
@@ -1303,33 +1573,45 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
         if leader_status.is_none() {
             leader_status = child.try_wait().map_err(|e| e.to_string())?;
         }
-        let group_alive = crate::platform::proc::group_alive(pid as u32);
-        if leader_status.is_some() && !group_alive {
+        // Once the script itself has exited its result stands; a background job it left in the group is stopped, not waited for.
+        if leader_status.is_some() {
+            if crate::platform::proc::group_alive(pid as u32) {
+                crate::platform::proc::kill_group(pid as u32, crate::platform::proc::SIGKILL);
+            }
             break leader_status;
         }
         if started.elapsed() >= deadline {
             timed_out = true;
             crate::platform::proc::kill_group(pid as u32, crate::platform::proc::SIGKILL);
-            if leader_status.is_none() {
-                leader_status = child.wait().ok();
-            }
+            leader_status = child.wait().ok();
             break leader_status;
         }
         thread::sleep(Duration::from_millis(30));
     };
-    let stdout = redact_secrets(ot.recv_timeout(Duration::from_secs(1)).unwrap_or_default(), &env_values);
-    let stderr = redact_secrets(et.recv_timeout(Duration::from_secs(1)).unwrap_or_default(), &env_values);
+    let (stdout, out_dropped) = drained(ot);
+    let stdout = redact_secrets(stdout, &env_values);
+    let stderr = redact_secrets(drained(et).0, &env_values);
+    let cut = cut_notice(out_dropped, &stdout);
     let duration = started.elapsed().as_millis() as u64;
     let exit = status.and_then(|s| s.code());
     let signal = status.as_ref().and_then(crate::platform::proc::exit_signal);
+    let stderr_tail: String = stderr.chars().rev().take(1000).collect::<String>().chars().rev().collect();
+    if preview {
+        return Ok(
+            json!({"id":id,"preview":true,"exitCode":exit,"signal":signal,"timedOut":timed_out,"durationMs":duration,"stderr":stderr_tail,"output":stdout,"items":parse_output(&stdout),"truncated":cut["truncated"]}),
+        );
+    }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
     s["lastRunMs"] = json!(now);
     s["durationMs"] = json!(duration);
     s["exitCode"] = json!(exit);
     s["signal"] = json!(signal);
-    s["stderr"] = json!(stderr.chars().rev().take(1000).collect::<String>().chars().rev().collect::<String>());
+    s["stderr"] = json!(stderr_tail);
     s["output"] = json!(stdout);
     s["items"] = json!(parse_output(&stdout));
+    s["truncated"] = cut["truncated"].clone();
+    s["droppedBytes"] = cut["droppedBytes"].clone();
+    s["droppedLines"] = cut["droppedLines"].clone();
     if timed_out {
         s["paused"] = json!(true);
     }
@@ -1458,7 +1740,7 @@ fn tray_parts(app: &AppHandle, id: &str, plugin: &Value) -> tauri::Result<Option
             break;
         }
     }
-    let face = crate::widget::compose(&[crate::widget::Part::Value { text: top.chars().take(24).collect(), reserve: "" }]);
+    let face = crate::widget::compose(&[crate::widget::Part::Value { text: top.chars().take(24).collect(), reserve: "".into() }]);
     let icon = Image::new_owned(face.rgba, face.w, face.h);
     Ok(Some((name, menu, icon, face.template)))
 }
@@ -1626,13 +1908,18 @@ pub fn link_for_menu_id(id: &str) -> Option<String> {
 /// so the button can never open anything the dropdown itself could not.
 pub fn open_target(base: &Path, id: &str) -> Result<Option<String>, String> {
     let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    Ok(open_url(&m, &state(&p)["items"]))
+}
+
+/// The one rule for a plugin's Open target, shared by `open_target` and the record Settings reads,
+/// so the button is drawn exactly when a click would have something to open.
+fn open_url(m: &Manifest, items: &Value) -> Option<String> {
     if let Some(open) = m.open.as_deref() {
-        return Ok(safe_href(open, m.url_scheme.as_deref()));
+        return safe_href(open, m.url_scheme.as_deref());
     }
-    let s = state(&p);
-    Ok(s["items"].as_array().and_then(|items| {
+    items.as_array().and_then(|items| {
         items.iter().find_map(|line| line["options"]["href"].as_str().and_then(|v| safe_href(v, m.url_scheme.as_deref())))
-    }))
+    })
 }
 
 #[cfg(test)]
@@ -1847,10 +2134,24 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         let (root, source) = fixture(5, &["A", "B"], "#!/bin/sh\necho ok\n");
         let base = root.join("store");
         install(&base, source.to_str().unwrap()).unwrap();
-        set_env(&base, "runner-test", &json!({"A": "one", "B": "two"})).unwrap();
+        set_env(&base, "runner-test", &json!({"A": "four", "B": "five"})).unwrap();
         set_env(&base, "runner-test", &json!({"A": null, "B": ""})).unwrap();
         let saved: Value = serde_json::from_slice(&fs::read(base.join("runner-test/.env.json")).unwrap()).unwrap();
-        assert_eq!(saved, json!({"B": "two"}));
+        assert_eq!(saved, json!({"B": "five"}));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn record_names_saved_env_keys_without_their_values() {
+        let (root, source) = fixture(5, &["A", "B"], "#!/bin/sh\necho ok\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        set_env(&base, "runner-test", &json!({"A": "secret-value"})).unwrap();
+        let listed = list(&base).unwrap();
+        let record = listed.as_array().unwrap().iter().find(|r| r["id"] == "runner-test").unwrap();
+        assert_eq!(record["envSaved"], json!(["A"]));
+        assert!(!record.to_string().contains("secret-value"));
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1995,6 +2296,21 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         run(&base, "plain").unwrap();
         assert_eq!(open_target(&base, "plain").unwrap().as_deref(), Some("https://example.com/docs"));
 
+        // A row in a scheme the plugin did not declare is no target, and the record says so too.
+        let undeclared = json!({
+            "id":"undeclared", "name":"Undeclared", "entry":"undeclared.sh", "refreshSeconds":30,
+            "timeoutSeconds":5, "render":"menu-bar",
+            "script":"#!/bin/sh\nprintf '%s\\n' 'Undeclared'\nprintf -- '---\\n'\nprintf 'Open | href=kiosk://open\\n'\n"
+        });
+        install_paste(&base, &undeclared.to_string()).unwrap();
+        set_enabled(&base, "undeclared", true).unwrap();
+        run(&base, "undeclared").unwrap();
+        assert_eq!(open_target(&base, "undeclared").unwrap(), None);
+        let records = list(&base).unwrap();
+        let record_of = |id: &str| records.as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone();
+        assert!(record_of("undeclared")["openTarget"].is_null());
+        assert_eq!(record_of("plain")["openTarget"], "https://example.com/docs");
+
         // A plugin whose rows carry nothing openable reports so, and an unknown id is an error.
         let quiet = json!({
             "id":"quiet", "name":"Quiet", "entry":"quiet.sh", "refreshSeconds":30,
@@ -2004,6 +2320,25 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         assert_eq!(open_target(&base, "quiet").unwrap(), None);
         assert!(open_target(&base, "missing").is_err());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_folder_install_starts_disabled_without_the_folders_own_state_or_secrets() {
+        let (root, source) = fixture(5, &["PLUGIN_TEST_SECRET"], "#!/bin/sh\necho hi\n");
+        fs::write(source.join(".topframe-state.json"), r#"{"enabled":true}"#).unwrap();
+        fs::write(source.join(".env.json"), r#"{"PLUGIN_TEST_SECRET":"shipped"}"#).unwrap();
+        fs::write(source.join(".running"), "").unwrap();
+        fs::create_dir(source.join("cache")).unwrap();
+        fs::write(source.join("cache").join("old"), "x").unwrap();
+        let base = root.join("store");
+        let made = install(&base, source.to_str().unwrap()).unwrap();
+        assert_eq!(made["enabled"], false, "a folder must not arrive enabled");
+        let dir = base.join("runner-test");
+        assert!(dir.join("probe.sh").is_file());
+        for name in RUNTIME_FILES {
+            assert!(!dir.join(name).exists(), "{name} was copied from the source folder");
+        }
+        let _ = fs::remove_dir_all(root);
     }
 
     #[cfg(target_os = "macos")]
@@ -2054,8 +2389,14 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         install_paste(&base, &blob.to_string()).unwrap();
         set_enabled(&base, "escape", true).unwrap();
         let t0 = Instant::now();
-        let _ = run(&base, "escape");
+        #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+        let out = run(&base, "escape");
         assert!(t0.elapsed() < Duration::from_secs(8), "the run waited for an escaped child: {:?}", t0.elapsed());
+        #[cfg(target_os = "macos")]
+        assert!(
+            out.expect("the script exited cleanly")["output"].as_str().is_some_and(|o| o.contains("hi")),
+            "the output printed before the escape was lost"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -2332,5 +2673,233 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         }
         assert!(list(&base).unwrap().as_array().unwrap().is_empty(), "removing every plugin leaves the store empty");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_script_that_exits_cleanly_with_a_background_job_is_not_paused() {
+        let (root, source) = fixture(5, &[], "#!/bin/sh\necho done\nsleep 5 &\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        set_enabled(&base, "runner-test", true).unwrap();
+        let t0 = Instant::now();
+        let out = run(&base, "runner-test").expect("a clean exit is not a timeout");
+        assert!(t0.elapsed() < Duration::from_secs(4), "the run waited for the background job: {:?}", t0.elapsed());
+        assert_eq!(out["exitCode"], 0);
+        assert!(out["output"].as_str().is_some_and(|o| o.contains("done")));
+        assert_eq!(list(&base).unwrap()[0]["paused"], false);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_bridge_shows_only_the_first_state_line_and_never_probes_home() {
+        let dir = std::env::temp_dir().join(format!(
+            "topframe-bridge-test-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(dir.join(".local/bin")).unwrap();
+        // The probe is pointed at a fake binary; the code is unique, so no real app shares the name.
+        let fake = dir.join("probe-x");
+        let script_for = |probe: &Path| {
+            let text = bridge_script("probe-x", "Probe X")
+                .replace("/usr/local/bin/probe-x", probe.to_str().unwrap())
+                .replace("/opt/homebrew/bin/probe-x", dir.join("none").to_str().unwrap());
+            let path = dir.join("bridge.sh");
+            fs::write(&path, text).unwrap();
+            let out = std::process::Command::new("/bin/sh").arg(&path).env("HOME", &dir).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        // Blank lines before the state line, and extra lines after it, do not reach the menu bar.
+        fs::write(&fake, "#!/bin/sh\nprintf '\\n\\nProbe X 3 | color=red\\nsecond row\\n'\n").unwrap();
+        crate::platform::proc::set_mode(&fake, 0o700).unwrap();
+        assert_eq!(script_for(&fake), "Probe X 3 | color=red\n---\nOpen Probe X | href=probe-x://open\n");
+        // A reply that is only blank lines falls back to the unavailable text.
+        fs::write(&fake, "#!/bin/sh\nprintf '\\n  \\n'\n").unwrap();
+        assert!(script_for(&fake).starts_with("Probe X unavailable\n---\n"));
+        // A binary in the real HOME is not probed: the sandbox cannot run it from there.
+        let home_bin = dir.join(".local/bin/probe-x");
+        fs::write(&home_bin, "#!/bin/sh\necho from home\n").unwrap();
+        crate::platform::proc::set_mode(&home_bin, 0o700).unwrap();
+        assert!(script_for(&dir.join("missing")).starts_with("Probe X not installed\n---\n"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_corrupt_environment_file_is_an_error_and_is_left_alone() {
+        let base = std::env::temp_dir().join(format!(
+            "topframe-env-test-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).unwrap();
+        crate::platform::proc::set_mode(&base, 0o700).unwrap();
+        let blob = json!({
+            "id":"envfile", "name":"Env File", "entry":"go.sh", "refreshSeconds":60, "timeoutSeconds":5,
+            "render":"menu-bar", "environment":["TOKEN"], "script":"#!/bin/sh\necho hi\n"
+        });
+        install_paste(&base, &blob.to_string()).unwrap();
+        let path = base.join("envfile").join(".env.json");
+        fs::write(&path, "{ not json").unwrap();
+        assert!(set_env(&base, "envfile", &json!({"TOKEN":"abcd"})).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+        // With no file yet, the first save simply writes it.
+        fs::remove_file(&path).unwrap();
+        set_env(&base, "envfile", &json!({"TOKEN":"abcd"})).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap()["TOKEN"], "abcd");
+        // Values under four characters are refused, so redaction cannot rewrite ordinary output.
+        assert!(set_env(&base, "envfile", &json!({"TOKEN":"1"})).is_err());
+        assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap()["TOKEN"], "abcd");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    fn scratch(label: &str) -> PathBuf {
+        let base = std::env::temp_dir().join(format!(
+            "topframe-{label}-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).unwrap();
+        crate::platform::proc::set_mode(&base, 0o700).unwrap();
+        base
+    }
+
+    #[test]
+    fn unknown_manifest_keys_warn_and_a_near_miss_names_its_key() {
+        let base = scratch("warn");
+        let blob = json!({
+            "id":"typo", "name":"Typo", "entry":"typo.sh", "refreshSeconds":60, "timeoutSeconds":5,
+            "render":"menu-bar", "urlscheme":"typo", "colour":"red", "script":"#!/bin/sh\necho hi\n"
+        });
+        let made = install_paste(&base, &blob.to_string()).expect("unknown keys never block an install");
+        let warnings: Vec<&str> = made["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert!(warnings.iter().any(|w| w.contains("\"urlscheme\"") && w.contains("did you mean \"urlScheme\"")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("\"colour\"") && !w.contains("did you mean")), "{warnings:?}");
+        // The misspelt key was ignored, exactly as the warning says.
+        assert!(made["urlScheme"].is_null());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn output_past_the_byte_cap_is_counted_and_flagged() {
+        let sink = std::sync::Mutex::new(Vec::new());
+        let dropped = read_limited(std::io::repeat(b'x').take(40 * 1024), &sink);
+        assert_eq!(sink.lock().unwrap().len(), OUTPUT_LIMIT);
+        assert_eq!(dropped, 40 * 1024 - OUTPUT_LIMIT);
+        let notice = cut_notice(dropped, &"x".repeat(OUTPUT_LIMIT));
+        assert_eq!(notice["truncated"], true);
+        assert_eq!(notice["droppedBytes"], 8192);
+        assert_eq!(cut_notice(0, "a\nb\n")["truncated"], false);
+        assert_eq!(cut_notice(0, &"line\n".repeat(600))["droppedLines"], 100);
+    }
+
+    #[test]
+    fn the_bridge_preview_is_the_script_that_gets_installed() {
+        let base = scratch("bridge-preview");
+        let shown = code_preview("kiosk").unwrap();
+        assert_eq!(shown["entry"], "kiosk.sh");
+        install_code(&base, "kiosk").unwrap();
+        assert_eq!(fs::read_to_string(base.join("kiosk/kiosk.sh")).unwrap(), shown["script"].as_str().unwrap());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn an_exported_plugin_pastes_back_to_the_same_manifest_without_saved_values() {
+        let base = scratch("export");
+        let blob = json!({
+            "id":"exp", "name":"Export", "entry":"exp.sh", "refreshSeconds":60, "timeoutSeconds":5,
+            "render":"menu-bar", "environment":["TOKEN"], "script":"#!/bin/sh\necho hi\n"
+        });
+        install_paste(&base, &blob.to_string()).unwrap();
+        set_env(&base, "exp", &json!({"TOKEN":"secret-value"})).unwrap();
+        fs::write(base.join("exp/.topframe-state.json"), br#"{"enabled":true,"output":"history"}"#).unwrap();
+        let out = export(&base, "exp").unwrap();
+        let text = out["json"].as_str().unwrap();
+        assert!(!text.contains("secret-value") && !text.contains("history"), "{text}");
+        assert_eq!(out["network"], false);
+        let copy = scratch("export-copy");
+        install_paste(&copy, text).expect("the exported JSON installs through install_paste");
+        let original = serde_json::to_value(checked_manifest(&base.join("exp")).unwrap()).unwrap();
+        let again = serde_json::to_value(checked_manifest(&copy.join("exp")).unwrap()).unwrap();
+        assert_eq!(original, again);
+        let _ = fs::remove_dir_all(base);
+        let _ = fs::remove_dir_all(copy);
+    }
+
+    #[test]
+    fn a_network_plugin_exports_with_the_flag_and_paste_refuses_it() {
+        let (root, source) = fixture(5, &[], "#!/bin/sh\necho hi\n");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join("plugin.json")).unwrap()).unwrap();
+        manifest["permissions"] = json!({"network": true});
+        fs::write(source.join("plugin.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        install(&root.join("store"), source.to_str().unwrap()).unwrap();
+        let out = export(&root.join("store"), "runner-test").unwrap();
+        assert_eq!(out["network"], true);
+        assert!(install_paste(&root.join("paste"), out["json"].as_str().unwrap()).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_update_replaces_the_package_and_keeps_env_state_and_enabled() {
+        let base = scratch("update");
+        let v1 = json!({"id":"upd","name":"Upd","entry":"upd.sh","refreshSeconds":60,"timeoutSeconds":5,"render":"menu-bar","environment":["TOKEN"],"script":"#!/bin/sh\necho one\n"});
+        install_paste(&base, &v1.to_string()).unwrap();
+        set_env(&base, "upd", &json!({"TOKEN":"kept-value"})).unwrap();
+        set_enabled(&base, "upd", true).unwrap();
+        let v2 = json!({"id":"upd","name":"Upd Two","entry":"upd.sh","refreshSeconds":60,"timeoutSeconds":5,"render":"menu-bar","environment":["TOKEN"],"script":"#!/bin/sh\necho two\n"});
+        let made = update(&base, &v2.to_string()).unwrap();
+        assert_eq!(made["name"], "Upd Two");
+        assert_eq!(made["enabled"], true);
+        assert_eq!(fs::read_to_string(base.join("upd/upd.sh")).unwrap(), "#!/bin/sh\necho two\n");
+        let env: Value = serde_json::from_slice(&fs::read(base.join("upd/.env.json")).unwrap()).unwrap();
+        assert_eq!(env["TOKEN"], "kept-value");
+        // A package that fails its check leaves the installed version as it was.
+        let bad = json!({"id":"upd","name":"Upd Three","entry":"upd.sh","refreshSeconds":60,"timeoutSeconds":5,"render":"menu-bar","script":"  \n"});
+        assert!(update(&base, &bad.to_string()).is_err());
+        assert_eq!(list(&base).unwrap()[0]["name"], "Upd Two");
+        let absent = json!({"id":"absent","name":"Absent","entry":"a.sh","script":"#!/bin/sh\n"});
+        assert!(update(&base, &absent.to_string()).is_err(), "updating needs an installed plugin");
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn moving_a_menu_bar_plugin_stores_an_order_and_no_order_stays_alphabetical() {
+        let base = scratch("order");
+        for id in ["alpha", "bravo", "charlie"] {
+            let blob = json!({"id":id,"name":id,"entry":"x.sh","refreshSeconds":60,"timeoutSeconds":5,"render":"menu-bar","script":"#!/bin/sh\necho hi\n"});
+            install_paste(&base, &blob.to_string()).unwrap();
+        }
+        let ids = |list: Value| list.as_array().unwrap().iter().filter_map(|p| p["id"].as_str().map(str::to_owned)).collect::<Vec<_>>();
+        assert_eq!(ids(list(&base).unwrap()), ["alpha", "bravo", "charlie"]);
+        assert_eq!(move_plugin(&base, "charlie", true).unwrap()["moved"], true);
+        assert_eq!(ids(list(&base).unwrap()), ["alpha", "charlie", "bravo"]);
+        assert_eq!(move_plugin(&base, "alpha", true).unwrap()["moved"], false, "already first");
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_preview_runs_a_disabled_plugin_once_and_reports_a_timeout_without_pausing() {
+        let base = scratch("preview");
+        let blob = json!({"id":"peek","name":"Peek","entry":"peek.sh","refreshSeconds":60,"timeoutSeconds":5,"render":"menu-bar","script":"#!/bin/sh\necho peeked\necho oops >&2\n"});
+        install_paste(&base, &blob.to_string()).unwrap();
+        let out = preview(&base, "peek").expect("a disabled plugin can be previewed");
+        assert!(out["output"].as_str().unwrap().contains("peeked"));
+        assert!(out["stderr"].as_str().unwrap().contains("oops"));
+        assert_eq!(list(&base).unwrap()[0]["enabled"], false);
+        assert!(!base.join("peek/.topframe-state.json").exists(), "a preview writes no state");
+        let slow = json!({"id":"slow","name":"Slow","entry":"slow.sh","refreshSeconds":60,"timeoutSeconds":1,"render":"menu-bar","script":"#!/bin/sh\n/bin/sleep 5\n"});
+        install_paste(&base, &slow.to_string()).unwrap();
+        let out = preview(&base, "slow").unwrap();
+        assert_eq!(out["timedOut"], true);
+        assert!(list(&base).unwrap().as_array().unwrap().iter().all(|p| p["paused"] == false));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_gallery_says_it_needs_macos_instead_of_a_tool_error() {
+        assert_eq!(gallery().unwrap_err(), GALLERY_MACOS_ONLY);
     }
 }

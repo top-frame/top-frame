@@ -52,6 +52,23 @@ pub fn perf_cores() -> (u32, u32) {
 pub struct NetBytes {
     networks: Option<Networks>,
     prev: Option<(u64, u64)>,
+    /// Per-interface split; not tracked off macOS, so always empty.
+    pub per_iface: Vec<(String, u64, u64)>,
+}
+
+/// Pages per second through the compressor and swap; macOS only, so always zero here.
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Paging {
+    pub compress: f64,
+    pub decompress: f64,
+    pub swap_in: f64,
+    pub swap_out: f64,
+}
+
+impl Paging {
+    pub fn between(_: &Breakdown, _: &Breakdown, _: f64) -> Self {
+        Self::default()
+    }
 }
 
 impl NetBytes {

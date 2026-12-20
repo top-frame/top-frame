@@ -28,9 +28,12 @@ pub fn pct(v: f32) -> String {
     format!("{:.0}%", if v.is_finite() { v.clamp(0.0, 999.0) + 0.0 } else { 0.0 })
 }
 
-/// Latency in milliseconds: `4.2ms`, `14ms`, `230ms`.
+/// Latency in milliseconds: `4.2ms`, `14ms`, `230ms`. A non-finite value is no sample: `—`, never 0.
 pub fn ms(v: f32) -> String {
-    let v = if v.is_finite() { v.max(0.0) } else { 0.0 };
+    if !v.is_finite() {
+        return "—".into();
+    }
+    let v = v.max(0.0);
     // 9.95..10 would round to "10.0ms", one character wider than the item reserves.
     if v < 9.95 {
         format!("{v:.1}ms")
@@ -66,6 +69,8 @@ mod tests {
         assert_eq!(ms(4.24), "4.2ms");
         assert_eq!(ms(230.4), "230ms");
         assert_eq!(ms(9.97), "10ms");
-        assert_eq!(ms(f32::NAN), "0.0ms");
+        assert_eq!(ms(f32::NAN), "—");
+        assert_eq!(ms(f32::INFINITY), "—");
+        assert_eq!(ms(f32::NEG_INFINITY), "—");
     }
 }

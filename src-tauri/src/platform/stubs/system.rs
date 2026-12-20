@@ -41,6 +41,19 @@ pub fn gateway() -> Option<String> {
     None
 }
 
+pub fn default_iface() -> Option<String> {
+    None
+}
+
+pub fn route_iface(_ifaces: &[crate::stats::Iface]) -> Option<String> {
+    default_iface()
+}
+
+/// Time Machine is macOS only.
+pub fn backup_running() -> bool {
+    false
+}
+
 pub fn vpn(_ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
     None
 }
@@ -61,14 +74,35 @@ pub fn dns_lookup(host: &str) -> Result<Lookup, String> {
 
 /// Opens a TCP connection to `host:port`: the time it took, or why it failed.
 pub fn port_check(host: &str, port: u16) -> Result<f64, String> {
-    let addr = (host, port).to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no address for that host")?;
+    connect_any((host, port))
+}
+
+/// Tries each address the target resolves to, in order, within one 3 s budget.
+fn connect_any(target: impl ToSocketAddrs) -> Result<f64, String> {
+    let addrs: Vec<_> = target.to_socket_addrs().map_err(|e| e.to_string())?.collect();
+    if addrs.is_empty() {
+        return Err("no address for that host".into());
+    }
+    // Every resolved address gets a try within one shared 3 s budget; the first to answer wins.
     let t = Instant::now();
-    TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| match e.kind() {
+    let budget = Duration::from_secs(3);
+    let mut last = None;
+    for addr in &addrs {
+        let left = budget.saturating_sub(t.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        match TcpStream::connect_timeout(addr, left) {
+            Ok(_) => return Ok(t.elapsed().as_secs_f64() * 1000.0),
+            Err(e) => last = Some(e),
+        }
+    }
+    let e = last.ok_or_else(|| "no answer within 3 s (filtered)".to_string())?;
+    Err(match e.kind() {
         std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "no answer within 3 s (filtered)".to_string(),
         std::io::ErrorKind::ConnectionRefused => "closed (connection refused)".to_string(),
         _ => e.to_string(),
-    })?;
-    Ok(t.elapsed().as_secs_f64() * 1000.0)
+    })
 }
 
 /// Wake-on-LAN: the magic packet (six 0xFF, then the address 16 times) to the local broadcast.
@@ -135,4 +169,21 @@ pub fn action(_id: &str) -> Result<String, String> {
 /// Whole disks from `diskutil`'s plist. Disk health is a macOS feature, so nothing is listed here.
 pub fn parse_whole_disks(_plist: &str) -> Vec<String> {
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::connect_any;
+    use std::net::{SocketAddr, TcpListener};
+
+    #[test]
+    fn a_refused_first_address_does_not_fail_the_check() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let open = listener.local_addr().unwrap();
+        // A port that was just free, so connecting to it is refused.
+        let refused = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        assert!(connect_any(&[refused, open][..]).is_ok());
+        assert!(connect_any(&[refused][..]).is_err());
+        assert!(connect_any(&[] as &[SocketAddr]).is_err());
+    }
 }

@@ -346,7 +346,7 @@ body.settings-body { background: var(--bg); }
 .li:hover .qb, .li .qb.armed { opacity: 1; }
 .qb.armed { background: var(--bad); color: #fff; }
 .app > .toast { position: absolute; left: 50%; bottom: 78px; z-index: 3; transform: translate(-50%, 8px) scale(.96); padding: 7px 15px; border-radius: 99px; background: var(--glass-solid); box-shadow: var(--rim), var(--lift); font-weight: 650; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .3s cubic-bezier(.3, 1.3, .4, 1); }
-.app > .toast.on { opacity: 1; transform: translate(-50%, 0); }
+.app > .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 
 [hidden] { display: none !important; }
 
@@ -682,8 +682,7 @@ kbd { flex: none; padding: 2px 7px; border-radius: 6px; background: var(--well);
   box-shadow: 0 0 7px 1px var(--c), 0 0 2px var(--c), inset 0 -1px 2px rgba(0, 0, 0, .35);
   animation: twinkle 3.4s ease-in-out infinite; animation-delay: var(--d, 0s); }
 .lights i::before { content: ""; position: absolute; left: 50%; top: -5px; width: 5px; height: 6px; margin-left: -2.5px; border-radius: 1.5px 1.5px 0 0; background: #16321f; }
-/* Opacity only: a filter animation cannot run on the compositor, so it repainted every bulb each frame. */
-@keyframes twinkle { 0%, 100% { opacity: 1; } 45% { opacity: .38; } }
+@keyframes twinkle { 0%, 100% { opacity: 1; } 45% { opacity: .38; } } /* opacity only: stays on the compositor */
 @media (prefers-reduced-motion: reduce) { .lights i { animation: none; } }
 body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 
@@ -698,7 +697,7 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 :root[data-motion="snappy"] .pane.enter > * { animation-duration: .18s; }
 :root[data-motion="expressive"] .pane.enter > * { animation-duration: .34s; }
 .ring .prg, .rings .arp { transition-duration: .42s; }
-@media (prefers-reduced-motion: reduce) { .pane.enter > *, .app, .ring .prg, .rings .arp { animation: none !important; transition-duration: 1ms !important; } }
+@media (prefers-reduced-motion: reduce) { .pane.enter > *, .app, .ring .prg, .rings .arp, .seg .thumb { animation: none !important; transition-duration: 1ms !important; } }
 
 /* Keep controls reachable when content is enlarged in a narrow popover. */
 .large-text .shell { grid-template-columns: 164px minmax(0, 1fr); }
@@ -847,3 +846,13 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .seg.drag button { transition: none; }
 .seg button.drag-on { color: var(--fg); }
 .seg button.drag-on .ic { color: var(--accent); opacity: 1; }
+/* Finder keyboard highlight, the persistent save error, a column for a field with its note, and the
+   searchable app picker in folder lanes. */
+.list.applist button.approw.hi { background: rgba(10, 132, 255, .16); box-shadow: inset 0 0 0 2px var(--accent); }
+.applist .approw:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.save-fail { position: fixed; left: 22px; bottom: 20px; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-radius: 14px; background: var(--glass-solid); box-shadow: var(--rim), var(--lift); color: var(--bad); font-size: 12.5px; font-weight: 600; }
+.save-fail:empty { display: none; }
+.field-col { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; max-width: 100%; }
+.field-col .msg { margin-top: 0; }
+.app-pick { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.app-pick input[type=search] { max-width: 260px; }

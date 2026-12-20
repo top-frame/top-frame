@@ -14,8 +14,19 @@ SETTINGS = os.path.expanduser(
     "~/Library/Application Support/io.github.ollama123.barwatch/settings.json"
 )
 HELPER = "/Library/PrivilegedHelperTools/io.github.ollama123.barwatch.power.sh"
-APP_BIN = "/Applications/Top Frame.app/Contents/MacOS/barwatch"
-PLIST = "/Applications/Top Frame.app/Contents/Info.plist"
+
+
+def app_root():
+    """The Top Frame bundle, found the way install.sh picks its copy: /Applications first, then ~/Applications."""
+    for d in ("/Applications", os.path.expanduser("~/Applications")):
+        for name in ("Top Frame.app", "Barwatch.app"):
+            if os.path.isdir(os.path.join(d, name)):
+                return os.path.join(d, name)
+    return "/Applications/Top Frame.app"
+
+
+APP_BIN = os.path.join(app_root(), "Contents/MacOS/barwatch")
+PLIST = os.path.join(app_root(), "Contents/Info.plist")
 
 
 def rpc(cmd, args=None, timeout=20):
@@ -76,8 +87,8 @@ def cpu_pct(pid):
 
 
 def compare(path_a, path_b):
-    A = json.load(open(path_a))
-    B = json.load(open(path_b))
+    with open(path_a) as fa, open(path_b) as fb:
+        A, B = json.load(fa), json.load(fb)
 
     def get(d, *keys):
         for k in keys:
@@ -230,12 +241,14 @@ def main():
     }
 
     # ---- install
+    helper = open(HELPER).read() if os.path.exists(HELPER) else ""
+    helper_lines = helper.splitlines()
     rep["install"] = {
         "app_version": sh(f"plutil -extract CFBundleShortVersionString raw -o - '{PLIST}'"),
         "archs": sh(f"lipo -archs '{APP_BIN}'"),
         "helper_present": os.path.exists(HELPER),
-        "helper_lowpowermode": "lowpowermode" in (open(HELPER).read() if os.path.exists(HELPER) else ""),
-        "helper_comment": (open(HELPER).read().splitlines()[1] if os.path.exists(HELPER) else ""),
+        "helper_lowpowermode": "lowpowermode" in helper,
+        "helper_comment": helper_lines[1] if len(helper_lines) > 1 else "",
     }
 
     # ---- compare against the previous snapshot of the same label, if kept

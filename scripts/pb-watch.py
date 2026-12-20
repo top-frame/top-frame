@@ -11,7 +11,17 @@ Usage:
 import argparse, json, os, re, socket, subprocess, tempfile, time, datetime
 
 SOCK = os.path.join(tempfile.gettempdir(), "topframe.sock")
-APP_BIN = "/Applications/Top Frame.app/Contents/MacOS/barwatch"
+
+def app_root():
+    """The Top Frame bundle, found the way install.sh picks its copy: /Applications first, then ~/Applications."""
+    for d in ("/Applications", os.path.expanduser("~/Applications")):
+        for name in ("Top Frame.app", "Barwatch.app"):
+            if os.path.isdir(os.path.join(d, name)):
+                return os.path.join(d, name)
+    return "/Applications/Top Frame.app"
+
+
+APP_BIN = os.path.join(app_root(), "Contents/MacOS/barwatch")
 
 
 def rpc(cmd, args=None, timeout=15):
@@ -99,7 +109,7 @@ def sample():
     }
 
 
-def summarize(rows, log_lines):
+def summarize(rows, log_lines, interval):
     on = [r for r in rows if r["powerbank"]]
     if not on:
         print("No power bank session was seen in this window.")
@@ -108,7 +118,7 @@ def summarize(rows, log_lines):
     try:
         ta = datetime.datetime.fromisoformat(start["t"])
         tb = datetime.datetime.fromisoformat(end["t"])
-        hrs = (tb - ta).total_seconds() / 3600.0 + 30 / 3600.0
+        hrs = (tb - ta).total_seconds() / 3600.0 + interval / 3600.0
     except Exception:  # noqa: BLE001
         hrs = None
     temps = [r["cpu_temp"] for r in on if r["cpu_temp"] is not None]
@@ -174,7 +184,7 @@ def main():
             time.sleep(5)
             end_log = (mobj("lid_status") or {}).get("log") or []
             new = [x for x in end_log if x not in base_log]
-            summarize(rows, new)
+            summarize(rows, new, a.interval)
             print(f"\n  full log: {out}")
             return
         else:

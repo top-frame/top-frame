@@ -28,10 +28,9 @@ trap 'rm -rf "$tmp"; [ -z "${staged:-}" ] || rm -rf "$staged"' EXIT
 name=${zip_url##*/}
 echo "Downloading $name"
 curl -fL --progress-bar "$zip_url" -o "$tmp/$name"
-if [ -n "$sums_url" ]; then
-  curl -fsSL "$sums_url" -o "$tmp/SHA256SUMS.txt"
-  (cd "$tmp" && grep " $name\$" SHA256SUMS.txt | shasum -a 256 -c -) || { echo "topframe: checksum mismatch, nothing installed" >&2; exit 1; }
-fi
+[ -n "$sums_url" ] || { echo "topframe: release has no SHA256SUMS.txt, nothing installed" >&2; exit 1; }
+curl -fsSL "$sums_url" -o "$tmp/SHA256SUMS.txt"
+(cd "$tmp" && grep " $name\$" SHA256SUMS.txt | shasum -a 256 -c -) || { echo "topframe: checksum mismatch, nothing installed" >&2; exit 1; }
 ditto -x -k "$tmp/$name" "$tmp/app"
 source_app="$tmp/app/Barwatch.app"
 plist_value() { /usr/bin/plutil -extract "$2" raw -o - "$1/Contents/Info.plist" 2>/dev/null; }

@@ -11,6 +11,10 @@ pub struct Folder {
     pub symbol: String,
     pub peek_ms: u32,
     pub apps: Vec<String>,
+    /// Optional global shortcut that opens this folder's menu, e.g. `Ctrl+Alt+Cmd+KeyN`. Empty = none.
+    /// `Settings::sanitize` clears one that is invalid or repeats a `HOTKEYS` or folder shortcut.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hotkey: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -86,11 +90,17 @@ impl Layouts {
                 f.peek_ms = f.peek_ms.clamp(150, 800);
             }
             f.apps.truncate(100);
+            if !crate::settings::valid_hotkey(&f.hotkey) {
+                f.hotkey.clear();
+            }
             f.apps.retain(|a| crate::settings::valid_bundle_id(a) && bundle_ids.insert(a.clone()));
         }
         self.snapshots.retain(|name, _| valid_name(name));
         while self.snapshots.len() > 24 {
-            self.snapshots.pop_last();
+            // The settings page refuses a 25th snapshot; this only runs for files written by hand or elsewhere.
+            if let Some((name, _)) = self.snapshots.pop_last() {
+                eprintln!("layouts: snapshot \"{name}\" dropped; only 24 are kept");
+            }
         }
         self.snapshots.values_mut().for_each(Snapshot::sanitize);
         for name in [&mut self.internal, &mut self.external] {
@@ -213,12 +223,13 @@ mod tray {
                     }
                 }
                 let part = match folder.style.as_str() {
-                    "symbol" => {
-                        Part::Value { text: if folder.symbol.is_empty() { "▤".into() } else { folder.symbol.clone() }, reserve: "" }
-                    }
-                    "count" => Part::Value { text: folder.apps.len().to_string(), reserve: "00" },
+                    "symbol" => Part::Value {
+                        text: if folder.symbol.is_empty() { "▤".into() } else { folder.symbol.clone() },
+                        reserve: "".into(),
+                    },
+                    "count" => Part::Value { text: folder.apps.len().to_string(), reserve: "00".into() },
                     "dot" => Part::Status { lat: if folder.apps.is_empty() { 5 } else { 0 }, loss: 0 },
-                    _ => Part::Value { text: folder.name.clone(), reserve: "" },
+                    _ => Part::Value { text: folder.name.clone(), reserve: "".into() },
                 };
                 let img = widget::compose(&[part]);
                 let builder =
@@ -288,5 +299,21 @@ mod tests {
         snapshot.apply(&mut cfg);
         assert!(!cfg.bar.is_empty());
         assert_eq!(cfg.layouts.folders.len(), 2);
+    }
+
+    #[test]
+    fn the_snapshot_cap_drops_the_last_name_and_its_display_rule_follows() {
+        let mut layouts = Layouts::default();
+        for n in 0..25 {
+            layouts.snapshots.insert(format!("n{n:02}"), Snapshot::default());
+        }
+        layouts.internal = "n00".into();
+        layouts.external = "n24".into();
+        layouts.sanitize();
+        assert_eq!(layouts.snapshots.len(), 24);
+        assert!(!layouts.snapshots.contains_key("n24"));
+        // The kept rule survives; the rule that pointed at the dropped snapshot is cleared.
+        assert_eq!(layouts.internal, "n00");
+        assert!(layouts.external.is_empty());
     }
 }

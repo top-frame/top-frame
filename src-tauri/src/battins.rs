@@ -565,7 +565,7 @@ pub fn report(
     eol_pct: u8,
     now: u64,
 ) -> Report {
-    let samples = if recording { dvr::timeline(dir, now, MAX_WINDOW_MIN).unwrap_or_default() } else { vec![] };
+    let samples = if recording { dvr::timeline(dir, now, MAX_WINDOW_MIN, 30).unwrap_or_default() } else { vec![] };
     let days = dvr::battery(dir).unwrap_or_default();
     let days: Vec<Value> = days.into_iter().filter_map(|d| serde_json::to_value(d).ok()).collect();
     Report {

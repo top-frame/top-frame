@@ -22,7 +22,7 @@ REQUIRED_ASSETS = (
 )
 
 
-def release_version(release: dict) -> str:
+def release_version(release: dict, assets: bool = True) -> str:
     if release.get("draft") or release.get("prerelease"):
         raise ValueError("latest release must be published and not a prerelease")
     tag = release.get("tag_name", "")
@@ -30,10 +30,11 @@ def release_version(release: dict) -> str:
     if not match:
         raise ValueError(f"invalid release tag: {tag!r}")
     version = match.group(1)
-    assets = {asset.get("name") for asset in release.get("assets", [])}
-    missing = [template.format(version=version) for template in REQUIRED_ASSETS if template.format(version=version) not in assets]
-    if missing:
-        raise ValueError("release is missing required download assets: " + ", ".join(missing))
+    if assets:
+        names = {asset.get("name") for asset in release.get("assets", [])}
+        missing = [template.format(version=version) for template in REQUIRED_ASSETS if template.format(version=version) not in names]
+        if missing:
+            raise ValueError("release is missing required download assets: " + ", ".join(missing))
     return version
 
 
@@ -72,7 +73,8 @@ def main() -> None:
     if args.config is None and args.check_cask is None:
         parser.error("provide --config, --check-cask, or both")
     release = json.loads(args.release_json.read_text(encoding="utf-8"))
-    version = release_version(release)
+    # The cask check needs only the DMG digest; the Pages download config needs every asset.
+    version = release_version(release, assets=args.config is not None)
     if args.config:
         set_config_version(args.config, version)
     if args.check_cask:

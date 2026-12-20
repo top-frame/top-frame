@@ -6,8 +6,14 @@
 use crate::{audio, btbatt, cycles, history, mach, wifi::Wifi};
 use serde::Serialize;
 use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Instant,
 };
 use sysinfo::{
@@ -118,6 +124,12 @@ pub struct Vol {
     pub removable: bool,
 }
 
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct GpuDevice {
+    pub name: Option<String>,
+    pub usage: Option<f32>,
+}
+
 #[derive(Serialize, Clone, Default)]
 pub struct Snapshot {
     pub host: String,
@@ -180,6 +192,19 @@ pub struct Snapshot {
     pub temps: Vec<Temp>,
     pub cpu_temp: Option<f32>,
     pub gpu_temp: Option<f32>,
+    /// The hottest CPU-ish and GPU-ish sensor, with its label.
+    pub cpu_temp_max: Option<Temp>,
+    pub gpu_temp_max: Option<Temp>,
+    /// Pages per second through the compressor and swap (macOS).
+    pub paging: mach::Paging,
+    /// Every GPU sysinfo reports; `gpu` above is the first of them.
+    pub gpus: Vec<GpuDevice>,
+    /// Download and upload bytes per second of each counted interface, by name.
+    pub iface_rates: Vec<(String, f64, f64)>,
+    /// "E" or "P" for each entry of `cores`. Empty when the cluster counts do not cover every core.
+    pub core_clusters: Vec<&'static str>,
+    /// Rated charger watts and the average draw, once the charger has been short for five minutes.
+    pub charger_deficit: Option<(u32, f32)>,
     pub bluetooth: Vec<iokit::Device>,
     /// Bluetooth peripheral batteries for the `btbatt` module: `None` until the first read and
     /// whenever the module is off (`stats::Want::btbatt`).
@@ -230,6 +255,19 @@ pub struct Want {
     pub audio_s: u32,
 }
 
+/// Seconds before a failed usage save is tried again.
+const USAGE_RETRY_SECS: u64 = 30;
+
+/// Whether the usage file is due a save: at once on a new day, at a failed save's retry time,
+/// otherwise five minutes after the last successful save.
+fn usage_save_due(new_day: bool, retry: Option<Instant>, saved: Instant, now: Instant) -> bool {
+    new_day
+        || match retry {
+            Some(at) => now >= at,
+            None => now.saturating_duration_since(saved).as_secs() >= 300,
+        }
+}
+
 pub struct Sampler {
     sys: System,
     net_bytes: mach::NetBytes,
@@ -249,6 +287,9 @@ pub struct Sampler {
     disk_io: (f64, f64),
     /// Last disk read: I/O counters are bytes since then, not since the last tick.
     disk_at: Instant,
+    /// Last memory read and when it was taken, for the paging rates.
+    vm_prev: Option<(Instant, mach::Breakdown)>,
+    deficit: iokit::Deficit,
     /// The previous tick read the details (dashboard open).
     detail: bool,
     vols: Vec<Vol>,
@@ -270,6 +311,9 @@ pub struct Sampler {
     /// Latest in-memory totals for a synchronous graceful-shutdown checkpoint.
     usage_checkpoint: Option<Arc<Mutex<history::Usage>>>,
     usage_saved: Instant,
+    usage_published: Instant,
+    /// Set after a failed save: the next attempt comes at this time instead of after five minutes.
+    usage_retry: Option<Instant>,
     batt: Option<iokit::Battery>,
     cycles: cycles::Tracker,
     temps: Vec<Temp>,
@@ -326,8 +370,15 @@ fn counts_for_traffic(name: &str) -> bool {
     name.starts_with("en") || name.starts_with("pdp_ip") || name.starts_with("eth") || name.starts_with("wl")
 }
 
-/// Every interface but loopback and the virtual bridges (Docker, WSL, Hyper-V switches), which
-/// would count the same bytes a second time.
+/// VPN and tunnel adapters. Traffic sent through one is counted again on the NIC that carries it.
+#[cfg(any(test, not(target_os = "macos")))]
+fn is_tunnel(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    ["tun", "tap", "wg", "tailscale", "ipsec", "wireguard"].iter().any(|p| lower.starts_with(p))
+}
+
+/// Every interface but loopback, the virtual bridges (Docker, WSL, Hyper-V switches) and VPN
+/// tunnels, which would count the same bytes a second time.
 #[cfg(not(target_os = "macos"))]
 fn counts_for_traffic(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
@@ -337,7 +388,8 @@ fn counts_for_traffic(name: &str) -> bool {
         || lower.starts_with("veth")
         || lower.starts_with("br-")
         || lower.starts_with("virbr")
-        || lower.contains("vethernet"))
+        || lower.contains("vethernet")
+        || is_tunnel(name))
 }
 
 #[cfg(target_os = "macos")]
@@ -373,12 +425,13 @@ pub fn ifaces() -> Vec<Iface> {
             // `ifa_data` is only a `struct if_data` for AF_LINK entries. Read the typed MTU
             // field only after checking the address family; the IPv4/IPv6 entries may carry
             // unrelated data pointers (or none at all).
-            let iname = std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy().into_owned();
             if family == libc::AF_LINK && !a.ifa_data.is_null() {
                 let data = &*a.ifa_data.cast::<libc::if_data>();
                 let mtu = data.ifi_mtu;
-                if mtu > 0 && mtu <= 65_535 && !mtus.iter().any(|(n, _)| n == &iname) {
-                    mtus.push((iname, mtu));
+                // Borrowed until kept: this loop runs every tick over every address entry.
+                let iname = std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy();
+                if mtu > 0 && mtu <= 65_535 && !mtus.iter().any(|(n, _)| n.as_str() == iname.as_ref()) {
+                    mtus.push((iname.into_owned(), mtu));
                 }
             }
             let ip = match family {
@@ -426,8 +479,19 @@ fn same_volume_mount(existing: &Vol, mount: &str) -> bool {
         || matches!(mount, "/" | "/System/Volumes/Data") && matches!(existing.mount.as_str(), "/" | "/System/Volumes/Data")
 }
 
+/// The startup volume's name as macOS reports it; "Macintosh HD" only when that name is empty.
+fn startup_name(root: &str) -> String {
+    if root.is_empty() {
+        "Macintosh HD".to_string()
+    } else {
+        root.to_string()
+    }
+}
+
 fn volumes(disks: &Disks) -> Vec<Vol> {
     let mut out: Vec<Vol> = vec![];
+    let root = disks.iter().find(|d| d.mount_point() == Path::new("/")).map(|d| d.name().to_string_lossy().into_owned());
+    let startup = startup_name(&root.unwrap_or_default());
     for d in disks.iter() {
         let mount = d.mount_point().to_string_lossy().into_owned();
         // Hide the macOS system plumbing (VM, Preboot, snapshots, firmlinked duplicates of `/`).
@@ -435,11 +499,7 @@ fn volumes(disks: &Disks) -> Vec<Vol> {
         if plumbing || mount.starts_with("/private") || d.total_space() == 0 {
             continue;
         }
-        let name = if mount == "/System/Volumes/Data" || mount == "/" {
-            "Macintosh HD".to_string()
-        } else {
-            d.name().to_string_lossy().into_owned()
-        };
+        let name = if mount == "/System/Volumes/Data" || mount == "/" { startup.clone() } else { d.name().to_string_lossy().into_owned() };
         // Mount paths distinguish two real volumes even when both are named "Untitled" and
         // report the same capacity. Only collapse duplicate reports of the same mount.
         if out.iter().any(|v| same_volume_mount(v, &mount)) {
@@ -503,6 +563,8 @@ impl Sampler {
             disk: (0, 0),
             disk_io: (0.0, 0.0),
             disk_at: Instant::now(),
+            vm_prev: None,
+            deficit: iokit::Deficit::default(),
             detail: false,
             vols: vec![],
             ticks: mach::cpu_ticks(),
@@ -519,6 +581,8 @@ impl Sampler {
             usage_path: usage_path.to_path_buf(),
             usage_checkpoint,
             usage_saved: Instant::now(),
+            usage_published: Instant::now(),
+            usage_retry: None,
             batt: None,
             cycles: cycles::Tracker::new(usage_path.parent().unwrap_or(Path::new("."))),
             temps: vec![],
@@ -534,7 +598,7 @@ impl Sampler {
             #[cfg(target_os = "macos")]
             net_apps_bytes: 0,
             #[cfg(target_os = "macos")]
-            quota_monitor: crate::netapps::QuotaMonitor::default(),
+            quota_monitor: crate::netapps::QuotaMonitor::at(usage_path.with_file_name("quota-alerts.json")),
         }
     }
 
@@ -560,6 +624,12 @@ impl Sampler {
         self.n += 1;
 
         let mem = mach::memory();
+        let paging = mem
+            .and_then(|m| {
+                let now = Instant::now();
+                self.vm_prev.replace((now, m)).map(|(at, prev)| mach::Paging::between(&prev, &m, (now - at).as_secs_f64()))
+            })
+            .unwrap_or_default();
         if mem.is_some() {
             self.sys.refresh_memory_specifics(MemoryRefreshKind::nothing().with_swap());
         } else {
@@ -622,12 +692,20 @@ impl Sampler {
                 self.net_apps = crate::netapps::Tracker::default();
             }
         }
-        if usage_changed {
+        // The checkpoint is only read when the app quits, so a deep copy every 15 s (not every tick
+        // with traffic) is enough: at most 15 s of byte counts are missing from that final save.
+        if usage_changed && (new_day || self.usage_published.elapsed().as_secs() >= 15) {
             self.publish_usage_checkpoint();
+            self.usage_published = Instant::now();
         }
-        if new_day || self.usage_saved.elapsed().as_secs() >= 300 {
-            let _ = self.usage.save(&self.usage_path);
-            self.usage_saved = Instant::now();
+        if usage_save_due(new_day, self.usage_retry, self.usage_saved, Instant::now()) {
+            match self.usage.save(&self.usage_path) {
+                Ok(()) => (self.usage_saved, self.usage_retry) = (Instant::now(), None),
+                Err(e) => {
+                    eprintln!("usage: could not save {}: {e}; retrying shortly", self.usage_path.display());
+                    self.usage_retry = Some(Instant::now() + std::time::Duration::from_secs(USAGE_RETRY_SECS));
+                }
+            }
         }
         let (down, up) = (down as f64 / dt, up as f64 / dt);
 
@@ -658,15 +736,17 @@ impl Sampler {
         self.detail = want.detail;
 
         let (mut gpu, mut gpu_name) = (None, None);
+        let mut gpus = Vec::new();
         if want.gpu || want.detail {
             if self.gpus.is_none() {
                 self.gpus = Gpus::new_with_refreshed_list().ok();
             }
             if let Some(g) = self.gpus.as_mut() {
                 g.refresh(false);
-                if let Some(first) = g.iter().next() {
-                    gpu = first.usage();
-                    gpu_name = first.model().map(str::to_string);
+                gpus = g.iter().map(|d| GpuDevice { name: d.model().map(str::to_string), usage: d.usage() }).collect();
+                if let Some(first) = gpus.first() {
+                    gpu = first.usage;
+                    gpu_name = first.name.clone();
                 }
             }
         } else {
@@ -711,10 +791,12 @@ impl Sampler {
             swap_used: self.sys.used_swap(),
             swap_total: self.sys.total_swap(),
             mem_pressure: mem_pressure(),
+            paging,
             mem_hist: self.mem_h.snapshot(want.detail || want.charts[1]),
             mem_hist_times: self.mem_h.timestamps(want.detail),
             gpu,
             gpu_name,
+            gpus,
             gpu_hist: self.gpu_h.snapshot(want.detail || want.charts[2]),
             gpu_hist_times: self.gpu_h.timestamps(want.detail),
             disk_used: self.disk.0,
@@ -723,6 +805,11 @@ impl Sampler {
             disk_write: self.disk_io.1,
             net_down: down,
             net_up: up,
+            iface_rates: if want.detail && !want.quiet {
+                self.net_bytes.per_iface.iter().map(|(n, d, u)| (n.clone(), *d as f64 / dt, *u as f64 / dt)).collect()
+            } else {
+                Vec::new()
+            },
             down_hist: self.down_h.snapshot(want.detail || want.charts[3]),
             down_hist_times: self.down_h.timestamps(want.detail),
             up_hist: self.up_h.snapshot(want.detail || want.charts[4]),
@@ -762,6 +849,7 @@ impl Sampler {
                 self.temps = read_temps(c);
             }
             (s.cpu_temp, s.gpu_temp) = summarize_temps(&self.temps);
+            (s.cpu_temp_max, s.gpu_temp_max) = hottest(&self.temps);
             s.temps = self.temps.clone();
         } else {
             self.comps = None;
@@ -782,6 +870,11 @@ impl Sampler {
             self.sensors.close();
             self.sensors_cache = None;
         }
+        s.charger_deficit = self.deficit.observe(
+            history::unix_now(),
+            s.battery.as_ref().and_then(|b| b.adapter_watts),
+            s.sensors.as_ref().and_then(|x| x.system_w),
+        );
         if want.wifi || want.detail {
             // Every 3rd tick, or at once when nothing is cached yet (also while disconnected).
             if self.wifi.is_none() || self.n % 3 == 1 {
@@ -813,6 +906,7 @@ impl Sampler {
         if want.detail {
             s.cores =
                 if self.load.cores.is_empty() { self.sys.cpus().iter().map(|c| c.usage()).collect() } else { self.load.cores.clone() };
+            s.core_clusters = core_clusters(s.cores.len(), s.pcores, s.ecores);
         }
         // Volume list for the dashboard detail view, and for the background disk-forecast row
         // (which runs with no dashboard open — Astra F14/F13).
@@ -873,24 +967,143 @@ fn contains_ascii_nocase(haystack: &str, needle: &[u8]) -> bool {
 /// Average of the CPU-ish and GPU-ish sensors (Apple Silicon names them `PMU tdie*`,
 /// `*ACC*`, `GPU*`; Intel Macs say `CPU`/`GPU`).
 pub fn summarize_temps(t: &[Temp]) -> (Option<f32>, Option<f32>) {
-    let (mut cpu_sum, mut cpu_n, mut gpu_sum, mut gpu_n) = (0.0_f32, 0u32, 0.0_f32, 0u32);
-    for x in t {
-        let l = &x.label;
-        if contains_ascii_nocase(l, b"gpu") {
-            gpu_sum += x.c;
-            gpu_n += 1;
+    let average = |is_it: fn(&str) -> bool| {
+        let (sum, n) = t.iter().filter(|x| is_it(&x.label)).fold((0.0_f32, 0u32), |(s, n), x| (s + x.c, n + 1));
+        (n > 0).then(|| sum / n as f32)
+    };
+    (average(is_cpu_sensor), average(is_gpu_sensor))
+}
+
+/// The hottest CPU-ish and GPU-ish sensor, by the same label rules as `summarize_temps`.
+pub fn hottest(t: &[Temp]) -> (Option<Temp>, Option<Temp>) {
+    let pick = |is_it: fn(&str) -> bool| t.iter().filter(|x| is_it(&x.label)).max_by(|a, b| a.c.total_cmp(&b.c)).cloned();
+    (pick(is_cpu_sensor), pick(is_gpu_sensor))
+}
+
+fn is_gpu_sensor(label: &str) -> bool {
+    contains_ascii_nocase(label, b"gpu")
+}
+
+fn is_cpu_sensor(label: &str) -> bool {
+    const NAMES: [&[u8]; 5] = [b"cpu", b"tdie", b"pacc", b"eacc", b"soc"];
+    NAMES.iter().any(|name| contains_ascii_nocase(label, name))
+}
+
+/// "E" or "P" for each entry of `cores`, efficiency cores first (see `Snapshot::cores`). Empty when
+/// the counts do not cover every core, as on Intel Macs.
+pub fn core_clusters(cores: usize, pcores: u32, ecores: u32) -> Vec<&'static str> {
+    if cores == 0 || pcores as usize + ecores as usize != cores {
+        return Vec::new();
+    }
+    (0..cores).map(|i| if i < ecores as usize { "E" } else { "P" }).collect()
+}
+
+/// Set by the dashboard's cancel button, read between folders by `large_folders`.
+pub static FOLDER_SCAN_CANCEL: AtomicBool = AtomicBool::new(false);
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct FolderSize {
+    pub path: String,
+    pub bytes: u64,
+}
+
+/// What a folder walk found: the largest folders, the folders it could not read, and whether a
+/// cancel stopped it early.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct FolderScan {
+    pub folders: Vec<FolderSize>,
+    pub unreadable: u64,
+    pub cancelled: bool,
+}
+
+struct Walk<'a> {
+    dev: Option<u64>,
+    cancel: &'a AtomicBool,
+    n: usize,
+    /// Smallest on top, so the entry to drop is at hand.
+    top: BinaryHeap<Reverse<(u64, PathBuf)>>,
+    scan: FolderScan,
+}
+
+impl Walk<'_> {
+    /// Bytes allocated under `dir`. Symbolic links and other volumes are not followed.
+    fn dir(&mut self, dir: &Path) -> u64 {
+        let Ok(entries) = fs::read_dir(dir) else {
+            self.scan.unreadable += 1;
+            return 0;
+        };
+        let mut total = 0;
+        for entry in entries.flatten() {
+            if self.cancel.load(Ordering::Relaxed) {
+                self.scan.cancelled = true;
+                break;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                self.scan.unreadable += 1;
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if !meta.is_dir() {
+                total += allocated(&meta);
+            } else if self.dev.is_none_or(|d| Some(d) == volume(&meta)) {
+                let size = self.dir(&path);
+                total += size;
+                self.keep(path, size);
+            }
         }
-        if contains_ascii_nocase(l, b"cpu")
-            || contains_ascii_nocase(l, b"tdie")
-            || contains_ascii_nocase(l, b"pacc")
-            || contains_ascii_nocase(l, b"eacc")
-            || contains_ascii_nocase(l, b"soc")
-        {
-            cpu_sum += x.c;
-            cpu_n += 1;
+        total
+    }
+
+    fn keep(&mut self, path: PathBuf, bytes: u64) {
+        if self.top.len() < self.n {
+            self.top.push(Reverse((bytes, path)));
+        } else if self.top.peek().is_some_and(|Reverse((min, _))| bytes > *min) {
+            self.top.pop();
+            self.top.push(Reverse((bytes, path)));
         }
     }
-    ((cpu_n > 0).then(|| cpu_sum / cpu_n as f32), (gpu_n > 0).then(|| gpu_sum / gpu_n as f32))
+}
+
+/// A fan that reads 0 rpm while its known minimum is above zero has stopped rather than idled.
+pub fn fans_stalled(fans: &[Fan]) -> bool {
+    fans.iter().any(|f| f.rpm == 0.0 && f.min > 0.0)
+}
+
+/// Bytes the file takes on disk (its blocks); the plain length where blocks are not reported.
+#[cfg(unix)]
+fn allocated(m: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::blocks(m) * 512
+}
+#[cfg(not(unix))]
+fn allocated(m: &fs::Metadata) -> u64 {
+    m.len()
+}
+
+/// The volume a path is on; `None` (walk everything) where it is not reported.
+#[cfg(unix)]
+fn volume(m: &fs::Metadata) -> Option<u64> {
+    Some(std::os::unix::fs::MetadataExt::dev(m))
+}
+#[cfg(not(unix))]
+fn volume(_: &fs::Metadata) -> Option<u64> {
+    None
+}
+
+/// The `n` largest folders under `root` by allocated size, from one walk. Only the folder's own
+/// volume is walked, so mount points and firmlinks are skipped.
+pub fn large_folders(root: &Path, n: usize, cancel: &AtomicBool) -> FolderScan {
+    let dev = fs::metadata(root).ok().and_then(|m| volume(&m));
+    let mut walk = Walk { dev, cancel, n, top: BinaryHeap::new(), scan: FolderScan::default() };
+    walk.dir(root);
+    let Walk { top, mut scan, .. } = walk;
+    let mut folders: Vec<FolderSize> =
+        top.into_iter().map(|Reverse((bytes, path))| FolderSize { path: path.to_string_lossy().into_owned(), bytes }).collect();
+    folders.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
+    scan.folders = folders;
+    scan
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -987,26 +1200,29 @@ impl Procs {
                     group_name,
                     start_secs: p.start_time(),
                     cpu: p.cpu_usage(),
-                    mem: footprint(pid.as_u32()).unwrap_or_else(|| p.memory()),
+                    // Unmeasured rows stay at 0: ranked last, and never mixed with footprints.
+                    mem: footprint(pid.as_u32()).unwrap_or(0),
                     io: (io.read_bytes + io.written_bytes) as f64 / dt,
                 }
             })
             .collect();
-        let top = |key: &dyn Fn(&Proc) -> f64| {
-            if n == 0 || all.is_empty() {
-                return Vec::new();
-            }
-            let mut idx: Vec<usize> = (0..all.len()).collect();
-            let cmp = |&a: &usize, &b: &usize| key(&all[b]).total_cmp(&key(&all[a]));
-            if idx.len() > n {
-                idx.select_nth_unstable_by(n - 1, cmp);
-                idx.truncate(n);
-            }
-            idx.sort_unstable_by(cmp);
-            idx.into_iter().map(|i| all[i].clone()).collect()
-        };
-        TopProcs { cpu: top(&|p| p.cpu as f64), mem: top(&|p| p.mem as f64), disk: top(&|p| p.io) }
+        TopProcs { cpu: top_by(&all, n, &|p| p.cpu as f64), mem: top_by(&all, n, &|p| p.mem as f64), disk: top_by(&all, n, &|p| p.io) }
     }
+}
+
+/// The `n` rows with the largest `key`, largest first.
+fn top_by(all: &[Proc], n: usize, key: &dyn Fn(&Proc) -> f64) -> Vec<Proc> {
+    if n == 0 || all.is_empty() {
+        return Vec::new();
+    }
+    let mut idx: Vec<usize> = (0..all.len()).collect();
+    let cmp = |&a: &usize, &b: &usize| key(&all[b]).total_cmp(&key(&all[a]));
+    if idx.len() > n {
+        idx.select_nth_unstable_by(n - 1, cmp);
+        idx.truncate(n);
+    }
+    idx.sort_unstable_by(cmp);
+    idx.into_iter().map(|i| all[i].clone()).collect()
 }
 
 #[cfg(test)]
@@ -1044,12 +1260,89 @@ mod tests {
     }
 
     #[test]
+    fn tunnels_are_not_counted_twice() {
+        for name in ["tun0", "wg0", "tailscale0", "tap0", "TAP-Windows Adapter V9", "ipsec0"] {
+            assert!(is_tunnel(name), "{name}");
+        }
+        assert!(!is_tunnel("eth0"));
+        assert!(!is_tunnel("wlan0"));
+    }
+
+    #[test]
+    fn renamed_startup_volume_keeps_its_name() {
+        assert_eq!(startup_name("Work SSD"), "Work SSD");
+        assert_eq!(startup_name(""), "Macintosh HD");
+    }
+
+    #[test]
+    fn usage_save_retries_soon_after_a_failure() {
+        let now = Instant::now();
+        let ago = |s: u64| now.checked_sub(std::time::Duration::from_secs(s)).unwrap_or(now);
+        assert!(!usage_save_due(false, None, ago(10), now));
+        assert!(usage_save_due(false, None, ago(301), now));
+        assert!(usage_save_due(true, None, now, now), "a new day saves at once");
+        let retry = Some(now + std::time::Duration::from_secs(USAGE_RETRY_SECS));
+        assert!(!usage_save_due(false, retry, ago(301), now), "a failure waits for its retry time");
+        assert!(usage_save_due(false, retry, ago(301), now + std::time::Duration::from_secs(USAGE_RETRY_SECS)));
+    }
+
+    #[test]
+    fn unmeasured_memory_ranks_after_measured_rows() {
+        let row = |name: &str, mem: u64| Proc {
+            pid: 1,
+            name: name.into(),
+            parent_pid: None,
+            group_pid: 1,
+            group_name: name.into(),
+            start_secs: 1,
+            cpu: 0.0,
+            mem,
+            io: 0.0,
+        };
+        let all = vec![row("root daemon", 0), row("Safari", 500 << 20), row("Mail", 200 << 20)];
+        let names = |v: Vec<Proc>| v.into_iter().map(|p| p.name).collect::<Vec<_>>();
+        assert_eq!(names(top_by(&all, 3, &|p| p.mem as f64)), ["Safari", "Mail", "root daemon"]);
+        assert_eq!(names(top_by(&all, 2, &|p| p.mem as f64)), ["Safari", "Mail"]);
+    }
+
+    #[test]
     fn temperature_summary() {
         let t = |l: &str, c| Temp { label: l.into(), c };
         let (cpu, gpu) = summarize_temps(&[t("PMU tdie1", 50.0), t("PMU tdie2", 60.0), t("GPU MTR Temp Sensor1", 40.0), t("NAND", 30.0)]);
         assert_eq!(cpu, Some(55.0));
         assert_eq!(gpu, Some(40.0));
         assert_eq!(summarize_temps(&[]), (None, None));
+        let (hot_cpu, hot_gpu) = hottest(&[t("PMU tdie1", 50.0), t("PMU tdie2", 60.0), t("GPU MTR Temp Sensor1", 40.0)]);
+        assert_eq!(hot_cpu.map(|x| (x.label, x.c)), Some(("PMU tdie2".into(), 60.0)), "the hottest CPU sensor, not the average");
+        assert_eq!(hot_gpu.map(|x| x.c), Some(40.0));
+    }
+
+    #[test]
+    fn cores_are_labelled_by_cluster() {
+        assert_eq!(core_clusters(6, 4, 2), ["E", "E", "P", "P", "P", "P"]);
+        assert!(core_clusters(8, 0, 0).is_empty(), "Intel Macs keep the plain layout");
+        assert!(core_clusters(5, 4, 2).is_empty(), "counts that do not cover every core label nothing");
+    }
+
+    #[cfg(unix)] // symlinks need privileges on Windows
+    #[test]
+    fn folder_walk_ranks_folders_and_skips_links() {
+        let root = std::env::temp_dir().join(format!("topframe-folders-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::create_dir_all(root.join("c")).unwrap();
+        fs::write(root.join("a/x"), vec![0u8; 1 << 20]).unwrap();
+        fs::write(root.join("a/b/y"), vec![0u8; 2 << 20]).unwrap();
+        fs::write(root.join("c/z"), vec![0u8; 4 << 20]).unwrap();
+        std::os::unix::fs::symlink(root.join("c"), root.join("a/link")).unwrap();
+        let scan = large_folders(&root, 2, &AtomicBool::new(false));
+        let names: Vec<&str> = scan.folders.iter().map(|f| f.path.rsplit('/').next().unwrap()).collect();
+        assert_eq!(names, ["c", "a"], "the two largest, a before b, and the link is not followed");
+        assert_eq!(scan.folders.iter().map(|f| f.bytes).collect::<Vec<_>>(), [4 << 20, 3 << 20]);
+        assert_eq!((scan.unreadable, scan.cancelled), (0, false));
+        let stopped = large_folders(&root, 2, &AtomicBool::new(true));
+        assert!(stopped.cancelled && stopped.folders.is_empty());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(target_os = "macos")]

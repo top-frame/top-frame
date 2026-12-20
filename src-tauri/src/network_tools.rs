@@ -2,8 +2,13 @@
 //! Calls target one host selected by the caller; no port or host scanning.
 
 use std::{
-    net::{IpAddr, SocketAddr, UdpSocket},
+    collections::BTreeMap,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        Mutex, MutexGuard,
+    },
     time::{Duration, Instant},
 };
 
@@ -23,7 +28,12 @@ pub struct DnsLatency {
     pub resolver: String,
     pub server: String,
     pub median_ms: Option<f64>,
+    /// Fastest and slowest answered query; `None` when no query was answered.
+    pub min_ms: Option<f64>,
+    pub max_ms: Option<f64>,
+    /// Queries answered, out of `asked`.
     pub samples: u8,
+    pub asked: u8,
 }
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
@@ -32,6 +42,10 @@ pub struct TlsExpiry {
     pub port: u16,
     pub expires_unix: i64,
     pub days_remaining: i64,
+    /// Common name of the issuer, when the certificate names one.
+    pub issuer: Option<String>,
+    /// Whether the host is one of the certificate's subject alternative names.
+    pub name_match: bool,
 }
 
 /// Read current TCP/UDP sockets with `lsof`; deliberately invoked only on demand.
@@ -110,7 +124,24 @@ fn valid_dns_name(host: &str) -> bool {
         })
 }
 
+/// `example.com.` names the same host as `example.com`: one trailing dot is dropped before checking.
+fn absolute_host(host: &str) -> &str {
+    host.strip_suffix('.').unwrap_or(host)
+}
+
 fn dns_query(host: &str, resolver: IpAddr) -> Option<f64> {
+    dns_query_at(host, SocketAddr::new(resolver, 53))
+}
+
+/// One A query to `addr`; its latency when answered.
+fn dns_query_at(host: &str, addr: SocketAddr) -> Option<f64> {
+    dns_exchange(host, addr, 1).map(|(ms, _)| ms)
+}
+
+/// One query of `qtype` to `addr`, answered by a reply from that address with a matching ID. Other
+/// datagrams are skipped until the reply comes or the 1.2 s budget ends. NXDOMAIN is an answer too.
+/// Returns the latency and the reply.
+fn dns_exchange(host: &str, addr: SocketAddr, qtype: u16) -> Option<(f64, Vec<u8>)> {
     static NEXT_ID: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
     let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut q = vec![id.to_be_bytes()[0], id.to_be_bytes()[1], 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
@@ -118,16 +149,116 @@ fn dns_query(host: &str, resolver: IpAddr) -> Option<f64> {
         q.push(label.len() as u8);
         q.extend_from_slice(label.as_bytes());
     }
-    q.extend_from_slice(&[0, 0, 1, 0, 1]);
-    let bind: SocketAddr = if resolver.is_ipv4() { "0.0.0.0:0".parse().ok()? } else { "[::]:0".parse().ok()? };
+    q.extend_from_slice(&qtype.to_be_bytes());
+    q.extend_from_slice(&[0, 1]);
+    let bind: SocketAddr = if addr.is_ipv4() { "0.0.0.0:0".parse().ok()? } else { "[::]:0".parse().ok()? };
     let socket = UdpSocket::bind(bind).ok()?;
-    socket.set_read_timeout(Some(Duration::from_millis(1200))).ok()?;
-    let addr = SocketAddr::new(resolver, 53);
+    let budget = Duration::from_millis(1200);
     let start = Instant::now();
     socket.send_to(&q, addr).ok()?;
     let mut response = [0u8; 2048];
-    let (n, _) = socket.recv_from(&mut response).ok()?;
-    (n >= 12 && response[..2] == q[..2] && response[3] & 0x0f == 0).then(|| start.elapsed().as_secs_f64() * 1000.0)
+    loop {
+        socket.set_read_timeout(Some(budget.checked_sub(start.elapsed())?)).ok()?;
+        let (n, from) = socket.recv_from(&mut response).ok()?;
+        if from.ip() != addr.ip() || n < 12 || response[..2] != q[..2] {
+            continue;
+        }
+        let answered = response[2] & 0x80 != 0 && matches!(response[3] & 0x0f, 0 | 3);
+        return answered.then(|| (start.elapsed().as_secs_f64() * 1000.0, response[..n].to_vec()));
+    }
+}
+
+/// The name a reverse (PTR) lookup of `ip` asks for: `4.3.2.1.in-addr.arpa`, or reversed nibbles
+/// under `ip6.arpa`.
+pub fn reverse_name(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            format!("{}.{}.{}.{}.in-addr.arpa", o[3], o[2], o[1], o[0])
+        }
+        IpAddr::V6(v6) => {
+            let nibbles: Vec<String> = v6.octets().iter().flat_map(|b| [b >> 4, b & 0x0f]).rev().map(|n| format!("{n:x}")).collect();
+            format!("{}.ip6.arpa", nibbles.join("."))
+        }
+    }
+}
+
+/// A domain name at `pos` in a DNS message, following compression pointers; returns it and the
+/// position just after its bytes at `pos`.
+fn read_name(msg: &[u8], mut pos: usize) -> Option<(String, usize)> {
+    let (mut labels, mut end, mut jumps) = (Vec::new(), None, 0);
+    loop {
+        let len = *msg.get(pos)? as usize;
+        if len & 0xc0 == 0xc0 {
+            end.get_or_insert(pos + 2);
+            pos = (len & 0x3f) << 8 | *msg.get(pos + 1)? as usize;
+            jumps += 1;
+            if jumps > 32 {
+                return None;
+            }
+        } else if len & 0xc0 != 0 {
+            return None;
+        } else if len == 0 {
+            return Some((labels.join("."), end.unwrap_or(pos + 1)));
+        } else {
+            labels.push(String::from_utf8_lossy(msg.get(pos + 1..pos + 1 + len)?).into_owned());
+            pos += 1 + len;
+        }
+    }
+}
+
+/// The first PTR record's name in a DNS reply.
+pub fn ptr_answer(msg: &[u8]) -> Option<String> {
+    let u16_at = |i: usize| Some(u16::from_be_bytes([*msg.get(i)?, *msg.get(i + 1)?]));
+    let (qdcount, ancount) = (u16_at(4)?, u16_at(6)?);
+    let mut pos = 12;
+    for _ in 0..qdcount {
+        pos = read_name(msg, pos)?.1 + 4;
+    }
+    for _ in 0..ancount {
+        let next = read_name(msg, pos)?.1;
+        let (rtype, rdlen) = (u16_at(next)?, u16_at(next + 8)? as usize);
+        if rtype == 12 {
+            return read_name(msg, next + 10).map(|(name, _)| name).filter(|n| !n.is_empty());
+        }
+        pos = next + 10 + rdlen;
+    }
+    None
+}
+
+/// Reverse-lookup results for the session; `None` is an address that did not answer.
+static PTR_CACHE: Mutex<BTreeMap<IpAddr, Option<String>>> = Mutex::new(BTreeMap::new());
+
+fn ptr_cache() -> MutexGuard<'static, BTreeMap<IpAddr, Option<String>>> {
+    PTR_CACHE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Names for up to 16 remote addresses, looked up in parallel through the first system resolver
+/// (each with the 1.2 s query budget) and cached for the session. Addresses without a name are left out.
+pub fn reverse_names(addrs: &[IpAddr]) -> Vec<(String, String)> {
+    let addrs = &addrs[..addrs.len().min(16)];
+    let todo: Vec<IpAddr> = {
+        let cache = ptr_cache();
+        addrs.iter().copied().filter(|ip| !cache.contains_key(ip)).collect()
+    };
+    if let (Some((resolver, _)), false) = (crate::ping::system_resolvers().into_iter().next(), todo.is_empty()) {
+        let found: Vec<(IpAddr, Option<String>)> = std::thread::scope(|s| {
+            let handles: Vec<_> = todo
+                .iter()
+                .copied()
+                .map(|ip| {
+                    s.spawn(move || {
+                        let name = dns_exchange(&reverse_name(ip), SocketAddr::new(resolver, 53), 12).and_then(|(_, r)| ptr_answer(&r));
+                        (ip, name)
+                    })
+                })
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        ptr_cache().extend(found);
+    }
+    let cache = ptr_cache();
+    addrs.iter().filter_map(|ip| cache.get(ip)?.clone().map(|name| (ip.to_string(), name))).collect()
 }
 
 /// Fixed public resolvers in the ranking. Keys are `dns::PRESETS` names, so "Use fastest" can
@@ -141,15 +272,19 @@ const PUBLIC: &[(&str, &str, &str)] = &[
     ("nextdns", "NextDNS (needs your profile)", "45.90.28.0"),
 ];
 
-/// Resolvers to rank: the public list first, then up to three real system resolvers. A system
-/// address already listed keeps its preset key; the loopback stub is never ranked.
-fn resolver_targets(system: &[IpAddr]) -> Vec<(String, String, IpAddr)> {
+/// Resolvers to rank: the public list, then the user's custom one (if any), then up to three real
+/// system resolvers. A system address already listed keeps its preset key; the loopback stub is never ranked.
+/// The custom row has no preset key, so "Use fastest" never applies it.
+fn resolver_targets(system: &[IpAddr], custom: Option<IpAddr>) -> Vec<(String, String, IpAddr)> {
     let mut out: Vec<(String, String, IpAddr)> =
         PUBLIC.iter().filter_map(|(key, label, ip)| Some((key.to_string(), label.to_string(), ip.parse().ok()?))).collect();
-    for ip in system.iter().filter(|ip| !ip.is_loopback()).take(3) {
-        if !out.iter().any(|(_, _, listed)| listed == ip) {
-            out.push(("default".into(), "System".into(), *ip));
-        }
+    let mut listed: Vec<IpAddr> = out.iter().map(|(_, _, ip)| *ip).collect();
+    if let Some(ip) = custom.filter(|ip| !listed.contains(ip)) {
+        out.push(("custom".into(), "Custom".into(), ip));
+        listed.push(ip);
+    }
+    for ip in system.iter().filter(|ip| !ip.is_loopback() && !listed.contains(ip)).take(3) {
+        out.push(("default".into(), "System".into(), *ip));
     }
     out
 }
@@ -164,15 +299,22 @@ pub fn median(mut v: Vec<f64>) -> Option<f64> {
     Some(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 })
 }
 
-/// Median DNS response times for the system resolvers and fixed public options. Each resolver
-/// gets its own thread and three queries; a query has a 1.2 s timeout, so the whole run takes
-/// about 3.6 s at most.
-pub fn benchmark_dns(host: &str) -> Result<Vec<DnsLatency>, String> {
+/// Fastest and slowest of the successful samples.
+fn spread(ms: &[f64]) -> (Option<f64>, Option<f64>) {
+    (ms.iter().copied().reduce(f64::min), ms.iter().copied().reduce(f64::max))
+}
+
+/// Median DNS response times for the system resolvers, the custom one and fixed public options.
+/// Each resolver gets its own thread and three queries; a query has a 1.2 s timeout, so the whole run
+/// takes about 3.6 s at most. `custom` is the settings value ("" for none).
+pub fn benchmark_dns(host: &str, custom: &str) -> Result<Vec<DnsLatency>, String> {
+    let host = absolute_host(host);
     if !valid_dns_name(host) {
         return Err("enter one valid DNS hostname".into());
     }
     let system: Vec<IpAddr> = crate::ping::system_resolvers().into_iter().map(|(ip, _)| ip).collect();
-    let targets = resolver_targets(&system);
+    let custom = custom.trim().parse::<IpAddr>().ok().filter(|ip| !ip.is_loopback() && !ip.is_unspecified());
+    let targets = resolver_targets(&system, custom);
     if targets.is_empty() {
         return Err("no DNS resolvers are configured".into());
     }
@@ -182,7 +324,17 @@ pub fn benchmark_dns(host: &str) -> Result<Vec<DnsLatency>, String> {
             .map(|(key, label, ip)| {
                 s.spawn(move || {
                     let ms: Vec<f64> = (0..3).filter_map(|_| dns_query(host, ip)).collect();
-                    DnsLatency { key, resolver: label, server: ip.to_string(), samples: ms.len() as u8, median_ms: median(ms) }
+                    let (min_ms, max_ms) = spread(&ms);
+                    DnsLatency {
+                        key,
+                        resolver: label,
+                        server: ip.to_string(),
+                        samples: ms.len() as u8,
+                        asked: 3,
+                        min_ms,
+                        max_ms,
+                        median_ms: median(ms),
+                    }
                 })
             })
             .collect();
@@ -192,32 +344,103 @@ pub fn benchmark_dns(host: &str) -> Result<Vec<DnsLatency>, String> {
     Ok(results)
 }
 
+/// More answers first (a resolver that answered all its queries beats a faster one that answered one),
+/// then lower median; failed rows have no answers and so sort last.
 fn sort_dns_results(results: &mut [DnsLatency]) {
-    results.sort_by(|a, b| match (a.median_ms, b.median_ms) {
-        (Some(x), Some(y)) => x.total_cmp(&y),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => a.resolver.cmp(&b.resolver).then_with(|| a.server.cmp(&b.server)),
+    results.sort_by(|a, b| {
+        b.samples.cmp(&a.samples).then_with(|| match (a.median_ms, b.median_ms) {
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.resolver.cmp(&b.resolver).then_with(|| a.server.cmp(&b.server)),
+        })
     });
 }
 
-/// Check expiry for exactly one host:port using the system OpenSSL client, bounded to 8 seconds.
-pub fn tls_expiry(host: &str, port: u16) -> Result<TlsExpiry, String> {
-    if !valid_dns_name(host) || port == 0 {
-        return Err("invalid TLS target".into());
+/// Why a TLS probe printed no certificate: the connection never completed, or it did and the
+/// server sent none.
+fn no_certificate(probe: &crate::tools::Ran) -> String {
+    if probe.timed_out {
+        return "could not connect to the TLS server: the probe timed out".into();
     }
-    let out = crate::tools::run_timeout(
-        "/usr/bin/openssl",
-        &["s_client", "-connect", &format!("{host}:{port}"), "-servername", host, "-showcerts", "-quiet"],
-        8,
-    )
-    .ok_or("TLS probe timed out or OpenSSL is unavailable")?;
+    if probe.code == Some(0) {
+        return "server did not provide a certificate".into();
+    }
+    let said = crate::tools::last_line(&probe.stderr).map(|l| format!(": {l}")).unwrap_or_default();
+    format!("could not connect to the TLS server{said}")
+}
+
+/// A TLS target as typed: a DNS name (one trailing dot dropped), an IPv4 address, or a bracketed IPv6
+/// address. Returns the host to show and whether it is an address (no SNI for those).
+fn tls_host(raw: &str) -> Option<(&str, bool)> {
+    if let Some(inner) = raw.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+        return inner.parse::<Ipv6Addr>().ok().map(|_| (raw, true));
+    }
+    if raw.parse::<Ipv4Addr>().is_ok() {
+        return Some((raw, true));
+    }
+    let name = absolute_host(raw);
+    valid_dns_name(name).then_some((name, false))
+}
+
+/// The issuer's common name and the subject alternative names, from `openssl x509 -text`.
+pub fn cert_names(text: &str) -> (Option<String>, Vec<String>) {
+    fn common_name(line: &str) -> Option<String> {
+        let rest = line.split_once("CN")?.1.trim_start().strip_prefix('=')?.trim_start();
+        let cn = rest[..rest.find([',', '/']).unwrap_or(rest.len())].trim();
+        (!cn.is_empty()).then(|| cn.to_string())
+    }
+    let issuer = text.lines().find(|l| l.trim_start().starts_with("Issuer:")).and_then(common_name);
+    let mut lines = text.lines();
+    let sans = lines
+        .by_ref()
+        .find(|l| l.contains("Subject Alternative Name"))
+        .and_then(|_| lines.next())
+        .map(|names| {
+            names
+                .split(',')
+                .filter_map(|e| {
+                    let e = e.trim();
+                    e.strip_prefix("DNS:").or_else(|| e.strip_prefix("IP Address:")).map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (issuer, sans)
+}
+
+/// Whether `host` (a name or an address) matches one of the names. A `*.` wildcard covers exactly one label.
+pub fn name_matches(host: &str, sans: &[String]) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return sans.iter().any(|s| s.parse::<IpAddr>().is_ok_and(|x| x == ip));
+    }
+    sans.iter().any(|s| {
+        let s = s.to_ascii_lowercase();
+        match s.strip_prefix("*.") {
+            Some(base) => host.split_once('.').is_some_and(|(label, rest)| !label.is_empty() && rest == base),
+            None => s == host,
+        }
+    })
+}
+
+/// Check expiry for exactly one host:port using the system OpenSSL client, bounded to 8 seconds.
+/// Also reads the issuer and the names the certificate covers, to say whether the host matches.
+pub fn tls_expiry(host: &str, port: u16) -> Result<TlsExpiry, String> {
+    let (host, is_ip) = tls_host(host).filter(|_| port != 0).ok_or("invalid TLS target")?;
+    let connect = format!("{host}:{port}");
+    let mut args = vec!["s_client", "-connect", connect.as_str(), "-showcerts", "-quiet"];
+    if !is_ip {
+        args.extend(["-servername", host]);
+    }
+    let probe = crate::tools::run_ran("/usr/bin/openssl", &args, 8).ok_or("TLS probe timed out or OpenSSL is unavailable")?;
+    let out = probe.stdout.as_str();
     let cert = out
         .find("-----BEGIN CERTIFICATE-----")
         .and_then(|i| out[i..].find("-----END CERTIFICATE-----").map(|j| &out[i..i + j + 25]))
-        .ok_or("server did not provide a certificate")?;
+        .ok_or_else(|| no_certificate(&probe))?;
     let mut child = Command::new("/usr/bin/openssl")
-        .args(["x509", "-noout", "-enddate"])
+        .args(["x509", "-noout", "-enddate", "-text"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -229,23 +452,31 @@ pub fn tls_expiry(host: &str, port: u16) -> Result<TlsExpiry, String> {
     if !parsed.status.success() {
         return Err("could not parse server certificate expiry".into());
     }
-    let line = String::from_utf8_lossy(&parsed.stdout);
-    let raw = line.trim().strip_prefix("notAfter=").ok_or("certificate expiry missing")?;
+    let text = String::from_utf8_lossy(&parsed.stdout);
+    let raw = text.lines().find_map(|l| l.trim().strip_prefix("notAfter=")).ok_or("certificate expiry missing")?;
     let expires_unix = chrono::NaiveDateTime::parse_from_str(raw, "%b %e %H:%M:%S %Y GMT")
         .map_err(|_| "unrecognized certificate expiry")?
         .and_utc()
         .timestamp();
+    let (issuer, sans) = cert_names(&text);
     Ok(TlsExpiry {
         host: host.to_string(),
         port,
         expires_unix,
         days_remaining: (expires_unix - chrono::Utc::now().timestamp()).div_euclid(86_400),
+        issuer,
+        name_match: name_matches(host, &sans),
     })
 }
 
-/// Healthiest responding configured ping target, with lower latency preferred, then less loss.
+/// Healthiest responding configured ping target: least loss first (in 5-point steps, so small
+/// differences do not decide), then lower average latency.
 pub fn best_target(view: &crate::ping::View) -> Option<&crate::ping::Summary> {
-    view.targets.iter().filter(|t| t.last.is_some()).min_by(|a, b| a.avg.total_cmp(&b.avg).then_with(|| a.loss.total_cmp(&b.loss)))
+    let loss_step = |t: &crate::ping::Summary| (t.loss / 5.0).round();
+    view.targets
+        .iter()
+        .filter(|t| t.last.is_some())
+        .min_by(|a, b| loss_step(a).total_cmp(&loss_step(b)).then_with(|| a.avg.total_cmp(&b.avg)))
 }
 
 fn safe_control_target(pid: u32) -> Result<(), String> {
@@ -278,6 +509,88 @@ pub fn signal_process(pid: u32, signal: i32) -> Result<(), String> {
     Ok(())
 }
 
+/// A process paused from the dashboard that Top Frame will continue: an id, the pid, the process start
+/// time (checked again before resuming, so a reused pid is left alone) and the instant it is due.
+struct PausedProc {
+    id: u64,
+    pid: u32,
+    started: u64,
+    due: Instant,
+}
+
+static PAUSED: Mutex<Vec<PausedProc>> = Mutex::new(Vec::new());
+static NEXT_PAUSE: AtomicU64 = AtomicU64::new(1);
+
+fn paused() -> MutexGuard<'static, Vec<PausedProc>> {
+    PAUSED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Start time (seconds since the epoch) of a live process.
+fn process_start(pid: u32) -> Option<u64> {
+    let mut sys = sysinfo::System::new().ok()?;
+    let process = sysinfo::Pid::from_u32(pid);
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[process]), true, sysinfo::ProcessRefreshKind::nothing());
+    sys.process(process).map(|p| p.start_time())
+}
+
+/// Continues `entry` if it is still the process that was paused: same start time, same user.
+fn resume_paused(entry: &PausedProc) -> Result<(), String> {
+    if process_start(entry.pid) != Some(entry.started) {
+        return Err("process changed since it was paused".into());
+    }
+    signal_process(entry.pid, crate::platform::proc::SIGCONT)
+}
+
+fn take_paused(id: u64) -> Option<PausedProc> {
+    let mut list = paused();
+    let at = list.iter().position(|e| e.id == id)?;
+    Some(list.remove(at))
+}
+
+/// Pauses `pid` from the dashboard and continues it after `secs` (or sooner, when Top Frame quits
+/// or the pause is cancelled). Only the dashboard calls this; a CLI stop is not undone.
+pub fn pause_with_resume(pid: u32, secs: u64) -> Result<(), String> {
+    signal_process(pid, crate::platform::proc::SIGSTOP)?;
+    let started = process_start(pid).ok_or("process not found")?;
+    schedule_resume(pid, started, Duration::from_secs(secs.clamp(1, 3600)));
+    Ok(())
+}
+
+fn schedule_resume(pid: u32, started: u64, after: Duration) -> u64 {
+    let id = NEXT_PAUSE.fetch_add(1, Relaxed);
+    paused().push(PausedProc { id, pid, started, due: Instant::now() + after });
+    std::thread::spawn(move || {
+        std::thread::sleep(after);
+        if let Some(entry) = take_paused(id) {
+            if let Err(e) = resume_paused(&entry) {
+                eprintln!("topframe: could not resume pid {pid}: {e}");
+            }
+        }
+    });
+    id
+}
+
+/// Drops the automatic resume for `pid` (the dashboard's Resume button sends SIGCONT itself).
+pub fn cancel_pause(pid: u32) {
+    paused().retain(|e| e.pid != pid);
+}
+
+/// Seconds left before each paused process is continued, for the dashboard countdown.
+pub fn pending_resumes() -> Vec<(u32, u64)> {
+    let now = Instant::now();
+    paused().iter().map(|e| (e.pid, e.due.saturating_duration_since(now).as_secs())).collect()
+}
+
+/// Continues every process Top Frame paused and still has pending; called on quit.
+pub fn resume_all() {
+    let list: Vec<PausedProc> = std::mem::take(&mut *paused());
+    for entry in &list {
+        if let Err(e) = resume_paused(entry) {
+            eprintln!("topframe: could not resume pid {} on quit: {e}", entry.pid);
+        }
+    }
+}
+
 /// Safe priority adjustment: same-user non-system process, nice only moves downward in priority.
 pub fn renice(pid: u32, nice: i32) -> Result<(), String> {
     if !(0..=20).contains(&nice) {
@@ -285,9 +598,25 @@ pub fn renice(pid: u32, nice: i32) -> Result<(), String> {
     }
     safe_control_target(pid)?;
     if crate::platform::proc::set_priority(pid, nice) != 0 {
-        return Err(std::io::Error::last_os_error().to_string());
+        // Windows has no setpriority, so its last OS error is stale: say what is missing instead.
+        if cfg!(windows) {
+            return Err(crate::platform::unsupported("process priority"));
+        }
+        let err = std::io::Error::last_os_error();
+        eprintln!("topframe: renice {pid} to {nice} failed: {err}");
+        return Err(priority_error(&err));
     }
     Ok(())
+}
+
+/// A plain sentence for a refused priority change (the OS needs an administrator to raise a priority
+/// again); other failures keep the OS text.
+pub fn priority_error(err: &std::io::Error) -> String {
+    if err.kind() == std::io::ErrorKind::PermissionDenied || err.raw_os_error() == Some(1) {
+        "Only an administrator can raise this process's priority again".into()
+    } else {
+        err.to_string()
+    }
 }
 
 pub fn connections_for_app(pid: u32) -> Result<Vec<Connection>, String> {
@@ -358,14 +687,17 @@ mod tests {
         let ip = |s: &str| s.parse::<IpAddr>().unwrap();
         // The router hands out Cloudflare and the stub is listed: no duplicate row, no loopback row.
         let system = [ip("127.0.0.1"), ip("1.1.1.1"), ip("192.168.1.1"), ip("10.0.0.1"), ip("10.0.0.2")];
-        let targets = resolver_targets(&system);
+        let targets = resolver_targets(&system, None);
         let keys: Vec<&str> = targets.iter().map(|t| t.0.as_str()).collect();
-        assert_eq!(keys, ["cloudflare", "google", "quad9", "adguard", "nextdns", "default", "default"]);
+        assert_eq!(keys, ["cloudflare", "google", "quad9", "adguard", "nextdns", "default", "default", "default"]);
         assert_eq!(targets.iter().filter(|t| t.2 == ip("1.1.1.1")).count(), 1);
         assert!(targets.iter().all(|t| !t.2.is_loopback()));
+        // Listed public addresses do not use up the three system slots.
+        let listed_first = [ip("1.1.1.1"), ip("8.8.8.8"), ip("10.0.0.1"), ip("10.0.0.2"), ip("10.0.0.3")];
+        assert_eq!(resolver_targets(&listed_first, None).iter().filter(|t| t.0 == "default").count(), 3);
         // At most three system resolvers are ranked, however many the VPN pushes.
         let many: Vec<IpAddr> = (1..=6).map(|i| ip(&format!("10.0.0.{i}"))).collect();
-        assert_eq!(resolver_targets(&many).iter().filter(|t| t.0 == "default").count(), 3);
+        assert_eq!(resolver_targets(&many, None).iter().filter(|t| t.0 == "default").count(), 3);
         // Every public key is a real preset that contains the address we probe.
         for (key, _, addr) in PUBLIC {
             let preset = crate::dns::PRESETS.iter().find(|(n, _)| n == key).expect("preset exists");
@@ -376,17 +708,192 @@ mod tests {
     #[test]
     fn dns_ranking_preserves_keys_and_puts_failed_resolvers_last() {
         let mut rows = vec![
-            DnsLatency { key: "default".into(), resolver: "System".into(), server: "1.1.1.1".into(), median_ms: None, samples: 0 },
+            DnsLatency {
+                key: "default".into(),
+                resolver: "System".into(),
+                server: "1.1.1.1".into(),
+                median_ms: None,
+                min_ms: None,
+                max_ms: None,
+                samples: 0,
+                asked: 3,
+            },
             DnsLatency {
                 key: "cloudflare".into(),
                 resolver: "Cloudflare".into(),
                 server: "1.1.1.1".into(),
                 median_ms: Some(5.0),
+                min_ms: Some(5.0),
+                max_ms: Some(5.0),
                 samples: 3,
+                asked: 3,
             },
-            DnsLatency { key: "google".into(), resolver: "Google".into(), server: "8.8.8.8".into(), median_ms: Some(15.0), samples: 3 },
+            DnsLatency {
+                key: "google".into(),
+                resolver: "Google".into(),
+                server: "8.8.8.8".into(),
+                median_ms: Some(15.0),
+                min_ms: Some(15.0),
+                max_ms: Some(15.0),
+                samples: 3,
+                asked: 3,
+            },
         ];
         sort_dns_results(&mut rows);
         assert_eq!(rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(), ["cloudflare", "google", "default"]);
+    }
+
+    #[test]
+    fn dns_ranking_counts_answers_before_latency() {
+        let row = |key: &str, median_ms: Option<f64>, samples: u8| DnsLatency {
+            key: key.into(),
+            resolver: key.into(),
+            server: "0.0.0.0".into(),
+            median_ms,
+            min_ms: median_ms,
+            max_ms: median_ms,
+            samples,
+            asked: 3,
+        };
+        let mut rows = vec![row("failed", None, 0), row("one-of-three", Some(5.0), 1), row("three-of-three", Some(6.0), 3)];
+        sort_dns_results(&mut rows);
+        assert_eq!(rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(), ["three-of-three", "one-of-three", "failed"]);
+    }
+
+    #[test]
+    fn spread_reports_fastest_and_slowest_answer() {
+        assert_eq!(spread(&[]), (None, None));
+        assert_eq!(spread(&[4.0, 9.0]), (Some(4.0), Some(9.0)));
+        assert_eq!(spread(&[7.0]), (Some(7.0), Some(7.0)));
+    }
+
+    #[test]
+    fn custom_resolver_gets_one_row_without_a_preset_key() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let targets = resolver_targets(&[ip("10.0.0.1")], Some(ip("10.0.0.9")));
+        let custom: Vec<_> = targets.iter().filter(|t| t.0 == "custom").collect();
+        assert_eq!(custom.len(), 1);
+        assert_eq!(custom[0].1, "Custom");
+        assert!(!crate::dns::PRESETS.iter().any(|(n, _)| *n == "custom"), "Use fastest must not apply it");
+        // A custom address that is already a public preset keeps only the preset row.
+        let dup = resolver_targets(&[], Some(ip("1.1.1.1")));
+        assert_eq!(dup.iter().filter(|t| t.2 == ip("1.1.1.1")).count(), 1);
+        assert!(dup.iter().all(|t| t.0 != "custom"));
+    }
+
+    #[test]
+    fn tls_targets_accept_ips_and_valid_names_only() {
+        assert_eq!(tls_host("192.168.1.1"), Some(("192.168.1.1", true)));
+        assert_eq!(tls_host("[::1]"), Some(("[::1]", true)));
+        assert_eq!(tls_host("example.com."), Some(("example.com", false)));
+        assert_eq!(tls_host("exa mple.com"), None);
+        assert_eq!(tls_host("::1"), None, "bare IPv6 needs brackets");
+        assert_eq!(tls_host("[example.com]"), None);
+    }
+
+    #[test]
+    fn certificate_names_show_issuer_and_flag_a_mismatch() {
+        let text = "Certificate:\n    Issuer: C = US, O = Example Trust, CN = Example Intermediate R1\n        Not After : Jan  1 00:00:00 2030 GMT\n        X509v3 extensions:\n            X509v3 Subject Alternative Name: \n                DNS:www.other.example, DNS:*.cdn.example\n";
+        let (issuer, sans) = cert_names(text);
+        assert_eq!(issuer.as_deref(), Some("Example Intermediate R1"));
+        assert_eq!(sans, ["www.other.example", "*.cdn.example"]);
+        assert!(!name_matches("example.com", &sans), "a mismatch is reported");
+        assert!(name_matches("WWW.other.example", &sans));
+        assert!(name_matches("a.cdn.example", &sans));
+        assert!(!name_matches("x.y.cdn.example", &sans), "a wildcard covers one label");
+        assert!(name_matches("192.168.1.1", &["IP Address:192.168.1.1".strip_prefix("IP Address:").unwrap().to_string()]));
+    }
+
+    #[test]
+    fn trailing_dot_is_dropped_before_the_name_is_checked() {
+        assert!(!valid_dns_name("example.com."));
+        assert_eq!(absolute_host("example.com."), "example.com");
+        assert!(valid_dns_name(absolute_host("example.com.")));
+        assert!(!valid_dns_name(absolute_host("example.com..")));
+    }
+
+    #[test]
+    fn dns_reply_skips_stray_datagrams_and_accepts_nxdomain() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap();
+        let fake = std::thread::spawn(move || {
+            let mut buf = [0u8; 512];
+            let (n, peer) = server.recv_from(&mut buf).unwrap();
+            // A stray datagram with another ID arrives first; the real reply is NXDOMAIN (RCODE 3).
+            server.send_to(&[0xde, 0xad, 0x81, 0x80, 0, 0, 0, 0, 0, 0, 0, 0], peer).unwrap();
+            let mut reply = buf[..n].to_vec();
+            reply[2] = 0x81;
+            reply[3] = 0x83;
+            server.send_to(&reply, peer).unwrap();
+        });
+        assert!(dns_query_at("example.com", addr).is_some());
+        fake.join().unwrap();
+    }
+
+    #[test]
+    fn tls_failures_name_the_connection_problem() {
+        use crate::tools::Ran;
+        let refused = Ran { code: Some(1), stderr: "connect: Connection refused\n".into(), ..Default::default() };
+        assert_eq!(no_certificate(&refused), "could not connect to the TLS server: connect: Connection refused");
+        let timed = Ran { timed_out: true, ..Default::default() };
+        assert!(no_certificate(&timed).starts_with("could not connect"));
+        let finished = Ran { code: Some(0), ..Default::default() };
+        assert_eq!(no_certificate(&finished), "server did not provide a certificate");
+    }
+
+    #[cfg(unix)] // signals and /bin/sleep
+    #[test]
+    fn scheduled_resume_continues_a_paused_child() {
+        let mut child = Command::new("/bin/sleep").arg("10").spawn().unwrap();
+        let pid = child.id();
+        let started = process_start(pid).unwrap();
+        signal_process(pid, crate::platform::proc::SIGSTOP).unwrap();
+        schedule_resume(pid, started, Duration::from_millis(100));
+        assert!(pending_resumes().iter().any(|(p, _)| *p == pid));
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(!pending_resumes().iter().any(|(p, _)| *p == pid), "the entry is used once");
+        let state = Command::new("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+        assert!(!String::from_utf8_lossy(&state.stdout).trim_start().starts_with('T'), "the child was continued");
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn priority_refusal_reads_as_a_sentence() {
+        let refused = priority_error(&std::io::Error::from_raw_os_error(1));
+        assert_eq!(refused, "Only an administrator can raise this process's priority again");
+        let other = std::io::Error::from_raw_os_error(3);
+        assert_eq!(priority_error(&other), other.to_string());
+    }
+
+    #[test]
+    fn reverse_names_and_ptr_replies() {
+        assert_eq!(reverse_name("17.57.144.102".parse().unwrap()), "102.144.57.17.in-addr.arpa");
+        let v6 = reverse_name("2001:db8::1".parse().unwrap());
+        assert!(v6.starts_with("1.0.0.0.") && v6.ends_with(".8.b.d.0.1.0.0.2.ip6.arpa"));
+        assert_eq!(v6.split('.').filter(|l| l.len() == 1).count(), 32, "32 nibbles");
+        // Reply: one question (the reversed name), one PTR answer whose name is a pointer to it.
+        let mut msg = vec![0, 7, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0];
+        for label in ["102", "144", "57", "17", "in-addr", "arpa"] {
+            msg.push(label.len() as u8);
+            msg.extend_from_slice(label.as_bytes());
+        }
+        msg.extend_from_slice(&[0, 0, 12, 0, 1]);
+        let target = [4, b'h', b'o', b's', b't', 7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 3, b'n', b'e', b't', 0];
+        msg.extend_from_slice(&[0xc0, 0x0c, 0, 12, 0, 1, 0, 0, 0, 60]);
+        msg.extend_from_slice(&(target.len() as u16).to_be_bytes());
+        msg.extend_from_slice(&target);
+        assert_eq!(ptr_answer(&msg).as_deref(), Some("host.example.net"));
+        assert_eq!(ptr_answer(&msg[..msg.len() - 4]), None, "a truncated reply is not read");
+    }
+
+    #[test]
+    fn best_target_puts_loss_before_latency() {
+        let mk = |host: &str, avg, loss, last| crate::ping::Summary { host: host.into(), avg, loss, last, ..Default::default() };
+        let view = crate::ping::View {
+            targets: vec![mk("lossy", 5.0, 60.0, Some(5.0)), mk("clean", 30.0, 0.0, Some(30.0))],
+            ..Default::default()
+        };
+        assert_eq!(best_target(&view).unwrap().host, "clean");
     }
 }

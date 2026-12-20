@@ -36,6 +36,15 @@ use tokio::net::{UnixListener as Listener, UnixStream as Stream};
 /// F38/F27). 16 MiB leaves room for JSON escaping on top of the 8 MiB export ceiling.
 const MAX_REQUEST: u64 = 16 * 1024 * 1024;
 
+/// Version of the frame shape. Bump it when a request changes, so an older tray refuses clearly.
+const PROTOCOL: u64 = 1;
+const VERSION_MISMATCH: &str = "Top Frame needs a restart to finish the update; restart Top Frame";
+
+/// Whether a frame carries this build's protocol version.
+fn current_protocol(req: &Value) -> bool {
+    req["v"].as_u64() == Some(PROTOCOL)
+}
+
 #[cfg(all(unix, not(target_os = "linux")))]
 const DEFAULT_NAME: &str = "topframe.sock";
 #[cfg(windows)]
@@ -62,16 +71,27 @@ pub fn socket_path() -> PathBuf {
 
 #[cfg(unix)]
 async fn listen() -> io::Result<(Listener, Option<String>)> {
-    let path = socket_path();
-    let _ = std::fs::remove_file(&path);
+    Ok((listen_at(&socket_path())?, None))
+}
+
+/// Binds the socket. A path that still accepts connections belongs to a running tray, even a busy
+/// one that is too slow to answer a ping, so it is never removed.
+#[cfg(unix)]
+fn listen_at(path: &std::path::Path) -> io::Result<Listener> {
+    if BlockingStream::connect(path).is_ok() {
+        return Err(io::Error::new(io::ErrorKind::AddrInUse, "another Top Frame is serving this socket"));
+    }
+    let _ = std::fs::remove_file(path);
     // Owner-only from the moment it exists, not only after `set_mode`.
     // SAFETY: umask is process-wide; restored right after the bind.
-    let old = unsafe { libc::umask(0o177) };
-    let listener = Listener::bind(&path);
+    // 0o077, not 0o177: the mask is process-wide, so a folder another thread creates meanwhile
+    // must keep its owner execute bit (0o177 made it 0600, unusable).
+    let old = unsafe { libc::umask(0o077) };
+    let listener = Listener::bind(path);
     unsafe { libc::umask(old) };
     let listener = listener?;
-    let _ = proc::set_mode(&path, 0o600);
-    Ok((listener, None))
+    let _ = proc::set_mode(path, 0o600);
+    Ok(listener)
 }
 
 #[cfg(windows)]
@@ -119,7 +139,7 @@ async fn dial() -> io::Result<(Stream, Option<String>)> {
 }
 
 /// Constant-time comparison, so the token check does not leak how much of it matched.
-fn same_token(offered: &str, expected: &str) -> bool {
+pub fn same_token(offered: &str, expected: &str) -> bool {
     offered.len() == expected.len() && offered.bytes().zip(expected.bytes()).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0
 }
 
@@ -127,15 +147,18 @@ fn same_token(offered: &str, expected: &str) -> bool {
 pub fn another_instance_running() -> bool {
     use std::io::{BufRead, BufReader, Write};
     let Ok((mut s, token)) = dial_blocking() else { return false };
-    let _ = s.set_read_timeout(Some(Duration::from_millis(400)));
-    let _ = s.set_write_timeout(Some(Duration::from_millis(400)));
+    // Generous: a tray busy with a refresh must still count as running.
+    let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = s.set_write_timeout(Some(Duration::from_secs(3)));
     let mut buf = String::new();
     if let Some(token) = token {
         if s.write_all(format!("{token}\n").as_bytes()).is_err() {
             return false;
         }
     }
-    s.write_all(b"{\"cmd\":\"ping\"}\n").is_ok() && BufReader::new(s).read_line(&mut buf).is_ok() && buf.contains("pong")
+    s.write_all(format!("{{\"v\":{PROTOCOL},\"cmd\":\"ping\"}}\n").as_bytes()).is_ok()
+        && BufReader::new(s).read_line(&mut buf).is_ok()
+        && buf.contains("pong")
 }
 
 /// Starts the server. Requests are answered by `crate::app::dispatch`.
@@ -182,39 +205,64 @@ async fn handle(app: AppHandle, stream: Stream, token: Option<String>) -> io::Re
         if n == 0 {
             return Ok(());
         }
-        if !line.ends_with('\n') {
-            return Err(io::Error::other("request exceeded size limit or ended mid-frame"));
+        // A request over the limit cannot be read to its end: answer with the reason, then hang up.
+        let oversized = !line.ends_with('\n') && n as u64 >= MAX_REQUEST;
+        if !line.ends_with('\n') && !oversized {
+            return Err(io::Error::other("request ended mid-frame"));
         }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(req) => match crate::app::dispatch(&app, req["cmd"].as_str().unwrap_or(""), req["args"].clone()).await {
-                Ok(v) => json!({ "ok": v }),
-                Err(e) => json!({ "err": e }),
-            },
-            Err(_) => json!({ "err": "malformed request" }),
+        let reply = if oversized {
+            // Read the rest of the frame first, or closing with unread data resets the reply away.
+            let mut rest = Vec::new();
+            let _ = timeout(Duration::from_secs(5), (&mut read).take(MAX_REQUEST).read_until(b'\n', &mut rest)).await;
+            json!({ "err": "request is larger than the 64 KiB limit; send a smaller payload" })
+        } else {
+            match serde_json::from_str::<Value>(&line) {
+                Ok(req) if !current_protocol(&req) => json!({ "err": VERSION_MISMATCH }),
+                Ok(req) => match crate::app::dispatch(&app, req["cmd"].as_str().unwrap_or(""), req["args"].clone()).await {
+                    Ok(v) => json!({ "ok": v }),
+                    Err(e) => json!({ "err": e }),
+                },
+                Err(_) => json!({ "err": "malformed request" }),
+            }
         };
         timeout(Duration::from_secs(5), write.write_all(format!("{reply}\n").as_bytes()))
             .await
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+        if oversized {
+            return Ok(());
+        }
     }
 }
 
 fn parse_reply(line: &str) -> Result<Value, String> {
+    if line.trim().is_empty() {
+        return Err("Top Frame closed the connection without a reply".into());
+    }
     let reply: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
-    match reply.get("err") {
-        Some(e) => Err(e.as_str().unwrap_or("error").to_string()),
-        None => Ok(reply["ok"].clone()),
+    match (reply.get("err"), reply.get("ok")) {
+        (Some(e), _) => Err(e.as_str().unwrap_or("error").to_string()),
+        (None, Some(ok)) => Ok(ok.clone()),
+        (None, None) => Err("unexpected reply from Top Frame".into()),
+    }
+}
+
+/// "Not running" only when nothing listens at the endpoint; any other failure keeps its cause.
+fn dial_failure(e: io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => "Top Frame is not running".into(),
+        _ => e.to_string(),
     }
 }
 
 /// Blocking client for the command line (`topframe toggle`, ...). No async runtime needed.
 pub fn call_blocking(cmd: &str, args: Value) -> Result<Value, String> {
     use std::io::{BufRead, BufReader, Write};
-    let (mut s, token) = dial_blocking().map_err(|_| "Top Frame is not running".to_string())?;
+    let (mut s, token) = dial_blocking().map_err(dial_failure)?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(180)));
     if let Some(token) = token {
         writeln!(s, "{token}").map_err(|e| e.to_string())?;
     }
-    writeln!(s, "{}", json!({ "cmd": cmd, "args": args })).map_err(|e| e.to_string())?;
+    writeln!(s, "{}", json!({ "v": PROTOCOL, "cmd": cmd, "args": args })).map_err(|e| e.to_string())?;
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).map_err(|e| e.to_string())?;
     parse_reply(&line)
@@ -246,7 +294,7 @@ async fn exchange(stream: &mut Wire, req: &Value, seconds: u64) -> io::Result<St
 /// never get retried, and do not block dashboard refreshes behind a system dialog.
 pub async fn call(cmd: &str, args: Value) -> Result<Value, String> {
     let io_err = |e: io::Error| format!("cannot reach the Top Frame menu bar process: {e}");
-    let req = json!({ "cmd": cmd, "args": args });
+    let req = json!({ "v": PROTOCOL, "cmd": cmd, "args": args });
     if matches!(cmd, "dash" | "settings_get" | "bootstrap") {
         let mut fast = FAST.lock().await;
         // Hold the connection locally during the round trip so cancellation cannot leave an
@@ -330,9 +378,53 @@ mod tests {
     }
 
     #[test]
+    fn frames_must_carry_this_protocol_version() {
+        assert!(current_protocol(&json!({ "v": PROTOCOL, "cmd": "ping" })));
+        assert!(!current_protocol(&json!({ "cmd": "dash" })), "an unversioned frame is refused");
+        assert!(!current_protocol(&json!({ "v": PROTOCOL + 1, "cmd": "dash" })));
+    }
+
+    #[test]
     fn token_check_is_exact() {
         assert!(same_token("abc", "abc"));
         assert!(!same_token("abc", "abd"));
         assert!(!same_token("ab", "abc"));
+    }
+
+    #[test]
+    fn replies_need_an_ok_or_err_key() {
+        assert_eq!(parse_reply(r#"{"ok":null}"#), Ok(Value::Null));
+        assert_eq!(parse_reply(r#"{"err":"nope"}"#), Err("nope".to_string()));
+        assert_eq!(parse_reply("{}"), Err("unexpected reply from Top Frame".to_string()));
+        assert_eq!(parse_reply(r#"{"result":1}"#), Err("unexpected reply from Top Frame".to_string()));
+        assert!(parse_reply("").unwrap_err().contains("closed the connection without a reply"));
+    }
+
+    #[test]
+    fn only_a_missing_or_refused_endpoint_means_not_running() {
+        assert_eq!(dial_failure(io::Error::from(io::ErrorKind::NotFound)), "Top Frame is not running");
+        assert_eq!(dial_failure(io::Error::from(io::ErrorKind::ConnectionRefused)), "Top Frame is not running");
+        assert!(dial_failure(io::Error::from(io::ErrorKind::PermissionDenied)).contains("permission denied"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn live_socket_is_never_unlinked() {
+        let dir = std::env::temp_dir().join(format!(
+            "tfr{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.sock");
+        // A tray that is alive but not accepting yet still owns its socket.
+        let live = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        assert_eq!(listen_at(&path).err().map(|e| e.kind()), Some(io::ErrorKind::AddrInUse));
+        assert!(path.exists());
+        // Left behind by a process that died: removed and bound again.
+        drop(live);
+        listen_at(&path).expect("stale socket is replaced");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

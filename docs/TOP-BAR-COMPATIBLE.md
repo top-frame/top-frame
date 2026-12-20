@@ -45,7 +45,7 @@ types your app's name:
 kiosk
 ```
 
-Top Frame writes this bridge itself, locally — **nothing is downloaded, nothing is fetched**:
+Top Frame writes this bridge itself, locally — **nothing is downloaded, nothing is fetched**. The install dialog shows the exact script before anything is written:
 
 ```sh
 #!/bin/sh
@@ -90,4 +90,5 @@ this, and even then Top Frame still does not download anything on the code path.
 - [ ] `app://open` opens the app and does nothing else.
 - [ ] The binary is named after the app and is in one of the three places the bridge looks.
 - [ ] `app state` reads a cached value and returns in well under the timeout.
+- [ ] Before a user installs by code, Top Frame shows the bridge script (Copy script, then Install). Check that it only finds `app`, prints `app state` and opens `app://open`.
 - [ ] A row is added to [COMPATIBLE-APPS.md](COMPATIBLE-APPS.md).

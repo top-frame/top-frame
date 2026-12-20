@@ -1,9 +1,15 @@
 +++
 title = "Ping and network monitor in the Mac menu bar: free and open source"
 description = "See ping latency, packet loss, jitter and DNS speed in your Mac menu bar with Top Frame. Free, open source, no root needed. A PingBar-style network monitor."
+updated = 2026-12-15
 template = "page.html"
 [extra]
+short = "Ping and network monitor"
+blurb = "Latency, packet loss, DNS speed and a speed test."
 h1 = "A free ping and network monitor for the Mac menu bar"
+llms_title = "Ping and network monitor"
+llms_blurb = "latency, loss, DNS, speed test"
+llms_order = 5
 +++
 
 When a call stutters or a page hangs, the first question is whether it is the Wi-Fi, the internet line or the site. Top Frame keeps that answer in the menu bar: latency, packet loss and DNS speed at a glance, with more detail one click away.

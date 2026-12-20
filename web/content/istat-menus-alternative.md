@@ -1,9 +1,15 @@
 +++
 title = "Free iStat Menus and Stats alternative for Mac"
 description = "Top Frame shows CPU, GPU, memory, disk, network, battery and temperatures in the menu bar for free. A feature-by-feature look next to iStat Menus and Stats."
+updated = 2026-12-15
 template = "page.html"
 [extra]
+short = "Free iStat Menus alternative"
+blurb = "CPU, GPU, memory, battery and temperatures in the menu bar."
 h1 = "A free iStat Menus and Stats alternative"
+llms_title = "Free iStat Menus and Stats alternative"
+llms_blurb = "system monitor in the menu bar"
+llms_order = 2
 +++
 
 If you want CPU, memory and temperatures in the menu bar without a licence, the usual choices are the paid iStat Menus and the free open-source Stats. Top Frame covers the same core ground and adds a few things from other apps, so you can drop one or two menu bar utilities.

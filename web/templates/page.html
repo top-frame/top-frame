@@ -1,6 +1,10 @@
 {%- set v = config.extra.version -%}
 {%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v ~ "-macOS.dmg" -%}
 {%- set url = page.permalink -%}
+{%- set home = get_url(path='/') -%}
+{%- set guides = ["bartender-alternative.md", "istat-menus-alternative.md", "keep-mac-awake.md", "keep-mac-awake-ai-agents.md", "battery-charge-limit.md", "network-monitor.md", "wifi-vpn-menu-bar.md", "mac-temperature-monitor.md", "pomodoro-timer-menu-bar.md", "cli.md"] -%}
+{%- set kind = page.extra.kind | default(value="guide") -%}
+{%- set hub = get_url(path='@/guides.md') -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -9,67 +13,177 @@
 <title>{{ page.title }} | Top Frame</title>
 <meta name="description" content="{{ page.description }}">
 <link rel="canonical" href="{{ url }}">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0d14" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Top Frame">
+<meta property="og:locale" content="en_US">
 <meta property="og:title" content="{{ page.title }}">
 <meta property="og:description" content="{{ page.description }}">
 <meta property="og:url" content="{{ url }}">
 <meta property="og:image" content="{{ get_url(path='images/social.png') }}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Top Frame menu bar app for Mac on an alpine landscape">
+{%- if page.updated %}
+<meta property="article:modified_time" content="{{ page.updated }}">
+{%- endif %}
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" type="image/png" href="{{ get_url(path='images/top-frame.png') }}">
+<meta name="twitter:title" content="{{ page.title }}">
+<meta name="twitter:description" content="{{ page.description }}">
+<meta name="twitter:image" content="{{ get_url(path='images/social.png') }}">
+<meta name="twitter:image:alt" content="Top Frame menu bar app for Mac on an alpine landscape">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ get_url(path='icons/icon-32.png') }}">
+<link rel="icon" type="image/png" sizes="48x48" href="{{ get_url(path='icons/icon-48.png') }}">
+<link rel="icon" type="image/png" sizes="192x192" href="{{ get_url(path='icons/icon-192.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ get_url(path='icons/icon-180.png') }}">
+<link rel="manifest" href="{{ get_url(path='site.webmanifest') }}">
+<link rel="preload" href="{{ get_url(path='fonts/inter.woff2') }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ get_url(path='css/site.css', cachebust=true) }}">
 <script>try{var t=localStorage.getItem('top-frame-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.dataset.theme='dark'}catch(e){}</script>
 <style>
-.lp{max-width:44rem;margin:0 auto;padding:2rem 1.25rem 4rem;line-height:1.65}
-.lp-nav{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:2.5rem}
-.lp-nav a.brand{display:inline-flex;align-items:center;gap:.5rem;font-weight:650;color:var(--ink);text-decoration:none}
-.lp h1{font-size:clamp(2rem,5vw,2.75rem);line-height:1.1;letter-spacing:-.03em;margin:0 0 1rem}
-.lp h2{font-size:1.5rem;letter-spacing:-.02em;margin:2.5rem 0 .75rem}
-.lp p{margin:0 0 1rem}
-.lp ol,.lp ul:not(.more){margin:0 0 1rem;padding-left:1.5rem}
-.lp ol{list-style:decimal}.lp ul:not(.more){list-style:disc}
-.lp li{margin:.35rem 0}
-.lp a{color:var(--blue)}
-.lp .button{color:var(--control-text);text-decoration:none}
-.lp .lead{font-size:1.15rem;color:var(--muted)}
-.lp table{width:100%;border-collapse:collapse;margin:1rem 0;font-size:.95rem}
-.lp th,.lp td{text-align:left;padding:.6rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
-.lp .cta{margin:2rem 0;padding:1.5rem;border-radius:1rem;background:var(--surface)}
-.lp .cta p{margin:.25rem 0 1rem}
-.lp .more{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;padding:0;list-style:none}
-.lp footer{margin-top:3rem;padding-top:1.5rem;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+.lp-head{position:sticky;top:0;z-index:5;backdrop-filter:saturate(140%) blur(22px);-webkit-backdrop-filter:saturate(140%) blur(22px);background:color-mix(in srgb,var(--paper) 78%,transparent);box-shadow:0 1px 0 var(--tint)}
+.lp-head-in{display:flex;align-items:center;justify-content:space-between;gap:1rem;width:min(90%,64rem);height:4rem;margin-inline:auto}
+.lp-head .brand{display:inline-flex;align-items:center;font-size:1.2rem}
+.lp-head nav{display:flex;align-items:center;gap:clamp(.75rem,3vw,1.75rem);font-size:.9375rem;font-weight:510}
+.lp-head nav a:not(.button){opacity:.8;transition:opacity .16s}.lp-head nav a:not(.button):hover{opacity:1}
+.lp-head .button{min-height:2.4rem;padding:.5rem 1rem}
+.lp{width:min(90%,44rem);margin:0 auto;padding:clamp(1.75rem,5vw,3.5rem) 0 4rem;line-height:1.7}
+.crumbs{display:flex;flex-wrap:wrap;gap:.4rem;font-size:.875rem;color:var(--muted);margin-bottom:1.25rem}
+.crumbs a{color:inherit;text-decoration:underline;text-underline-offset:.2em;text-decoration-color:var(--line)}
+.crumbs a:hover{color:var(--ink)}
+.lp h1{font-size:clamp(2.1rem,6vw,3.25rem);line-height:1.06;letter-spacing:-.035em;font-weight:680;margin:0 0 1.1rem;text-wrap:balance}
+.lp .lead{font-size:clamp(1.1rem,2.4vw,1.25rem);line-height:1.55;color:var(--muted);margin:0 0 1rem;text-wrap:pretty}
+.lp .meta{font-size:.875rem;color:var(--muted);margin:0 0 2.5rem;padding-bottom:1.75rem;border-bottom:1px solid var(--line)}
+.lp .meta a{color:inherit}
+.doc h2{font-size:clamp(1.4rem,3.5vw,1.7rem);line-height:1.2;letter-spacing:-.025em;font-weight:650;margin:2.75rem 0 .85rem;scroll-margin-top:5rem}
+.doc p{margin:0 0 1.1rem}
+.doc ol,.doc ul{margin:0 0 1.25rem;padding-left:1.4rem}
+.doc ol{list-style:decimal}.doc ul{list-style:disc}
+.doc li{margin:.4rem 0;padding-left:.2rem}.doc li::marker{color:var(--muted)}
+.doc strong{font-weight:620}
+.doc a,.lp-foot a{color:var(--blue);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}
+.doc :not(pre)>code{font-family:var(--font-mono);font-size:.88em;padding:.12em .4em;border-radius:.4em;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);overflow-wrap:anywhere}
+.doc table{width:100%;border-collapse:separate;border-spacing:0;margin:1.5rem 0;font-size:.94rem;line-height:1.5;border-radius:1rem;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.doc th,.doc td{overflow-wrap:normal;hyphens:auto;text-align:left;padding:.75rem .9rem;border-bottom:1px solid var(--line);vertical-align:top}
+.doc thead th{background:var(--surface);font-weight:620}
+.doc tbody tr:last-child>*{border-bottom:0}
+.doc tbody td:first-child{font-weight:560}
+.cta{margin:3rem 0;padding:clamp(1.25rem,4vw,2rem);border-radius:1.5rem;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.cta h2{font-size:1.5rem;letter-spacing:-.025em;font-weight:650;margin:0 0 .35rem}
+.cta>p{margin:0 0 1.1rem;color:var(--muted)}
+.cta .actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-bottom:1.25rem}
+.cta .small{font-size:.9rem;color:var(--muted);margin:.9rem 0 0}
+.cta .small a{color:var(--blue)}
+.button-outline{color:var(--ink)}
+.guides{margin-top:3.5rem}
+.guides h2{font-size:1.35rem;letter-spacing:-.02em;font-weight:650;margin:0 0 1rem}
+.guide-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(13.5rem,1fr));gap:.75rem;padding:0;margin:0;list-style:none}
+.guide-grid a{display:flex;flex-direction:column;gap:.3rem;height:100%;padding:1rem 1.1rem;border-radius:1rem;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);text-decoration:none;line-height:1.4;transition:transform .2s var(--ease-out),box-shadow .2s}
+.guide-grid a:hover{transform:translateY(-2px);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 55%,var(--line)),0 10px 28px -16px rgb(5 12 36/35%)}
+.guide-grid b{font-weight:620;display:flex;justify-content:space-between;gap:.5rem}
+.guide-grid b span{color:var(--blue);transition:transform .2s var(--ease-out)}
+.guide-grid a:hover b span{transform:translateX(3px)}
+.guide-grid small{color:var(--muted);font-size:.875rem}
+.doc .guide-grid{margin:1.5rem 0 0;padding:0;list-style:none}.doc .guide-grid li{margin:0;padding:0}.doc .guide-grid a{text-decoration:none}
+.all-guides{margin:1rem 0 0;font-size:.9375rem}.all-guides a{color:var(--blue)}
+.lp-foot{border-top:1px solid var(--line);background:var(--surface)}
+.lp-foot-in{width:min(90%,44rem);margin:0 auto;padding:2.25rem 0 3rem;font-size:.875rem;color:var(--muted);line-height:1.6}
+.lp-foot ul{display:flex;flex-wrap:wrap;gap:.35rem 1.25rem;padding:0;margin:0 0 1rem;list-style:none}
+.lp-foot ul a{color:var(--ink);text-decoration:none}.lp-foot ul a:hover{text-decoration:underline}
+@media (max-width:40rem){.lp-head nav .hide-sm{display:none}.doc table{display:block;overflow-x:auto}}
 </style>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Top Frame","item":"{{ get_url(path='/') }}"},{"@type":"ListItem","position":2,"name":{{ page.title | json_encode() | safe }},"item":"{{ url }}"}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Top Frame","item":"{{ home }}"},{% if kind == "guide" %}{"@type":"ListItem","position":2,"name":"Guides","item":"{{ hub }}"},{"@type":"ListItem","position":3{% else %}{"@type":"ListItem","position":2{% endif %},"name":{{ page.extra.short | default(value=page.title) | json_encode() | safe }},"item":"{{ url }}"}]},
+{"@type":{% if kind == "hub" %}"CollectionPage"{% else %}"Article"{% endif %},"@id":"{{ url }}#article","headline":{{ page.extra.h1 | json_encode() | safe }},"description":{{ page.description | json_encode() | safe }},"mainEntityOfPage":"{{ url }}","inLanguage":"en",{% if page.updated %}"dateModified":"{{ page.updated }}",{% endif %}"image":"{{ get_url(path='images/social.png') }}","about":{"@type":"SoftwareApplication","@id":"{{ home }}#app","name":"Top Frame","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 12 or later","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},"author":{"@type":"Organization","name":"Top Frame","url":"https://github.com/top-frame"},"publisher":{"@type":"Organization","name":"Top Frame","url":"https://github.com/top-frame","logo":{"@type":"ImageObject","url":"{{ get_url(path='icons/icon-512.png') }}"}}}
+]}</script>
 </head>
 <body>
-<main class="lp">
-<div class="lp-nav"><a class="brand" href="{{ get_url(path='/') }}"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32">Top Frame</a>
-<a href="{{ get_url(path='/') }}">Home</a></div>
+<a href="#main" class="skip-link">Skip to content</a>
+<header class="lp-head">
+<div class="lp-head-in">
+<a class="brand" href="{{ home }}" aria-label="Top Frame home"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="32" height="32" class="night-only">Top Frame</a>
+<nav aria-label="Main">
+<a class="hide-sm" href="{{ home }}#features">Features</a>
+<a class="hide-sm" href="{{ home }}#faq">FAQ</a>
+<a class="hide-sm" href="{{ hub }}">Guides</a>
+<a href="{{ config.extra.repo }}">GitHub</a>
+<a class="button button-dark" href="#download">Download</a>
+</nav>
+</div>
+</header>
+<main id="main" class="lp">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ home }}">Home</a><span aria-hidden="true">›</span>{% if kind == "guide" %}<a href="{{ hub }}">Guides</a><span aria-hidden="true">›</span>{% endif %}<span aria-current="page">{{ page.extra.short | default(value=page.title) }}</span></nav>
 <h1>{{ page.extra.h1 }}</h1>
 <p class="lead">{{ page.description }}</p>
+<p class="meta">{% if page.updated %}Updated <time datetime="{{ page.updated }}">{{ page.updated | date(format="%-d %B %Y") }}</time> · {% endif %}Free and open source · <a href="{{ config.extra.repo }}/edit/main/web/content/{{ page.relative_path }}">Suggest an edit</a></p>
+<article class="doc">
 {{ page.content | safe }}
-<div class="cta">
-<h2 style="margin-top:0">Download Top Frame {{ v }}</h2>
+{%- if kind == "hub" %}
+<ul class="guide-grid">
+{%- for path in guides %}{% set g = get_page(path=path) %}
+<li><a href="{{ g.permalink }}"><b>{{ g.extra.short }}<span aria-hidden="true">→</span></b><small>{{ g.extra.blurb }}</small></a></li>
+{%- endfor %}
+</ul>
+{%- endif %}
+</article>
+<section class="cta" id="download" aria-labelledby="download-title">
+<h2 id="download-title">Download Top Frame {{ v }}</h2>
 <p>Free, GPL-3.0, no account. macOS 12 or later (hiding icons needs macOS 27).</p>
+<div class="actions">
 <a class="button button-dark" href="{{ dl }}">Download for macOS (.dmg)</a>
-<p style="margin-top:1rem">Or install with Homebrew. Add the project tap first; Homebrew 7 also asks you to trust a third-party tap once:</p>
+<a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">All downloads</a>
+</div>
+<p class="small">Or install with Homebrew. Add the project tap first; Homebrew 7 also asks you to trust a third-party tap once:</p>
+<div class="commands">
 <pre><code>brew tap top-frame/top-frame https://github.com/top-frame/top-frame
 brew trust top-frame/top-frame
 brew install --cask top-frame/top-frame/top-frame</code></pre>
-<p>The cask clears the download quarantine. Prefer not to trust the tap? <a href="{{ config.extra.repo }}/releases/latest">Download and verify the DMG from Releases</a>.</p>
-<p><a href="{{ config.extra.repo }}/releases/latest">All downloads</a></p>
+<button type="button" class="icon-button" aria-label="Copy Homebrew commands" title="Copy Homebrew commands" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
+<span class="copy-feedback" role="status"></span>
 </div>
-<h2>More from Top Frame</h2>
-<ul class="more">
-<li><a href="{{ get_url(path='@/bartender-alternative.md') }}">Free Bartender alternative</a></li>
-<li><a href="{{ get_url(path='@/istat-menus-alternative.md') }}">Free iStat Menus and Stats alternative</a></li>
-<li><a href="{{ get_url(path='@/keep-mac-awake.md') }}">Keep your Mac awake</a></li>
-<li><a href="{{ get_url(path='@/battery-charge-limit.md') }}">Mac battery charge limit</a></li>
-<li><a href="{{ get_url(path='@/network-monitor.md') }}">Ping and network monitor</a></li>
-<li><a href="{{ get_url(path='/') }}">Top Frame home</a></li>
+<p class="small">The cask clears the download quarantine. Prefer not to trust the tap? <a href="{{ config.extra.repo }}/releases/latest">Download and verify the DMG from Releases</a>.</p>
+</section>
+{%- if kind != "hub" %}
+<section class="guides" aria-labelledby="guides-title">
+<h2 id="guides-title">More guides</h2>
+<ul class="guide-grid">
+{%- for path in guides %}{% if path != page.relative_path %}{% set g = get_page(path=path) %}
+<li><a href="{{ g.permalink }}"><b>{{ g.extra.short }}<span aria-hidden="true">→</span></b><small>{{ g.extra.blurb }}</small></a></li>
+{%- endif %}{% endfor %}
 </ul>
-<footer>Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ config.extra.repo }}/blob/main/docs/COMPARISON.md">feature comparison</a>.</footer>
+<p class="all-guides"><a href="{{ hub }}">All guides →</a></p>
+</section>
+{%- endif %}
 </main>
+<footer class="lp-foot">
+<div class="lp-foot-in">
+<ul>
+<li><a href="{{ home }}">Home</a></li>
+<li><a href="{{ hub }}">Guides</a></li>
+<li><a href="{{ get_url(path='@/press.md') }}">Press kit</a></li>
+<li><a href="{{ config.extra.repo }}">Source code</a></li>
+<li><a href="{{ config.extra.repo }}/releases">Releases</a></li>
+<li><a href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Changelog</a></li>
+<li><a href="{{ config.extra.repo }}/issues/new/choose">Report a bug</a></li>
+</ul>
+Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ config.extra.repo }}/blob/main/docs/COMPARISON.md">feature comparison</a>.
+</div>
+</footer>
+<script>
+// Copy button: shown only when scripts run; falls back to selecting the text.
+document.querySelectorAll('.commands').forEach(function (box) {
+  var btn = box.querySelector('button'), code = box.querySelector('code'), out = box.querySelector('.copy-feedback'), t;
+  btn.hidden = false;
+  btn.addEventListener('click', function () {
+    navigator.clipboard.writeText(code.textContent).then(function () { out.textContent = 'Copied'; }, function () {
+      getSelection().selectAllChildren(code); out.textContent = 'Select and copy the commands manually.';
+    });
+    clearTimeout(t); t = setTimeout(function () { out.textContent = ''; }, 2600);
+  });
+});
+</script>
 </body>
 </html>

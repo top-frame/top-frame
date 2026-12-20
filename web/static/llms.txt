@@ -20,3 +20,10 @@ Hiding menu bar icons is experimental and uses a private macOS API, so results c
 - [Keep your Mac awake](https://top-frame.github.io/top-frame/keep-mac-awake/): timers, triggers, AI agents, lid closed
 - [Mac battery charge limit](https://top-frame.github.io/top-frame/battery-charge-limit/): 80 to 95 percent, macOS 26.4+
 - [Ping and network monitor](https://top-frame.github.io/top-frame/network-monitor/): latency, loss, DNS, speed test
+- [Keep your Mac awake for AI agents](https://top-frame.github.io/top-frame/keep-mac-awake-ai-agents/): Claude Code, Codex, Aider and others; sleep when done
+- [Temperature and fan monitor](https://top-frame.github.io/top-frame/mac-temperature-monitor/): CPU, GPU and battery temperatures, fan speeds, heat alerts
+- [Wi-Fi and VPN status](https://top-frame.github.io/top-frame/wifi-vpn-menu-bar/): signal, channel, link speed, VPN on the default route
+- [Pomodoro and focus timer](https://top-frame.github.io/top-frame/pomodoro-timer-menu-bar/): menu bar countdown, rounds, CLI and URL
+- [topframe command line reference](https://top-frame.github.io/top-frame/cli/): every command with an example
+- [All guides](https://top-frame.github.io/top-frame/guides/): every Top Frame guide in one place
+- [Press kit](https://top-frame.github.io/top-frame/press/): facts, description, icon and screenshots

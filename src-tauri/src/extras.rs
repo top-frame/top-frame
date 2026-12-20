@@ -11,9 +11,11 @@ fn spawn(cmd: &str, args: &[&str]) {
     let _ = Command::new(cmd).args(args).spawn().map(|mut c| std::thread::spawn(move || c.wait()));
 }
 
-/// Opens (or brings forward) the app with this bundle id.
-pub fn open_app(bundle: &str) {
-    spawn("/usr/bin/open", &["-b", bundle]);
+/// Opens (or brings forward) the app with this bundle id. Errors when `open` cannot start.
+pub fn open_app(bundle: &str) -> Result<(), String> {
+    let mut child = Command::new("/usr/bin/open").args(["-b", bundle]).spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Runs a Shortcut from the Shortcuts app by name.

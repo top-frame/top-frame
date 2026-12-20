@@ -6,8 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, audio, bar, battins, btbatt, calibration, charge, clipboard, dns, dvr, energy, fmt, hide, history, insights, iokit,
-    layouts, lid, mcp, modes, mouse, nethist, netmon, network_tools, personal, ping,
+    agents, alerts, audio, bar, battins, btbatt, calibration, charge, clipboard, cycles, dns, dvr, energy, fmt, hide, history, insights,
+    iokit, layouts, lid, mcp, modes, mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
     plugins, profiles, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -26,7 +26,7 @@ use std::{
         Arc, Mutex, OnceLock,
     },
     thread,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{
     async_runtime::JoinHandle,
@@ -57,6 +57,8 @@ struct MenuParts {
     /// Menu bar shows just the numbers (no graphs).
     numbers: CheckMenuItem<Wry>,
     hide: Option<CheckMenuItem<Wry>>,
+    /// "Reveal all icons", labelled with its shortcut like `hide`.
+    reveal: Option<MenuItem<Wry>>,
     awake: CheckMenuItem<Wry>,
     /// Last label of `awake`, so the countdown only touches the menu when it changes.
     awake_text: Mutex<String>,
@@ -75,6 +77,18 @@ struct MenuParts {
     schedule_cancel: MenuItem<Wry>,
     /// Last (title, next, enabled, skip, countdown) shown for the scheduled power submenu.
     schedule_shown: Mutex<(String, String, bool, bool, bool)>,
+    pomo_skip: MenuItem<Wry>,
+    mute_menu: Submenu<Wry>,
+    /// Last title of `mute_menu`, so the minute ticks only touch the menu on a change.
+    mute_text: Mutex<String>,
+    /// "Keep awake for": its clock-time entries (the hour each ends at), kept only while that hour is ahead.
+    awake_for: Submenu<Wry>,
+    awake_clock: Vec<(u32, MenuItem<Wry>)>,
+    awake_clock_shown: Mutex<Vec<u32>>,
+    /// Modes submenu: one check item per mode, Undo, and the last (active mode, Undo enabled) shown.
+    mode_checks: Vec<(modes::Mode, CheckMenuItem<Wry>)>,
+    mode_undo: MenuItem<Wry>,
+    mode_shown: Mutex<(Option<modes::Mode>, bool)>,
     /// Every entry in menu order with its `MENU_ITEMS` group ("" = always shown), so leaving
     /// groups out (Settings › Menu bar) rebuilds the menu from the same items.
     all: Vec<(&'static str, MenuItemKind<Wry>)>,
@@ -115,8 +129,17 @@ pub struct AppState {
     /// Bumped on every manual hide/reveal so a stale auto-rehide timer can tell it was overtaken.
     hide_gen: AtomicU64,
     hover_gen: AtomicU64,
-    timer: Mutex<Option<(Instant, u64)>>,
+    // Wall-clock deadline: `Instant` stops while the Mac sleeps, so a timer would end late after a nap.
+    timer: Mutex<Option<(SystemTime, u64)>>,
+    /// A paused timer: (seconds left, seconds in total). It is not running, so it never ends.
+    timer_paused: Mutex<Option<(u64, u64)>>,
+    /// Notices are held until this unix second (0 = no mute), set from the menu.
+    mute_until: AtomicU64,
+    /// Finished keep-awake sessions, newest last (the Keep awake card lists the newest 20).
+    awake_log: Mutex<history::AwakeLog>,
     awake: Mutex<Option<Child>>,
+    #[cfg(target_os = "macos")]
+    closed_lid_awake: Mutex<ClosedLidAwake>,
     awake_rt: Mutex<AwakeRt>,
     /// Power bank mode: keep the Mac awake with the lid shut while it charges a phone in a bag.
     powerbank: AtomicBool,
@@ -236,17 +259,19 @@ fn menu_rows(cfg: &Settings, s: &stats::Snapshot, v: &ping::View) -> Vec<String>
         None => "Battery    —".into(),
     };
     let saved = match &s.cycles {
+        Some(c) if !c.energy_measured => "Saved (est.)    not measured on this platform".into(),
         Some(c) => format!("Saved (est.)    {:.1} to {:.1} cycles, net of calendar wear", c.saved_low, c.saved_high),
         None => "Saved (est.)    —".into(),
     };
     let best =
         v.targets.iter().filter(|t| t.last.is_some()).min_by(|a, b| a.last.partial_cmp(&b.last).unwrap_or(std::cmp::Ordering::Equal));
     let ping = match best {
-        Some(t) => format!("Ping    {} · {} · loss {:.0}%", fmt::ms(t.last.unwrap_or(0.0)), t.host, t.loss),
+        Some(t) => format!("Ping    {} · {} · loss {:.1}%", fmt::ms(t.last.unwrap_or(0.0)), t.host, t.loss),
         None => format!("Ping    {}", bar::ping_text(cfg, v).unwrap_or_else(|| "off".into())),
     };
     // PingBar's menu: a Unicode sparkline of the recent pings, and how far loss sampling got.
-    let first = v.targets.first();
+    // The graph and loss rows describe the same target the Ping row names.
+    let first = best.or(v.targets.first());
     let spark = first.map_or_else(
         || "Ping graph    —".to_string(),
         |t| {
@@ -295,11 +320,15 @@ fn sparkline(hist: &[Option<f32>]) -> String {
     out
 }
 
-/// The menu rows as plain text (`topframe stats`, "Copy Stats").
+/// The menu rows as plain text (`topframe stats`, "Copy Stats"): every row, in menu order.
 fn stats_text(st: &AppState) -> String {
     let (cfg, snap) = (lock(&st.cfg).clone(), st.snapshot());
     let view = lock(&st.ping).view();
-    menu_rows(&cfg, &snap, &view).iter().take(7).map(|r| r.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
+    rows_text(&menu_rows(&cfg, &snap, &view))
+}
+
+fn rows_text(rows: &[String]) -> String {
+    rows.iter().map(|r| r.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
 }
 
 /// Menu rows are updated here; the status item widgets are drawn and pushed on the main thread.
@@ -328,16 +357,102 @@ fn refresh(app: &AppHandle, st: &AppState, cfg: &Arc<Settings>, s: Arc<stats::Sn
 
 // ------------------------------------------------------------------ timer, keep-awake
 
-/// (seconds left, seconds in total) while the timer runs. Reading never clears an ended timer:
-/// the task that finishes it does, and it only says "finished" if the timer is still there.
+/// (seconds left, seconds in total) while the timer runs or is paused. Reading never clears an
+/// ended timer: the task that finishes it does, and it only says "finished" if the timer is still there.
 fn timer_left(st: &AppState) -> Option<(u64, u64)> {
-    timer_left_of(&st.timer)
+    timer_left_of(&st.timer).or_else(|| *lock(&st.timer_paused))
 }
 
-fn timer_left_of(timer: &Mutex<Option<(Instant, u64)>>) -> Option<(u64, u64)> {
+/// Seconds until a timer's minute label changes (the label rounds up to whole minutes).
+fn timer_tick_secs(left: u64) -> u64 {
+    match left % 60 {
+        0 => 60,
+        r => r,
+    }
+}
+
+fn timer_left_of(timer: &Mutex<Option<(SystemTime, u64)>>) -> Option<(u64, u64)> {
     let (end, total) = (*lock(timer))?;
-    let left = secs_until(end);
+    let left = end.duration_since(SystemTime::now()).map_or(0, |d| d.as_secs_f64().ceil() as u64);
     Some((left, total))
+}
+
+/// The timer as it is kept across a restart, in `timer-state.json`. A pomodoro is not kept.
+#[derive(Serialize, Deserialize)]
+struct TimerSaved {
+    total: u64,
+    /// Unix second the running timer ends at.
+    end_unix: Option<u64>,
+    /// Seconds left of a paused timer.
+    left: Option<u64>,
+}
+
+/// What a saved timer means after a restart.
+#[derive(Debug, PartialEq)]
+enum Restored {
+    Running {
+        secs: u64,
+        total: u64,
+    },
+    Paused {
+        secs: u64,
+        total: u64,
+    },
+    /// The end passed while Top Frame was off.
+    Ended,
+    /// Unreadable or impossible: ignored and removed.
+    Corrupt,
+}
+
+fn restored_timer(bytes: &[u8], now: u64) -> Restored {
+    let Ok(saved) = serde_json::from_slice::<TimerSaved>(bytes) else { return Restored::Corrupt };
+    if saved.total == 0 || saved.total > 24 * 3600 {
+        return Restored::Corrupt;
+    }
+    match (saved.end_unix, saved.left) {
+        (Some(end), None) if end > now => Restored::Running { secs: (end - now).min(saved.total), total: saved.total },
+        (Some(_), None) => Restored::Ended,
+        (None, Some(left)) if (1..=saved.total).contains(&left) => Restored::Paused { secs: left, total: saved.total },
+        _ => Restored::Corrupt,
+    }
+}
+
+/// Writes the running or paused timer to disk, or removes the file when there is none (or a pomodoro runs).
+fn timer_save(st: &AppState) {
+    let path = st.data_dir.join("timer-state.json");
+    let pomo = lock(&st.pomo).is_some();
+    let running = *lock(&st.timer);
+    let paused = *lock(&st.timer_paused);
+    let saved = match (running, paused) {
+        _ if pomo => None,
+        (Some((end, total)), _) => {
+            let end_unix = end.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            Some(TimerSaved { total, end_unix: Some(end_unix), left: None })
+        }
+        (None, Some((left, total))) => Some(TimerSaved { total, end_unix: None, left: Some(left) }),
+        (None, None) => None,
+    };
+    match saved.and_then(|s| serde_json::to_vec(&s).ok()) {
+        Some(text) => {
+            let _ = std::fs::write(&path, text);
+        }
+        None => {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// Puts back the timer saved before the last quit. An end that passed while the app was off gives one notice.
+fn timer_restore(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let Ok(bytes) = std::fs::read(st.data_dir.join("timer-state.json")) else { return };
+    match restored_timer(&bytes, history::unix_now()) {
+        Restored::Running { secs, total } => timer_run_for(app, secs, total),
+        Restored::Paused { secs, total } => *lock(&st.timer_paused) = Some((secs, total)),
+        Restored::Ended => alerts::notify("Timer finished", "Your timer ended while Top Frame was off."),
+        Restored::Corrupt => {}
+    }
+    timer_save(&st);
 }
 
 fn timer_start(app: &AppHandle, secs: u64) {
@@ -365,14 +480,71 @@ fn pomo_next(p: &mut Pomo) -> Option<(u64, String, String)> {
     }
 }
 
-fn timer_run(app: &AppHandle, secs: u64) {
+/// Ends the running break now and starts the next focus round, through the same transition as the timer's end.
+fn pomo_skip(app: &AppHandle) -> Result<String, String> {
     let st = app.state::<AppState>();
-    let end = Instant::now() + Duration::from_secs(secs);
-    *lock(&st.timer) = Some((end, secs));
+    let next = match lock(&st.pomo).as_mut() {
+        Some(p) if p.on_break => pomo_next(p),
+        _ => None,
+    };
+    let (secs, title, body) = next.ok_or("No break is running.")?;
+    alerts::notify(&title, &body);
+    timer_run(app, secs);
+    Ok(format!("{title}. {body}"))
+}
+
+/// Pauses a running timer, keeping what is left. False when no timer runs.
+fn timer_pause(app: &AppHandle) -> bool {
+    let st = app.state::<AppState>();
+    let Some((end, total)) = lock(&st.timer).take() else { return false };
+    *lock(&st.timer_paused) = Some((end.duration_since(SystemTime::now()).map_or(0, |d| d.as_secs_f64().ceil() as u64), total));
+    timer_save(&st);
+    sync_timer_menu(&st);
+    st.wake();
+    true
+}
+
+/// Resumes a paused timer from its remainder. False when none is paused.
+fn timer_resume(app: &AppHandle) -> bool {
+    let Some((left, total)) = lock(&app.state::<AppState>().timer_paused).take() else { return false };
+    timer_run_for(app, left.max(1), total);
+    true
+}
+
+/// Menu item and `topframe timer pause`: pauses a running timer or resumes a paused one.
+fn timer_toggle_pause(app: &AppHandle) -> Result<&'static str, String> {
+    if timer_pause(app) {
+        Ok("paused")
+    } else if timer_resume(app) {
+        Ok("resumed")
+    } else {
+        Err("No timer is running.".into())
+    }
+}
+
+fn timer_run(app: &AppHandle, secs: u64) {
+    timer_run_for(app, secs, secs);
+}
+
+/// Runs `secs` of a timer whose full length is `total` (a paused timer keeps its total for the progress bar).
+fn timer_run_for(app: &AppHandle, secs: u64, total: u64) {
+    let st = app.state::<AppState>();
+    let end = SystemTime::now() + Duration::from_secs(secs);
+    *lock(&st.timer) = Some((end, total));
+    *lock(&st.timer_paused) = None;
+    timer_save(&st);
+    sync_timer_menu(&st);
     st.wake();
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(secs)).await;
+        // Short steps against the wall clock, so a timer that ran out during sleep ends within
+        // seconds of waking instead of resuming where the paused monotonic clock left off.
+        while let Ok(left) = end.duration_since(SystemTime::now()) {
+            if left.is_zero() {
+                break;
+            }
+            tokio::time::sleep(left.min(Duration::from_secs(5))).await;
+        }
         let st = a.state::<AppState>();
         let still_ours = {
             let mut timer = lock(&st.timer);
@@ -397,9 +569,14 @@ fn timer_run(app: &AppHandle, secs: u64) {
                 None if pomo => {
                     *lock(&st.pomo) = None;
                     alerts::notify_named("Pomodoro complete", "Every focus round is done. Nice work.", sound);
+                    timer_save(&st);
                 }
-                None => alerts::notify_named("Timer finished", &format!("Your {} timer is up.", span(secs)), sound),
+                None => {
+                    alerts::notify_named("Timer finished", &format!("Your {} timer is up.", span(secs)), sound);
+                    timer_save(&st);
+                }
             }
+            sync_timer_menu(&st);
             st.wake();
         }
     });
@@ -407,8 +584,19 @@ fn timer_run(app: &AppHandle, secs: u64) {
 
 fn timer_stop(st: &AppState) {
     *lock(&st.timer) = None;
+    *lock(&st.timer_paused) = None;
     *lock(&st.pomo) = None;
+    timer_save(st);
+    sync_timer_menu(st);
     st.wake();
+}
+
+/// "Skip break" is enabled only while a break runs.
+fn sync_timer_menu(st: &AppState) {
+    if let Some(m) = st.menu.get() {
+        let on_break = lock(&st.pomo).is_some_and(|p| p.on_break);
+        let _ = m.pomo_skip.set_enabled(on_break);
+    }
 }
 
 fn awake_on(st: &AppState) -> bool {
@@ -446,14 +634,32 @@ struct AwakeRt {
     why: String,
     /// The password dialog was cancelled: this session runs without lid-closed mode.
     lid_refused: bool,
+    /// Why the last start failed; cleared by a successful start or when the trigger condition clears.
+    start_error: Option<String>,
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct ClosedLidAwake {
+    child: Option<(Child, u32)>,
+    failed: bool,
+}
+
+/// Whole minutes are rounded up once, then split, so the hour boundary never shows a zero unit.
 fn span(secs: u64) -> String {
-    match secs {
-        s if s < 3600 => format!("{} min", s.div_ceil(60)),
-        s if s % 3600 == 0 => format!("{} h", s / 3600),
-        s => format!("{} h {} min", s / 3600, s % 3600 / 60),
+    let mins = secs.div_ceil(60);
+    match mins {
+        m if m < 60 => format!("{m} min"),
+        m if m % 60 == 0 => format!("{} h", m / 60),
+        m => format!("{} h {} min", m / 60, m % 60),
     }
+}
+
+/// The child exits a few ms before its deadline: only a stop this close to it counts as the time being up.
+const DEADLINE_SLACK: Duration = Duration::from_millis(250);
+
+fn reached_deadline(now: Instant, end: Option<Instant>) -> bool {
+    end.is_some_and(|e| now + DEADLINE_SLACK >= e)
 }
 
 /// Seconds left of a timed session.
@@ -474,8 +680,12 @@ fn sync_awake_menu(st: &AppState) {
 
 /// "Keep Mac awake · 25 min left" while a timed session runs.
 fn sync_awake_text(st: &AppState) {
+    sync_awake_clock(st);
     let Some(m) = st.menu.get() else { return };
-    let text = awake_left(st).map_or_else(|| "Keep Mac awake".to_string(), |s| format!("Keep Mac awake · {} left", span(s)));
+    let text = awake_left(st).map_or_else(
+        || "Keep Mac awake".to_string(),
+        |s| format!("Keep Mac awake · {} left, until {}", span(s), (Local::now() + chrono::TimeDelta::seconds(s as i64)).format("%H:%M")),
+    );
     let mut last = lock(&m.awake_text);
     if *last != text {
         let _ = m.awake.set_text(&text);
@@ -492,29 +702,111 @@ fn awake_kill(st: &AppState) {
 
 // ------------------------------------------------------------------ sleep with the lid closed
 
-/// Sleep must stay off while the lid action is armed (it acts with the lid shut) or while a
-/// keep-awake session you started should survive closing the lid.
+/// Sleep must stay off while the lid action is armed or power bank mode needs USB power.
 fn want_nosleep(st: &AppState) -> bool {
-    if powerbank_on(st) {
-        return true; // USB must stay powered while the Mac charges a phone in the bag
+    if powerbank_on(st) || lock(&st.lid).armed {
+        return true;
     }
+    // A lid-closed keep-awake session: the clamshell assertion alone lets the Mac sleep on battery.
     let (awake_lid, agent_lid, idle) = {
         let c = lock(&st.cfg);
         (c.awake.lid, c.awake.agents && c.awake.agent_lid, agent_idle(&c.awake))
     };
-    lock(&st.lid).armed || {
-        let rt = lock(&st.awake_rt);
-        // A stopped session (manual stop, low battery, too hot) must also release lid-closed
-        // sleep prevention for the agent trigger (Astra A2 F5).
-        !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.active && !rt.blocked && rt.agents.working(idle))
+    let rt = lock(&st.awake_rt);
+    // A stopped session (manual stop, low battery, too hot) must also release lid-closed
+    // sleep prevention for the agent trigger (Astra A2 F5).
+    !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.active && !rt.blocked && rt.agents.working(idle))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn closed_lid_awake_needed(awake: &AwakeSettings, active: bool, by_trigger: bool, agent_working: bool, powerbank: bool) -> bool {
+    !powerbank && active && (!by_trigger && awake.lid || awake.agents && awake.agent_lid && agent_working)
+}
+
+/// Whether a user-requested session needs macOS's unprivileged clamshell-mode assertion.
+#[cfg(target_os = "macos")]
+fn want_closed_lid_awake(st: &AppState) -> Option<u32> {
+    let cfg = lock(&st.cfg);
+    let rt = lock(&st.awake_rt);
+    let needed = closed_lid_awake_needed(&cfg.awake, rt.active, rt.by_trigger, rt.agents.working(agent_idle(&cfg.awake)), powerbank_on(st));
+    if !needed {
+        return None;
+    }
+    let mut awake = lock(&st.awake);
+    let child_state = awake.as_mut().map(|child| (child.id(), child.try_wait()));
+    match child_state {
+        Some((pid, Ok(None))) | Some((pid, Err(_))) => Some(pid),
+        Some((_, Ok(Some(_)))) => {
+            *awake = None;
+            None
+        }
+        None => None,
     }
 }
 
-/// Brings `pmset disablesleep` in line with `want_nosleep` through the power helper. The first
-/// time it is ever needed the helper is installed (one password dialog, on its own thread); after
-/// that it starts with the Mac and nothing asks again. Cheap when nothing changed, so the sampler
-/// calls it every tick; while sleep should stay off it repeats itself every 30 s, so a helper
-/// that restarted (and so switched sleep back on) catches up. The helper ignores repeats.
+/// Holds a process-scoped system-sleep assertion while a selected session can use clamshell mode.
+#[cfg(target_os = "macos")]
+fn sync_closed_lid_awake(st: &AppState) {
+    let target_pid = want_closed_lid_awake(st);
+    let mut state = lock(&st.closed_lid_awake);
+    let Some(target_pid) = target_pid else {
+        if let Some((mut child, _)) = state.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        state.failed = false;
+        return;
+    };
+    if state.child.as_ref().is_some_and(|(_, pid)| *pid != target_pid) {
+        if let Some((mut child, _)) = state.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        state.failed = false;
+    }
+    let child_status = state.child.as_mut().map(|(child, _)| child.try_wait());
+    if let Some(child_status) = child_status {
+        match child_status {
+            Ok(None) => return,
+            Ok(Some(status)) => {
+                state.child = None;
+                if !status.success() {
+                    state.failed = true;
+                    drop(state);
+                    alerts::notify("Closed-lid keep-awake unavailable", "macOS ended its sleep assertion unexpectedly.");
+                    return;
+                }
+            }
+            Err(e) => {
+                if let Some((mut child, _)) = state.child.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                state.failed = true;
+                drop(state);
+                alerts::notify("Closed-lid keep-awake unavailable", &format!("Could not check the sleep assertion process ({e})."));
+                return;
+            }
+        }
+    }
+    if state.failed {
+        return;
+    }
+    match tools::keep_awake_with_lid_closed(target_pid) {
+        Ok(child) => state.child = Some((child, target_pid)),
+        Err(e) => {
+            state.failed = true;
+            drop(state);
+            alerts::notify("Closed-lid keep-awake unavailable", &format!("macOS could not start its sleep assertion ({e})."));
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sync_closed_lid_awake(_: &AppState) {}
+
+/// Brings `pmset disablesleep` in line with lid-action and power-bank requirements through the
+/// power helper. The sampler retries while sleep should stay off, in case the helper restarted.
 fn sync_nosleep(app: &AppHandle) {
     if std::env::var_os("TOPFRAME_ISOLATED").is_some() {
         return;
@@ -540,9 +832,13 @@ fn sync_nosleep(app: &AppHandle) {
     if tools::helper_installed() {
         return; // installed but restarting: launchd brings it back, the next tick retries
     }
-    if !lock(&st.lid).armed {
-        // Keep-awake asks for the helper when its lid option is switched on (`set_awake_lid`),
-        // never in the middle of starting a session.
+    // A session the user started with "Also with the lid closed" on installs the helper now (one
+    // password dialog); triggers never ask, they only use a helper that is already there.
+    let manual = lock(&st.cfg).awake.lid && {
+        let rt = lock(&st.awake_rt);
+        rt.active && !rt.by_trigger
+    };
+    if !lock(&st.lid).armed && !manual {
         lock(&st.awake_rt).lid_refused = true;
         return;
     }
@@ -559,6 +855,13 @@ fn sync_nosleep(app: &AppHandle) {
                 sync_lid_menu(&st, true);
             }
             lock(&st.awake_rt).lid_refused = true;
+            if manual {
+                // Declined (or failed): stop asking on every session; the switch is there to try again.
+                let _ = update_cfg(&st, |c| c.awake.lid = false);
+                if let Some(m) = st.menu.get() {
+                    let _ = m.awake_lid.set_checked(false);
+                }
+            }
             alerts::notify("Sleep was not changed", &format!("Closing the lid sleeps the Mac as usual ({e})."));
         } else {
             lid_log(&st, "power helper installed: no more password prompts");
@@ -570,43 +873,62 @@ fn sync_nosleep(app: &AppHandle) {
     });
 }
 
-/// Edits the settings under their lock and saves them; returns what `f` returns.
-fn update_cfg<R>(st: &AppState, f: impl FnOnce(&mut Settings) -> R) -> R {
-    let mut g = lock(&st.cfg);
-    let c = Arc::make_mut(&mut g);
+/// Edits the settings under their lock and saves them; returns what `f` returns. A failed save is
+/// an error for the caller to report, so a change never looks stored when it is not.
+fn update_cfg<R>(st: &AppState, f: impl FnOnce(&mut Settings) -> R) -> Result<R, String> {
+    update_cfg_at(&mut lock(&st.cfg), &st.cfg_path, f)
+}
+
+fn update_cfg_at<R>(cfg: &mut Arc<Settings>, path: &std::path::Path, f: impl FnOnce(&mut Settings) -> R) -> Result<R, String> {
+    let c = Arc::make_mut(cfg);
     let r = f(c);
-    let _ = c.save(&st.cfg_path);
-    r
+    c.save(path).map_err(|e| format!("settings not saved: {e}"))?;
+    Ok(r)
 }
 
 /// Remembers whether the lid action is armed, so it comes back armed after a restart.
 fn lid_save_armed(st: &AppState, on: bool) {
     if lock(&st.cfg).lid.armed != on {
-        update_cfg(st, |c| c.lid.armed = on);
+        if let Err(e) = update_cfg(st, |c| c.lid.armed = on) {
+            alerts::notify("Keep awake with the lid closed", &e);
+            lid_log(st, e);
+        }
     }
 }
 
-/// Switches "keep awake with the lid closed" (or its AI-agent twin) on or off. Turning it on
-/// installs the power helper first when it is missing: one password dialog, right then, instead of
-/// one at every session. Blocking (waits for the dialog); never call it on the main thread.
+/// Switches "keep awake with the lid closed" (or its AI-agent twin) on or off. Blocking (it may wait
+/// for the helper's password dialog); never call it on the main thread.
 fn set_awake_lid(app: &AppHandle, agents: bool, on: bool) -> Result<bool, String> {
-    let st = app.state::<AppState>();
-    if on && !tools::helper_installed() {
-        if st.helper_starting.swap(true, Relaxed) {
-            return Err("the power helper is being installed; try again in a moment".into());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, agents, on);
+        Err(crate::platform::unsupported("keeping awake with the lid closed"))
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let st = app.state::<AppState>();
+        // The clamshell assertion needs no password but macOS honours it only on AC power with an
+        // external display; on battery the lid still sleeps the Mac. `pmset disablesleep` through the
+        // power helper covers that, so switching this on installs the helper (one password dialog).
+        if on && !tools::helper_installed() {
+            if st.helper_starting.swap(true, Relaxed) {
+                return Err("the power helper is being installed; try again in a moment".into());
+            }
+            let res = tools::helper_install();
+            st.helper_starting.store(false, Relaxed);
+            res?;
+            *lock(&st.nosleep) = None;
         }
-        let res = tools::helper_install();
-        st.helper_starting.store(false, Relaxed);
-        res?;
-        *lock(&st.nosleep) = None;
+        update_cfg(&st, |c| *(if agents { &mut c.awake.agent_lid } else { &mut c.awake.lid }) = on)?;
+        lock(&st.awake_rt).lid_refused = false;
+        if let Some(m) = st.menu.get().filter(|_| !agents) {
+            let _ = m.awake_lid.set_checked(on);
+        }
+        sync_nosleep(app);
+        sync_closed_lid_awake(&st);
+        Ok(on)
     }
-    update_cfg(&st, |c| *(if agents { &mut c.awake.agent_lid } else { &mut c.awake.lid }) = on);
-    lock(&st.awake_rt).lid_refused = false;
-    if let Some(m) = st.menu.get().filter(|_| !agents) {
-        let _ = m.awake_lid.set_checked(on);
-    }
-    sync_nosleep(app);
-    Ok(on)
 }
 
 fn awake_lid_toggle(app: &AppHandle) {
@@ -618,7 +940,7 @@ fn awake_lid_toggle(app: &AppHandle) {
     let a = app.clone();
     thread::spawn(move || {
         if let Err(e) = set_awake_lid(&a, false, on) {
-            alerts::notify("Keep awake with the lid closed stays off", &format!("It needs your password once ({e})."));
+            alerts::notify("Keep awake with the lid closed stays off", &e);
         }
     });
 }
@@ -1267,7 +1589,9 @@ fn schedule_user_cancel(st: &AppState, why: &str) -> bool {
         }
     }
     if cfg.repeat == "once" {
-        update_cfg(st, |c| c.schedule.enabled = false);
+        if let Err(e) = update_cfg(st, |c| c.schedule.enabled = false) {
+            schedule_log(st, e);
+        }
     }
     schedule_save(st);
     schedule_log(st, format!("{k}: cancelled ({why}); it will not run"));
@@ -1325,7 +1649,7 @@ where
     if new == old {
         return Ok(new);
     }
-    update_cfg(&st, |c| c.schedule = new.clone());
+    update_cfg(&st, |c| c.schedule = new.clone())?;
     schedule_settings_changed(&st, &old, &new);
     st.wake();
     Ok(new)
@@ -1360,7 +1684,9 @@ fn schedule_handled(st: &AppState, k: &str, why: &str) {
 }
 
 fn schedule_once_off(st: &AppState, why: &str) {
-    update_cfg(st, |c| c.schedule.enabled = false);
+    if let Err(e) = update_cfg(st, |c| c.schedule.enabled = false) {
+        schedule_log(st, e);
+    }
     schedule_log(st, format!("once: {why}; schedule turned off"));
     sync_schedule_menu(st, true);
 }
@@ -1412,7 +1738,10 @@ fn schedule_countdown(app: &AppHandle, target: DateTime<Local>) {
     st.wake();
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(secs)).await;
+        // Short steps against the wall clock: one long sleep would not advance while the Mac sleeps.
+        while let Some(step) = countdown_step(target, Local::now()) {
+            tokio::time::sleep(step).await;
+        }
         let st = a.state::<AppState>();
         {
             let mut rt = lock(&st.schedule);
@@ -1429,6 +1758,12 @@ fn schedule_countdown(app: &AppHandle, target: DateTime<Local>) {
         }
         schedule_fire(&a, target);
     });
+}
+
+/// How long a countdown still sleeps before `target`, in steps of at most 5 s; None once it is reached.
+fn countdown_step(target: DateTime<Local>, now: DateTime<Local>) -> Option<Duration> {
+    let left = target.signed_duration_since(now).to_std().ok()?;
+    (!left.is_zero()).then(|| left.min(Duration::from_secs(5)))
 }
 
 fn schedule_fire(app: &AppHandle, target: DateTime<Local>) {
@@ -1576,7 +1911,7 @@ fn schedule_set_skip(app: &AppHandle, on: bool) -> Result<(), String> {
     }
     if cfg.repeat == "once" {
         schedule_cancel(&st, "skipped");
-        update_cfg(&st, |c| c.schedule.enabled = false);
+        update_cfg(&st, |c| c.schedule.enabled = false)?;
         {
             let mut rt = lock(&st.schedule);
             rt.once_at = None;
@@ -1588,8 +1923,13 @@ fn schedule_set_skip(app: &AppHandle, on: bool) -> Result<(), String> {
         st.wake();
         return Ok(());
     }
+    // Only one skip slot: a second one would overwrite the first and say nothing.
+    if let Some(held) = lock(&st.schedule).skipped.clone() {
+        return Err(format!("{held} is already skipped; clear the skip before skipping the next one"));
+    }
     let pending = lock(&st.schedule).pending.map(|(t, _)| t);
-    let target = pending.or_else(|| schedule::next(Local::now(), cfg.at, &cfg.repeat)).ok_or("no upcoming occurrence")?;
+    // The occurrence the menu shows as Next, the same one schedule_next_time reports.
+    let target = schedule_next_time(&st, &cfg, Local::now()).ok_or("no upcoming occurrence")?;
     let k = schedule::key(target);
     lock(&st.schedule).skipped = Some(k.clone());
     schedule_save(&st);
@@ -1762,8 +2102,13 @@ fn awake_start(app: &AppHandle, secs: Option<u64>, by_trigger: bool) {
 fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, display: bool) {
     let st = app.state::<AppState>();
     let cfg = lock(&st.cfg).awake.clone();
-    awake_kill(&st);
-    *lock(&st.awake) = tools::keep_awake(display, secs).ok();
+    let started = tools::keep_awake(display, secs);
+    let failed = started.as_ref().err().map(ToString::to_string);
+    // The new process is up before the old one stops, so the Mac cannot sleep in between.
+    if let Some(mut old) = std::mem::replace(&mut *lock(&st.awake), started.ok()) {
+        let _ = old.kill();
+        let _ = old.wait();
+    }
     let on = awake_on(&st);
     {
         let mut rt = lock(&st.awake_rt);
@@ -1778,11 +2123,18 @@ fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, displa
             rt.blocked = false;
             rt.blocked_by_battery = false;
         }
+        // A trigger that could not start stays blocked until its condition clears, not retried each tick.
+        rt.blocked |= by_trigger && failed.is_some();
+        rt.start_error = failed.clone();
+    }
+    if let Some(e) = &failed {
+        alerts::notify("Keep awake could not start", e);
     }
     if on {
         lock(&st.awake_rt).lid_refused = false;
         sync_nosleep(app);
     }
+    sync_closed_lid_awake(&st);
     if on && cfg.notify {
         alerts::notify("Keeping your Mac awake", &secs.map_or("Until you stop it.".to_string(), |s| format!("For {}.", span(s))));
     }
@@ -1793,23 +2145,92 @@ fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, displa
 /// Bookkeeping when a session is over, however it ended.
 fn awake_finish(st: &AppState, why: &str) {
     let notify = lock(&st.cfg).awake.notify;
-    {
+    let finished = {
         let mut rt = lock(&st.awake_rt);
         if !rt.active {
             return;
         }
+        let reason = if rt.by_trigger { rt.why.clone() } else { "Manual".to_string() };
         rt.active = false;
         rt.by_trigger = false;
         rt.end = None;
-        if let Some(t) = rt.started.take() {
+        let started = rt.started.take();
+        if let Some(t) = started {
             rt.total_secs += t.elapsed().as_secs();
         }
+        started.map(|t| (t, reason))
+    };
+    if let Some((started, reason)) = finished {
+        let (end, secs) = (history::unix_now(), started.elapsed().as_secs());
+        let mut log = lock(&st.awake_log);
+        log.add(history::AwakeSession { start: end.saturating_sub(secs), end, secs, reason, ended: why.to_string() });
+        let _ = log.save(&st.data_dir.join("keep-awake-log.json"));
     }
+    sync_closed_lid_awake(st);
     if notify {
         alerts::notify("Awake session ended", why);
     }
     sync_awake_menu(st);
     st.wake();
+}
+
+/// "Add time" in the keep-awake menu: a timed session gets `extend_minutes` more. The new process
+/// starts before the old one is stopped (see `awake_start_with`), and a trigger session stays one.
+fn awake_extend(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    if !awake_on(&st) {
+        alerts::notify("Keep awake", "Nothing to extend: keep-awake is not running.");
+        return;
+    }
+    let (end, by_trigger) = {
+        let rt = lock(&st.awake_rt);
+        (rt.end, rt.by_trigger)
+    };
+    let Some(end) = end else {
+        alerts::notify("Keep awake", "This session runs until you stop it, so there is no time to add.");
+        return;
+    };
+    let (add, display) = {
+        let c = lock(&st.cfg);
+        (u64::from(c.awake.extend_minutes) * 60, c.awake.display)
+    };
+    awake_start_with(app, Some(secs_until(end) + add), by_trigger, display);
+}
+
+/// Whether notices are muted at unix second `now`: a mute set from the menu lasts until `until`.
+fn muted_at(until: u64, now: u64) -> bool {
+    now < until
+}
+
+fn mute_for(app: &AppHandle, mins: u64) {
+    let st = app.state::<AppState>();
+    st.mute_until.store(history::unix_now() + mins * 60, Relaxed);
+    sync_mute_menu(&st);
+    st.wake();
+}
+
+fn mute_cancel(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    st.mute_until.store(0, Relaxed);
+    sync_mute_menu(&st);
+    st.wake();
+}
+
+/// The mute submenu's title: "Muted until 15:40" while a mute runs, back to "Mute notices" once it ends.
+fn sync_mute_menu(st: &AppState) {
+    let Some(m) = st.menu.get() else { return };
+    let until = st.mute_until.load(Relaxed);
+    let text = if muted_at(until, history::unix_now()) {
+        let end = DateTime::<Local>::from(UNIX_EPOCH + Duration::from_secs(until));
+        format!("Muted until {}", end.format("%H:%M"))
+    } else {
+        "Mute notices".to_string()
+    };
+    let mut last = lock(&m.mute_text);
+    if *last != text {
+        let _ = m.mute_menu.set_text(&text);
+        *last = text;
+    }
 }
 
 /// Kills the session and books it as over. `block`: triggers stay quiet until their condition
@@ -2318,7 +2739,7 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     let a = &cfg.awake;
     if lock(&st.awake_rt).active && !awake_on(st) {
         let end = lock(&st.awake_rt).end;
-        let timed_out = end.is_some_and(|e| Instant::now() + Duration::from_secs(2) >= e);
+        let timed_out = reached_deadline(Instant::now(), end);
         awake_finish(st, if timed_out { "The time is up." } else { "The keep-awake process stopped." });
         if timed_out && a.end_action != "none" {
             let _ = tools::power_now(&a.end_action);
@@ -2368,6 +2789,7 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         (a.external_display && lid::external_displays() > 0, "An external display is connected".to_string()),
         (a.calls && (privacy.0 || privacy.1), "A call is on (camera or microphone in use)".to_string()),
         (a.audio && system::audio_playing(), "Audio is playing".to_string()),
+        (a.backup && system::backup_running(), "A Time Machine backup is running".to_string()),
         (
             {
                 use chrono::{Datelike, Timelike};
@@ -2389,6 +2811,7 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         if !want || rt.blocked_by_battery && batt.is_some_and(|b| b.plugged) {
             rt.blocked = false;
             rt.blocked_by_battery = false;
+            rt.start_error = None;
         }
         (rt.blocked, rt.by_trigger)
     };
@@ -2675,7 +3098,8 @@ fn spawn_sampler(app: AppHandle) {
             let mut calibrate_day: Option<String> = None;
             let mut pending_leaks = BTreeSet::new();
             let mut pending_quotas = Vec::new();
-            let mut pending_alerts: Vec<alerts::Alert> = Vec::new();
+            // Each held notice keeps the time it was held, so a stale one is dropped when the gate opens.
+            let mut pending_alerts: Vec<(Instant, alerts::Alert)> = Vec::new();
             let mut pending_quota_date = String::new();
             let pending_ssd_wear = Arc::new(AtomicBool::new(false));
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
@@ -2698,12 +3122,14 @@ fn spawn_sampler(app: AppHandle) {
                     }
                 }
                 sync_mode(&a, &st, &base_cfg);
+                sync_modes_menu(&st, false);
                 let mode = active_mode(&st);
                 let cost = monitor_cost(&st, mode);
                 let cfg = mode_cfg(&st, base_cfg);
                 let pending_mode = lock(&st.modes).pending().is_some();
                 let ui = st.ui_open.load(Relaxed) > 0;
                 let timer = timer_left(&st);
+                let timer_running = lock(&st.timer).is_some();
                 let mut on_battery = false;
                 lid_tick(&a, &st);
                 schedule_tick(&a, &st);
@@ -2727,7 +3153,7 @@ fn spawn_sampler(app: AppHandle) {
                     } else {
                         st.snapshot()
                     };
-                    awake_tick(&a, &st, &cfg, &snap, timer.is_some(), (false, false));
+                    awake_tick(&a, &st, &cfg, &snap, timer_running, (false, false));
                     sync_awake_text(&st);
                     let a2 = a.clone();
                     let _ = a.run_on_main_thread(move || bar::mark_paused(&mut lock(&a2.state::<AppState>().bar)));
@@ -2795,7 +3221,10 @@ fn spawn_sampler(app: AppHandle) {
                         // Power bank mode reads it even when quiet: its safety stop needs it.
                         temps: mode == Some(modes::Mode::Cooldown)
                             || dvr_due
-                            || (!quiet && (has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0))
+                            || (!quiet
+                                && (has("temp")
+                                    || aw.max_temp_c > 0
+                                    || cfg.alerts.enabled && (cfg.alerts.temp_c > 0 || cfg.alerts.fan_stall_c > 0)))
                             || (quiet && (aw.max_temp_c > 0 || cfg.powerbank.max_temp_c > 0))
                             || rule_temps,
                         // The Wi-Fi module itself, the network trigger (which needs the name) or its alert.
@@ -2812,7 +3241,12 @@ fn spawn_sampler(app: AppHandle) {
                         ifaces: !quiet || ui || cfg.bar.iter().any(|b| b == "vpn"),
                         detail: !quiet && (ui || st.now_ms() < st.mcp_detail_until.load(Relaxed)),
                         net_apps: (cfg.net_apps && cost == modes::Cost::Normal || !cfg.app_quotas_mb.is_empty()) && !quiet,
-                        sensors: dvr_due || !quiet && (has("power") || has("fan")),
+                        // The charger and fan-stall alerts read the sensors too.
+                        sensors: dvr_due
+                            || !quiet
+                                && (has("power")
+                                    || has("fan")
+                                    || cfg.alerts.enabled && (cfg.alerts.charger_short || cfg.alerts.fan_stall_c > 0)),
                         disk: rule_disk
                             || !quiet
                                 && (has("disk")
@@ -2896,7 +3330,8 @@ fn spawn_sampler(app: AppHandle) {
                         pending_quotas.clear();
                     }
                     let alert_hour = chrono::Timelike::hour(&chrono::Local::now());
-                    let alert_allowed = notifiable(&cfg, mode, alert_hour);
+                    let muted = muted_at(st.mute_until.load(Relaxed), history::unix_now());
+                    let alert_allowed = notifiable(&cfg, mode, alert_hour) && !muted;
                     // Camera and microphone: two property reads, only while something shows or uses them.
                     let privacy = if !powerbank && (cfg.mode_auto.meeting || !quiet && (has("privacy") || aw.calls)) {
                         (system::camera_in_use(), system::mic_in_use())
@@ -2917,13 +3352,15 @@ fn spawn_sampler(app: AppHandle) {
                     if let Some(next) = lock(&st.modes).observe(candidate, Instant::now()) {
                         alerts::notify(
                             "Top Frame is switching modes",
-                            &format!("{next:?} starts in 3 seconds. Use Modes → Undo to cancel."),
+                            &format!("{} starts in 3 seconds. Use Modes → Undo to cancel.", next.label()),
                         );
                         st.wake();
                     }
-                    awake_tick(&a, &st, &cfg, &snap, timer.is_some(), privacy);
+                    awake_tick(&a, &st, &cfg, &snap, timer_running, privacy);
                     sync_awake_text(&st);
+                    sync_mute_menu(&st);
                     sync_nosleep(&a);
+                    sync_closed_lid_awake(&st);
 
                     // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
                     if !powerbank {
@@ -2932,8 +3369,13 @@ fn spawn_sampler(app: AppHandle) {
                             if processes_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(period)) {
                                 processes_at = Some(Instant::now());
                                 if let Some(procs) = recorded_procs.as_mut() {
-                                    let top = procs.top(12);
+                                    // Every process feeds the leak trend, not just the top 12: one that slips out of
+                                    // the top for a sample would otherwise lose its history and never be flagged.
+                                    let mut top = procs.top(usize::MAX);
                                     let leaks = recorder.leak_tracker.observe(now, cfg.leak_hours, &top.mem);
+                                    for list in [&mut top.cpu, &mut top.mem, &mut top.disk] {
+                                        list.truncate(12);
+                                    }
                                     if cfg.alerts.enabled {
                                         pending_leaks.extend(leaks);
                                     }
@@ -3063,7 +3505,7 @@ fn spawn_sampler(app: AppHandle) {
                             if bluetooth_due {
                                 bluetooth_at = Some(Instant::now());
                                 let devices = snap.bluetooth.iter().map(|d| (d.name.clone(), d.percent)).collect::<Vec<_>>();
-                                fired.extend(engine.evaluate_bluetooth(&devices));
+                                fired.extend(engine.evaluate_bluetooth(&devices, cfg.alerts.bluetooth_low_pct));
                             }
                             drop(engine);
                             // Calibration reminder: opt-in, read the log once a day at most, and only
@@ -3080,25 +3522,28 @@ fn spawn_sampler(app: AppHandle) {
                                         title: "Battery calibration is due".into(),
                                         body: calibration::due_message(cadence),
                                     };
-                                    if let Some(i) = pending_alerts.iter().position(|old| old.key == alert.key) {
-                                        pending_alerts[i] = alert;
+                                    if let Some(i) = pending_alerts.iter().position(|old| old.1.key == alert.key) {
+                                        pending_alerts[i] = (Instant::now(), alert);
                                     } else {
-                                        pending_alerts.push(alert);
+                                        pending_alerts.push((Instant::now(), alert));
                                     }
                                 }
                             }
                             // The engine keeps its books while quiet or in Meeting mode. Hold
                             // newly fired notices until the shared gate opens instead of losing them.
                             for al in fired {
-                                if let Some(index) = pending_alerts.iter().position(|old| old.key == al.key) {
-                                    pending_alerts[index] = al;
+                                if let Some(index) = pending_alerts.iter().position(|old| old.1.key == al.key) {
+                                    pending_alerts[index] = (Instant::now(), al);
                                 } else {
-                                    pending_alerts.push(al);
+                                    pending_alerts.push((Instant::now(), al));
                                 }
                             }
                             if alert_allowed {
                                 let mut remaining = Vec::new();
-                                for al in pending_alerts.drain(..) {
+                                for (held_at, al) in pending_alerts.drain(..) {
+                                    if !still_relevant(held_at, Instant::now()) {
+                                        continue;
+                                    }
                                     let battery = al.key.starts_with("batt") || al.key.starts_with("bluetooth");
                                     let thermal = matches!(al.key, "thermal" | "temp");
                                     let group = if battery {
@@ -3110,12 +3555,8 @@ fn spawn_sampler(app: AppHandle) {
                                     } else {
                                         ""
                                     };
-                                    let show = match mode {
-                                        Some(modes::Mode::BatterySaver) => battery,
-                                        Some(modes::Mode::Gaming | modes::Mode::Cooldown) => thermal || battery,
-                                        Some(modes::Mode::Meeting) => false,
-                                        _ => true,
-                                    };
+                                    let kind = if group.is_empty() { "other" } else { group };
+                                    let show = mode_allows(&cfg.alerts.mode_groups, mode, kind);
                                     if show {
                                         webhook::fire(
                                             if al.key == "batt_low" { "battery_low" } else { "alert" },
@@ -3123,7 +3564,7 @@ fn spawn_sampler(app: AppHandle) {
                                         );
                                         alerts::notify_named(&al.title, &al.body, cfg.alert_sounds.get(group).map_or("", String::as_str));
                                     } else {
-                                        remaining.push(al);
+                                        remaining.push((held_at, al));
                                     }
                                 }
                                 pending_alerts = remaining;
@@ -3160,6 +3601,7 @@ fn spawn_sampler(app: AppHandle) {
                         let up = session.as_ref().and_then(|s| s.since).map(|t| now.saturating_sub(t));
                         (session.map(|s| s.name), up)
                     };
+                    let held = hide::hidden_now(&cfg.hide);
                     let ctx = bar::Ctx {
                         timer,
                         hide_open: hide::mode() != hide::Mode::Hidden,
@@ -3173,6 +3615,7 @@ fn spawn_sampler(app: AppHandle) {
                         tm,
                         vpn_name,
                         vpn_up,
+                        hidden_icons: held.apps_hidden + held.system_hidden,
                     };
                     refresh(&a, &st, &cfg, snap, view, ctx);
                 }
@@ -3226,8 +3669,12 @@ fn spawn_sampler(app: AppHandle) {
                 };
                 let countdown = lock(&st.lid).pending.is_some() || lock(&st.schedule).pending.is_some();
                 // A quiet charge tick never runs at 1 s just because a window happens to be open.
-                let tick = if countdown || timer.is_some() || pending_mode || (ui && !powerbank_on(&st) && cost != modes::Cost::Minimal) {
+                // A running timer wakes at each minute change unless the bar draws its seconds.
+                let timer_seconds = timer_running && cfg.bar.iter().any(|m| m == "timer");
+                let tick = if countdown || timer_seconds || pending_mode || (ui && !powerbank_on(&st) && cost != modes::Cost::Minimal) {
                     1
+                } else if let (true, Some((left, _))) = (timer_running, timer) {
+                    u64::from(every).min(timer_tick_secs(left))
                 } else {
                     u64::from(every)
                 };
@@ -3250,6 +3697,22 @@ fn update_busy(st: &AppState) -> bool {
 
 /// Shared notification gate for sampler-side notices that are not driven by the alert engine.
 /// `hour` is supplied by the caller so the predicate is deterministic in tests.
+/// Notices held by quiet hours, Meeting or Gaming are sent when the gate opens only if this recent.
+const HELD_ALERT_MAX_AGE: Duration = Duration::from_secs(30 * 60);
+
+fn still_relevant(held_at: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(held_at) <= HELD_ALERT_MAX_AGE
+}
+
+/// Whether a held notice in `group` ("battery", "thermal", "network" or "other") shows in `mode`.
+/// A mode with no entry in the settings, or no mode at all, shows every group.
+fn mode_allows(groups: &std::collections::BTreeMap<String, Vec<String>>, mode: Option<modes::Mode>, group: &str) -> bool {
+    match mode.and_then(|m| groups.get(m.key())) {
+        Some(allowed) => allowed.iter().any(|g| g == group),
+        None => true,
+    }
+}
+
 fn notifiable(cfg: &Settings, mode: Option<modes::Mode>, hour: u32) -> bool {
     cfg.alerts.enabled && mode != Some(modes::Mode::Meeting) && !alerts::quiet(hour, cfg.alerts.quiet_from, cfg.alerts.quiet_to)
 }
@@ -3267,6 +3730,100 @@ async fn update_now(app: &AppHandle) -> Result<Option<String>, String> {
         app.exit(0);
     }
     Ok(installed)
+}
+
+/// Menu: asks GitHub for the newest release and says what it found. It installs nothing: that
+/// stays a second, explicit step in Settings.
+fn check_update_notice() {
+    tauri::async_runtime::spawn(async move {
+        match blocking(|| tools::check_update(env!("CARGO_PKG_VERSION"))).await {
+            Ok(Ok(u)) if u.newer => alerts::notify(
+                "Top Frame update available",
+                &format!("Version {} is available. Install it from Settings.", u.latest.trim_start_matches('v')),
+            ),
+            Ok(Ok(_)) => alerts::notify("Top Frame is up to date", "You have the latest version."),
+            Ok(Err(e)) | Err(e) => alerts::notify("Update check failed", &e),
+        }
+    });
+}
+
+// ------------------------------------------------------------------ speed test history
+
+const SPEED_LOG: &str = "speed-log.json";
+const SPEED_WEEK_S: u64 = 7 * 24 * 3600;
+const SPEED_LOG_MAX: usize = 1000;
+
+/// One speed test result kept for the Tools tab's week chart (manual and scheduled runs alike).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct SpeedRow {
+    /// Unix seconds.
+    t: u64,
+    down: f64,
+    up: Option<f64>,
+    grade: Option<String>,
+}
+
+/// The rows no older than a week at `now`, oldest first, at most `SPEED_LOG_MAX` of the newest.
+fn speed_rows_kept(mut rows: Vec<SpeedRow>, now: u64) -> Vec<SpeedRow> {
+    rows.retain(|r| now.saturating_sub(r.t) <= SPEED_WEEK_S);
+    rows.sort_by_key(|r| r.t);
+    let excess = rows.len().saturating_sub(SPEED_LOG_MAX);
+    rows.drain(..excess);
+    rows
+}
+
+fn speed_log_read(path: &std::path::Path) -> Vec<SpeedRow> {
+    std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+fn speed_log_add(path: &std::path::Path, speed: &tools::Speed, now: u64) -> std::io::Result<()> {
+    let mut rows = speed_rows_kept(speed_log_read(path), now);
+    rows.push(SpeedRow { t: now, down: speed.down_mbps, up: speed.up_mbps, grade: speed.grade.clone() });
+    let rows = speed_rows_kept(rows, now);
+    let tmp = path.with_extension("json.tmp");
+    crate::history::replace_file(&tmp, path, &serde_json::to_vec(&rows).map_err(std::io::Error::other)?)
+}
+
+/// Unix seconds of the last scheduled attempt; 0 = the schedule has not run since it was turned on.
+static SPEED_SCHEDULE_AT: AtomicU64 = AtomicU64::new(0);
+
+/// Runs the speed test every `speed_every_h` hours while Top Frame runs, first one interval after
+/// the schedule is turned on. It follows the manual test's refusals (metered Wi-Fi, power bank),
+/// skips a slot while a manual test runs, and keeps each result for the Tools tab.
+fn spawn_speed_schedule(app: &AppHandle) {
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let st = a.state::<AppState>();
+            let hours = u64::from(lock(&st.cfg).speed_every_h);
+            let now = history::unix_now();
+            let last = SPEED_SCHEDULE_AT.load(Relaxed);
+            if hours == 0 {
+                SPEED_SCHEDULE_AT.store(0, Relaxed);
+                continue;
+            }
+            if last == 0 {
+                SPEED_SCHEDULE_AT.store(now, Relaxed);
+                continue;
+            }
+            if now < last + hours * 3600 || tools::speed_busy() {
+                continue;
+            }
+            SPEED_SCHEDULE_AT.store(now, Relaxed);
+            let ssid = st.snapshot().wifi.as_ref().and_then(|w| w.ssid.clone());
+            if tools::speed_refusal(st.metered.load(Relaxed), powerbank_on(&st), false, ssid.as_deref()).is_some() {
+                continue;
+            }
+            let (down, up) = {
+                let c = lock(&st.cfg);
+                (c.plan_down_mbps, c.plan_up_mbps)
+            };
+            if let Ok(Ok(speed)) = blocking(move || tools::speed_test(down, up)).await {
+                let _ = speed_log_add(&st.cfg_path.with_file_name(SPEED_LOG), &speed, history::unix_now());
+            }
+        }
+    });
 }
 
 /// Automatic updates: first look 2 minutes after launch, then every 6 hours. A found update
@@ -3294,6 +3851,49 @@ fn spawn_updater(app: &AppHandle) {
             tokio::time::sleep(Duration::from_secs(wait)).await;
         }
     });
+}
+
+/// Every five minutes: if macOS's charge limit is no longer the one Top Frame saved (System
+/// Settings, an update or another tool changed it), say so once per change. The Battery card
+/// shows the difference and offers to reapply the saved value. Each read starts a helper process,
+/// so the interval stays long.
+fn spawn_charge_watch(app: &AppHandle) {
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut told: Option<u32> = None;
+        loop {
+            tokio::time::sleep(Duration::from_secs(300)).await;
+            let st = a.state::<AppState>();
+            let saved = lock(&st.cfg).charge_limit;
+            if saved == 0 {
+                continue;
+            }
+            if let Ok(Ok(info)) = blocking(|| charge::run(&["get"])).await {
+                let (next, notify) = charge::watch_step(saved, &info, told);
+                told = next;
+                if notify {
+                    alerts::notify(
+                        "Charge limit changed outside Top Frame",
+                        &format!(
+                            "macOS now stops charging at {}%, not the {saved}% Top Frame set. Open the Battery card to reapply it.",
+                            info.limit
+                        ),
+                    );
+                }
+            }
+        }
+    });
+}
+
+/// Sets macOS's charge limit and remembers it, so a later change made elsewhere can be noticed.
+async fn charge_set_json(app: &AppHandle, st: &AppState, p: &str) -> Result<Value, String> {
+    let mut v = charge_json(&["set", p]).await?;
+    let saved = p.parse::<u32>().unwrap_or(0);
+    let mut c = Settings::clone(&lock(&st.cfg));
+    c.charge_limit = saved;
+    apply_settings(app, st, c)?;
+    v["saved"] = json!(saved);
+    Ok(v)
 }
 
 fn spawn_plugins(app: &AppHandle, path: PathBuf) {
@@ -3334,8 +3934,20 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         .collect::<tauri::Result<Vec<_>>>()?;
     let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
+    let check = MenuItem::with_id(app, "check_update", "Check for Updates…", true, None::<&str>)?;
     let copy = MenuItem::with_id(app, "copy_stats", "Copy Stats", true, None::<&str>)?;
+    let copy_diag = MenuItem::with_id(app, "copy_diag", "Copy Diagnostics", true, None::<&str>)?;
     let pause = CheckMenuItem::with_id(app, "pause", "Pause monitoring", true, cfg.paused, None::<&str>)?;
+    let pause_for = Submenu::with_items(
+        app,
+        "Pause for",
+        true,
+        &[
+            &MenuItem::with_id(app, "pause_for_15", "15 minutes", true, None::<&str>)?,
+            &MenuItem::with_id(app, "pause_for_60", "1 hour", true, None::<&str>)?,
+            &MenuItem::with_id(app, "pause_for_240", "4 hours", true, None::<&str>)?,
+        ],
+    )?;
     let numbers = CheckMenuItem::with_id(app, "numbers", "Numbers only (no graphs)", true, cfg.bar_text_only, None::<&str>)?;
     let awake = CheckMenuItem::with_id(app, "awake", "Keep Mac awake", true, false, None::<&str>)?;
     let awake_for = Submenu::with_items(
@@ -3349,8 +3961,14 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
             &MenuItem::with_id(app, "awake_120", "2 hours", true, None::<&str>)?,
             &MenuItem::with_id(app, "awake_240", "4 hours", true, None::<&str>)?,
             &MenuItem::with_id(app, "awake_480", "8 hours", true, None::<&str>)?,
+            &MenuItem::with_id(app, "awake_extend", format!("Add {} min", cfg.awake.extend_minutes), true, None::<&str>)?,
         ],
     )?;
+    // Clock-time entries are added and removed by `sync_awake_clock` as their hour passes.
+    let awake_clock = [(17, "Until 5 PM"), (19, "Until 7 PM")]
+        .into_iter()
+        .map(|(h, title)| MenuItem::with_id(app, format!("awake_until_{h}"), title, true, None::<&str>).map(|i| (h, i)))
+        .collect::<tauri::Result<Vec<_>>>()?;
     let awake_lid = CheckMenuItem::with_id(app, "awake_lid", "Keep awake with lid closed", true, cfg.awake.lid, None::<&str>)?;
     let powerbank = CheckMenuItem::with_id(app, "powerbank", "Power bank mode (charge a phone in a bag)", true, false, None::<&str>)?;
     let lid_armed = CheckMenuItem::with_id(app, "lid_arm", "Armed", true, false, None::<&str>)?;
@@ -3393,6 +4011,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
             &MenuItem::with_id(app, "schedule_settings", "Scheduled Power Settings…", true, None::<&str>)?,
         ],
     )?;
+    let pomo_skip = MenuItem::with_id(app, "pomo_skip", "Skip break", false, None::<&str>)?;
     let timer = Submenu::with_items(
         app,
         "Timer",
@@ -3402,24 +4021,48 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
             &MenuItem::with_id(app, "timer10", "10 minutes", true, None::<&str>)?,
             &MenuItem::with_id(app, "timer25", "25 minutes", true, None::<&str>)?,
             &MenuItem::with_id(app, "timer_stop", "Stop timer", true, None::<&str>)?,
+            &MenuItem::with_id(app, "timer_pause", "Pause or resume timer", true, None::<&str>)?,
+            &pomo_skip,
+        ],
+    )?;
+    let mute_menu = Submenu::with_items(
+        app,
+        "Mute notices",
+        true,
+        &[
+            &MenuItem::with_id(app, "mute_60", "Mute for 1 hour", true, None::<&str>)?,
+            &MenuItem::with_id(app, "mute_120", "Mute for 2 hours", true, None::<&str>)?,
+            &MenuItem::with_id(app, "mute_cancel", "Cancel mute", true, None::<&str>)?,
         ],
     )?;
     let mode_menu = Submenu::new(app, "Modes", true)?;
-    for (id, title) in [
-        ("gaming", "Gaming"),
-        ("work", "Work"),
-        ("meeting", "Meeting"),
-        ("battery_saver", "Battery Saver"),
-        ("cooldown", "Cooldown"),
-        ("off", "Off"),
-        ("undo", "Undo automatic switch"),
+    let mut mode_checks = Vec::new();
+    for (mode, id, title) in [
+        (modes::Mode::Gaming, "gaming", "Gaming"),
+        (modes::Mode::Work, "work", "Work"),
+        (modes::Mode::Meeting, "meeting", "Meeting"),
+        (modes::Mode::BatterySaver, "battery_saver", "Battery Saver"),
+        (modes::Mode::Cooldown, "cooldown", "Cooldown"),
     ] {
-        mode_menu.append(&MenuItem::with_id(app, format!("mode:{id}"), title, true, None::<&str>)?)?;
+        let item = CheckMenuItem::with_id(app, format!("mode:{id}"), title, true, false, None::<&str>)?;
+        mode_menu.append(&item)?;
+        mode_checks.push((mode, item));
     }
+    // Off clears every check; Undo is enabled only while an automatic switch can be undone.
+    mode_menu.append(&MenuItem::with_id(app, "mode:off", "Off", true, None::<&str>)?)?;
+    let mode_undo = MenuItem::with_id(app, "mode:undo", "Undo automatic switch", false, None::<&str>)?;
+    mode_menu.append(&mode_undo)?;
     let hide_items = if hide::supported() {
         Some((
-            CheckMenuItem::with_id(app, "hide", "Hide menu bar icons    ⌥⌘,", true, hide::mode() == hide::Mode::Hidden, None::<&str>)?,
-            MenuItem::with_id(app, "reveal_all", "Reveal all icons    ⌃⌥⌘,", true, None::<&str>)?,
+            CheckMenuItem::with_id(
+                app,
+                "hide",
+                menu_label("Hide menu bar icons", hotkey_of(cfg, "toggle")),
+                true,
+                hide::mode() == hide::Mode::Hidden,
+                None::<&str>,
+            )?,
+            MenuItem::with_id(app, "reveal_all", menu_label("Reveal all icons", hotkey_of(cfg, "reveal_all")), true, None::<&str>)?,
         ))
     } else {
         None
@@ -3436,8 +4079,10 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
     all.extend([
         ("", sep(&s2)),
         ("", mi(open.clone())),
+        ("", mi(check.clone())),
         ("", mi(settings.clone())),
         ("copy", mi(copy.clone())),
+        ("copy", mi(copy_diag.clone())),
         ("numbers", ck(numbers.clone())),
     ]);
     if let Some((h, r)) = &hide_items {
@@ -3452,7 +4097,9 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ("lid", sub(lid_menu.clone())),
         ("schedule", sub(schedule_menu.clone())),
         ("timer", sub(timer.clone())),
+        ("", sub(mute_menu.clone())),
         ("pause", ck(pause.clone())),
+        ("pause", sub(pause_for)),
         ("", sep(&s3)),
         ("", mi(quit.clone())),
     ]);
@@ -3463,6 +4110,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         rows: Mutex::new(rows),
         pause,
         numbers,
+        reveal: hide_items.as_ref().map(|(_, r)| r.clone()),
         hide: hide_items.map(|(h, _)| h),
         awake,
         awake_text: Mutex::default(),
@@ -3479,6 +4127,15 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         schedule_skip,
         schedule_cancel,
         schedule_shown: Mutex::default(),
+        pomo_skip,
+        mute_menu,
+        mute_text: Mutex::default(),
+        awake_for,
+        awake_clock,
+        awake_clock_shown: Mutex::default(),
+        mode_checks,
+        mode_undo,
+        mode_shown: Mutex::new((None, false)),
         all,
     })
 }
@@ -3499,13 +4156,97 @@ fn fill_menu(menu: &Menu<Wry>, all: &[(&'static str, MenuItemKind<Wry>)], hide: 
     }
 }
 
+/// Generation of the running timed pause: any pause change bumps it, so a timed pause that was
+/// cancelled or replaced never resumes monitoring on its own.
+static PAUSE_GEN: AtomicU64 = AtomicU64::new(0);
+
 fn set_paused(app: &AppHandle, paused: bool) {
     let st = app.state::<AppState>();
-    update_cfg(&st, |c| c.paused = paused);
+    PAUSE_GEN.fetch_add(1, Relaxed);
+    if let Err(e) = update_cfg(&st, |c| c.paused = paused) {
+        alerts::notify("Pause not saved", &e);
+    }
     if let Some(m) = st.menu.get() {
         let _ = m.pause.set_checked(paused);
+        let _ = m.pause.set_text("Pause monitoring");
     }
     st.wake();
+}
+
+/// Pauses monitoring for `secs`, then resumes it even while the menu is closed. The menu item
+/// shows the time left.
+fn pause_for(app: &AppHandle, secs: u64) {
+    set_paused(app, true);
+    let gen = PAUSE_GEN.load(Relaxed);
+    let end = Instant::now() + Duration::from_secs(secs);
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if PAUSE_GEN.load(Relaxed) != gen {
+                return;
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                set_paused(&a, false);
+                return;
+            }
+            if let Some(m) = a.state::<AppState>().menu.get() {
+                let _ = m.pause.set_text(format!("Pause monitoring · {} left", span(left.as_secs_f64().ceil() as u64)));
+            }
+            tokio::time::sleep(left.min(Duration::from_secs(30))).await;
+        }
+    });
+}
+
+/// Seconds from `now` until today's `hour`:00 (local time); `None` once that hour has passed.
+fn secs_to_clock(now: DateTime<Local>, hour: u32) -> Option<u64> {
+    let end = now.date_naive().and_hms_opt(hour, 0, 0)?.and_local_timezone(Local).earliest()?;
+    u64::try_from((end - now).num_seconds()).ok().filter(|s| *s > 0)
+}
+
+/// Shows the "Keep awake for" clock entries whose hour is still ahead, in hour order.
+fn sync_awake_clock(st: &AppState) {
+    let Some(m) = st.menu.get() else { return };
+    let ahead: Vec<u32> = m.awake_clock.iter().map(|(h, _)| *h).filter(|h| secs_to_clock(Local::now(), *h).is_some()).collect();
+    // Decide under the lock, change the menu after: a menu call may wait for the main thread.
+    let changed = {
+        let mut shown = lock(&m.awake_clock_shown);
+        if *shown == ahead {
+            false
+        } else {
+            shown.clone_from(&ahead);
+            true
+        }
+    };
+    if changed {
+        for (_, item) in &m.awake_clock {
+            let _ = m.awake_for.remove(item);
+        }
+        for (h, item) in &m.awake_clock {
+            if ahead.contains(h) {
+                let _ = m.awake_for.append(item);
+            }
+        }
+    }
+}
+
+/// Checks the active mode in the Modes submenu and enables Undo while an automatic switch can be
+/// undone. `force` redraws even when nothing changed: a click has already toggled its check.
+fn sync_modes_menu(st: &AppState, force: bool) {
+    let Some(m) = st.menu.get() else { return };
+    let now = (active_mode(st), lock(&st.modes).automatic());
+    let changed = {
+        let mut shown = lock(&m.mode_shown);
+        let changed = force || *shown != now;
+        *shown = now;
+        changed
+    };
+    if changed {
+        for (mode, item) in &m.mode_checks {
+            let _ = item.set_checked(now.0 == Some(*mode));
+        }
+        let _ = m.mode_undo.set_enabled(now.1);
+    }
 }
 
 /// Menu: a failed arm says why.
@@ -3523,18 +4264,27 @@ fn on_menu(app: &AppHandle, id: &str) {
     }
     if let Some(mode) = id.strip_prefix("mode:") {
         let _ = mode_action(&st, mode);
+        sync_modes_menu(&st, true);
         return;
     }
     if let Some(bundle) = id.strip_prefix("folder-app:").filter(|s| crate::settings::valid_bundle_id(s)) {
-        crate::extras::open_app(bundle);
+        let _ = crate::extras::open_app(bundle);
         return;
     }
     match id {
         "open" => ui::open(app, "popover", None),
         "settings" => ui::open(app, "settings", None),
+        "check_update" => check_update_notice(),
         "copy_stats" => {
             if tools::copy_text(&stats_text(&st)) {
                 alerts::notify("Stats copied", "CPU, memory, disk, network, battery and ping, as plain text.");
+            }
+        }
+        "copy_diag" => {
+            if tools::copy_text(&diagnostics(&st)) {
+                alerts::notify("Diagnostics copied", "The same report as `topframe doctor`. Paste it into a bug report.");
+            } else {
+                alerts::notify("Diagnostics not copied", "The clipboard is unavailable. Try again.");
             }
         }
         "pause" => {
@@ -3542,10 +4292,19 @@ fn on_menu(app: &AppHandle, id: &str) {
             let on = !lock(&st.cfg).paused;
             set_paused(app, on);
         }
+        id if id.starts_with("pause_for_") => {
+            if let Ok(m) = id[10..].parse::<u64>() {
+                pause_for(app, m * 60);
+            }
+        }
         "numbers" => {
             let on = update_cfg(&st, |c| {
                 c.bar_text_only = !c.bar_text_only;
                 c.bar_text_only
+            })
+            .unwrap_or_else(|e| {
+                alerts::notify("Setting not saved", &e);
+                lock(&st.cfg).bar_text_only
             });
             if let Some(m) = st.menu.get() {
                 let _ = m.numbers.set_checked(on);
@@ -3608,28 +4367,113 @@ fn on_menu(app: &AppHandle, id: &str) {
             schedule_user_cancel(&st, "from the menu");
         }
         "schedule_settings" => ui::open_section(app, "schedule"),
+        "awake_extend" => awake_extend(app),
+        id if id.starts_with("awake_until_") => {
+            if let Some(secs) = id[12..].parse::<u32>().ok().and_then(|h| secs_to_clock(Local::now(), h)) {
+                awake_start(app, Some(secs), false);
+            }
+        }
         id if id.starts_with("awake_") => {
             if let Ok(m) = id[6..].parse::<u64>() {
                 awake_start(app, (m > 0).then_some(m * 60), false);
             }
         }
         "timer_stop" => timer_stop(&st),
+        "timer_pause" => {
+            if let Err(e) = timer_toggle_pause(app) {
+                alerts::notify("Timer", &e);
+            }
+        }
+        "pomo_skip" => {
+            if let Err(e) = pomo_skip(app) {
+                alerts::notify("Skip break", &e);
+            }
+        }
+        "mute_60" => mute_for(app, 60),
+        "mute_120" => mute_for(app, 120),
+        "mute_cancel" => mute_cancel(app),
         id if id.starts_with("timer") => {
             if let Ok(m) = id[5..].parse::<u64>() {
                 timer_start(app, m * 60);
             }
         }
-        "quit" => app.exit(0),
+        "quit" => quit_from_menu(app),
         _ => {}
     }
 }
 
+/// What a quit would cut short, for the confirmation; `None` when nothing is running.
+fn quit_warning(awake: bool, timer: bool, lid: bool) -> Option<String> {
+    let parts: Vec<&str> = [(awake, "keep-awake"), (timer, "the timer"), (lid, "the armed lid action")]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, name)| name)
+        .collect();
+    (!parts.is_empty()).then(|| format!("Quitting now stops {}.", parts.join(", ")))
+}
+
+/// Asks before quitting with something running; with nothing running it quits at once. Quit from
+/// the CLI and the URL scheme does not ask: those are explicit commands from a script or a shell.
+fn quit_from_menu(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let (lid_armed, lid_pending) = {
+        let lid = lock(&st.lid);
+        (lid.armed, lid.pending.is_some())
+    };
+    let Some(warning) = quit_warning(awake_on(&st), timer_left(&st).is_some(), lid_armed || lid_pending) else {
+        app.exit(0);
+        return;
+    };
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // osascript blocks until the dialog is answered; a dismissed or timed-out dialog keeps the app.
+        let script = format!(
+            "display dialog \"{warning} Quit Top Frame anyway?\" with title \"Top Frame\" buttons {{\"Cancel\", \"Quit Anyway\"}} default button \"Cancel\" cancel button \"Cancel\""
+        );
+        let quit = blocking(move || tools::run_timeout("/usr/bin/osascript", &["-e", &script], 600)).await;
+        if quit.ok().flatten().is_some_and(|out| out.contains("button returned:Quit Anyway")) {
+            a.exit(0);
+        }
+    });
+}
+
 /// Shortcuts registered now, with the `HOTKEYS` id each one runs.
-static HOTKEYS_ON: Mutex<Vec<(tauri_plugin_global_shortcut::Shortcut, &'static str)>> = Mutex::new(Vec::new());
+static HOTKEYS_ON: Mutex<Vec<(tauri_plugin_global_shortcut::Shortcut, String)>> = Mutex::new(Vec::new());
 
 /// The accelerator for a `HOTKEYS` id: the user's choice, else the default ("" = none).
 fn hotkey_of<'a>(cfg: &'a Settings, id: &str) -> &'a str {
     cfg.hotkeys.get(id).map_or_else(|| crate::settings::HOTKEYS.iter().find(|h| h.0 == id).map_or("", |h| h.1), String::as_str)
+}
+
+/// The menu symbols for a `HOTKEYS` accelerator in macOS order: `Alt+Cmd+KeyA` is "⌥⌘A", "" for none.
+fn accel_symbols(accel: &str) -> String {
+    let (mut ctrl, mut alt, mut shift, mut cmd, mut key) = (false, false, false, false, String::new());
+    for part in accel.split('+').filter(|p| !p.is_empty()) {
+        match part {
+            "Ctrl" => ctrl = true,
+            "Alt" => alt = true,
+            "Shift" => shift = true,
+            "Cmd" | "CmdOrCtrl" => cmd = true,
+            "Comma" => key = ",".into(),
+            "Period" => key = ".".into(),
+            "Slash" => key = "/".into(),
+            k => key = k.strip_prefix("Key").or_else(|| k.strip_prefix("Digit")).unwrap_or(k).into(),
+        }
+    }
+    let mods: String = [(ctrl, '⌃'), (alt, '⌥'), (shift, '⇧'), (cmd, '⌘')].iter().filter(|m| m.0).map(|m| m.1).collect();
+    if key.is_empty() {
+        String::new()
+    } else {
+        mods + &key
+    }
+}
+
+/// A menu item's text with its shortcut after it, or just the title when the shortcut is cleared.
+fn menu_label(title: &str, accel: &str) -> String {
+    match accel_symbols(accel) {
+        s if s.is_empty() => title.into(),
+        s => format!("{title}    {s}"),
+    }
 }
 
 /// Global shortcuts work on every Mac; the hide ones only where hiding does. A shortcut another
@@ -3650,12 +4494,27 @@ fn register_hotkeys(app: &AppHandle, cfg: &Settings) {
             continue; // the same keys twice: the first action keeps them
         }
         if gs.register(sc).is_ok() {
-            on.push((sc, id));
+            on.push((sc, id.to_string()));
+        }
+    }
+    // A menu bar folder's own accelerator, stored with the folder; `folder:NAME` routes it back.
+    for folder in &cfg.layouts.folders {
+        let Ok(sc) = folder.hotkey.parse::<Shortcut>() else { continue };
+        if on.iter().any(|(k, _)| k.id() == sc.id()) {
+            continue;
+        }
+        if gs.register(sc).is_ok() {
+            on.push((sc, format!("folder:{}", folder.name)));
         }
     }
 }
 
 fn hotkey_action(app: &AppHandle, id: &str) {
+    if let Some(name) = id.strip_prefix("folder:") {
+        let st = app.state::<AppState>();
+        let _ = folder_action(app, &st, &format!("open {name}"));
+        return;
+    }
     match id {
         "toggle" => hide_toggle(app),
         "reveal_all" => hide_reveal_all(app),
@@ -3915,7 +4774,7 @@ fn reapply_soon(app: &AppHandle) {
             }
             let rules = hide_rules(&st, &st.effective_cfg().hide);
             let r = match hide::mode() {
-                _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(),
+                _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(&st.effective_cfg().hide),
                 hide::Mode::Hidden => hide::apply(&rules, hide::Mode::Hidden, false),
                 hide::Mode::Revealed => hide::rehide_always(&rules),
                 hide::Mode::All => return,
@@ -3958,7 +4817,11 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, force: bo
     let cfg = hide_rules(&st, settings);
     // Meeting mode's bare bar wins over every hide action until the meeting ends; before, a
     // rebuild or a re-hide put the normal hiding back in the middle of it.
-    let result = if active_mode(&st) == Some(modes::Mode::Meeting) { hide::meeting() } else { hide::apply(&cfg, mode, force) };
+    let result = if active_mode(&st) == Some(modes::Mode::Meeting) {
+        hide::meeting(&st.effective_cfg().hide)
+    } else {
+        hide::apply(&cfg, mode, force)
+    };
     if result == Ok(hide::Applied::Released) {
         reapply_soon(app);
     }
@@ -4077,6 +4940,10 @@ fn hide_enable(app: &AppHandle) {
     let cfg = update_cfg(&st, |c| {
         c.hide.enabled = true;
         c.hide.clone()
+    })
+    .unwrap_or_else(|e| {
+        alerts::notify("Hiding not saved", &e);
+        lock(&st.cfg).hide.clone()
     });
     st.hide_gen.fetch_add(1, Relaxed);
     rebuild_bar(app);
@@ -4129,23 +4996,28 @@ fn on_mouse(app: &AppHandle, ev: mouse::Event) {
             }
         }
         mouse::Event::MiddleClick if cfg.middle_click => hide_toggle(app),
-        mouse::Event::BarClick(x, y, frame) if cfg.empty_click => {
-            let a = app.clone();
-            // App menus open on click: look a moment later, so a click that opened one is not "empty".
-            let _ = thread::Builder::new().name("bw-barclick".into()).stack_size(256 << 10).spawn(move || {
-                thread::sleep(Duration::from_millis(220));
-                if mouse::empty_space_on_screen((x, y), &mouse::windows(), frame) {
-                    hide_toggle(&a);
-                }
-            });
-        }
+        mouse::Event::BarClick(x, y, frame) if cfg.empty_click => toggle_on_empty_bar(app, x, y, frame),
+        mouse::Event::BarRightClick(x, y, frame) if cfg.empty_right_click => toggle_on_empty_bar(app, x, y, frame),
         _ => {}
     }
 }
 
+/// Reveals or hides after a click on empty menu bar space. App menus open on click, so the check
+/// waits a moment: a click that opened one is not "empty".
+fn toggle_on_empty_bar(app: &AppHandle, x: f64, y: f64, frame: [f64; 4]) {
+    let a = app.clone();
+    let _ = thread::Builder::new().name("bw-barclick".into()).stack_size(256 << 10).spawn(move || {
+        thread::sleep(Duration::from_millis(220));
+        if mouse::empty_space_on_screen((x, y), &mouse::windows(), frame) {
+            hide_toggle(&a);
+        }
+    });
+}
+
 /// Installs or removes the global mouse monitor to match the settings. Main thread only.
 fn sync_mouse(app: &AppHandle, cfg: &HideSettings) {
-    if hide::supported() && cfg.enabled && (cfg.hover || cfg.click_away || cfg.middle_click || cfg.empty_click) {
+    mouse::set_hover_width(cfg.hover_width);
+    if hide::supported() && cfg.enabled && (cfg.hover || cfg.click_away || cfg.middle_click || cfg.empty_click || cfg.empty_right_click) {
         let a = app.clone();
         let ok = mouse::install(cfg.hover, move |ev| on_mouse(&a, ev));
         debug(&format!("mouse monitor installed: {ok}"));
@@ -4196,6 +5068,8 @@ struct Dash {
     /// (sessions, seconds awake in total) since Top Frame started.
     awake_stats: (u32, u64),
     timer: Option<(u64, u64)>,
+    /// The newest finished keep-awake sessions, newest first.
+    awake_log: Vec<history::AwakeSession>,
     outages: Vec<history::Outage>,
     /// Share of time the network was up: (last 24 h, last 7 days).
     net_up: (f64, f64),
@@ -4275,8 +5149,8 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     new.sanitize();
     // Arming is runtime state: a settings page opened earlier must not overwrite it.
     new.lid.armed = lock(&st.cfg).lid.armed;
-    // The lid-closed keep-awake options only switch on through `awake_lid_set` (it installs the helper).
-    if !tools::helper_installed() {
+    #[cfg(not(target_os = "macos"))]
+    {
         let c = lock(&st.cfg);
         new.awake.lid &= c.awake.lid;
         new.awake.agent_lid &= c.awake.agent_lid;
@@ -4352,8 +5226,16 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
             }
         });
     }
-    if old.hotkeys != new.hotkeys {
+    if old.hotkeys != new.hotkeys || old.layouts.folders != new.layouts.folders {
         register_hotkeys(app, &new);
+        if let Some(m) = st.menu.get() {
+            if let Some(h) = &m.hide {
+                let _ = h.set_text(menu_label("Hide menu bar icons", hotkey_of(&new, "toggle")));
+            }
+            if let Some(r) = &m.reveal {
+                let _ = r.set_text(menu_label("Reveal all icons", hotkey_of(&new, "reveal_all")));
+            }
+        }
     }
     tools::BETA.store(new.update_beta, Relaxed);
     if old.sep_opacity != new.sep_opacity || old.clock_12h != new.clock_12h || old.widgets != new.widgets {
@@ -4369,6 +5251,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     }
     sync_lid_menu(st, false);
     sync_nosleep(app);
+    sync_closed_lid_awake(st);
     st.wake();
     Ok(new)
 }
@@ -4403,6 +5286,33 @@ fn index_arg(args: &Value, key: &str) -> Result<usize, String> {
 /// `status`, not `spawn`: `open` returns at once, and a child nobody waits for stays a zombie.
 fn open_with_system(arg: &str) -> Result<Value, String> {
     std::process::Command::new("/usr/bin/open").arg(arg).status().map(|_| Value::Null).map_err(|e| e.to_string())
+}
+
+/// Interactive selection saved to Downloads as a timestamped PNG and revealed in Finder; `clipboard`
+/// also copies it. A cancelled selection writes no file and is not an error.
+fn screenshot(clipboard: bool) -> Result<String, String> {
+    let dir = crate::platform::proc::home().ok_or("no home folder")?.join("Downloads");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("Screenshot {}.png", Local::now().format("%Y-%m-%d at %H.%M.%S")));
+    let file = path.to_str().ok_or("unsupported Downloads folder path")?;
+    let mut args = vec!["-i"];
+    if clipboard {
+        args.push("-c");
+    }
+    args.push(file);
+    std::process::Command::new("/usr/sbin/screencapture")
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if path.is_file() {
+        crate::platform::proc::reveal(&path);
+        Ok(format!("Saved {}", path.display()))
+    } else {
+        Ok("Screen capture cancelled".into())
+    }
 }
 
 fn system_utility(program: &str, args: &[&str], success: &'static str) -> Result<&'static str, String> {
@@ -4578,10 +5488,18 @@ fn parse_mode(s: &str) -> Result<hide::Mode, String> {
     }
 }
 
+/// The battery line of the diagnostic report. A missing cycle count is "unknown", not 0 (a new battery).
+fn battery_text(percent: f32, cycles: Option<u32>) -> String {
+    match cycles {
+        Some(c) => format!("{percent:.0}%, {c} cycles"),
+        None => format!("{percent:.0}%, cycles unknown"),
+    }
+}
+
 fn diagnostics(st: &AppState) -> String {
     let (s, cfg) = (st.snapshot(), lock(&st.cfg).clone());
     let v = lock(&st.ping).view();
-    let b = s.battery.as_ref().map_or("no battery".to_string(), |b| format!("{:.0}%, {} cycles", b.percent, b.cycles.unwrap_or(0)));
+    let b = s.battery.as_ref().map_or("no battery".to_string(), |b| battery_text(b.percent, b.cycles));
     // A target without a reply has no latency: "lost", not 0 ms (#118).
     let net = v
         .targets
@@ -4596,8 +5514,9 @@ fn diagnostics(st: &AppState) -> String {
         let b = lock(&st.bar);
         (bar::summary(&b), bar::unplaced_modules(&b))
     };
+    let held = hide::hidden_now(&cfg.hide);
     let mut out = format!(
-        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {} P + {} E cores\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}",
+        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {} P + {} E cores\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}\nHeld back now: {} apps, {} system items\nAlert notices: {}",
         env!("CARGO_PKG_VERSION"),
         s.os,
         s.host,
@@ -4623,6 +5542,9 @@ fn diagnostics(st: &AppState) -> String {
         hide::supported(),
         mouse::input_monitoring(),
         if items.is_empty() { "none".to_string() } else { items },
+        held.apps_hidden,
+        held.system_hidden,
+        alerts::last_failure().map_or("delivered".to_string(), |e| format!("last one not delivered ({e})")),
     );
     if !unplaced.is_empty() {
         out.push_str(&format!(
@@ -4650,8 +5572,29 @@ fn icon_spacing(px: Option<u32>) -> Result<Value, String> {
     let ok = match px {
         Some(n) => {
             let n = n.min(24).to_string();
-            run(&["-currentHost", "write", "-globalDomain", "NSStatusItemSpacing", "-int", &n])
-                && run(&["-currentHost", "write", "-globalDomain", "NSStatusItemSelectionPadding", "-int", &n])
+            // Both keys or neither: if the second write fails, put the first back before reporting.
+            let prior = std::process::Command::new("/usr/bin/defaults")
+                .args(["-currentHost", "read", "-globalDomain", "NSStatusItemSpacing"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+            if !run(&["-currentHost", "write", "-globalDomain", "NSStatusItemSpacing", "-int", &n]) {
+                false
+            } else if run(&["-currentHost", "write", "-globalDomain", "NSStatusItemSelectionPadding", "-int", &n]) {
+                true
+            } else {
+                let restored = match prior {
+                    Some(v) => run(&["-currentHost", "write", "-globalDomain", "NSStatusItemSpacing", "-int", &v]),
+                    None => run(&["-currentHost", "delete", "-globalDomain", "NSStatusItemSpacing"]),
+                };
+                let msg = if restored {
+                    "could not change the icon spacing (the first value was restored)"
+                } else {
+                    "could not change the icon spacing, and restoring the first value also failed"
+                };
+                return Err(msg.into());
+            }
         }
         None => {
             let a = run(&["-currentHost", "delete", "-globalDomain", "NSStatusItemSpacing"]);
@@ -4722,7 +5665,7 @@ fn save_export(name: &str, text: &str) -> Result<String, String> {
     let valid = (1..=80).contains(&name.len())
         && !name.starts_with('.')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        && [".csv", ".json", ".txt", ".md"].iter().any(|e| name.ends_with(e));
+        && [".csv", ".json", ".txt", ".md", ".html"].iter().any(|e| name.ends_with(e));
     if !valid || text.len() > 8 << 20 {
         return Err("unsupported export file name or size".into());
     }
@@ -4747,8 +5690,8 @@ fn save_export(name: &str, text: &str) -> Result<String, String> {
     Err("too many exports with this name".into())
 }
 
-async fn dvr_json(path: PathBuf, minutes: u64) -> Result<Value, String> {
-    to_json(blocking(move || dvr::timeline(&path, history::unix_now(), minutes)).await?.map_err(|e| e.to_string())?)
+async fn dvr_json(path: PathBuf, minutes: u64, days: u64) -> Result<Value, String> {
+    to_json(blocking(move || dvr::timeline(&path, history::unix_now(), minutes, days)).await?.map_err(|e| e.to_string())?)
 }
 
 fn process_rss() -> Option<u64> {
@@ -4798,6 +5741,73 @@ fn snapshot_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, S
         _ => return Err("unknown snapshot action".into()),
     }
     to_json(apply_settings(app, st, next)?.layouts.snapshots)
+}
+
+/// `topframe awake` argument. An unreadable value is an error, not a default session.
+#[derive(Debug, PartialEq)]
+enum AwakeCmd {
+    On,
+    Off,
+    Toggle,
+    Minutes(u64),
+}
+
+fn awake_cmd(arg: &str) -> Result<AwakeCmd, String> {
+    match arg {
+        "" | "on" => Ok(AwakeCmd::On),
+        "off" => Ok(AwakeCmd::Off),
+        "toggle" => Ok(AwakeCmd::Toggle),
+        a => match a.parse::<u64>() {
+            Ok(m) if (1..=1440).contains(&m) => Ok(AwakeCmd::Minutes(m)),
+            _ => Err("use: topframe awake [minutes 1-1440] | on | off | toggle".into()),
+        },
+    }
+}
+
+/// `topframe powerbank` argument: true for on. Anything else is an error, so no word turns it on by mistake.
+fn powerbank_cmd(arg: &str) -> Result<bool, String> {
+    match arg {
+        "" | "on" => Ok(true),
+        "off" | "false" | "0" | "no" => Ok(false),
+        _ => Err("use: topframe powerbank on|off".into()),
+    }
+}
+
+/// `topframe timer` argument. Only an empty argument or `stop` stops the timer.
+#[derive(Debug, PartialEq)]
+enum TimerCmd {
+    Start(u64),
+    Stop,
+    Status,
+}
+
+fn timer_cmd(arg: &str) -> Result<TimerCmd, String> {
+    match arg {
+        "" | "stop" => Ok(TimerCmd::Stop),
+        "status" => Ok(TimerCmd::Status),
+        a => match a.parse::<u64>() {
+            Ok(m) if (1..=1440).contains(&m) => Ok(TimerCmd::Start(m)),
+            _ => Err("use: topframe timer [minutes 1-1440] | stop | status | pause | resume".into()),
+        },
+    }
+}
+
+/// Applies a layout file. A section the file leaves out keeps its current contents.
+fn apply_layout(hide: &mut HideSettings, v: &Value) {
+    let list = |k: &str| {
+        v.get(k).map(|a| {
+            a.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect::<Vec<String>>()).unwrap_or_default()
+        })
+    };
+    if let Some(l) = list("visible") {
+        hide.visible = l;
+    }
+    if let Some(l) = list("always_hidden") {
+        hide.always_hidden = l;
+    }
+    if let Some(l) = list("hidden") {
+        hide.hidden = l;
+    }
 }
 
 async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, String> {
@@ -4864,26 +5874,33 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "mode" => return mode_action(&st, arg),
         "dvr" => {
             let minutes = if arg.is_empty() { 1440 } else { arg.parse().map_err(|_| "use: topframe dvr [minutes]")? };
-            return dvr_json(st.data_dir.clone(), minutes).await;
+            let days = u64::from(lock(&st.cfg).dvr_keep_days);
+            return dvr_json(st.data_dir.clone(), minutes, days).await;
         }
-        "awake" => match arg {
-            "off" => awake_set(app, false),
-            "toggle" => awake_toggle(app),
-            a => match a.parse::<u64>() {
-                Ok(m) if (1..=1440).contains(&m) => awake_start(app, Some(m * 60), false),
-                _ => awake_set(app, true),
-            },
+        "awake" => match awake_cmd(arg)? {
+            AwakeCmd::On => awake_set(app, true),
+            AwakeCmd::Off => awake_set(app, false),
+            AwakeCmd::Toggle => awake_toggle(app),
+            AwakeCmd::Minutes(m) => awake_start(app, Some(m * 60), false),
         },
-        "powerbank" => match arg {
-            "off" | "false" => powerbank_set(app, false),
-            _ => powerbank_set(app, true),
-        },
+        "powerbank" => powerbank_set(app, powerbank_cmd(arg)?),
         "helper" => {
             blocking(tools::helper_install).await??;
         }
-        "timer" => match arg.parse::<u64>() {
-            Ok(min) if (1..=1440).contains(&min) => timer_start(app, min * 60),
-            _ => timer_stop(&st),
+        "timer" if arg == "pause" => {
+            if !timer_pause(app) {
+                return Err("No timer is running.".into());
+            }
+        }
+        "timer" if arg == "resume" => {
+            if !timer_resume(app) {
+                return Err("No paused timer.".into());
+            }
+        }
+        "timer" => match timer_cmd(arg)? {
+            TimerCmd::Start(min) => timer_start(app, min * 60),
+            TimerCmd::Stop => timer_stop(&st),
+            TimerCmd::Status => return to_json(json!({"timer_left": timer_left(&st).map(|t| t.0)})),
         },
         // `pomodoro [work [break [rounds]]]` in minutes; 25 / 5 / 4 by default.
         "pomodoro" => {
@@ -4891,6 +5908,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             let (work, rest, rounds) = (n.first().copied().unwrap_or(25), n.get(1).copied().unwrap_or(5), n.get(2).copied().unwrap_or(4));
             if arg == "off" || arg == "stop" {
                 timer_stop(&st);
+            } else if arg == "skip" {
+                pomo_skip(app)?;
             } else if (1..=240).contains(&work) && (1..=60).contains(&rest) && (1..=12).contains(&rounds) {
                 pomodoro_start(app, work * 60, rest * 60, rounds as u32);
             } else {
@@ -4915,6 +5934,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             }
             apply_settings(app, &st, new)?;
         }
+        // Explicit command from a shell or script: quits without asking (the menu asks; see `quit_from_menu`).
         "quit" => app.exit(0),
         "schedule" => return schedule_cli(app, &st, arg),
         "lid" => match arg {
@@ -4947,11 +5967,12 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             })
         }
         "charge" => {
+            let st = app.state::<AppState>();
             return match arg {
                 "" | "status" => charge_json(&["get"]).await,
                 "full" => charge_json(&["full"]).await,
-                "off" => charge_json(&["set", "100"]).await,
-                p if p.parse::<u8>().is_ok_and(|p| (80..=100).contains(&p)) => charge_json(&["set", p]).await,
+                "off" => charge_set_json(app, &st, "100").await,
+                p if p.parse::<u8>().is_ok_and(|p| (80..=100).contains(&p)) => charge_set_json(app, &st, p).await,
                 _ => Err("use: topframe charge <80-100>|off|full|status".into()),
             };
         }
@@ -4969,9 +5990,11 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "paused": paused,
                 "awake": awake_on(&st),
                 "awake_left": awake_left(&st),
+                "awake_error": lock(&st.awake_rt).start_error.clone(),
                 "powerbank": powerbank_on(&st),
                 "lid": lid_view(&st),
                 "timer_left": timer_left(&st).map(|t| t.0),
+                "timer_paused": lock(&st.timer_paused).is_some(),
                 "snapshot": snapshot_json(snap.as_ref()),
                 "ping": ping_json(&ping),
             }));
@@ -4994,15 +6017,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 std::fs::read_to_string(text).map_err(|e| format!("{text}: {e}"))?
             };
             let v: Value = serde_json::from_str(&text).map_err(|e| format!("not a layout: {e}"))?;
-            let list = |k: &str| -> Vec<String> {
-                v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default()
-            };
             let mut new = (**lock(&st.cfg)).clone();
-            (new.hide.visible, new.hide.always_hidden) = (list("visible"), list("always_hidden"));
-            // Layouts written before 2.1 have no "hidden": keep the current one then.
-            if v.get("hidden").is_some() {
-                new.hide.hidden = list("hidden");
-            }
+            apply_layout(&mut new.hide, &v);
             apply_settings(app, &st, new)?;
         }
         // `move <app name or bundle id> visible|hidden|always-hidden|forget`, like `dimble://move`.
@@ -5084,9 +6100,11 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "paused": lock(&st.cfg).paused,
         "awake": awake_on(&st),
         "awake_left": awake_left(&st),
+        "awake_error": lock(&st.awake_rt).start_error.clone(),
         "powerbank": powerbank_on(&st),
         "lid": lid_view(&st),
         "timer_left": timer_left(&st).map(|t| t.0),
+        "timer_paused": lock(&st.timer_paused).is_some(),
     }))
 }
 
@@ -5159,6 +6177,18 @@ async fn mcp_call(app: &AppHandle, st: &AppState, name: &str, args: &Value) -> R
             let rt = lock(&st.awake_rt);
             to_json(json!({"active":rt.agents.view(idle), "recent":rt.agents.recent().collect::<Vec<_>>()}))
         }
+        "keep_awake_status" => {
+            let (end, by_trigger, why) = {
+                let rt = lock(&st.awake_rt);
+                (rt.end, rt.by_trigger, rt.why.clone())
+            };
+            let active = awake_on(st);
+            // Unix seconds, from the monotonic deadline; null for a session with no limit.
+            let ends_at = end.filter(|_| active).map(|e| history::unix_now() + e.saturating_duration_since(Instant::now()).as_secs());
+            // Only trigger sessions (apps, agents, downloads) are told apart; the rest count as manual.
+            let trigger = if by_trigger { "trigger" } else { "manual" };
+            to_json(json!({"active":active, "ends_at":ends_at, "trigger":trigger, "reason":if by_trigger { why } else { String::new() }}))
+        }
         "set_keep_awake" | "set_powerbank" | "set_mode" | "start_timer" => {
             let token = st.data_dir.join("mcp.token");
             if !lock(&st.cfg).mcp_writes || !mcp::authorized(&token, args["token"].as_str()) {
@@ -5171,7 +6201,13 @@ async fn mcp_call(app: &AppHandle, st: &AppState, name: &str, args: &Value) -> R
             }
             let input = &args["input"];
             match name {
-                "set_keep_awake" => awake_set(app, bool_arg(input, "on")?),
+                "set_keep_awake" => {
+                    let on = bool_arg(input, "on")?;
+                    match mcp::keep_awake_minutes(input)? {
+                        Some(m) if on => awake_start(app, Some(m * 60), false),
+                        _ => awake_set(app, on),
+                    }
+                }
                 "set_powerbank" => powerbank_set(app, bool_arg(input, "on")?),
                 "set_mode" => return mode_action(st, str_arg(input, "name")?),
                 _ => timer_start(app, input["secs"].as_u64().ok_or("invalid timer length")?),
@@ -5196,12 +6232,17 @@ async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, S
     let root = path.join("plugins");
     blocking(move || match cmd.as_str() {
         "plugin_list" => plugins::list(&root),
-        "plugin_gallery" => plugins::gallery(),
+        "plugin_gallery" => plugins::gallery_status(&root),
         "plugin_store" => Ok(plugins::store_entries()),
         "plugin_readme" => plugins::readme(str_arg(&args, "id")?),
         "plugin_install" => plugins::install(&root, str_arg(&args, "source")?),
+        "plugin_code_preview" => plugins::code_preview(str_arg(&args, "code")?),
+        "plugin_update" => plugins::update(&root, str_arg(&args, "source")?),
+        "plugin_export" => plugins::export(&root, str_arg(&args, "id")?),
+        "plugin_move" => plugins::move_plugin(&root, str_arg(&args, "id")?, bool_arg(&args, "up")?),
         "plugin_set_enabled" => plugins::set_enabled(&root, str_arg(&args, "id")?, bool_arg(&args, "enabled")?),
         "plugin_run" => plugins::run(&root, str_arg(&args, "id")?),
+        "plugin_preview" => plugins::preview(&root, str_arg(&args, "id")?),
         "plugin_set_env" => plugins::set_env(&root, str_arg(&args, "id")?, &args["values"]),
         "plugin_open" => match plugins::open_target(&root, str_arg(&args, "id")?)? {
             Some(url) => open_with_system(&url),
@@ -5224,8 +6265,35 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let dash = Box::pin(dispatch(app, "dash", Value::Null)).await?;
             to_json(json!({"dash":dash,"settings":settings}))
         }
-        "plugin_list" | "plugin_gallery" | "plugin_store" | "plugin_readme" | "plugin_install" | "plugin_set_enabled" | "plugin_run"
-        | "plugin_remove" | "plugin_set_env" | "plugin_open" | "plugin_clear_cache" => plugin_action(st.data_dir.clone(), cmd, args).await,
+        "plugin_list"
+        | "plugin_gallery"
+        | "plugin_store"
+        | "plugin_readme"
+        | "plugin_install"
+        | "plugin_set_enabled"
+        | "plugin_run"
+        | "plugin_remove"
+        | "plugin_set_env"
+        | "plugin_open"
+        | "plugin_clear_cache"
+        | "plugin_code_preview"
+        | "plugin_update"
+        | "plugin_export"
+        | "plugin_preview" => plugin_action(st.data_dir.clone(), cmd, args).await,
+        "plugin_move" => {
+            let out = plugin_action(st.data_dir.clone(), cmd, args).await?;
+            // One sync of the status items, so the new order shows at once rather than on the next tick.
+            let path = st.data_dir.join("plugins");
+            if let Ok(Ok(list)) = blocking(move || plugins::list(&path)).await {
+                let a = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Err(e) = plugins::sync_trays(&a, &list) {
+                        eprintln!("topframe: plugin menu: {e}");
+                    }
+                });
+            }
+            Ok(out)
+        }
         "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
         "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),
         // Focus / energy profiles (#293): list the state, apply one by name, or restore.
@@ -5287,7 +6355,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "mcp_audit" => to_json(&*lock(&st.mcp_audit)),
         "agent_sessions" => mcp_call(app, &st, "agent_sessions", &Value::Null).await,
         "settings_defaults" => to_json(Settings::default()),
-        "dvr" => dvr_json(st.data_dir.clone(), args["minutes"].as_u64().unwrap_or(1440)).await,
+        "dvr" => {
+            let days = u64::from(lock(&st.cfg).dvr_keep_days);
+            dvr_json(st.data_dir.clone(), args["minutes"].as_u64().unwrap_or(1440), days).await
+        }
         // Timeline replay (#288): a scrubbable window over the recorded gauges. Disabled means an
         // empty, explicitly-off reply and no disk read at all.
         "timeline" => {
@@ -5295,6 +6366,31 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let enabled = lock(&st.cfg).timeline_enabled;
             let (from, to) = timeline::range(args["from"].as_u64(), args["to"].as_u64(), args["minutes"].as_u64(), history::unix_now());
             to_json(blocking(move || timeline::window(&path, from, to, enabled)).await?.map_err(|e| e.to_string())?)
+        }
+        "outages_export" => {
+            let text = history::outages_csv(&lock(&st.outages).log, history::unix_now());
+            to_json(blocking(move || save_export("topframe-outages.csv", &text)).await??)
+        }
+        // Started by the Disks card's button. The cancel flag is shared, so the UI runs one scan at a time.
+        "folders_scan" => {
+            let path = args["path"].as_str().ok_or("missing folder")?.to_owned();
+            if !std::path::Path::new(&path).is_dir() {
+                return Err("not a folder".into());
+            }
+            stats::FOLDER_SCAN_CANCEL.store(false, Relaxed);
+            to_json(blocking(move || stats::large_folders(std::path::Path::new(&path), 20, &stats::FOLDER_SCAN_CANCEL)).await?)
+        }
+        "folders_cancel" => {
+            stats::FOLDER_SCAN_CANCEL.store(true, Relaxed);
+            to_json(true)
+        }
+        "reveal_path" => {
+            let path = str_arg(&args, "path")?;
+            if !std::path::Path::new(path).is_absolute() || !std::path::Path::new(path).exists() {
+                return Err("that item no longer exists".into());
+            }
+            // `-R` selects the item in Finder rather than opening it.
+            std::process::Command::new("/usr/bin/open").args(["-R", path]).status().map(|_| Value::Null).map_err(|e| e.to_string())
         }
         "battery_history" => {
             let path = st.data_dir.clone();
@@ -5492,6 +6588,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 agents,
                 awake_stats,
                 timer: timer_left(&st),
+                awake_log: lock(&st.awake_log).recent(20),
                 outages,
                 net_up,
                 hide: hide::mode(),
@@ -5564,7 +6661,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "net_extra" => {
             let gw = blocking(system::gateway).await?;
             let snap = st.snapshot();
-            to_json(json!({ "gateway": gw, "vpn": snap.vpn, "thermal": system::thermal_name(snap.thermal), "low_power": snap.low_power }))
+            let ifaces = snap.ifaces.clone();
+            let iface = blocking(move || system::route_iface(&ifaces)).await?;
+            // Thermal state is only read on native platforms; elsewhere null, not a default "Normal".
+            let native = crate::platform::capabilities().native;
+            to_json(
+                json!({ "gateway": gw, "iface": iface, "vpn": snap.vpn, "thermal": native.then(|| system::thermal_name(snap.thermal)), "low_power": native.then_some(snap.low_power) }),
+            )
         }
         "net_connections" => {
             let pid = args["pid"].as_u64().and_then(|n| u32::try_from(n).ok());
@@ -5576,12 +6679,24 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 .await??,
             )
         }
+        // Names for remote addresses of a process's connections; off unless the setting is on.
+        "net_names" => {
+            let on = lock(&st.cfg).ptr_lookups;
+            let ips: Vec<std::net::IpAddr> =
+                args["ips"].as_array().map_or_else(Vec::new, |a| a.iter().filter_map(|v| v.as_str()?.parse().ok()).collect());
+            let names = if on { blocking(move || network_tools::reverse_names(&ips)).await? } else { vec![] };
+            to_json(names.into_iter().collect::<std::collections::BTreeMap<_, _>>())
+        }
+        "proc_resumes" => {
+            to_json(network_tools::pending_resumes().into_iter().map(|(pid, secs)| json!({"pid": pid, "secs": secs})).collect::<Vec<_>>())
+        }
         "dns_benchmark" => {
             if st.metered.load(Relaxed) || powerbank_on(&st) {
                 return Err("DNS benchmarks are paused on this connection or in power bank mode".into());
             }
             let host = args["host"].as_str().unwrap_or("example.com").to_owned();
-            to_json(blocking(move || network_tools::benchmark_dns(&host)).await??)
+            let custom = lock(&st.cfg).dns_custom.clone();
+            to_json(blocking(move || network_tools::benchmark_dns(&host, &custom)).await??)
         }
         "tls_expiry" => {
             let target = crate::settings::normalize_target(str_arg(&args, "target")?)
@@ -5605,7 +6720,17 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                     "cont" => crate::platform::proc::SIGCONT,
                     _ => return Err("use term, kill, stop or cont".into()),
                 };
-                blocking(move || network_tools::signal_process(pid, signal)).await??;
+                // Only the dashboard sends `resume_after`: its stop comes back on its own, a CLI stop does not.
+                let resume_after = args["resume_after"].as_u64();
+                blocking(move || match (signal, resume_after) {
+                    (crate::platform::proc::SIGSTOP, Some(secs)) => network_tools::pause_with_resume(pid, secs),
+                    (crate::platform::proc::SIGCONT, _) => {
+                        network_tools::cancel_pause(pid);
+                        network_tools::signal_process(pid, signal)
+                    }
+                    _ => network_tools::signal_process(pid, signal),
+                })
+                .await??;
             } else {
                 let nice = args["nice"].as_i64().and_then(|n| i32::try_from(n).ok()).ok_or("missing priority")?;
                 blocking(move || network_tools::renice(pid, nice)).await??;
@@ -5627,7 +6752,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 Err("clipboard unavailable".into())
             }
         }
-        "screenshot" => to_json(blocking(|| system_utility("/usr/sbin/screencapture", &["-i", "-c"], "Screen capture finished")).await??),
+        "screenshot" => {
+            let clipboard = lock(&st.cfg).screenshot_clipboard;
+            to_json(blocking(move || screenshot(clipboard)).await??)
+        }
         "quicklook_reset" => {
             to_json(blocking(|| system_utility("/usr/bin/qlmanage", &["-r", "cache"], "Quick Look cache cleared")).await??)
         }
@@ -5720,9 +6848,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let span = args["span"].as_u64().unwrap_or(300);
             let format = args["format"].as_str().unwrap_or("md").to_owned();
             let dir = st.data_dir.clone();
+            let days = u64::from(lock(&st.cfg).dvr_keep_days);
             to_json(
                 blocking(move || {
-                    let text = dvr::incident(&dir, history::unix_now(), ts, span, &format)?;
+                    let text = dvr::incident(&dir, history::unix_now(), ts, span, &format, days)?;
                     save_export(&format!("topframe-incident-{ts}.{format}"), &text)
                 })
                 .await??,
@@ -5739,14 +6868,50 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let new: Settings = serde_json::from_value(args["settings"].clone()).map_err(|e| e.to_string())?;
             to_json(apply_settings(app, &st, new)?)
         }
+        // The battery record as one self-contained HTML page, saved to Downloads.
+        "battery_report" => {
+            let snap = st.snapshot();
+            let r = snap.cycles.clone().ok_or("no battery history yet: give it a few hours")?;
+            let health = snap.battery.as_ref().and_then(|b| b.health);
+            let today = history::local_date(history::unix_now());
+            let html = cycles::report_html(&r, health, &today);
+            to_json(blocking(move || save_export(&format!("topframe-battery-{today}.html"), &html)).await??)
+        }
+        // Starts the cycle totals over for a new pack; the sampler applies it at its next reading.
+        "battery_cycles_reset" => {
+            cycles::request_reset();
+            to_json(Value::Null)
+        }
         "settings_export" => to_json(serde_json::to_string_pretty(&*lock(&st.cfg)).map_err(|e| e.to_string())?),
         "settings_import" => {
             let path = st.cfg_path.clone();
-            blocking(move || Settings::backup(&path)).await?.map_err(|e| format!("settings backup failed: {e}"))?;
-            let new: Settings = serde_json::from_str(str_arg(&args, "json")?).map_err(|e| format!("not a Top Frame settings file: {e}"))?;
-            to_json(apply_settings(app, &st, new)?)
+            let backup = blocking(move || Settings::backup(&path)).await?.map_err(|e| format!("settings backup failed: {e}"))?;
+            // Per key, as the file load does: one wrong-typed value falls back to its default and the rest is kept.
+            let (new, reset, _unknown) =
+                crate::settings::parse_per_key(str_arg(&args, "json")?).map_err(|e| format!("not a Top Frame settings file: {e}"))?;
+            apply_settings(app, &st, new)?;
+            // The page names the backup it kept, so the user can find the old settings again.
+            to_json(json!({ "reset": reset, "backup": backup.map(|p| p.display().to_string()) }))
         }
-        "settings_reset" => to_json(apply_settings(app, &st, Settings::default())?),
+        // The settings on disk are copied to the backups first; if that fails, nothing is reset.
+        "settings_reset" => {
+            let path = st.cfg_path.clone();
+            let backup = blocking(move || Settings::backup(&path)).await?.map_err(|e| format!("settings backup failed: {e}"))?;
+            apply_settings(app, &st, Settings::default())?;
+            to_json(json!({ "backup": backup.map(|p| p.display().to_string()) }))
+        }
+        "settings_backups" => to_json(Settings::backups(&st.cfg_path)),
+        "settings_restore_backup" => {
+            let path = st.cfg_path.clone();
+            let name = str_arg(&args, "name")?.to_owned();
+            let restored = blocking(move || Settings::restore_backup(&path, &name)).await?.map_err(|e| format!("restore failed: {e}"))?;
+            to_json(apply_settings(app, &st, restored)?)
+        }
+        "settings_adjusted" => {
+            let fields: Vec<Value> =
+                Settings::adjusted().into_iter().map(|(field, value)| json!({"field": field, "value": value})).collect();
+            to_json(fields)
+        }
         // About 20 ms of process table reading: off the two async workers the ping probes time on.
         "procs" => {
             let a = app.clone();
@@ -5813,12 +6978,18 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 }
             }
             let v = blocking(tools::smart_status).await?;
-            *lock(&SMART) = Some((Instant::now(), v.clone()));
+            // Only a successful read is held for the hour; a failed one is retried on the next request.
+            *lock(&SMART) = v.as_ref().map(|_| (Instant::now(), v.clone()));
             to_json(v)
         }
         "traceroute" => {
             let host = str_arg(&args, "host")?.to_string();
             to_json(blocking(move || tools::traceroute(&host)).await??)
+        }
+        "traceroute_hops" => to_json(tools::traceroute_hops()),
+        "traceroute_cancel" => {
+            tools::traceroute_cancel();
+            Ok(Value::Null)
         }
         "speed_test" => {
             let ssid = st.snapshot().wifi.as_ref().and_then(|w| w.ssid.clone());
@@ -5826,12 +6997,23 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if let Some(why) = tools::speed_refusal(st.metered.load(Relaxed), powerbank_on(&st), force, ssid.as_deref()) {
                 return Err(why);
             }
-            to_json(blocking(tools::speed_test).await??)
+            let (down, up) = {
+                let c = lock(&st.cfg);
+                (c.plan_down_mbps, c.plan_up_mbps)
+            };
+            let speed = blocking(move || tools::speed_test(down, up)).await??;
+            let _ = speed_log_add(&st.cfg_path.with_file_name(SPEED_LOG), &speed, history::unix_now());
+            to_json(speed)
         }
+        "speed_log" => to_json(speed_rows_kept(speed_log_read(&st.cfg_path.with_file_name(SPEED_LOG)), history::unix_now())),
         "speed_test_cancel" => to_json(tools::speed_test_cancel()),
         "wifi_power" => {
             let on = bool_arg(&args, "on")?;
-            blocking(move || tools::wifi_power(on)).await??;
+            // `minutes` on an off request switches Wi-Fi back on by itself after that time.
+            match args["minutes"].as_u64().filter(|_| !on) {
+                Some(m) => blocking(move || tools::wifi_off_for(m * 60)).await??,
+                None => blocking(move || tools::wifi_power(on)).await??,
+            }
             st.wake();
             Ok(Value::Null)
         }
@@ -5840,6 +7022,16 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let name = str_arg(&args, "name")?.to_string();
             let connect = bool_arg(&args, "connect")?;
             to_json(blocking(move || vpn::set_active(&name, connect)).await??)
+        }
+        "wifi_timer" => to_json(tools::wifi_timer_status().map(|(left, error)| json!({"left": left, "error": error}))),
+        // Low Power Mode for `minutes`, then back to its previous state; no `minutes` cancels the timer.
+        "low_power_timer" => {
+            let file = st.data_dir.join("low-power-timer.json");
+            match args["minutes"].as_u64() {
+                Some(m) => blocking(move || tools::low_power_for(m * 60, &file)).await??,
+                None => blocking(move || tools::low_power_cancel(&file)).await?,
+            }
+            Ok(Value::Null)
         }
         // Lets Top Frame read the Wi-Fi network name: the system prompt, or the settings pane
         // once it was answered (or Location Services are off).
@@ -5855,6 +7047,14 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 to_json("settings")
             }
         }
+        // Location Services as it stands, read without asking for access (the Permissions group shows it).
+        "location_status" => to_json(blocking(wifi::location::status).await?),
+        // The System Settings panes the Permissions group opens: a fixed list, never a free-form address.
+        "open_privacy_pane" => match str_arg(&args, "pane")? {
+            "input" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"),
+            "location" => open_with_system(wifi::location::SETTINGS_URL),
+            _ => Err("unknown privacy pane".into()),
+        },
         "update_check" => to_json(blocking(|| tools::check_update(env!("CARGO_PKG_VERSION"))).await??),
         "update_install" => to_json(update_now(app).await?.unwrap_or_else(|| "up to date".into())),
         "dns_info" => to_json(blocking(dns::info).await.unwrap_or_default()),
@@ -5878,7 +7078,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             blocking(dns::flush).await??;
             to_json("DNS cache flushed")
         }
-        "hide_status" => to_json(hide::status()),
+        "hide_status" => to_json(hide::status(&st.effective_cfg().hide)),
         // Per-display bars (#265): each attached display with its item list, so the settings page
         // can offer one bar per screen. `items` is the display's own list or the global `bar`.
         "displays" => {
@@ -5903,11 +7103,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         // `hide_status.input_monitoring` (#114).
         "request_input_monitoring" => {
             on_main(app, mouse::request_input_monitoring).await.ok_or("timed out talking to the menu bar")?;
-            to_json(hide::status())
+            to_json(hide::status(&st.effective_cfg().hide))
         }
         "hide_mode" => {
             if !hide::supported() {
-                return Err(hide::status().note);
+                return Err(hide::status(&st.effective_cfg().hide).note);
             }
             let mode = parse_mode(str_arg(&args, "mode")?)?;
             if !lock(&st.cfg).hide.enabled {
@@ -5915,7 +7115,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                     return Err(NOTHING_HIDDEN.into());
                 }
                 hide_enable(app);
-                return to_json(hide::status());
+                return to_json(hide::status(&st.effective_cfg().hide));
             }
             let cfg = lock(&st.cfg).hide.clone();
             // Bumps the generation first, so a hide still queued by `rebuild_bar` or `hide_enable` cannot fire over this (#119).
@@ -5925,7 +7125,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if let Some(secs) = rehide_delay(mode, secs) {
                 schedule_rehide(app, gen, secs);
             }
-            to_json(hide::status())
+            to_json(hide::status(&st.effective_cfg().hide))
         }
         // Kept for older UI code: `on = true` hides, `false` reveals everything.
         "hide_set" => {
@@ -5938,7 +7138,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if !crate::settings::valid_bundle_id(id) {
                 return Err("invalid app bundle ID".into());
             }
-            crate::extras::open_app(id);
+            crate::extras::open_app(id)?;
             to_json("Opening app")
         }
         "running_apps_light" => to_json(on_main(app, || hide::running_apps(false)).await.ok_or("timed out listing running apps")?),
@@ -5973,6 +7173,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             awake_start(app, (m > 0).then_some(m * 60), false);
             to_json(awake_on(&st))
         }
+        "awake_extend" => {
+            awake_extend(app);
+            to_json(awake_on(&st))
+        }
         // The dashboard process reports when it hides (kept ready) and shows again.
         "ui_state" => {
             let shown = bool_arg(&args, "shown")?;
@@ -5994,17 +7198,22 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let u = history::Usage::load(&st.data_dir.join("usage.json"));
             to_json(json!({ "days": u.days, "app_days": u.app_days }))
         }
-        "charge_get" => charge_json(&["get"]).await,
+        "charge_get" => {
+            // `saved` is what Top Frame last set; the card compares it with macOS's `limit`.
+            let mut v = charge_json(&["get"]).await?;
+            v["saved"] = json!(lock(&st.cfg).charge_limit);
+            Ok(v)
+        }
         "charge_set" => {
             let p = args.get("limit").and_then(Value::as_u64).filter(|p| (80..=100).contains(p)).ok_or("limit: 80-100")?.to_string();
-            charge_json(&["set", &p]).await
+            charge_set_json(app, &st, &p).await
         }
         "charge_full" => charge_json(&["full"]).await,
         "charge_status" => to_json(charge_status(&st)),
         "charge_preset" => {
             let name = str_arg(&args, "preset")?.to_string();
             let (_, smart, by, hot) = charge::preset(&name).ok_or_else(|| format!("no preset `{name}`"))?;
-            update_cfg(&st, |c| (c.charge_smart, c.charge_full_by, c.charge_hot_pause) = (smart, by, hot));
+            update_cfg(&st, |c| (c.charge_smart, c.charge_full_by, c.charge_hot_pause) = (smart, by, hot))?;
             to_json(charge_status(&st))
         }
         "lid_status" => to_json(lid_view(&st)),
@@ -6107,7 +7316,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 .and_then(|s| s.trim().parse::<u32>().ok()),
         ),
         "diagnostics" => to_json(diagnostics(&st)),
-        "autostart_get" => to_json(app.autolaunch().is_enabled().unwrap_or(false)),
+        "autostart_get" => to_json(app.autolaunch().is_enabled().map_err(|e| e.to_string())?),
         "autostart_set" => {
             let on = bool_arg(&args, "on")?;
             let a = app.autolaunch();
@@ -6133,7 +7342,12 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             }
             Ok(Value::Null)
         }
+        "open_welcome" => {
+            ui::welcome(app);
+            Ok(Value::Null)
+        }
         "cli" => cli_action(app, str_arg(&args, "action")?, args.get("arg").and_then(Value::as_str).unwrap_or("")).await,
+        // The RPC quit (the CLI and the URL scheme) does not ask, unlike the menu: see `quit_from_menu`.
         "quit" => {
             app.exit(0);
             Ok(Value::Null)
@@ -6194,15 +7408,18 @@ pub fn run() {
             let cfg_path = data_dir.join("settings.json");
             let usage_checkpoint = Arc::new(Mutex::new(history::Usage::load(&data_dir.join("usage.json"))));
             let first_run = !cfg_path.exists();
-            let mut cfg = Settings::load(&cfg_path);
+            let cfg = Settings::load(&cfg_path);
             webhook::set_hooks(&cfg.webhooks);
             tools::BETA.store(cfg.update_beta, Relaxed);
-            // Switched on before the helper existed (or its password dialog was cancelled): it
-            // never worked, so show it as off; switching it on again installs the helper.
-            if (cfg.awake.lid || cfg.awake.agent_lid) && !tools::helper_installed() {
-                (cfg.awake.lid, cfg.awake.agent_lid) = (false, false);
-                let _ = cfg.save(&cfg_path);
-            }
+            #[cfg(not(target_os = "macos"))]
+            let cfg = {
+                let mut cfg = cfg;
+                if (cfg.awake.lid || cfg.awake.agent_lid) && !tools::helper_installed() {
+                    (cfg.awake.lid, cfg.awake.agent_lid) = (false, false);
+                    let _ = cfg.save(&cfg_path);
+                }
+                cfg
+            };
             let shared = Arc::new(Mutex::new(ping::Shared::default()));
             let tasks = ping::start(&shared, &cfg);
             app.manage(AppState {
@@ -6228,7 +7445,12 @@ pub fn run() {
                 hide_gen: AtomicU64::new(0),
                 hover_gen: AtomicU64::new(0),
                 timer: Mutex::new(None),
+                timer_paused: Mutex::new(None),
+                mute_until: AtomicU64::new(0),
+                awake_log: Mutex::new(history::AwakeLog::load(&data_dir.join("keep-awake-log.json"))),
                 awake: Mutex::new(None),
+                #[cfg(target_os = "macos")]
+                closed_lid_awake: Mutex::default(),
                 awake_rt: Mutex::new(AwakeRt::default()),
                 powerbank: AtomicBool::new(false),
                 powerbank_prev: Mutex::new(None),
@@ -6293,6 +7515,8 @@ pub fn run() {
             spawn_sampler(handle.clone());
             spawn_clipboard(handle.clone());
             spawn_updater(&handle);
+            spawn_speed_schedule(&handle);
+            spawn_charge_watch(&handle);
             spawn_plugins(&handle, st.data_dir.join("plugins"));
             #[cfg(target_os = "macos")]
             if cfg.dock_icon {
@@ -6305,9 +7529,9 @@ pub fn run() {
                     tauri_plugin_global_shortcut::Builder::new()
                         .with_handler(move |app, sc, ev| {
                             if ev.state() == ShortcutState::Pressed {
-                                let id = lock(&HOTKEYS_ON).iter().find(|(k, _)| k.id() == sc.id()).map(|(_, id)| *id);
+                                let id = lock(&HOTKEYS_ON).iter().find(|(k, _)| k.id() == sc.id()).map(|(_, id)| id.clone());
                                 if let Some(id) = id {
-                                    hotkey_action(app, id);
+                                    hotkey_action(app, &id);
                                 }
                             }
                         })
@@ -6341,6 +7565,7 @@ pub fn run() {
                 lid_save_armed(&st, false);
                 sync_lid_menu(&st, true);
             }
+            timer_restore(&handle);
             if cfg.awake.start_at_launch {
                 awake_set(&handle, true);
             }
@@ -6364,6 +7589,7 @@ pub fn run() {
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         RunEvent::Ready => {
+            tools::resume_low_power_timer(&app.state::<AppState>().data_dir.join("low-power-timer.json"));
             if lock(&app.state::<AppState>().cfg).dock_icon {
                 crate::dock::watch();
             }
@@ -6371,6 +7597,8 @@ pub fn run() {
         // Never quit just because no window is open.
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
         RunEvent::Exit => {
+            // Dashboard stops that Top Frame would undo are continued now, not left frozen.
+            network_tools::resume_all();
             let st = app.state::<AppState>();
             // The keep-awake child (caffeinate / systemd-inhibit / --keep-awake) must not outlive
             // the app on any platform (Astra F19).
@@ -6382,6 +7610,8 @@ pub fn run() {
             if lock(&st.cfg).clipboard_clear_on_quit {
                 clipboard::clear(&st.data_dir);
             }
+            // A session still running is recorded as ended at quit.
+            awake_finish(&st, "Top Frame quit.");
             lock(&st.mode_effects).clear();
             modes::unhide_others();
             ui::close_all(app);
@@ -6430,6 +7660,21 @@ mod tests {
     }
 
     #[test]
+    fn closed_lid_assertion_ends_with_the_keep_awake_session() {
+        let mut awake = Settings::default().awake;
+        awake.lid = true;
+        assert!(closed_lid_awake_needed(&awake, true, false, false, false));
+        assert!(!closed_lid_awake_needed(&awake, false, false, false, false), "timer-ended sessions must release it");
+        assert!(!closed_lid_awake_needed(&awake, true, false, false, true), "power bank uses its separate power path");
+
+        awake.lid = false;
+        awake.agents = true;
+        awake.agent_lid = true;
+        assert!(closed_lid_awake_needed(&awake, true, true, true, false));
+        assert!(!closed_lid_awake_needed(&awake, true, true, false, false), "agent sessions release it when work ends");
+    }
+
+    #[test]
     fn notices_share_the_master_quiet_hours_and_meeting_gate() {
         let mut cfg = Settings::default();
         cfg.alerts.enabled = true;
@@ -6441,6 +7686,53 @@ mod tests {
         assert!(!notifiable(&cfg, Some(modes::Mode::Meeting), 12));
         cfg.alerts.enabled = false;
         assert!(!notifiable(&cfg, None, 12));
+    }
+
+    #[test]
+    fn timer_wakes_only_when_its_minute_label_changes() {
+        assert_eq!(timer_tick_secs(125), 5);
+        assert_eq!(timer_tick_secs(120), 60);
+        assert_eq!(timer_tick_secs(1), 1);
+        assert_eq!(timer_tick_secs(3 * 3600), 60);
+    }
+
+    #[test]
+    fn saved_timer_is_restored_paused_running_ended_or_dropped() {
+        let running = br#"{"total":1500,"end_unix":1100,"left":null}"#;
+        assert_eq!(restored_timer(running, 1000), Restored::Running { secs: 100, total: 1500 });
+        assert_eq!(restored_timer(running, 1200), Restored::Ended);
+        let paused = br#"{"total":1500,"end_unix":null,"left":300}"#;
+        assert_eq!(restored_timer(paused, 9999), Restored::Paused { secs: 300, total: 1500 });
+        assert_eq!(restored_timer(b"not json", 0), Restored::Corrupt);
+        assert_eq!(restored_timer(br#"{"total":0,"end_unix":5,"left":null}"#, 0), Restored::Corrupt);
+    }
+
+    #[test]
+    fn mute_holds_notices_only_until_its_deadline() {
+        assert!(muted_at(100, 99));
+        assert!(!muted_at(100, 100));
+        assert!(!muted_at(0, 5), "no mute is set");
+    }
+
+    #[test]
+    fn skipping_a_break_starts_the_next_focus_round() {
+        let mut p = Pomo { work: 1500, rest: 300, round: 1, rounds: 2, on_break: true };
+        let (secs, title, body) = pomo_next(&mut p).unwrap();
+        assert_eq!((secs, title.as_str(), body.as_str()), (1500, "Break over", "Focus round 2 of 2."));
+        assert!(!p.on_break && p.round == 2);
+    }
+
+    #[test]
+    fn mode_notices_show_the_default_groups_per_mode() {
+        let groups = Settings::default().alerts.mode_groups;
+        assert!(mode_allows(&groups, Some(modes::Mode::Gaming), "thermal"));
+        assert!(mode_allows(&groups, Some(modes::Mode::Gaming), "battery"));
+        assert!(!mode_allows(&groups, Some(modes::Mode::Gaming), "network"));
+        assert!(!mode_allows(&groups, Some(modes::Mode::Gaming), "other"));
+        assert!(!mode_allows(&groups, Some(modes::Mode::Meeting), "battery"));
+        assert!(!mode_allows(&groups, Some(modes::Mode::Meeting), "other"));
+        assert!(mode_allows(&groups, Some(modes::Mode::Work), "network"));
+        assert!(mode_allows(&groups, None, "other"));
     }
 
     #[test]
@@ -6484,16 +7776,83 @@ mod tests {
 
     #[test]
     fn reading_an_ended_timer_keeps_it_for_the_finishing_task() {
-        let ended = Mutex::new(Instant::now().checked_sub(Duration::from_secs(1)).map(|end| (end, 60)));
+        let ended = Mutex::new(SystemTime::now().checked_sub(Duration::from_secs(1)).map(|end| (end, 60)));
         assert_eq!(timer_left_of(&ended), Some((0, 60)));
         assert!(lock(&ended).is_some(), "a sampler tick between the end and the wake-up must not swallow the alert");
-        let running = Mutex::new(Some((Instant::now() + Duration::from_secs(90), 120)));
+        let running = Mutex::new(Some((SystemTime::now() + Duration::from_secs(90), 120)));
         assert!(matches!(timer_left_of(&running), Some((89..=90, 120))));
     }
 
     #[test]
     fn spans_read_naturally() {
         assert_eq!((span(45), span(1500), span(7200), span(5400)), ("1 min".into(), "25 min".into(), "2 h".into(), "1 h 30 min".into()));
+    }
+
+    #[test]
+    fn a_failed_settings_save_is_returned_not_dropped() {
+        let dir = std::env::temp_dir().join(format!("topframe-save-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let blocker = dir.join("not-a-folder");
+        std::fs::write(&blocker, b"x").unwrap();
+        let mut cfg = Arc::new(Settings::default());
+        let r = update_cfg_at(&mut cfg, &blocker.join("settings.json"), |c| c.paused = true);
+        assert!(r.is_err(), "a save under a plain file cannot succeed");
+        assert_eq!(update_cfg_at(&mut cfg, &dir.join("settings.json"), |c| c.paused).ok(), Some(true));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn keep_awake_ends_the_time_only_at_its_deadline() {
+        let end = Instant::now() + Duration::from_secs(60);
+        assert!(reached_deadline(end, Some(end)), "exits at the deadline");
+        assert!(!reached_deadline(end - Duration::from_secs(1), Some(end)), "one second early is a stop, not the time");
+        assert!(reached_deadline(end + Duration::from_secs(10), Some(end)), "late still counts as the time");
+        assert!(!reached_deadline(end, None), "no deadline, no time's up");
+    }
+
+    #[test]
+    fn held_notices_expire_instead_of_arriving_late() {
+        let held = Instant::now();
+        assert!(still_relevant(held, held + Duration::from_secs(29 * 60)));
+        assert!(!still_relevant(held, held + Duration::from_secs(8 * 3600)), "an outage from the night is not news at 07:00");
+    }
+
+    #[test]
+    fn countdown_waits_on_the_wall_clock_in_short_steps() {
+        use chrono::TimeZone;
+        let t = Local.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap();
+        let before = |s: i64| t - chrono::Duration::seconds(s);
+        assert_eq!(countdown_step(t, before(30)), Some(Duration::from_secs(5)));
+        assert_eq!(countdown_step(t, before(2)), Some(Duration::from_secs(2)));
+        assert_eq!(countdown_step(t, t), None, "the target is reached");
+        assert_eq!(countdown_step(t, t + chrono::Duration::seconds(3600)), None, "a sleep that ran past it");
+    }
+
+    #[test]
+    fn span_has_one_rounding_rule_across_the_hour() {
+        let got: Vec<String> = [59, 60, 3599, 3600, 3601, 3659, 7200].iter().map(|&s| span(s)).collect();
+        assert_eq!(got, ["1 min", "1 min", "1 h", "1 h", "1 h 1 min", "1 h 1 min", "2 h"]);
+    }
+
+    #[test]
+    fn menu_rows_describe_one_target_with_one_loss_figure() {
+        let down = ping::Summary { host: "down.example".into(), loss: 100.0, samples: 4, hist: vec![None; 4], ..Default::default() };
+        let up = ping::Summary {
+            host: "up.example".into(),
+            last: Some(12.0),
+            avg: 12.0,
+            loss: 1.6,
+            samples: 4,
+            hist: vec![Some(12.0); 4],
+            ..Default::default()
+        };
+        let v = ping::View { targets: vec![down, up], ..Default::default() };
+        let rows = menu_rows(&Settings::default(), &stats::Snapshot::default(), &v);
+        assert_eq!(rows.len(), 9);
+        assert!(rows[6].contains("up.example") && rows[6].contains("loss 1.6%"), "{}", rows[6]);
+        assert!(rows[7].contains("avg"), "graph follows the Ping row's target: {}", rows[7]);
+        assert!(rows[8].starts_with("Loss    1.6%"), "{}", rows[8]);
+        assert_eq!(rows_text(&rows).lines().count(), rows.len(), "copied stats keep every row");
     }
 
     #[test]
@@ -6535,5 +7894,84 @@ mod tests {
         assert!(v["battery"].is_null(), "no battery reports null, not a missing key");
         assert!(v.get("wifi").is_some(), "the wifi key is always present");
         assert!(ping_json(&ping::View::default()).is_null(), "no targets -> null");
+    }
+
+    #[test]
+    fn menu_labels_show_the_registered_shortcut() {
+        assert_eq!(menu_label("Reveal all icons", "Ctrl+Alt+Cmd+Comma"), "Reveal all icons    ⌃⌥⌘,");
+        assert_eq!(menu_label("Hide menu bar icons", "Cmd+Alt+KeyK"), "Hide menu bar icons    ⌥⌘K");
+        assert_eq!(menu_label("Hide menu bar icons", ""), "Hide menu bar icons", "a cleared shortcut shows none");
+        assert_eq!(accel_symbols("Shift+Cmd+Digit7"), "⇧⌘7");
+    }
+
+    #[test]
+    fn battery_report_says_when_cycles_are_unknown() {
+        assert_eq!(battery_text(100.0, None), "100%, cycles unknown");
+        assert_eq!(battery_text(87.4, Some(312)), "87%, 312 cycles");
+        assert_eq!(battery_text(50.0, Some(0)), "50%, 0 cycles");
+    }
+
+    #[test]
+    fn clock_entries_end_at_the_hour_and_drop_once_it_passes() {
+        use chrono::TimeZone;
+        let at = |h, m| Local.with_ymd_and_hms(2026, 6, 1, h, m, 0).unwrap();
+        assert_eq!(secs_to_clock(at(16, 0), 17), Some(3600));
+        assert_eq!(secs_to_clock(at(16, 59), 17), Some(60));
+        assert_eq!(secs_to_clock(at(17, 0), 17), None, "the hour itself has passed");
+        assert_eq!(secs_to_clock(at(18, 30), 17), None);
+        assert_eq!(secs_to_clock(at(9, 0), 19), Some(10 * 3600));
+    }
+
+    #[test]
+    fn quit_names_what_it_would_stop_and_stays_silent_when_idle() {
+        assert_eq!(quit_warning(false, false, false), None);
+        assert_eq!(quit_warning(true, false, false).unwrap(), "Quitting now stops keep-awake.");
+        let all = quit_warning(true, true, true).unwrap();
+        assert!(all.contains("keep-awake") && all.contains("the timer") && all.contains("the armed lid action"), "{all}");
+    }
+
+    #[test]
+    fn speed_log_keeps_a_week_newest_last_and_capped() {
+        let now = 10 * SPEED_WEEK_S;
+        let row = |t: u64| SpeedRow { t, down: 100.0, up: None, grade: None };
+        let kept = speed_rows_kept(vec![row(now), row(now - SPEED_WEEK_S - 1), row(now - 5)], now);
+        assert_eq!(kept.iter().map(|r| r.t).collect::<Vec<_>>(), [now - 5, now]);
+        let many: Vec<SpeedRow> = (0..(SPEED_LOG_MAX as u64 + 5)).map(|i| row(now - i)).collect();
+        let capped = speed_rows_kept(many, now);
+        assert_eq!(capped.len(), SPEED_LOG_MAX);
+        assert_eq!(capped.last().unwrap().t, now, "the newest rows are the ones kept");
+    }
+
+    #[test]
+    fn awake_timer_and_powerbank_reject_unreadable_arguments() {
+        assert_eq!(awake_cmd(""), Ok(AwakeCmd::On));
+        assert_eq!(awake_cmd("on"), Ok(AwakeCmd::On));
+        assert_eq!(awake_cmd("toggle"), Ok(AwakeCmd::Toggle));
+        assert_eq!(awake_cmd("90"), Ok(AwakeCmd::Minutes(90)));
+        for bad in ["2h", "0", "2000"] {
+            assert!(awake_cmd(bad).is_err(), "{bad} must be a usage error, not a default session");
+        }
+        assert_eq!(timer_cmd(""), Ok(TimerCmd::Stop));
+        assert_eq!(timer_cmd("stop"), Ok(TimerCmd::Stop));
+        assert_eq!(timer_cmd("status"), Ok(TimerCmd::Status), "status must not stop a timer");
+        assert_eq!(timer_cmd("25"), Ok(TimerCmd::Start(25)));
+        assert!(timer_cmd("0").is_err() && timer_cmd("25m").is_err());
+        assert_eq!(powerbank_cmd("off"), Ok(false));
+        assert_eq!(powerbank_cmd("no"), Ok(false));
+        assert_eq!(powerbank_cmd("0"), Ok(false));
+        assert_eq!(powerbank_cmd("on"), Ok(true));
+        assert!(powerbank_cmd("disable").is_err());
+    }
+
+    #[test]
+    fn a_partial_layout_keeps_the_sections_it_leaves_out() {
+        let mut hide = Settings::default().hide;
+        hide.visible = vec!["Dropbox".into()];
+        hide.always_hidden = vec!["Slack".into()];
+        hide.hidden = vec!["Zoom".into()];
+        apply_layout(&mut hide, &json!({"hidden": ["Slack"]}));
+        assert_eq!(hide.hidden, vec!["Slack".to_string()]);
+        assert_eq!(hide.visible, vec!["Dropbox".to_string()], "an absent key keeps its section");
+        assert_eq!(hide.always_hidden, vec!["Slack".to_string()]);
     }
 }

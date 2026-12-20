@@ -163,6 +163,16 @@ fn timebase() -> (u64, u64) {
     })
 }
 
+/// A process and every process it started, the root first.
+fn tree_of(pid: i32, kids: &HashMap<i32, Vec<i32>>) -> Vec<i32> {
+    let (mut tree, mut stack) = (vec![], vec![pid]);
+    while let Some(p) = stack.pop() {
+        tree.push(p);
+        stack.extend(kids.get(&p).into_iter().flatten().copied());
+    }
+    tree
+}
+
 /// CPU time of a process plus that of its children it already reaped, in nanoseconds.
 fn cpu_ns(pid: i32) -> Option<u64> {
     // SAFETY: zeroed POD out-struct of the V2 flavour's size.
@@ -220,6 +230,8 @@ pub struct AgentView {
     pub pid: i32,
     /// Working right now (within the idle time), not just running.
     pub working: bool,
+    /// Seconds since it was last seen busy; `None` when it never was.
+    pub quiet_secs: Option<u64>,
     pub started_at: u64,
     pub duration_secs: u64,
     pub peak_cpu_pct: f64,
@@ -233,6 +245,7 @@ impl Root {
             name: label(&self.name),
             pid,
             working,
+            quiet_secs: self.busy_at.map(|t| t.elapsed().as_secs()),
             started_at: self.observed_at,
             duration_secs: self.started.elapsed().as_secs(),
             peak_cpu_pct: self.peak_cpu_pct,
@@ -287,15 +300,9 @@ impl Agents {
             alive
         });
         for (&pid, name) in is_agent.iter().filter(|(pid, _)| top(**pid)) {
-            // Its whole tree: tool runs, builds and MCP servers it started.
-            let (mut tree, mut stack) = (vec![], vec![pid]);
-            while let Some(p) = stack.pop() {
-                if tree.len() >= 512 {
-                    break; // a huge build fans out wide: 512 processes say enough
-                }
-                tree.push(p);
-                stack.extend(kids.get(&p).into_iter().flatten().copied());
-            }
+            // Every process of its tree gets a baseline each scan, so one that leaves and returns
+            // is measured from its last sample and not from zero.
+            let tree = tree_of(pid, &kids);
             let cpu: HashMap<i32, u64> = tree.iter().filter_map(|&p| cpu_ns(p).map(|c| (p, c))).collect();
             let tty = by_pid.get(&pid).and_then(|p| tty_written(p.tdev));
             let tty_busy = tty.is_some_and(|t| t.elapsed().is_ok_and(|e| e < TTY_FRESH));
@@ -386,6 +393,13 @@ mod tests {
     }
 
     #[test]
+    fn tree_walk_keeps_every_process_past_512() {
+        // A wide build: its baselines must cover all of it, or a returning process counts in full.
+        let kids: HashMap<i32, Vec<i32>> = HashMap::from([(1, (2..=700).collect())]);
+        assert_eq!(tree_of(1, &kids).len(), 700);
+    }
+
+    #[test]
     fn agents_match_exact_names_and_track_quiet_ones() {
         let names: Vec<String> = vec!["claude".into()];
         let me = std::process::id() as i32;
@@ -398,6 +412,7 @@ mod tests {
         let mut a = Agents::default();
         assert!(a.update(&table, &names, Duration::from_secs(60)).is_empty());
         assert_eq!(a.roots.len(), 1);
+        assert_eq!(a.view(Duration::from_secs(60))[0].quiet_secs, None, "never busy");
         // Never seen working: quitting is not "finished".
         assert!(a.update(&[], &names, Duration::from_secs(60)).is_empty());
         // Seen working, then gone: finished.
