@@ -134,6 +134,8 @@ impl Capabilities {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+pub mod hwmon;
 #[cfg(any(not(target_os = "macos"), test))]
 pub mod power;
 pub mod proc;

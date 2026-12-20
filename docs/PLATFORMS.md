@@ -21,7 +21,9 @@ your machine" until you have run it.
 | Battery and power source | yes | yes (`GetSystemPowerStatus`) | yes (`/sys/class/power_supply`) |
 | Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd) |
 | Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
-| Per-app network, Wi-Fi details, sensors | yes | no | no |
+| Per-app network, Wi-Fi details | yes | no | no |
+| Temperatures and fans | yes | no (no hwmon-style reader yet) | yes, from `/sys/class/hwmon`; the card stays empty when the kernel exposes none |
+| Power rails and clocks | yes | no | no |
 | Hide and reveal menu bar icons | yes | not applicable | not applicable |
 | Charge limit, lid action, power helper | yes | no | no |
 | Menu bar folders, layouts, app icons | yes | no | no |
@@ -35,8 +37,10 @@ your machine" until you have run it.
 - **No menu bar.** Windows and Linux get one tray icon. Its tooltip carries the same text the macOS
   bar shows, and a click opens the dashboard. Per-module tray items, folders and icon hiding are
   macOS features.
-- **Sensors, Wi-Fi details, per-app network.** Temperatures and fans, the Wi-Fi name and signal, and
-  the per-app traffic table have no reader on these platforms yet. Those dashboard cards stay empty.
+- **Sensors, Wi-Fi details, per-app network.** Power rails and clock speeds have no reader off macOS.
+  Linux reads fans and temperatures from `/sys/class/hwmon`; Windows has no sensor reader yet. The
+  Wi-Fi name and signal and the per-app traffic table have no reader on these platforms yet. Those
+  dashboard cards stay empty.
 - **Power control.** The charge limit, the lid action and the power helper are macOS only.
 - **Network interface addresses.** The interface list (and the VPN detection built on it) is empty
   off macOS for now. Totals and rates still work.
@@ -96,4 +100,4 @@ shows both.
 ## Helping
 
 Open an issue naming the feature and the platform. The next useful pieces are a real Linux tray
-host check, the interface address list, and sensors on Linux (`/sys/class/hwmon`).
+host check, the interface address list, and temperatures and fans on Windows.

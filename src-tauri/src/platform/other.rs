@@ -10,6 +10,22 @@
 
 use super::{current, Capabilities, Os};
 
+/// Linux: sensors count only when hwmon yields a reading on this machine. Read once, because the
+/// capability report is built on every dashboard poll.
+#[cfg(target_os = "linux")]
+fn hwmon_reads() -> bool {
+    static READS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *READS.get_or_init(|| {
+        let h = super::hwmon::read_hwmon(std::path::Path::new("/sys/class/hwmon"));
+        !h.temps.is_empty() || !h.fans.is_empty()
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn hwmon_reads() -> bool {
+    false
+}
+
 pub fn base() -> Capabilities {
     let host_name_style = match current() {
         Os::Windows => "computer_name",
@@ -24,7 +40,7 @@ pub fn base() -> Capabilities {
         // sysinfo reads CPU, memory, disks and interfaces everywhere; battery and keep-awake have
         // a platform reader (Windows power API, Linux sysfs and systemd-inhibit).
         system_stats: true,
-        sensors: false,
+        sensors: hwmon_reads(),
         battery: true,
         wifi: false,
         icon_hiding: false,

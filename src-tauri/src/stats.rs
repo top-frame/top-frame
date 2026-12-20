@@ -30,7 +30,11 @@ struct SensorReader(());
 #[cfg(not(target_os = "macos"))]
 impl SensorReader {
     fn read(&mut self, _: bool) -> Sensors {
-        Sensors::default()
+        #[cfg(target_os = "linux")]
+        let fans = crate::platform::hwmon::read_hwmon(std::path::Path::new("/sys/class/hwmon")).fans;
+        #[cfg(not(target_os = "linux"))]
+        let fans = Vec::new();
+        Sensors { fans, ..Sensors::default() }
     }
     fn close(&mut self) {}
 }
@@ -937,7 +941,8 @@ fn is_gpu_sensor(label: &str) -> bool {
 }
 
 fn is_cpu_sensor(label: &str) -> bool {
-    const NAMES: [&[u8]; 5] = [b"cpu", b"tdie", b"pacc", b"eacc", b"soc"];
+    // coretemp and k10temp are the Linux chip names (sysinfo labels a sensor "chip label").
+    const NAMES: [&[u8]; 7] = [b"cpu", b"tdie", b"pacc", b"eacc", b"soc", b"coretemp", b"k10temp"];
     NAMES.iter().any(|name| contains_ascii_nocase(label, name))
 }
 
