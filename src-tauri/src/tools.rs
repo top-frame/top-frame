@@ -1591,9 +1591,10 @@ mod tests {
     #[test]
     fn bundled_daemon_sits_where_smappservice_looks() {
         let p = super::bundled_daemon_in(std::path::Path::new("/Applications/Top Frame.app"));
+        // Compared as paths, not strings: Windows joins with `\` and the test should hold there too.
         assert_eq!(
-            p.to_str().unwrap(),
-            "/Applications/Top Frame.app/Contents/Library/LaunchDaemons/io.github.ollama123.barwatch.power.plist"
+            p,
+            std::path::Path::new("/Applications/Top Frame.app/Contents/Library/LaunchDaemons/io.github.ollama123.barwatch.power.plist")
         );
     }
 

@@ -1915,6 +1915,9 @@ mod tests {
         assert_eq!(v["screen_width"], 1000.0);
         assert_eq!(v["unplaced"], serde_json::json!(["mem"]));
         assert!(items.iter().any(|i| i["module"] == "mem" && i["unplaced"] == true), "{v}");
-        assert!(items.iter().all(|i| i["width_px"].as_f64().is_some_and(|w| w > 0.0)), "{v}");
+        // Widths are measured with AppKit fonts, which exist only on macOS.
+        if cfg!(target_os = "macos") {
+            assert!(items.iter().all(|i| i["width_px"].as_f64().is_some_and(|w| w > 0.0)), "{v}");
+        }
     }
 }
