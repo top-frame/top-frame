@@ -507,3 +507,9 @@
 
 /* The hero flakes follow the page-wide snow toggle, so "Let it snow" never shows over falling snow. */
 html:not(.snowing) .rel-snow { display: none; }
+
+/* Line icons (the page's own sprite) in place of emoji: plugin tiles, feature tiles, the menu bar strip. */
+.li { width: 1.25rem; height: 1.25rem; flex: none; }
+.plug .li { width: 1.5rem; height: 1.5rem; color: var(--ink); opacity: .82; }
+.also-ico .li { width: 1.2rem; height: 1.2rem; color: var(--ink); opacity: .78; }
+.rel-mb-i .li { width: .95rem; height: .95rem; vertical-align: -.15em; }

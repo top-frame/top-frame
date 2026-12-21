@@ -383,10 +383,10 @@
 }
 
 .site-header.scrolled {
-  -webkit-backdrop-filter: saturate(140%) blur(22px);
-  backdrop-filter: saturate(140%) blur(22px);
-  background: var(--bar);
-  box-shadow: 0 1px 0 var(--tint);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  box-shadow: 0 1px 0 var(--line);
 }
 
 .header-content {
@@ -1077,7 +1077,16 @@
 }
 
 .page-section {
-  padding-block: clamp(5rem, 8.15vw, 8rem);
+  padding-block: clamp(4rem, 6.5vw, 6.5rem);
+}
+
+/* Long right-hand columns (the privacy ledger, the FAQ): the heading stays in view beside them. */
+@media (min-width: 49.01rem) {
+  .privacy .split-layout > :first-child, .faq .split-layout > :first-child {
+    position: sticky;
+    top: calc(var(--header-height) + 2rem);
+    align-self: start;
+  }
 }
 
 .section-title {
@@ -1400,6 +1409,8 @@
   gap: .35rem;
   font-size: .8rem;
   font-weight: 600;
+  aspect-ratio: auto;
+  white-space: nowrap;
 }
 
 .copy-feedback:not(:empty) {
@@ -1487,7 +1498,7 @@
 }
 
 .footer-layout {
-  grid-template-columns: 1.6fr 1fr 1fr 1fr auto;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr 1fr auto;
   gap: 2.25rem;
   font-size: .9rem;
   display: grid;
@@ -1564,7 +1575,7 @@
   }
 
   .footer-layout {
-    grid-template-columns: 1.25fr 1fr 1fr 1fr;
+    grid-template-columns: 1.25fr 1fr 1fr 1fr 1fr;
     gap: 1.75rem;
   }
 
@@ -1657,6 +1668,10 @@
   .commands {
     padding: 1rem 2.75rem 1rem 1rem;
     line-height: 1.72;
+  }
+
+  .commands .icon-button span {
+    display: none;
   }
 
   .privacy {
@@ -2826,7 +2841,7 @@ svg {
 
 /* Platforms matrix */
 .platforms .section-intro { max-width: 40em; color: var(--muted); }
-.matrix-wrap { margin: 2.5rem 0 1.25rem; overflow-x: auto; border-radius: 1.25rem; box-shadow: inset 0 0 0 1px var(--line); }
+.matrix-wrap { margin: 2.5rem 0 1.25rem; overflow-x: auto; border-radius: 1.25rem; border: 1px solid var(--line); }
 .matrix { width: 100%; min-width: 40rem; border-collapse: collapse; font-size: 0.95rem; }
 .matrix th, .matrix td { padding: 0.85rem 1.1rem; text-align: center; border-bottom: 1px solid var(--line); }
 .matrix tbody tr:last-child > * { border-bottom: 0; }
@@ -3106,7 +3121,7 @@ svg {
 @media (prefers-reduced-motion: reduce) { .hero-new { animation: none; } .hero-launch-link { transition: none; } }
 
 /* Quiet note under the footer: 5.0 is the last major 1.x release; Top Frame 2 is next. */
-.footer-next { width: min(86%, 68rem); margin: -.4rem auto 0; padding: 0 0 2rem; font-size: .8rem; line-height: 1.55; color: var(--muted); text-align: center; opacity: .9; text-wrap: balance; }
+.footer-next { width: min(86%, 68rem); margin: 1.5rem auto 0; padding: 0 0 2rem; font-size: .8rem; line-height: 1.55; color: var(--muted); text-align: center; opacity: .9; text-wrap: balance; }
 .footer-next b { font-weight: 630; color: var(--ink); }
 
 /* Let it snow (launch.js): full-page snowfall + the floating toggle */
@@ -3143,7 +3158,7 @@ svg {
 @media (hover:hover) and (prefers-reduced-motion: no-preference){.vision-open:hover{transform:translateY(-4px);box-shadow:0 0 0 1px rgb(160 180 255 / 42%),0 34px 70px -28px rgb(0 0 0 / 95%)}.vision-open:hover .vision-zoom{opacity:1}}
 .vision-open:focus-visible{outline:2px solid #b9c8ff;outline-offset:3px}
 .vision-open:focus-visible .vision-zoom{opacity:1}
-.vision-num{position:absolute;top:.8rem;left:.8rem;display:grid;place-items:center;min-width:2.2rem;height:2.2rem;padding:0 .45rem;border-radius:.7rem;background:rgb(8 12 24 / 72%);color:#eaf0ff;font-size:.8rem;font-weight:680;letter-spacing:.04em;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px rgb(255 255 255 / 18%);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.vision-num{position:absolute;bottom:.8rem;left:.8rem;display:grid;place-items:center;min-width:2.2rem;height:2.2rem;padding:0 .45rem;border-radius:.7rem;background:rgb(8 12 24 / 72%);color:#eaf0ff;font-size:.8rem;font-weight:680;letter-spacing:.04em;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px rgb(255 255 255 / 18%);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .vision-zoom{position:absolute;right:.8rem;bottom:.8rem;display:grid;place-items:center;width:2.2rem;height:2.2rem;border-radius:.7rem;background:rgb(8 12 24 / 72%);color:#eaf0ff;font-size:1.05rem;opacity:0;transition:opacity .25s;box-shadow:inset 0 0 0 1px rgb(255 255 255 / 18%);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .vision-card figcaption{display:grid;gap:.3rem;padding:0 .15rem}
 .vision-card figcaption b{font-size:1.12rem;font-weight:640;letter-spacing:-.015em;color:#fff}
@@ -3160,3 +3175,8 @@ svg {
 @media (max-width:56rem){.vision-principles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:40rem){.vision-grid{grid-template-columns:1fr}.vision-title{font-size:clamp(2.2rem,11vw,3.1rem)}}
 @media (prefers-reduced-motion:reduce){.vision-open{transition:none}}
+
+/* Narrow screens put the hero line over the snowy peaks: a soft halo in the page colour keeps it readable. */
+@media (max-width: 49rem) {
+  .hero h1 + p { color: var(--ink); text-shadow: 0 0 2px var(--paper), 0 0 14px var(--paper), 0 0 28px color-mix(in srgb, var(--paper) 70%, transparent); }
+}

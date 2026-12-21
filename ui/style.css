@@ -1024,7 +1024,7 @@ body.settings-body { background: var(--panel); }
 /* Section titles sit above their box, not inside it. */
 .group { position: relative; margin: 0 0 22px; padding: 2px 18px; border-radius: 14px; background: var(--box); background-image: none; box-shadow: var(--hair); }
 .group:has(> h2) { margin-top: 44px; }
-.content > .lead + .group:has(> h2), .content > .settings-heading + .lead + .group:has(> h2) { margin-top: 30px; }
+.content > .lead + .group:has(> h2), .content > .settings-heading + .lead + .group:has(> h2) { margin-top: 44px; }
 .group > h2 { position: absolute; top: -30px; left: 2px; margin: 0; padding: 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em; text-transform: none; color: var(--fg); }
 .set { padding: 13px 0; border-top: .5px solid var(--edge); }
 .set .t { font-size: 13.5px; }

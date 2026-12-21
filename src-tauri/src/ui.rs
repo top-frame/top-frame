@@ -513,16 +513,18 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                     .build()?
             } else {
                 // The native file-drop handler would swallow the layout editor's in-page drag and drop.
-                builder
+                // Hidden until the page has drawn (popover_ready), like the dashboard.
+                let builder = builder
                     .title("Top Frame")
                     .inner_size(900.0, 660.0)
                     .min_inner_size(660.0, 460.0)
                     .center()
                     .disable_drag_drop_handler()
-                    // The sidebar carries the name; hidden until the page has drawn (popover_ready), like the dashboard.
-                    .hidden_title(true)
-                    .visible(false)
-                    .build()?
+                    .visible(false);
+                // The sidebar carries the name (macOS-only builder option).
+                #[cfg(target_os = "macos")]
+                let builder = builder.hidden_title(true);
+                builder.build()?
             };
             if popover {
                 listen_for_reopen(app.handle().clone());
