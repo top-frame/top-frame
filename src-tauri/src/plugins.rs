@@ -72,12 +72,17 @@ pub struct Manifest {
     /// is a short script that exits; it keeps no process alive, so it adds no RAM between runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ram_mb: Option<u32>,
-    /// Store metadata: a short emoji or symbol drawn as the store tile (at most 8 characters).
+    /// Store metadata: the name of one of the app's line icons, drawn as the store tile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// Store metadata: one of `CATEGORIES`, used for the store's category chips.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+}
+
+/// A store icon name: 1-24 of `a-z`, `0-9` and `-`.
+fn valid_icon_name(i: &str) -> bool {
+    (1..=24).contains(&i.len()) && i.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// Store categories, in the order the store shows them.
@@ -150,13 +155,9 @@ fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
     }
     m.quality = m.quality.map(|q| q.clamp(1, 5));
     m.ram_mb = m.ram_mb.map(|mb| mb.min(2048));
-    if let Some(icon) = m.icon.take() {
-        let trimmed = icon.trim();
-        if trimmed.is_empty() || trimmed.chars().count() > 8 || trimmed.chars().any(char::is_control) {
-            return Err("icon must be 1-8 characters and a single line".into());
-        }
-        m.icon = Some(trimmed.to_string());
-    }
+    // An icon is the name of one of the app's line icons (like `batt`). Anything else, such as an
+    // emoji from an older manifest, is dropped and the store draws its generic plug instead.
+    m.icon = m.icon.take().map(|i| i.trim().to_string()).filter(|i| valid_icon_name(i));
     m.category = m.category.take().map(|c| c.trim().to_ascii_lowercase()).filter(|c| CATEGORIES.contains(&c.as_str()));
     if m.environment.len() > 32 || m.environment.iter().any(|k| !valid_env_key(k)) {
         return Err("environment must list at most 32 safe variable names".into());
@@ -944,7 +945,7 @@ fn store_entry(m: &Manifest) -> Value {
     })
 }
 
-/// The store's entries are built once per bundled folder (33 manifests + READMEs + 33 SVG
+/// The store's entries are built once per bundled folder (34 manifests + READMEs + 34 SVG
 /// previews takes tens of milliseconds with debug assertions on, and every Plugins open asked for
 /// them again). The folder only changes when the app is updated, so a path-keyed cache is enough.
 static STORE_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, Value)>>> = std::sync::OnceLock::new();
@@ -1053,7 +1054,6 @@ pub fn preview_svg(m: &Manifest, sample: &[String]) -> String {
             t = xml_escape(&text)
         ));
     }
-    let icon = xml_escape(m.icon.as_deref().unwrap_or("🧩"));
     let stars = "★".repeat(m.quality.unwrap_or(0) as usize);
     let foot = [if stars.is_empty() { None } else { Some(stars) }, m.category.clone(), m.ram_mb.map(|mb| format!("~{mb} MB per run"))]
         .into_iter()
@@ -1062,9 +1062,8 @@ pub fn preview_svg(m: &Manifest, sample: &[String]) -> String {
         .join("  ·  ");
     let name = xml_escape(&m.name);
     format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380" role="img" aria-label="{name} preview"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f232b"/><stop offset="1" stop-color="#111318"/></linearGradient><linearGradient id="ac" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5aa8ff"/><stop offset="1" stop-color="#7c6cff"/></linearGradient></defs><rect width="640" height="380" rx="20" fill="url(#bg)"/><rect x="1" y="1" width="638" height="378" rx="19" fill="none" stroke="#ffffff22"/><rect x="20" y="18" width="600" height="34" rx="12" fill="#ffffff0d"/><text x="38" y="40" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="12" fill="#aab1bd">{icon}  Top Frame</text><rect x="{chip_x}" y="24" width="{chip_w}" height="22" rx="7" fill="url(#ac)"/><text x="{chip_tx}" y="39" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#0b1220">{bar}</text><rect x="20" y="66" width="600" height="252" rx="14" fill="#ffffff08" stroke="#ffffff14"/><text x="40" y="96" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" letter-spacing="1.5" fill="#8b93a1">DASHBOARD ROWS</text>{rows}<text x="24" y="348" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#e7e9ee">{name}</text><text x="24" y="366" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" fill="#8b93a1">{foot}</text><text x="616" y="348" text-anchor="end" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" fill="#8b93a1">topframe plugin</text></svg>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380" role="img" aria-label="{name} preview"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f232b"/><stop offset="1" stop-color="#111318"/></linearGradient><linearGradient id="ac" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5aa8ff"/><stop offset="1" stop-color="#7c6cff"/></linearGradient></defs><rect width="640" height="380" rx="20" fill="url(#bg)"/><rect x="1" y="1" width="638" height="378" rx="19" fill="none" stroke="#ffffff22"/><rect x="20" y="18" width="600" height="34" rx="12" fill="#ffffff0d"/><text x="38" y="40" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="12" fill="#aab1bd">Top Frame</text><rect x="{chip_x}" y="24" width="{chip_w}" height="22" rx="7" fill="url(#ac)"/><text x="{chip_tx}" y="39" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#0b1220">{bar}</text><rect x="20" y="66" width="600" height="252" rx="14" fill="#ffffff08" stroke="#ffffff14"/><text x="40" y="96" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" letter-spacing="1.5" fill="#8b93a1">DASHBOARD ROWS</text>{rows}<text x="24" y="348" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#e7e9ee">{name}</text><text x="24" y="366" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" fill="#8b93a1">{foot}</text><text x="616" y="348" text-anchor="end" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="11" fill="#8b93a1">topframe plugin</text></svg>"##,
         name = name,
-        icon = icon,
         chip_x = chip_x,
         chip_w = chip_w,
         chip_tx = chip_x + 13,
@@ -2605,7 +2604,7 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
             assert_eq!(e["bundled"], true, "{id}");
             assert_eq!(e["verified"], true, "{id} is a verified store plugin");
             assert_eq!(e["addsRamMb"], 0, "{id} adds 0 MB to Top Frame (a run is a short child process)");
-            assert!(e["icon"].as_str().is_some_and(|i| !i.is_empty()), "{id} has an icon");
+            assert!(e["icon"].as_str().is_some_and(valid_icon_name), "{id} has a line-icon name, not an emoji");
             assert!(e["category"].as_str().is_some(), "{id} has a category");
             assert!(e["quality"].as_u64().is_some_and(|q| (1..=5).contains(&q)), "{id} has a quality 1-5");
             assert!(e["ramMb"].as_u64().is_some(), "{id} has a measured RAM figure");
@@ -2635,7 +2634,7 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
             open: None,
             quality: Some(3),
             ram_mb: Some(4),
-            icon: Some("🧩".into()),
+            icon: Some("cpu".into()),
             category: Some("system".into()),
         };
         let sample =
@@ -2647,12 +2646,12 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         assert!(svg.contains("A &amp; B &lt;tag&gt;"));
         // Long lines are clipped with an ellipsis instead of running out of the card.
         assert!(preview_svg(&m, &["x".repeat(200)]).contains('…'));
-        // A manifest without store metadata still draws: fallback icon, no stars or RAM.
+        // A manifest without store metadata still draws: no stars or RAM, and never an emoji.
         m.icon = None;
         m.quality = None;
         m.ram_mb = None;
         let bare = preview_svg(&m, &[]);
-        assert!(bare.contains("🧩") && bare.ends_with("</svg>"));
+        assert!(!bare.contains('🧩') && bare.ends_with("</svg>"));
     }
 
     #[test]

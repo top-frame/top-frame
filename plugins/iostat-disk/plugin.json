@@ -13,6 +13,6 @@
   "render": "both",
   "quality": 5,
   "ramMb": 3,
-  "icon": "💽",
+  "icon": "activity",
   "category": "system"
 }

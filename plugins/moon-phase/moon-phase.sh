@@ -34,18 +34,18 @@ nextnew=$(printf '%s' "$vals" | awk '{print $4}')
 nextfull=$(printf '%s' "$vals" | awk '{print $5}')
 
 case "$idx" in
-  0) emoji='🌑'; name='New moon' ;;
-  1) emoji='🌒'; name='Waxing crescent' ;;
-  2) emoji='🌓'; name='First quarter' ;;
-  3) emoji='🌔'; name='Waxing gibbous' ;;
-  4) emoji='🌕'; name='Full moon' ;;
-  5) emoji='🌖'; name='Waning gibbous' ;;
-  6) emoji='🌗'; name='Last quarter' ;;
-  7) emoji='🌘'; name='Waning crescent' ;;
-  *) emoji='🌙'; name='not reported' ;;
+  0) name='New moon' ;;
+  1) name='Waxing crescent' ;;
+  2) name='First quarter' ;;
+  3) name='Waxing gibbous' ;;
+  4) name='Full moon' ;;
+  5) name='Waning gibbous' ;;
+  6) name='Last quarter' ;;
+  7) name='Waning crescent' ;;
+  *) name='not reported' ;;
 esac
 
-printf '%s %s%%\n' "$emoji" "$illum"
+printf 'Moon %s%%\n' "$illum"
 printf -- '---\n'
 printf 'Phase: %s\n' "$name"
 printf 'Illumination: %s%%\n' "$illum"

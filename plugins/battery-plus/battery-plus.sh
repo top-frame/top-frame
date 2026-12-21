@@ -76,14 +76,14 @@ fi
 glyph=''
 state=''
 if [ "$charging" = Yes ]; then
-  glyph='⚡'
+  glyph='↑'
   state='charging'
 elif [ "$plugged" = Yes ]; then
   if [ "$fully" = Yes ] || { [ -n "$pct" ] && [ "$pct" -ge 100 ]; }; then
-    glyph='✓'
+    glyph='full'
     state='plugged in, full'
   else
-    glyph='🔌'
+    glyph='AC'
     state='plugged in, not charging'
   fi
 else
