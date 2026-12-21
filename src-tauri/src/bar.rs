@@ -1247,10 +1247,12 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
     }
 }
 
-/// Screen rectangle of the leftmost status item, to anchor the dashboard when it is opened
-/// from the menu rather than from a click.
+/// Screen rectangle of the leftmost status item macOS placed, to anchor the dashboard when it is
+/// opened from the menu, a hotkey or Finder rather than from a click. An unplaced item sits at the
+/// bottom of the screen, and a dashboard under it would open off-screen; with none placed the
+/// window keeps its default position.
 pub fn anchor(bar: &Bar) -> Option<tauri::Rect> {
-    bar.items.first().and_then(|it| it.tray.rect().ok().flatten())
+    bar.items.iter().filter(|it| placed(it)).find_map(|it| it.tray.rect().ok().flatten())
 }
 
 /// Whether macOS left one of our items off the bar: an item it never placed sits at the bottom
