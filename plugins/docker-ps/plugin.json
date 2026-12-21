@@ -8,6 +8,9 @@
   "environment": [
     "DOCKER_SOCKET"
   ],
+  "plainSettings": [
+    "DOCKER_SOCKET"
+  ],
   "permissions": {
     "network": true
   },

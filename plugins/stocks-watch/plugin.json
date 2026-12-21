@@ -8,6 +8,9 @@
   "environment": [
     "STOCKS_TICKERS"
   ],
+  "plainSettings": [
+    "STOCKS_TICKERS"
+  ],
   "permissions": {
     "network": true
   },

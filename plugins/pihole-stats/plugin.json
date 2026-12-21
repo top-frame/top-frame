@@ -9,6 +9,9 @@
     "PIHOLE_URL",
     "PIHOLE_TOKEN"
   ],
+  "plainSettings": [
+    "PIHOLE_URL"
+  ],
   "permissions": {
     "network": true
   },

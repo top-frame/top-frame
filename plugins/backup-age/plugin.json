@@ -9,6 +9,10 @@
     "RESTIC_REPOSITORY",
     "RSYNC_TARGET"
   ],
+  "plainSettings": [
+    "RESTIC_REPOSITORY",
+    "RSYNC_TARGET"
+  ],
   "permissions": {
     "network": false
   },

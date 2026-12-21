@@ -9,6 +9,9 @@
     "RSS_URL",
     "RSS_COUNT_REGEX"
   ],
+  "plainSettings": [
+    "RSS_COUNT_REGEX"
+  ],
   "permissions": {
     "network": true
   },

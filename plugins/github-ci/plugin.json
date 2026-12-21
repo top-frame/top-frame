@@ -9,6 +9,9 @@
     "GITHUB_TOKEN",
     "GITHUB_REPO"
   ],
+  "plainSettings": [
+    "GITHUB_REPO"
+  ],
   "permissions": {
     "network": true
   },

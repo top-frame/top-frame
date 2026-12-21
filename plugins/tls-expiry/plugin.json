@@ -8,6 +8,9 @@
   "environment": [
     "TLS_HOST"
   ],
+  "plainSettings": [
+    "TLS_HOST"
+  ],
   "permissions": {
     "network": true
   },

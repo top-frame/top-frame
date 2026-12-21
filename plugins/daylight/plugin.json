@@ -8,6 +8,9 @@
   "environment": [
     "DAYLIGHT_LOCATION"
   ],
+  "plainSettings": [
+    "DAYLIGHT_LOCATION"
+  ],
   "permissions": {
     "network": true
   },

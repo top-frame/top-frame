@@ -8,6 +8,9 @@
   "environment": [
     "CRYPTO_COIN"
   ],
+  "plainSettings": [
+    "CRYPTO_COIN"
+  ],
   "permissions": {
     "network": true
   },

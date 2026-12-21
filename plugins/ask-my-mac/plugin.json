@@ -13,6 +13,13 @@
     "ASK_API_KEY",
     "ASK_DATA_DIR"
   ],
+  "plainSettings": [
+    "ASK_QUESTION",
+    "ASK_PROVIDER",
+    "ASK_BASE_URL",
+    "ASK_MODEL",
+    "ASK_DATA_DIR"
+  ],
   "permissions": {
     "network": true,
     "data": true

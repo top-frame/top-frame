@@ -10,6 +10,10 @@
     "JSON_API_PATH",
     "JSON_API_UNIT"
   ],
+  "plainSettings": [
+    "JSON_API_PATH",
+    "JSON_API_UNIT"
+  ],
   "permissions": {
     "network": true
   },

@@ -9,6 +9,10 @@
     "CHECK_HOST",
     "CHECK_PORT"
   ],
+  "plainSettings": [
+    "CHECK_HOST",
+    "CHECK_PORT"
+  ],
   "permissions": {
     "network": true
   },
