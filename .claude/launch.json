@@ -54,6 +54,20 @@
         "/private/tmp/claude-501/s/343532485695/scratchpad/sammy"
       ],
       "port": 8795
+    },
+    {
+      "name": "site-local",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8796",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "/private/tmp/claude-501/s/328491671766/scratchpad/site"
+      ],
+      "port": 8796
     }
   ]
 }
