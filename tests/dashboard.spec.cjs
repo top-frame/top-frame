@@ -185,7 +185,10 @@ test("clipboard search pins and copies the entry it shows, not the store index",
   await page.goto("/index.html#mock");
   await page.getByRole("tab", { name: "Tools" }).click();
   const clip = page.locator("#p-tools .card").filter({ has: page.locator(".ct", { hasText: "Clipboard history" }) });
-  await clip.getByRole("checkbox", { name: "Keep clipboard history" }).check();
+  // Toggle with Space, not a click: the Tools pane is still filling in and can shift the switch between
+  // pointerdown and pointerup (WebKit then clicks the section). The card re-renders, so re-query to verify.
+  await clip.getByRole("checkbox", { name: "Keep clipboard history" }).press("Space");
+  await expect(clip.getByRole("checkbox", { name: "Keep clipboard history" })).toBeChecked();
   await expect(clip.getByRole("button", { name: "Unpin" })).toHaveCount(1);
   await clip.getByRole("searchbox", { name: "Search the clipboard history" }).fill("ssh");
   await expect(clip.getByText("https://example.com/some/long/link")).toHaveCount(0);
