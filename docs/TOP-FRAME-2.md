@@ -7,6 +7,10 @@
 > drawn in HTML for the concept and use sample data.
 >
 > See the same gallery on the website: <https://top-frame.github.io/top-frame/#top-frame-2>
+>
+> **How these get built:** [Top Frame 2 — The prototype plan (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf)
+> — a three-week bench of 25 small prototypes on the existing Rust + Tauri 2 code, and which small
+> prototype each of the eight concepts is waiting on. A plan with estimates, not a commitment.
 
 ## The idea in one line
 
@@ -85,6 +89,13 @@ ask for.
 Each screen is a hand-built HTML/CSS mockup rendered to a PNG. They use made-up sample data (Claude
 Code at 34% CPU, 14:32, 83% battery) to show what the interface could feel like. No real app code, no
 real users and no measurements are behind these numbers.
+
+## How they would be built
+
+**[Top Frame 2 — The prototype plan (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf)**
+lays out a few weeks of work on the code that already ships: 25 small prototypes on the existing Rust
+core and Tauri 2 dashboard, no rewrite, assembled into the eight concepts above. It is a plan with
+estimates — nothing in it is built yet, and nothing in it is promised.
 
 ## Tell us what to build
 

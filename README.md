@@ -81,6 +81,7 @@ In your pocket (iPhone, iPad, Apple Watch) · Energy autopilot (charge plans and
 
 **[Read the full vision and all eight prototypes → docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md)** ·
 [see it on the website](https://top-frame.github.io/top-frame/#top-frame-2) ·
+[the build plan — 25 prototypes in a few weeks (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf) ·
 [tell us what to build](https://github.com/top-frame/top-frame/discussions).
 
 ---
@@ -488,6 +489,7 @@ Step-by-step guides live on the website: [hide menu bar icons](https://top-frame
 | [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The audited bug backlog and what it cost |
 | [docs/LAUNCH.md](docs/LAUNCH.md) | Launch kit: verified facts, channel rules, ready-to-paste copy and owner-only steps |
 | [docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md) | Top Frame 2 vision: eight concept prototypes for the next generation (not shipping software) |
+| [Top Frame 2 — The prototype plan (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf) | How Top Frame 2 would be built: 25 small prototypes in a few weeks on the existing Rust + Tauri 2 code (a plan with estimates, not a commitment) |
 
 ---
 
