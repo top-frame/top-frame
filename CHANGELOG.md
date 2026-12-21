@@ -12,6 +12,11 @@ conditions and outgoing webhooks, 34 bundled plugins with a plugin gallery, and 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### Fixed in beta.8
+
+- **Ask My Mac runs again** when Node comes from Homebrew. The plugin sandbox blocked Node's OpenSSL
+  config and its `package.json` lookup, so the plugin quit before answering; neither is read now.
+
 ### New in beta.7
 
 - **Hide the clock, Control Center and other system items** (#657). Settings › Hide icons has a
