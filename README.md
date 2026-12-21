@@ -34,7 +34,8 @@
   <a href="#documentation">Docs</a> ·
   <a href="#transparency-and-limits">Limits</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="ROADMAP.md">Roadmap</a>
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="#top-frame-2">Top Frame 2</a>
 </p>
 
 <p align="center">
@@ -54,6 +55,33 @@ brew install --cask top-frame/top-frame/top-frame
 Prefer a raw download? The [releases page](https://github.com/top-frame/top-frame/releases) has the DMG and a ZIP, with the manual first-open steps under [Install](#install).
 
 > Built in Rust with a native AppKit menu bar process and an on-demand Tauri dashboard. **No web view ever runs at idle** — the menu bar process is Rust and status items only.
+
+---
+
+## Top Frame 2 — what could come next
+
+Top Frame 5.0 is the last major release of Top Frame 1. Here is the direction we are exploring for
+**Top Frame 2**, the next generation expected in early 2027 — still tiny (about 20 MB idle for the
+core), local-first, opt-in and GPL-3.0. **These are rough concept prototypes drawn for the concept,
+not shipping software and not a commitment.**
+
+<p align="center">
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/01-ask.png" width="410" alt="Concept prototype: Ask Top Frame answers 'Why is my Mac slow right now?' on-device"></a>
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/02-replay.png" width="410" alt="Concept prototype: System replay scrubs CPU, memory, network and battery back to 14:32"></a>
+</p>
+<p align="center">
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/03-agents.png" width="410" alt="Concept prototype: Agent cockpit for Claude Code, Codex, OpenCode and Gemini CLI"></a>
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/06-pulse.png" width="410" alt="Concept prototype: Pulse, a one-gesture HUD around the menu bar"></a>
+</p>
+
+**The eight prototypes:** Ask Top Frame (local answers) · System replay (scrub the past) ·
+Agent cockpit (every coding agent in one lane) · Flow studio (automations that draw themselves) ·
+Everywhere widgets (desktop, Lock Screen, Control Center, notch) · Pulse (one gesture for the whole Mac) ·
+In your pocket (iPhone, iPad, Apple Watch) · Energy autopilot (charge plans and a wear forecast).
+
+**[Read the full vision and all eight prototypes → docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md)** ·
+[see it on the website](https://top-frame.github.io/top-frame/#top-frame-2) ·
+[tell us what to build](https://github.com/top-frame/top-frame/discussions).
 
 ---
 
@@ -459,6 +487,7 @@ Step-by-step guides live on the website: [hide menu bar icons](https://top-frame
 | [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The platform build brief and prompt: folders, plugins, agent bridge |
 | [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The audited bug backlog and what it cost |
 | [docs/LAUNCH.md](docs/LAUNCH.md) | Launch kit: verified facts, channel rules, ready-to-paste copy and owner-only steps |
+| [docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md) | Top Frame 2 vision: eight concept prototypes for the next generation (not shipping software) |
 
 ---
 

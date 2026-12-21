@@ -24,6 +24,22 @@ small, and why it will stay small.
 
 ---
 
+## 🔭 Top Frame 2 — the vision
+
+Top Frame 5.0 is the last major release of Top Frame 1; the next generation, **Top Frame 2**, is
+expected in early 2027. The direction is **the Mac's quiet copilot**: the same tiny, local-first engine
+answering questions about the Mac, replaying what happened, acting on it, and showing up wherever you
+already look — still about 20 MB idle for the core, opt-in and GPL-3.0.
+
+**[Read the Top Frame 2 vision and its eight concept prototypes → docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md)**
+· [see the gallery on the website](https://top-frame.github.io/top-frame/#top-frame-2).
+
+*Concept prototypes only — not shipping software, not a commitment.* The prototypes sketch Ask Top
+Frame, System replay, Agent cockpit, Flow studio, Everywhere widgets, Pulse, In your pocket and
+Energy autopilot.
+
+---
+
 ## ✨ Suggest a feature
 
 **We build this in the open, and the best ideas come from people who actually use the app.** It takes

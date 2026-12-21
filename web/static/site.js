@@ -270,6 +270,27 @@ $$('dialog.modal').forEach(d => d.addEventListener('click', e => {
   if (e.target === d || e.target.closest('[data-close]')) d.close();
 }));
 
+// ---- Top Frame 2 vision prototypes: click any card to see it big ---------------------
+(() => {
+  const vd = $('#vision-dialog');
+  if (!vd) return;
+  const vImg = $('.gallery-viewport img', vd);
+  const vName = $('.vision-dialog-name', vd);
+  const vText = $('.vision-dialog-text', vd);
+  let vOpener = null;
+  $$('.vision-open').forEach(btn => btn.addEventListener('click', () => {
+    const src = btn.dataset.vision;
+    if (!src) return;
+    vImg.src = src;
+    vImg.alt = btn.querySelector('img')?.alt || '';
+    vName.textContent = btn.dataset.visionTitle || '';
+    vText.textContent = btn.dataset.visionText || '';
+    vOpener = btn;
+    if (!vd.open) vd.showModal();
+  }));
+  vd.addEventListener('close', () => { if (vOpener) vOpener.focus(); });
+})();
+
 // ---- Stats count up once -------------------------------------------------------
 const counter = new IntersectionObserver(entries => {
   for (const e of entries) {
@@ -329,6 +350,7 @@ const ACTIONS = [
   ['Suggest a feature', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml')],
   ['Ask a question', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/discussions')],
   ['Screenshots', 'Gallery', () => openGallery(mainShot())],
+  ['Top Frame 2 vision', 'Section', () => go('#top-frame-2')],
   ['Switch theme', 'Appearance', () => $('.theme-toggle').click()],
   ['Source code', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame')],
   ['Changelog', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/blob/main/CHANGELOG.md')],
