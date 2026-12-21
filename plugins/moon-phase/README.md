@@ -1,6 +1,6 @@
 # Moon phase
 
-The menu-bar item is tonight's moon: an emoji and the illumination percentage (`🌓 62%`). The
+The menu-bar item is tonight's moon: the illumination percentage (`Moon 62%`). The
 dropdown names the phase and gives the dates of the next new and full moon. `render` is `both`.
 
 ## Why it is useful
@@ -19,7 +19,7 @@ $ topframe plugin enable moon-phase
 ## Sample output
 
 ```text
-🌓 62%
+Moon 62%
 ---
 Phase: First quarter
 Illumination: 62%

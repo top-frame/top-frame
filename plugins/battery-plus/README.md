@@ -1,6 +1,6 @@
 # Battery plus
 
-The menu-bar item shows the charge, a state glyph and the pack temperature (`69% ⚡ 28°`). The
+The menu-bar item shows the charge, a state glyph and the pack temperature (`69% ↑ 28°`: ↑ charging, ↓ on battery, full when charged, AC plugged in but not charging). The
 dropdown adds health, cycle count, the charger's rated wattage, and — the reason this plugin asks for
 the `data` permission — the **overnight drain** and the time the Mac spent at 95% or more, read from
 the history Top Frame itself recorded.

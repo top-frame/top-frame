@@ -12,6 +12,16 @@ conditions and outgoing webhooks, 33 bundled plugins with a plugin store, and a 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### Changed in beta.4
+
+- **Plugins use line icons, not emoji.** Every bundled plugin names one of the app's own icons
+  (`batt`, `lock`, `moon`…) and the store draws it as a monochrome line icon; an older manifest's
+  emoji falls back to the plug. Moon phase prints `Moon 62%`, Battery plus prints `↑`/`↓`/`full`/`AC`.
+- **New bundled plugin: Top Frame Detect** (34 in all) shows whether Top Frame Detect is installed and
+  links to it. Plugins are sandboxed, so it cannot see whether Detect is running or read its scores.
+- **Site:** the live desktop demo has a macOS 26 menu bar (no bar, white system type, the real status
+  items) and a glass Dock with today's app icons.
+
 ### Fixed in beta.3
 
 - **Blank dashboard in beta.2**: the dashboard and Settings opened as an empty window. The memory

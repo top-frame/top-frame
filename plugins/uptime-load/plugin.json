@@ -12,6 +12,6 @@
   "render": "both",
   "quality": 5,
   "ramMb": 4,
-  "icon": "⏱",
+  "icon": "clock",
   "category": "system"
 }

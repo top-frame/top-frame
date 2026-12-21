@@ -2483,8 +2483,8 @@ svg {
 
 /* The desktop. Its chrome follows the visitor's system appearance, as the app itself does. */
 .mac {
-  --mbar-bg: rgb(255 255 255 / 46%);
-  --mbar-fg: #1d1d1f;
+  /* macOS 26 draws no menu bar background; over this dark wallpaper its text is white */
+  --mbar-fg: #fff;
   --glass-bg: rgb(255 255 255 / 62%);
   --glass-fg: #1d1d1f;
   --glass-line: rgb(255 255 255 / 60%);
@@ -2499,14 +2499,14 @@ svg {
   max-width: 68rem;
   margin-inline: auto;
   aspect-ratio: 16 / 10;
+  container-type: inline-size;
   border-radius: 0.9rem;
   background: #10131f;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   box-shadow: 0 34px 74px -30px rgb(5 12 36 / 52%), 0 3px 12px -5px rgb(5 12 36 / 26%), 0 0 0 1px var(--line);
 }
 @media (prefers-color-scheme: dark) {
   .mac {
-    --mbar-bg: rgb(22 24 32 / 44%);
-    --mbar-fg: rgb(255 255 255 / 94%);
     --glass-bg: rgb(28 30 38 / 50%);
     --glass-fg: #fff;
     --glass-line: rgb(255 255 255 / 11%);
@@ -2530,17 +2530,15 @@ svg {
   justify-content: space-between;
   gap: 1rem;
   height: 1.62rem;
-  padding: 0 0.75rem;
+  padding: 0 0.9rem;
   color: var(--mbar-fg);
-  background: var(--mbar-bg);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
+  text-shadow: 0 0 6px rgb(0 0 0 / 22%);
 }
 .mb-left, .mb-right { display: flex; align-items: center; }
-.mb-left { gap: 0.8rem; font-size: 0.72rem; font-weight: 500; }
+.mb-left { gap: 1.05rem; font-size: 0.72rem; font-weight: 400; }
 .mb-left b { font-weight: 700; }
 .mb-apple { opacity: 0.95; }
-.mb-right { gap: 0.42rem; font-size: 0.72rem; }
+.mb-right { gap: 0.78rem; font-size: 0.72rem; }
 .mb-topframe {
   display: inline-flex;
   align-items: center;
@@ -2563,9 +2561,8 @@ svg {
 .mb-chev { display: inline-flex; align-items: center; margin-right: 0.16rem; opacity: 0.92; }
 .mb-chev svg { width: 13px; height: 13px; fill: none; }
 .mb-ico { display: inline-flex; align-items: center; justify-content: center; }
-.mb-ico svg { width: 15px; height: 15px; fill: none; }
-.mb-bat { --bat-fill: #ffd60a; }
-.mb-akey { width: 15px; height: 15px; border-radius: 0.28rem; background: rgb(255 255 255 / 92%); color: #1d1d1f; font-size: 0.6rem; font-weight: 700; line-height: 1; }
+.mb-ico svg { width: 16px; height: 16px; fill: none; filter: drop-shadow(0 0 3px rgb(0 0 0 / 20%)); }
+.mb-bat svg { width: 20px; }
 .mb-clock { font-variant-numeric: tabular-nums; font-size: 0.72rem; }
 
 /* the desktop widgets */
@@ -2652,9 +2649,28 @@ svg {
 .mac-pop .mac-app { width: 100%; height: 100%; }
 .mac-pop-bar { display: none; position: relative; align-items: center; flex: 0 0 auto; height: 1.6rem; padding: 0 0.7rem; background: var(--win-bar); border-bottom: 1px solid var(--win-bar-line); }
 
-/* the dock: a real screenshot of a macOS dock, sat at the bottom of the desktop */
-.mac-dock { position: absolute; z-index: 5; left: 50%; bottom: 2.2%; width: 75%; translate: -50% 0; pointer-events: none; }
-.mac-dock img { display: block; width: 100%; height: auto; filter: drop-shadow(0 12px 22px rgb(0 0 0 / 38%)); }
+/* the dock, as macOS 26 draws it: a clear glass shelf. The icons are one strip of the current
+   system app icons (images/dock-icons.webp, 15 tiles), sized with the desktop (cqw). */
+.mac-dock {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 1.5%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5cqw;
+  padding: 0.55cqw;
+  border-radius: 1.75cqw;
+  background: rgb(255 255 255 / 14%);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  backdrop-filter: blur(14px) saturate(180%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%), inset 0 1px 1px rgb(255 255 255 / 40%), 0 14px 34px -14px rgb(0 0 0 / 55%);
+  pointer-events: none;
+}
+.mac-dock i { position: relative; width: 3.3cqw; aspect-ratio: 1; background: url("../images/dock-icons.webp") calc(var(--n) * 100% / 14) 0 / 1500% 100% no-repeat; }
+.mac-dock .on::after { content: ""; position: absolute; left: 50%; bottom: -0.36cqw; width: 0.28cqw; aspect-ratio: 1; translate: -50% 0; border-radius: 50%; background: rgb(255 255 255 / 85%); }
+.mac-dock b { align-self: stretch; width: 1px; margin: 0.35cqw 0.2cqw; background: rgb(255 255 255 / 32%); }
 
 .app-note { max-width: 40rem; margin: 1.15rem auto 0; color: var(--muted); font-size: 0.86rem; }
 .app-note b { color: var(--ink); font-weight: 600; }

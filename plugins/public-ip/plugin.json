@@ -12,6 +12,6 @@
   "render": "both",
   "quality": 5,
   "ramMb": 6,
-  "icon": "🌐",
+  "icon": "globe",
   "category": "network"
 }

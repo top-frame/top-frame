@@ -771,6 +771,8 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .store-card:active { transform: scale(.98); }
 .store-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; font-size: 24px; line-height: 1; background: linear-gradient(135deg, #5aa8ff, #7c6cff); color: #fff; flex: none; }
 .store-icon.big { width: 68px; height: 68px; border-radius: 18px; font-size: 36px; }
+.store-icon .ic { width: 26px; height: 26px; }
+.store-icon.big .ic { width: 38px; height: 38px; }
 .store-open { border: 0; padding: 0; background: none; font: inherit; font-size: 14px; font-weight: 650; color: var(--fg); text-align: left; cursor: pointer; }
 .store-open:hover { text-decoration: underline; }
 .store-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }

@@ -383,6 +383,18 @@
     eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
     heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
     gift: '<rect x="3" y="8.5" width="18" height="12.5" rx="2"/><path d="M2.5 8.5h19v3.6h-19zM12 8.5v12.5M12 8.5S10.7 3.5 8.2 3.5a2.3 2.3 0 0 0 0 5M12 8.5s1.3-5 3.8-5a2.3 2.3 0 0 1 0 5"/>',
+    chat: '<path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/>',
+    box: '<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>',
+    coin: '<circle cx="12" cy="12" r="8.5"/><path d="M14.6 9.4c-.5-.8-1.5-1.3-2.6-1.3-1.5 0-2.6.8-2.6 1.9s1 1.6 2.6 1.9 2.6.8 2.6 2-1.1 1.9-2.6 1.9c-1.2 0-2.2-.5-2.7-1.3M12 6.5v1.6M12 15.9v1.6"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    fan: '<circle cx="12" cy="12" r="1.6"/><path d="M12 10.4c-.6-4.4.6-6.9 3-6.9s3.3 3.2-1.6 7.5M13.5 12.9c4.1 1.6 5.6 3.9 4.4 6s-4.6 1.5-5.6-4.9M10.4 12.6c-3.5 2.7-6.3 2.9-7.4.8s1-4.6 7.3-2.8"/>',
+    shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8 7.5 9.5 4.3-1.5 7.5-4.9 7.5-9.5V6z"/>',
+    news: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7 9h10M7 12.5h10M7 16h6"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5z"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5v-3a4 4 0 0 1 8 0v3"/>',
+    chart: '<path d="M3.5 20.5h17M5 16l4.5-4.5 3.5 3 6.5-7M15.5 7.5h4v4"/>',
+    link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
+    code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>'
   };
   const sprite = document.createElementNS(NS, "svg"); sprite.setAttribute("class", "icon-sprite"); sprite.setAttribute("aria-hidden", "true");
   sprite.innerHTML = `<defs>${Object.entries(ICON).map(([name, paths]) => `<symbol id="tf-icon-${name}" viewBox="0 0 24 24">${paths}</symbol>`).join("")}</defs>`; document.body.prepend(sprite);
@@ -5208,7 +5220,8 @@
         ? `adds ${adds} MB to Top Frame; a run is a short process peaking at ~${e.ramMb} MB, then it exits (every ${every(e.refreshSeconds || 60)})`
         : `adds ${adds} MB to Top Frame (a run is a short process that exits)`;
     };
-    const iconOf = (e) => e.icon || "🧩";
+    // Plugin icons are names from ICON above, drawn as line icons; anything else (an old emoji) gets the plug.
+    const iconOf = (e) => (Object.hasOwn(ICON, e.icon) ? e.icon : "plug");
     const nameOf = (e) => e.name || e.id;
     const catOf = (e) => String(e.category || "").toLowerCase();
 
@@ -5253,7 +5266,7 @@
     };
     const card = (entry) => {
       const c = el("article", "store-card");
-      const tile = el("span", "store-icon", iconOf(entry));
+      const tile = el("span", "store-icon"); tile.innerHTML = icon(iconOf(entry));
       tile.setAttribute("aria-hidden", "true");
       const open = el("button", "store-open", nameOf(entry));
       open.type = "button";
@@ -5309,7 +5322,7 @@
       const back = btn("‹ Store", closeDetail, "link store-back");
       back.setAttribute("aria-label", "Back to the plugin store");
       const head = el("div", "store-dhead");
-      const tile = el("span", "store-icon big", iconOf(entry));
+      const tile = el("span", "store-icon big"); tile.innerHTML = icon(iconOf(entry));
       tile.setAttribute("aria-hidden", "true");
       const copy = el("div", "store-dcopy");
       copy.append(el("h3", "store-dname", nameOf(entry)), el("p", "store-ddesc", entry.description || "No description."));

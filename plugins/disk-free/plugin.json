@@ -12,6 +12,6 @@
   "render": "both",
   "quality": 5,
   "ramMb": 8,
-  "icon": "💾",
+  "icon": "disk",
   "category": "system"
 }

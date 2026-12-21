@@ -696,7 +696,7 @@ statData.forEach(stat => {
 });
 
 /* ---------------------------------------------------------
-   All 33 bundled plugins
+   All 34 bundled plugins
    --------------------------------------------------------- */
 
 const plugins = [
@@ -732,6 +732,7 @@ const plugins = [
   "tailscale-status",
   "thermal",
   "tls-expiry",
+  "topframe-detect",
   "uptime-load"
 ];
 
@@ -749,7 +750,7 @@ const samples = [
   {
     id: "hackernews",
     name: "Hacker News",
-    icon: "📰",
+    icon: "news",
     description:
       "The top Hacker News story's score in the menu bar, " +
       "with the top five stories, points and comments " +
@@ -758,43 +759,43 @@ const samples = [
   {
     id: "battery-health",
     name: "Battery Health",
-    icon: "🔋",
+    icon: "batt",
     description: "Battery health information."
   },
   {
     id: "brew-outdated",
     name: "Brew Outdated",
-    icon: "📦",
+    icon: "box",
     description: "Outdated Homebrew packages."
   },
   {
     id: "disk-free",
     name: "Disk Free",
-    icon: "💾",
+    icon: "disk",
     description: "Available disk space."
   },
   {
     id: "moon-phase",
     name: "Moon Phase",
-    icon: "🌙",
+    icon: "moon",
     description: "The current phase of the moon."
   },
   {
     id: "github-notifications",
     name: "GitHub Notifications",
-    icon: "🔔",
+    icon: "bell",
     description: "GitHub notifications."
   },
   {
     id: "thermal",
     name: "Thermal",
-    icon: "🌡️",
+    icon: "temp",
     description: "Thermal information."
   },
   {
     id: "backup-age",
     name: "Backup Age",
-    icon: "🕒",
+    icon: "archive",
     description: "Time since the last backup."
   }
 ];
@@ -817,8 +818,21 @@ function badges() {
   return group;
 }
 
+// The same line icons the app's plugin store draws (ui/app.js ICON), never emoji.
+const PLUGIN_ICONS = {
+  news: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7 9h10M7 12.5h10M7 16h6"/>',
+  batt: '<rect x="2.5" y="7" width="17" height="10" rx="2.6"/><path d="M22 10.4v3.2M6 10.5v3"/>',
+  box: '<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>',
+  disk: '<rect x="3" y="4.5" width="18" height="15" rx="3.2"/><path d="M3 14h18"/><circle cx="17.2" cy="16.9" r=".8"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5z"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>',
+  temp: '<path d="M10 14.4V5.2a2 2 0 0 1 4 0v9.2a4 4 0 1 1-4 0z"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1.6"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>'
+};
+
 function pluginIcon(plugin) {
-  const icon = element("span", "plugin-icon", plugin.icon);
+  const icon = element("span", "plugin-icon");
+  icon.innerHTML = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${PLUGIN_ICONS[plugin.icon] || ""}</svg>`;
   icon.setAttribute("aria-hidden", "true");
   return icon;
 }
