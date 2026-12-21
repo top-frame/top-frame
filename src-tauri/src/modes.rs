@@ -79,6 +79,12 @@ impl Mode {
     }
 }
 
+/// The mode after `now` for the "next mode" shortcut: each in menu order, then off.
+pub fn next_mode(now: Option<Mode>) -> Option<Mode> {
+    let at = now.map_or(0, |m| Mode::ALL.iter().position(|x| *x == m).map_or(0, |i| i + 1));
+    Mode::ALL.get(at).copied()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cost {
@@ -168,6 +174,17 @@ pub fn unhide_others() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_mode_shortcut_visits_every_mode_and_then_off() {
+        let mut seen = vec![];
+        let mut now = next_mode(None);
+        while let Some(m) = now {
+            seen.push(m);
+            now = next_mode(Some(m));
+        }
+        assert_eq!(seen, Mode::ALL);
+    }
 
     #[test]
     fn mode_labels_match_the_modes_menu_and_round_trip_through_parse() {

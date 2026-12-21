@@ -45,7 +45,7 @@ pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line"
 /// Version of the settings file layout this build writes. A file without `schema` is version 0.
 /// New migrations go in `Settings::migrate`, and each one is covered by a test that starts from a
 /// fixture of the release it came from.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 /// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
 static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
@@ -58,7 +58,7 @@ pub const HOTKEYS: [(&str, &str, &str); 9] = [
     ("pause", "Alt+Cmd+KeyP", "Pause or resume monitoring"),
     ("timer", "", "Start or stop a 25 minute focus timer"),
     ("folder_cycle", "", "Cycle menu bar folders"),
-    ("profile_cycle", "", "Cycle focus / energy profiles"),
+    ("profile_cycle", "", "Switch to the next mode"),
 ];
 /// Tray menu entries that can be left out (Dimble's right-click menu card).
 pub const MENU_ITEMS: [&str; 11] =
@@ -487,7 +487,7 @@ pub struct AlertSettings {
     pub bluetooth_low_pct: u32,
     /// Per-rule repeat cooldown in minutes, by rule key (`RULE_KEYS`). A rule without an entry uses `cooldown_min`.
     pub rule_cooldown: std::collections::BTreeMap<String, u32>,
-    /// Each shown notice is also POSTed as JSON to this `https://` address; empty is off.
+    /// Retired in 5.0: moved into `webhooks` by `migrate`. Read so an older file keeps its address.
     pub webhook_url: String,
     /// A weekly summary (uptime, outages, battery health) at `weekly_day` (0 = Monday) and `weekly_hour`.
     pub weekly_summary: bool,
@@ -498,9 +498,11 @@ pub struct AlertSettings {
     pub weekly_sent: String,
 }
 
-/// A webhook address Top Frame will post to: https only, no spaces or control characters, a sane length.
-pub fn valid_webhook(url: &str) -> bool {
-    url.len() <= 2048 && url.strip_prefix("https://").is_some_and(|host| !host.is_empty()) && url.bytes().all(|b| b.is_ascii_graphic())
+/// The energy profiles that 5.0 retired; see `Settings::migrate`.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct RetiredProfiles {
+    pub auto: bool,
 }
 
 /// The groups a mode can let through: battery, thermal, network, and other (everything else).
@@ -815,11 +817,13 @@ pub struct Settings {
     pub charge_smart: bool,
     /// Local time for the full-by top-up, minutes after midnight (0-1439).
     pub charge_full_by: u32,
-    /// Pause a running top-up above ~35 °C and resume once it cools.
+    /// Low Power Mode on while the Mac runs on battery, and back off on the adapter.
+    pub low_power_on_battery: bool,
+    /// Retired in 5.0, read only by `migrate`: now `hot_pack_hold`, `charge_full_by` and
+    /// `low_power_on_battery`.
     pub charge_hot_pause: bool,
-    /// Focus / energy profiles (#293): the automatic switch, and nothing else — a hand-picked
-    /// profile is runtime state, like modes.
-    pub profiles: crate::profiles::ProfileSettings,
+    pub full_by: String,
+    pub profiles: RetiredProfiles,
     /// Per-display menu bar items (#265): display name -> module list. A display that is not named
     /// here (a new screen) follows `bar`. Top Frame shows the list of the display hosting the menu
     /// bar, since AppKit has no per-screen status item; an empty list behaves like an empty `bar`.
@@ -855,8 +859,8 @@ pub struct Settings {
     pub countdowns: Vec<crate::countdown::Countdown>,
     /// Per-module menu bar icon (F13): an SF Symbol name (`bolt.fill`) or one emoji.
     pub bar_icons: BTreeMap<String, String>,
-    /// Move the highest-priority modules to the left where macOS is least likely to drop them,
-    /// and let the rest overflow (F14).
+    /// Place the highest-priority modules at the right end, where macOS drops them last, and let the
+    /// rest overflow (F14).
     pub bar_overflow: bool,
     /// Module priority for the overflow, highest first (F14).
     pub bar_priority: Vec<String>,
@@ -890,10 +894,9 @@ pub struct Settings {
     /// The charge limit Top Frame last set, percent (80-100); 0 = never set. macOS's own value is
     /// compared with it, so a change made elsewhere can be noticed.
     pub charge_limit: u32,
-    /// Hold the charge limit at 80% while the pack is above 35 °C on the adapter (smart charging).
+    /// Hold the charge limit at 80% while the pack is above 35 °C on the adapter. Works without
+    /// `charge_smart`, and pauses its top-up.
     pub hot_pack_hold: bool,
-    /// "HH:MM": charge to 100% once, about two hours before this time. Empty = off.
-    pub full_by: String,
     /// Ping probes run half as often on battery and in Low Power Mode.
     pub slow_probes_on_battery: bool,
     /// Optional Plugins card on the dashboard's Overview tab (the switch in Settings › Plugins).
@@ -965,7 +968,9 @@ impl Default for Settings {
             charge_smart: false,
             charge_full_by: 7 * 60,
             charge_hot_pause: true,
-            profiles: crate::profiles::ProfileSettings::default(),
+            low_power_on_battery: false,
+            full_by: String::new(),
+            profiles: RetiredProfiles::default(),
             bar_displays: BTreeMap::new(),
             rules_allow_commands: false,
             webhooks: Vec::new(),
@@ -997,7 +1002,6 @@ impl Default for Settings {
             bar_history: BTreeMap::new(),
             charge_limit: 0,
             hot_pack_hold: false,
-            full_by: String::new(),
             slow_probes_on_battery: true,
             plugins_ov: false,
             plugins_tools: false,
@@ -1200,6 +1204,7 @@ impl Settings {
     /// Every migration, oldest first, listed here and nowhere else. A file older than a step gets it
     /// once; `schema` then moves to the current version, so a migration never runs twice.
     /// 1: `hide.show_new` was not stored before 2.1, so it is inferred from whether Visible was empty.
+    /// 3: one charging engine, one webhook list, and Low Power Mode instead of the energy profiles (5.0).
     /// A file from a newer build keeps its values, with a warning, and its version is left alone.
     fn migrate(&mut self) {
         if self.schema > SCHEMA_VERSION {
@@ -1214,6 +1219,28 @@ impl Settings {
             // mid-session, which is not what keeping it awake means. Turned on once for older files; the
             // first session asks for the helper's password, and declining switches it off again.
             self.awake.lid = true;
+        }
+        if self.schema < 3 {
+            // Two charging engines became one. A "full by" text wins only where the switch it moves to was
+            // off; the hold while hot follows whichever of the two asked for it.
+            self.hot_pack_hold |= self.charge_smart && self.charge_hot_pause;
+            if let (false, Ok(t)) = (self.charge_smart, chrono::NaiveTime::parse_from_str(&self.full_by, "%H:%M")) {
+                self.charge_smart = true;
+                self.charge_full_by = chrono::Timelike::hour(&t) * 60 + chrono::Timelike::minute(&t);
+            }
+            self.full_by.clear();
+            // The alert address joins the webhook list with the body and the notices it always had.
+            let url = std::mem::take(&mut self.alerts.webhook_url).trim().to_string();
+            if crate::webhook::valid_url(&url) {
+                self.webhooks.push(crate::webhook::Webhook {
+                    url,
+                    events: vec!["alert".into(), "battery_low".into()],
+                    format: "simple".into(),
+                    ..Default::default()
+                });
+            }
+            // Of the energy profiles only the switch of Low Power Mode with the power source worked.
+            self.low_power_on_battery |= std::mem::take(&mut self.profiles.auto);
         }
         self.schema = SCHEMA_VERSION;
     }
@@ -1248,7 +1275,6 @@ impl Settings {
         self.weather.sanitize();
         self.timemachine.sanitize();
         self.battery.sanitize();
-        self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
         self.widgets
             .retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto" && (s != "status" || m == "ping"));
         self.bar_interval_s = self.bar_interval_s.clamp(1, 60);
@@ -1320,10 +1346,6 @@ impl Settings {
         if chrono::NaiveDateTime::parse_from_str(&format!("{}:00:00", a.weekly_sent), "%Y-%m-%dT%H:%M:%S").is_err() {
             a.weekly_sent.clear();
         }
-        a.webhook_url = a.webhook_url.trim().to_string();
-        if !a.webhook_url.is_empty() && !valid_webhook(&a.webhook_url) {
-            a.webhook_url.clear();
-        }
         // 0 means "no own cooldown" (the entry is dropped); anything set is kept within 1-1440 minutes.
         a.rule_cooldown.retain(|k, v| RULE_KEYS.contains(&k.as_str()) && *v > 0);
         a.rule_cooldown.values_mut().for_each(|v| *v = (*v).clamp(1, 1440));
@@ -1374,9 +1396,6 @@ impl Settings {
         self.plan_up_mbps = if self.plan_up_mbps.is_finite() { self.plan_up_mbps.clamp(0.0, 100_000.0) } else { 0.0 };
         if self.charge_limit != 0 {
             self.charge_limit = self.charge_limit.clamp(80, 100);
-        }
-        if !self.full_by.is_empty() && chrono::NaiveTime::parse_from_str(&self.full_by, "%H:%M").is_err() {
-            self.full_by.clear();
         }
         self.app_quotas_mb.retain(|name, cap| {
             !name.is_empty() && name.len() <= 128 && name.chars().all(|c| !c.is_control()) && (1..=100_000_000).contains(cap)
@@ -1883,19 +1902,50 @@ mod tests {
         assert_eq!(s.awake.extend_minutes, 480);
     }
 
+    /// Loads `json` as a settings file and returns it after sanitising and migrating.
+    fn loaded(json: &str) -> Settings {
+        let (mut s, bad, unknown) = parse_per_key(json).unwrap();
+        assert!(bad.is_empty() && unknown.is_empty(), "{bad:?} {unknown:?}");
+        s.sanitize();
+        s
+    }
+
     #[test]
-    fn webhook_must_be_https_and_plain() {
-        assert!(valid_webhook("https://hooks.example.com/abc?x=1"));
-        for bad in ["http://example.com", "https://", "ftp://x", "https://a b", "https://a\n"] {
-            assert!(!valid_webhook(bad), "{bad}");
-        }
-        let mut s = Settings::default();
-        s.alerts.webhook_url = "  http://plain.example.com  ".into();
+    fn a_5_0_beta_file_keeps_its_charging_choices() {
+        // As beta.11 wrote it: the top-up switch on with its default pause while hot.
+        let s =
+            loaded(r#"{"schema":2,"charge_smart":true,"charge_full_by":330,"charge_hot_pause":true,"full_by":"","hot_pack_hold":false}"#);
+        assert_eq!((s.charge_smart, s.charge_full_by, s.hot_pack_hold), (true, 330, true));
+        // Never touched: nothing switches itself on.
+        let s = loaded(r#"{"schema":2,"charge_smart":false,"charge_hot_pause":true,"full_by":"","hot_pack_hold":false}"#);
+        assert_eq!((s.charge_smart, s.hot_pack_hold), (false, false));
+        // The text setting of the other engine, from the command line or an older file.
+        let s = loaded(r#"{"schema":2,"full_by":"06:15","hot_pack_hold":true}"#);
+        assert_eq!((s.charge_smart, s.charge_full_by, s.hot_pack_hold, s.full_by.as_str()), (true, 375, true, ""));
+        // Both set: the time that has a control in Settings stays.
+        let s = loaded(r#"{"schema":2,"charge_smart":true,"charge_full_by":330,"charge_hot_pause":false,"full_by":"06:15"}"#);
+        assert_eq!((s.charge_full_by, s.hot_pack_hold), (330, false));
+        // The current version is not migrated again.
+        assert!(!loaded(r#"{"schema":3,"charge_smart":true,"charge_hot_pause":true}"#).hot_pack_hold);
+    }
+
+    #[test]
+    fn a_5_0_beta_file_keeps_its_alert_address_and_low_power_switch() {
+        let s = loaded(
+            r#"{"schema":2,"alerts":{"webhook_url":"https://hooks.example.com/a?b=1&c=2"},"webhooks":[{"url":"https://b.example.com/x","events":["mode"]}],"profiles":{"auto":true}}"#,
+        );
+        assert_eq!(s.webhooks.len(), 2);
+        assert_eq!((s.webhooks[0].format.as_str(), s.webhooks[0].url.as_str()), ("json", "https://b.example.com/x"));
+        let moved = &s.webhooks[1];
+        assert_eq!((moved.url.as_str(), moved.format.as_str(), moved.enabled), ("https://hooks.example.com/a?b=1&c=2", "simple", true));
+        assert!(moved.wants("alert") && moved.wants("battery_low") && !moved.wants("mode"), "what it always got");
+        assert!(s.alerts.webhook_url.is_empty() && s.low_power_on_battery && !s.profiles.auto);
+        // A full list keeps every address, on the next load too.
+        let eight = (0..8).map(|i| format!(r#"{{"url":"https://h{i}.example.com/"}}"#)).collect::<Vec<_>>().join(",");
+        let mut s = loaded(&format!(r#"{{"schema":2,"alerts":{{"webhook_url":"https://ninth.example.com/"}},"webhooks":[{eight}]}}"#));
         s.sanitize();
-        assert_eq!(s.alerts.webhook_url, "", "a non-https address is dropped on save");
-        s.alerts.webhook_url = " https://ok.example.com/h ".into();
-        s.sanitize();
-        assert_eq!(s.alerts.webhook_url, "https://ok.example.com/h");
+        assert_eq!(s.webhooks.len(), 9);
+        assert!(loaded(r#"{"schema":2}"#).webhooks.is_empty() && !loaded("{}").low_power_on_battery);
     }
 
     #[test]

@@ -461,52 +461,6 @@ pub fn notify_named(title: &str, body: &str, sound: &str) {
     }
 }
 
-/// A curl config (`-K -`) naming the address and the body, each a quoted, escaped string.
-fn webhook_config(url: &str, body: &str) -> String {
-    let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("url = \"{}\"\ndata-binary = \"{}\"\n", quote(url), quote(body))
-}
-
-/// Posts a notice to the user's webhook from a thread, so a slow or dead endpoint never holds up sampling.
-pub fn post_webhook(url: &str, title: &str, text: &str, time: u64) {
-    if url.is_empty() {
-        return;
-    }
-    let (url, title, text) = (url.to_string(), title.to_string(), text.to_string());
-    std::thread::spawn(move || {
-        if let Err(why) = webhook_send(&url, &title, &text, time) {
-            eprintln!("alert webhook not delivered: {why}");
-        }
-    });
-}
-
-/// POSTs `{title, text, time}` as JSON with curl. Address and body go in a curl config on stdin, so
-/// neither shows in the process list (webhook addresses often carry a secret). Fails on an HTTP
-/// error or after ten seconds.
-pub fn webhook_send(url: &str, title: &str, text: &str, time: u64) -> Result<(), String> {
-    use std::io::Write;
-    let body = serde_json::json!({ "title": title, "text": text, "time": time }).to_string();
-    let config = webhook_config(url, &body);
-    let curl = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
-    let mut child = std::process::Command::new(curl)
-        .args(["-q", "-sS", "-f", "--proto", "=https", "--max-time", "10", "-X", "POST", "-H", "Content-Type: application/json", "-K", "-"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // A curl that exits early closes the pipe; its own exit status says why, so this error is not reported.
-        let _ = stdin.write_all(config.as_bytes());
-    }
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!("{}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -783,21 +737,6 @@ mod tests {
         // A Mac asleep through the slot: due on the first look after waking, and then only once.
         assert_eq!(weekly_due(at("2027-01-04", 15), 6, 9, "2026-12-20T09"), Some("2027-01-03T09".into()));
         assert_eq!(weekly_due(at("2027-01-04", 16), 6, 9, "2027-01-03T09"), None);
-    }
-
-    #[test]
-    fn webhook_config_quotes_the_address_and_the_body() {
-        let body = serde_json::json!({ "title": "A \"quoted\" title", "text": "back\\slash" }).to_string();
-        let cfg = webhook_config("https://hooks.example.com/a?b=1", &body);
-        let mut lines = cfg.lines();
-        assert_eq!(lines.next(), Some("url = \"https://hooks.example.com/a?b=1\""));
-        // curl's config unquoting: `\\` is a backslash, `\"` a quote.
-        let data = lines.next().unwrap().strip_prefix("data-binary = \"").unwrap().strip_suffix('"').unwrap();
-        let (mut out, mut chars) = (String::new(), data.chars());
-        while let Some(c) = chars.next() {
-            out.push(if c == '\\' { chars.next().unwrap() } else { c });
-        }
-        assert_eq!(out, body);
     }
 
     #[test]

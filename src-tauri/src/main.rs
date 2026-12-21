@@ -70,7 +70,6 @@ mod personal;
 mod ping;
 mod platform;
 mod plugins;
-mod profiles;
 mod rpc;
 mod rules;
 mod schedule;

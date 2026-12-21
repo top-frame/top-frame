@@ -9,7 +9,7 @@ use crate::{
     agents, alerts, audio, bar, battins, btbatt, calibration, charge, clipboard, cycles, dns, dvr, energy, fmt, hide, history, insights,
     iokit, layouts, lid, mcp, modes, mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
-    plugins, profiles, rpc, rules, schedule, scratchpad,
+    plugins, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
     stats, system, timeline, timemachine, tools, ui, vpn, weather, webhook, wifi,
 };
@@ -154,8 +154,8 @@ pub struct AppState {
     powerbank_prev: Mutex<Option<PowerbankPrev>>,
     modes: Mutex<modes::Runtime>,
     mode_effects: Mutex<ModeEffects>,
-    /// Focus / energy profiles (#293): the hand-picked choice and what it changed.
-    profiles: Mutex<profiles::Rt>,
+    /// `low_power_on_battery` acted on this unplugging; true when it switched Low Power Mode on itself.
+    low_power_auto: Mutex<Option<bool>>,
     /// `mode_cfg`'s last answer: deriving one deep-clones `Settings`, and the sampler asks for
     /// it every tick.
     derived_cfg: Mutex<Option<DerivedCfg>>,
@@ -3065,12 +3065,6 @@ fn mode_action(st: &AppState, name: &str) -> Result<Value, String> {
     }))
 }
 
-/// The profile state plus the settings flag, for the UI and the command line.
-fn profile_json(st: &AppState) -> Result<Value, String> {
-    let auto = lock(&st.cfg).profiles.auto;
-    to_json(lock(&st.profiles).status(auto))
-}
-
 fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     let mut effects = lock(&st.mode_effects);
     let next = active_mode(st);
@@ -3209,16 +3203,6 @@ fn spawn_sampler(app: AppHandle) {
             let (mut locked, mut lock_checked) = (false, Instant::now());
             // Icons held back by hiding, and when they were last counted.
             let mut held: (usize, Option<Instant>) = (0, None);
-            // Whether macOS offers a charge limit here: asked once, since the answer never changes. A limit
-            // still held at 80% from an earlier run (the app quit while it held a hot pack) is given back.
-            // shortcut: that only happens when a limit above 80% was saved; with none saved, a quit mid-hold leaves 80% until the limit is changed. Upgrade by saving the hold in the settings file.
-            let probe = if crate::platform::capabilities().charge_limit { charge::run(&["get"]).ok() } else { None };
-            let charge_supported = probe.as_ref().is_some_and(|i| i.supported);
-            let start_cfg = lock(&st.cfg).clone();
-            let leftover =
-                start_cfg.hot_pack_hold && start_cfg.charge_limit > 80 && probe.as_ref().is_some_and(|i| i.supported && i.limit == 80);
-            let mut smart = SmartCharge { held: leftover, ..SmartCharge::default() };
-            charge::HOLDING.store(smart.held, Relaxed);
             loop {
                 n += 1;
                 if debug && n % 5 == 3 {
@@ -3332,7 +3316,7 @@ fn spawn_sampler(app: AppHandle) {
                             || cfg.dvr_enabled
                             || cfg.timeline_enabled
                             || cfg.hot_pack_hold
-                            || !cfg.full_by.is_empty()
+                            || cfg.low_power_on_battery
                             || cfg.mode_auto.battery
                             || cfg.alerts.enabled && cfg.alerts.battery_low > 0
                             || has("batt")
@@ -3406,7 +3390,9 @@ fn spawn_sampler(app: AppHandle) {
                             rt.clear();
                         }
                     }
-                    charge_tick(&st, &cfg, &snap);
+                    if let Some(b) = snap.battery.as_ref() {
+                        charge_tick(&a, &st, &cfg, b);
+                    }
                     // How long the tunnel has carried the default route: reset when it changes.
                     {
                         let mut since = lock(&st.vpn_since);
@@ -3416,16 +3402,12 @@ fn spawn_sampler(app: AppHandle) {
                         }
                     }
                     on_battery = snap.battery.as_ref().is_some_and(|b| !b.on_ac && !b.charging);
-                    // Focus / energy profiles: follow the power source while nothing is picked by
-                    // hand. Only the knobs that need no password move here, so a cable moving never
-                    // opens a dialog.
-                    let auto = cfg.profiles.auto;
-                    if let Some(outcome) = lock(&st.profiles).observe(&profiles::Os, auto, !on_battery) {
-                        if let Some(profile) = outcome.profile {
-                            let on = if on_battery { "battery" } else { "power" };
-                            alerts::notify("Top Frame profile", &format!("{} profile is on ({on}).", profile.label()));
+                    // A mode or power bank mode that sets Low Power Mode itself has the last word meanwhile.
+                    if !powerbank && mode.and_then(modes::Mode::low_power).is_none() && snap.battery.is_some() {
+                        let want = cfg.low_power_on_battery && on_battery;
+                        if let Some(on) = follow_battery(&mut lock(&st.low_power_auto), want, snap.low_power) {
+                            thread::spawn(move || tools::set_low_power(on));
                         }
-                        st.wake();
                     }
                     // Energy attribution (#289): rank apps by their share of the battery since the
                     // Mac was unplugged. The `ps` reading is taken only while it matters (on
@@ -3489,10 +3471,6 @@ fn spawn_sampler(app: AppHandle) {
                     sync_mute_menu(&st);
                     sync_nosleep(&a);
                     sync_closed_lid_awake(&st);
-                    if let Some(b) = snap.battery.as_ref() {
-                        smart_charge_tick(&mut smart, &cfg, charge_supported, b);
-                    }
-
                     // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
                     if !powerbank {
                         if !quiet && (cfg.dvr_enabled || cfg.leak_hours > 0 || cfg.insights.enabled && cfg.insights.memory_leaks) {
@@ -3615,7 +3593,6 @@ fn spawn_sampler(app: AppHandle) {
                                 for name in std::mem::take(&mut pending_leaks) {
                                     show_alert(
                                         &st,
-                                        &cfg,
                                         now,
                                         "leak",
                                         "Possible memory leak",
@@ -3626,7 +3603,6 @@ fn spawn_sampler(app: AppHandle) {
                                 for quota in std::mem::take(&mut pending_quotas) {
                                     show_alert(
                                         &st,
-                                        &cfg,
                                         now,
                                         "quota",
                                         "App network quota reached",
@@ -3637,7 +3613,6 @@ fn spawn_sampler(app: AppHandle) {
                                 if pending_ssd_wear.swap(false, Relaxed) {
                                     show_alert(
                                         &st,
-                                        &cfg,
                                         now,
                                         "ssd_wear",
                                         "SSD wear increased",
@@ -3727,13 +3702,8 @@ fn spawn_sampler(app: AppHandle) {
                                     let kind = if group.is_empty() { "other" } else { group };
                                     let show = mode_allows(&cfg.alerts.mode_groups, mode, kind);
                                     if show {
-                                        webhook::fire(
-                                            if al.key == "batt_low" { "battery_low" } else { "alert" },
-                                            json!({"key": al.key, "title": al.title, "body": al.body}),
-                                        );
                                         show_alert(
                                             &st,
-                                            &cfg,
                                             now,
                                             al.key,
                                             &al.title,
@@ -3917,10 +3887,10 @@ fn weekly_lines(uptime: f64, (count, longest): (usize, u64), health: Option<(f32
 }
 
 /// Shows an alert rule's notice and records it as shown. Callers have checked the gates already.
-fn show_alert(st: &AppState, cfg: &Settings, at: u64, key: &'static str, title: &str, body: &str, sound: &str) {
+fn show_alert(st: &AppState, at: u64, key: &'static str, title: &str, body: &str, sound: &str) {
     lock(&st.alert_log).record(at, key, title, alerts::Outcome::Shown, "");
     alerts::notify_named(title, body, sound);
-    alerts::post_webhook(&cfg.alerts.webhook_url, title, body, at);
+    webhook::fire(if key == "batt_low" { "battery_low" } else { "alert" }, json!({"key": key, "title": title, "body": body}));
 }
 
 fn notifiable(cfg: &Settings, mode: Option<modes::Mode>, hour: u32) -> bool {
@@ -4063,58 +4033,77 @@ fn spawn_updater(app: &AppHandle) {
     });
 }
 
-/// Smart charging state the sampler keeps between ticks (#273).
-#[derive(Default)]
-struct SmartCharge {
-    /// The limit is held at 80% for a hot pack, so the user's value is to be given back.
-    held: bool,
-    /// "Full by" already fired for this approach; see `charge::full_by_step`.
-    full_fired: bool,
-    /// A change macOS refused is not retried more than once a minute.
-    retry_at: Option<Instant>,
+/// `low_power_on_battery`: whether to switch Low Power Mode now, on or off. It acts once when the cable
+/// goes out and once when it is back, so switching the mode by hand in between is respected, and it only
+/// switches off what it switched on.
+fn follow_battery(held: &mut Option<bool>, want: bool, low_now: bool) -> Option<bool> {
+    match (want, *held) {
+        (true, None) => {
+            *held = Some(!low_now);
+            (!low_now).then_some(true)
+        }
+        (false, Some(ours)) => {
+            *held = None;
+            (ours && low_now).then_some(false)
+        }
+        _ => None,
+    }
 }
 
-/// One sampler tick of smart charging: hold the limit while the pack is hot, and top up before the
-/// "full by" time. Changes only at a decision point, never on every tick, and only where macOS has
-/// a charge limit (`supported`).
-fn smart_charge_tick(sc: &mut SmartCharge, cfg: &Settings, supported: bool, b: &iokit::Battery) {
-    if !supported {
+/// One smart-charging check per tick (`charge::step` decides). The command runs on its own thread: the
+/// helper process behind it may take seconds, and the menu bar must not wait for it.
+fn charge_tick(app: &AppHandle, st: &AppState, cfg: &Settings, b: &iokit::Battery) {
+    let mut rt = lock(&st.charge);
+    let waiting = rt.busy || rt.retry_at.is_some_and(|t| t.elapsed() < Duration::from_secs(60));
+    if waiting || rt.supported == Some(false) || !crate::platform::capabilities().charge_limit {
         return;
     }
-    let now = chrono::Local::now();
-    let minute = chrono::Timelike::hour(&now) * 60 + chrono::Timelike::minute(&now);
-    if let Some(target) = chrono::NaiveTime::parse_from_str(&cfg.full_by, "%H:%M")
-        .ok()
-        .map(|t| chrono::Timelike::hour(&t) * 60 + chrono::Timelike::minute(&t))
-    {
-        let (fire, fired) = charge::full_by_step(minute, target, sc.full_fired, b.on_ac);
-        sc.full_fired = fired;
-        if fire {
-            let _ = charge::run(&["full"]);
+    let a = app.clone();
+    if rt.supported.is_none() {
+        if !cfg.charge_smart && !cfg.hot_pack_hold {
+            return;
         }
-    }
-    if sc.retry_at.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
-        return;
-    }
-    if let Some(hold) = charge::hot_hold_step(cfg.hot_pack_hold, sc.held, b.temp_c, b.on_ac) {
-        // Back to the user's limit; none saved means macOS's own off (100).
-        let to = if hold {
-            80
-        } else if cfg.charge_limit == 0 {
-            100
-        } else {
-            cfg.charge_limit
-        };
-        let text = to.to_string();
-        match charge::run(&["set", text.as_str()]) {
-            Ok(_) => {
-                sc.held = hold;
-                sc.retry_at = None;
-                charge::HOLDING.store(hold, Relaxed);
+        rt.busy = true;
+        // A limit still at 80% although a higher one was saved is a hold the last run left behind.
+        // shortcut: with no limit saved a crash mid-hold leaves 80% until it is changed. Upgrade by
+        // saving the hold in the settings file.
+        let left = (cfg.hot_pack_hold && cfg.charge_limit > 80).then_some(charge::MIN_LIMIT);
+        thread::spawn(move || {
+            let answer = charge::run(&["get"]);
+            let st = a.state::<AppState>();
+            let mut rt = lock(&st.charge);
+            rt.busy = false;
+            match answer {
+                Ok(info) => (rt.supported, rt.held) = (Some(info.supported), Some(info.limit) == left),
+                Err(_) => rt.retry_at = Some(Instant::now()),
             }
-            Err(_) => sc.retry_at = Some(Instant::now()),
-        }
+        });
+        return;
     }
+    let now = Local::now();
+    let minute = chrono::Timelike::hour(&now) * 60 + chrono::Timelike::minute(&now);
+    // Named after the date the time falls on, so a window across midnight is one window.
+    let day = (now.date_naive() + chrono::Duration::days(i64::from(minute > cfg.charge_full_by))).to_string();
+    let look = charge::Look {
+        smart: cfg.charge_smart,
+        hold_hot: cfg.hot_pack_hold,
+        now: minute,
+        full_by: cfg.charge_full_by,
+        day: &day,
+        percent: b.percent,
+        on_ac: b.on_ac,
+        temp_c: b.temp_c,
+    };
+    let Some(act) = charge::step(&mut rt, &look) else { return };
+    rt.busy = true;
+    let (before, saved) = (rt.clone(), cfg.charge_limit);
+    thread::spawn(move || {
+        let answer = charge::perform(act, &before, saved);
+        if let Err(e) = &answer {
+            eprintln!("topframe: smart charging ({act:?}): {e}");
+        }
+        charge::done(&mut lock(&a.state::<AppState>().charge), act, &day, &answer);
+    });
 }
 
 /// Every five minutes: if macOS's charge limit is no longer the one Top Frame saved (System
@@ -4130,7 +4119,11 @@ fn spawn_charge_watch(app: &AppHandle) {
             let st = a.state::<AppState>();
             let saved = lock(&st.cfg).charge_limit;
             // A hot-pack hold is Top Frame's own 80%, not a change made elsewhere.
-            if saved == 0 || charge::HOLDING.load(Relaxed) {
+            let own = {
+                let rt = lock(&st.charge);
+                rt.held || rt.busy
+            };
+            if saved == 0 || own {
                 continue;
             }
             if let Ok(Ok(info)) = blocking(|| charge::run(&["get"])).await {
@@ -4831,25 +4824,13 @@ fn hotkey_action(app: &AppHandle, id: &str) {
                 timer_start(app, 25 * 60);
             }
         }
-        // Cycle the focus / energy profiles: Performance, Silent, Battery, then Restore.
+        // The id is from when this cycled the energy profiles; a shortcut set for it keeps working.
         "profile_cycle" => {
             let st = app.state::<AppState>();
-            let mut rt = lock(&st.profiles);
-            let next = match rt.manual {
-                None => Some(profiles::Profile::Performance),
-                Some(profiles::Profile::Performance) => Some(profiles::Profile::Silent),
-                Some(profiles::Profile::Silent) => Some(profiles::Profile::Battery),
-                Some(profiles::Profile::Battery) => None,
-            };
-            let outcome = match next {
-                Some(profile) => rt.select(&profiles::Os, profile),
-                None => rt.restore(&profiles::Os),
-            };
-            drop(rt);
-            if let Some(profile) = outcome.profile {
-                alerts::notify("Top Frame profile", &format!("{} profile is on.", profile.label()));
-            }
-            st.wake();
+            let now = lock(&st.modes).requested();
+            let next = modes::next_mode(now);
+            let _ = mode_action(&st, next.map_or("off", modes::Mode::key));
+            alerts::notify("Top Frame mode", &next.map_or("Modes are off.".into(), |m| format!("{} is on.", m.label())));
         }
         _ => {}
     }
@@ -5712,77 +5693,6 @@ async fn charge_json(args: &[&str]) -> Result<Value, String> {
     to_json(blocking(move || charge::run(&args.iter().map(String::as_str).collect::<Vec<_>>())).await??)
 }
 
-/// One smart-charging check, on the sampler thread. It only touches macOS when the state
-/// changes: a top-up starts once a day and pauses or resumes only at a temperature crossing, so
-/// the child process it launches runs a handful of times at most instead of every tick.
-///
-/// macOS only accepts 80-100 % limits, so this holds at the user's limit and ADDS a top-up; it
-/// can never hold the pack lower than 80 %.
-fn charge_tick(st: &AppState, cfg: &Settings, snap: &stats::Snapshot) {
-    let mut rt = lock(&st.charge);
-    if !cfg.charge_smart {
-        // Turning the feature off forgets the day, so switching it back on can top up again.
-        if rt.topping || rt.paused || rt.day.is_some() {
-            *rt = charge::Rt::default();
-        }
-        return;
-    }
-    let Some(batt) = snap.battery.as_ref() else { return };
-    // A top-up that reached the top is done: nothing to watch until tomorrow.
-    if rt.topping && batt.percent >= 99.5 {
-        rt.topping = false;
-        rt.paused = false;
-    }
-    let now = Local::now();
-    let today = history::local_date(history::unix_now());
-    let now_min = chrono::Timelike::hour(&now) * 60 + chrono::Timelike::minute(&now);
-    // Start the day's top-up once, when its window opens. Identify it by the deadline's date, not
-    // the current date, so a window that crosses midnight cannot top up twice for one deadline
-    // (Astra A2 F15).
-    let deadline_day = if now_min > cfg.charge_full_by {
-        (now.date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string()
-    } else {
-        today.clone()
-    };
-    if !rt.topping && rt.day.as_deref() != Some(deadline_day.as_str()) && charge::due(now_min, cfg.charge_full_by, charge::TOPUP_LEAD_MIN) {
-        rt.day = Some(deadline_day);
-        match charge::run(&["full"]) {
-            // A 100 % limit means there is no limit to hold, so nothing to top up towards.
-            Ok(info) if info.supported && info.limit < 100 => {
-                rt.topping = true;
-                rt.paused = false;
-                rt.hold = info.limit.max(charge::MIN_LIMIT);
-            }
-            Ok(_) => rt.topping = false,
-            Err(e) => {
-                rt.day = None; // a failed start is retried on the next tick
-                eprintln!("topframe: smart charging could not start the top-up: {e}");
-            }
-        }
-    }
-    // Hot pack: pause a running top-up, resume it once it cools. Only while plugged in.
-    if rt.topping && cfg.charge_hot_pause && batt.plugged {
-        if let Some(t) = batt.temp_c {
-            match charge::heat(rt.paused, t) {
-                charge::Heat::Pause => {
-                    // Only record the state the command actually reached: on failure the next tick
-                    // retries instead of trusting a pause that never happened (Astra A1 F7 / A2 F14).
-                    let hold = rt.hold.max(charge::MIN_LIMIT).to_string();
-                    match charge::run(&["set", &hold]) {
-                        Ok(_) => rt.paused = true,
-                        Err(e) => eprintln!("topframe: smart charging could not pause the top-up: {e}"),
-                    }
-                }
-                charge::Heat::Resume => match charge::run(&["full"]) {
-                    Ok(_) => rt.paused = false,
-                    Err(e) => eprintln!("topframe: smart charging could not resume the top-up: {e}"),
-                },
-                charge::Heat::Keep => {}
-            }
-        }
-    }
-}
-
 /// Runs every rule whose condition just held long enough, off the sampler thread. Each action is
 /// fire-and-forget: a slow shell command or a DNS authorization dialog must not stall sampling.
 /// A blocked command rule still notifies, so a silent non-action is impossible.
@@ -5804,6 +5714,10 @@ fn run_rules(st: &AppState, snap: &stats::Snapshot, view: &ping::View, allow_com
             }
             "charge_limit" => {
                 let arg = f.arg.clone();
+                // Remembered like a limit set by hand, or the drift watch reports it as someone else's.
+                if let Ok(limit) = arg.trim().parse::<u32>() {
+                    let _ = update_cfg(st, |c| c.charge_limit = limit.clamp(80, 100));
+                }
                 thread::spawn(move || {
                     let _ = charge::run(&["set", arg.as_str()]);
                 });
@@ -5825,10 +5739,10 @@ fn charge_status(st: &AppState) -> Value {
     let rt = lock(&st.charge).clone();
     let now = Local::now();
     let temp = st.snapshot().battery.as_ref().and_then(|b| b.temp_c);
-    let state = if !cfg.charge_smart {
-        "off"
-    } else if rt.paused {
+    let state = if rt.held {
         "paused"
+    } else if !cfg.charge_smart && !cfg.hot_pack_hold {
+        "off"
     } else if rt.topping {
         "topping"
     } else {
@@ -5836,15 +5750,16 @@ fn charge_status(st: &AppState) -> Value {
     };
     // The label of the next top-up, reusing the schedule module's day wording.
     let start_min = (cfg.charge_full_by + 1440 - charge::TOPUP_LEAD_MIN) % 1440;
-    let next =
-        schedule::next(now, start_min, "daily").map(|t| format!("{} at {}", schedule::day_label(now, t), schedule::clock(start_min)));
+    let next = schedule::next(now, start_min, "daily")
+        .filter(|_| cfg.charge_smart)
+        .map(|t| format!("{} at {}", schedule::day_label(now, t), schedule::clock(start_min)));
     json!({
         "smart": cfg.charge_smart,
         "full_by": schedule::clock(cfg.charge_full_by),
-        "hot_pause": cfg.charge_hot_pause,
+        "hot_pause": cfg.hot_pack_hold,
         "state": state,
         "temp": temp,
-        "hot": temp.is_some_and(|t| t >= charge::HOT_PAUSE_C),
+        "hot": temp.is_some_and(|t| t > charge::HOT_C),
         "next": next,
         "presets": charge::PRESETS.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>(),
     })
@@ -6509,7 +6424,6 @@ fn url_allowed(action: &str, arg: &str) -> bool {
         // Not from a web page: an install-and-restart, or a layout read from a file path.
         "charge" | "update" | "quit" | "dvr" | "timeline" | "mcp" | "plugin" | "theme" | "snapshot" | "schedule" => false,
         // Profiles change system settings (Spotlight, Time Machine, ...): never from a web page.
-        "profiles" | "profile_set" | "profile_restore" => false,
         "mode" => matches!(arg, "work" | "off" | "status" | "list"),
         "layout" => arg.trim_start_matches("set ").trim_start().starts_with('{') || matches!(arg, "" | "get"),
         "lid" => matches!(arg, "off" | "skip" | "cancel"),
@@ -6684,26 +6598,6 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
         "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),
-        // Focus / energy profiles (#293): list the state, apply one by name, or restore.
-        "profiles" => profile_json(&st),
-        "profile_set" => {
-            let name = str_arg(&args, "name")?.to_string();
-            let outcome = {
-                let mut rt = lock(&st.profiles);
-                match profiles::Profile::parse(&name) {
-                    Some(profile) => rt.select(&profiles::Os, profile),
-                    None if matches!(name.as_str(), "off" | "none" | "restore") => rt.restore(&profiles::Os),
-                    None => return Err(format!("unknown profile `{name}`")),
-                }
-            };
-            st.wake();
-            to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
-        }
-        "profile_restore" => {
-            let outcome = lock(&st.profiles).restore(&profiles::Os);
-            st.wake();
-            to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
-        }
         // F3/F4: ask macOS for Calendar or Reminders access. The prompt belongs to the system; the
         // cache is cleared so the next background probe reads the real status.
         "personal_request" => {
@@ -6751,19 +6645,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         // empty, explicitly-off reply and no disk read at all.
         "timeline" => {
             let path = st.data_dir.clone();
-            let enabled = lock(&st.cfg).timeline_enabled;
+            // The DVR writes the same samples, so either switch has something to replay.
+            let enabled = {
+                let c = lock(&st.cfg);
+                c.timeline_enabled || c.dvr_enabled
+            };
             let (from, to) = timeline::range(args["from"].as_u64(), args["to"].as_u64(), args["minutes"].as_u64(), history::unix_now());
             to_json(blocking(move || timeline::window(&path, from, to, enabled)).await?.map_err(|e| e.to_string())?)
-        }
-        // Sends one sample to the saved webhook and reports the result (the page saves first).
-        "alert_webhook_test" => {
-            let url = lock(&st.cfg).alerts.webhook_url.clone();
-            if url.is_empty() {
-                return Err("Enter an https:// address first.".into());
-            }
-            let at = history::unix_now();
-            blocking(move || alerts::webhook_send(&url, "Top Frame test", "Your alert webhook works.", at)).await??;
-            to_json(Value::Null)
         }
         "alert_history" => to_json(lock(&st.alert_log).newest_first()),
         "alert_history_clear" => {
@@ -6892,8 +6780,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if !webhook::valid_url(&url) {
                 return Err("a webhook URL must start with http:// or https:// and carry a host".into());
             }
-            let hook =
-                webhook::from_args(&url, args["secret"].as_str().unwrap_or(""), &args["events"], args["enabled"].as_bool().unwrap_or(true));
+            // The list never hands a saved secret out, so a test without one signs with the saved one.
+            let saved = lock(&st.cfg).webhooks.iter().find(|h| h.url == url).map(|h| h.secret.clone());
+            let secret = args["secret"].as_str().map(str::to_owned).or(saved).unwrap_or_default();
+            let hook = webhook::from_args(&url, &secret, &args["events"], true, args["format"].as_str().unwrap_or(""));
             to_json(blocking(move || webhook::test(&hook)).await?)
         }
         "rules_dry_run" => {
@@ -7611,7 +7501,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             // `saved` is what Top Frame last set; the card compares it with macOS's `limit`.
             let mut v = charge_json(&["get"]).await?;
             v["saved"] = json!(lock(&st.cfg).charge_limit);
-            v["holding"] = json!(charge::HOLDING.load(Relaxed));
+            v["holding"] = json!(lock(&st.charge).held);
             Ok(v)
         }
         "charge_set" => {
@@ -7623,7 +7513,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "charge_preset" => {
             let name = str_arg(&args, "preset")?.to_string();
             let (_, smart, by, hot) = charge::preset(&name).ok_or_else(|| format!("no preset `{name}`"))?;
-            update_cfg(&st, |c| (c.charge_smart, c.charge_full_by, c.charge_hot_pause) = (smart, by, hot))?;
+            update_cfg(&st, |c| (c.charge_smart, c.charge_full_by, c.hot_pack_hold) = (smart, by, hot))?;
             to_json(charge_status(&st))
         }
         "lid_status" => to_json(lid_view(&st)),
@@ -7872,7 +7762,7 @@ pub fn run() {
                 powerbank_prev: Mutex::new(None),
                 modes: Mutex::default(),
                 mode_effects: Mutex::default(),
-                profiles: Mutex::default(),
+                low_power_auto: Mutex::default(),
                 derived_cfg: Mutex::new(None),
                 external_layout: AtomicBool::new(lid::external_displays() > 0),
                 // Read here, on the setup thread (main): AppKit will not name a screen elsewhere.
@@ -8025,9 +7915,14 @@ pub fn run() {
             // The keep-awake child (caffeinate / systemd-inhibit / --keep-awake) must not outlive
             // the app on any platform (Astra F19).
             awake_kill(&st);
-            // Put back what a profile changed, so quitting does not leave Spotlight or Time Machine
-            // paused with no Restore button left (#B1).
-            lock(&st.profiles).restore_on_quit(&profiles::Os);
+            // Give back what the automation holds: nobody is left to do it later.
+            if lock(&st.low_power_auto).take() == Some(true) {
+                let _ = tools::set_low_power(false);
+            }
+            let charge = lock(&st.charge).clone();
+            if charge.held {
+                let _ = charge::perform(charge::Act::Release, &charge, lock(&st.cfg).charge_limit);
+            }
             let _ = lock(&st.usage_checkpoint).save(&st.data_dir.join("usage.json"));
             if lock(&st.cfg).clipboard_clear_on_quit {
                 clipboard::clear(&st.data_dir);
@@ -8342,6 +8237,18 @@ mod tests {
         assert_eq!(cut_prefix_utf8("ééé", 6), "ééé");
         assert_eq!(cut_prefix_utf8("abc", 1), "a");
         assert_eq!(cut_prefix_utf8("", 10), "");
+    }
+
+    #[test]
+    fn low_power_follows_the_cable_and_respects_a_switch_by_hand() {
+        let mut held = None;
+        assert_eq!(follow_battery(&mut held, true, false), Some(true), "unplugged");
+        assert_eq!(follow_battery(&mut held, true, false), None, "switched off by hand: left alone");
+        assert_eq!(follow_battery(&mut held, false, false), None, "and nothing to undo on the adapter");
+        assert_eq!(follow_battery(&mut held, true, false), Some(true));
+        assert_eq!(follow_battery(&mut held, false, true), Some(false), "back on the adapter");
+        assert_eq!(follow_battery(&mut held, true, true), None, "already on before the cable went");
+        assert_eq!(follow_battery(&mut held, false, true), None, "so it stays on");
     }
 
     #[test]
