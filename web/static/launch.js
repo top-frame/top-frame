@@ -58,15 +58,17 @@
       }
       layer.append(s);
     }
-    document.body.append(layer);
+    // On a page with the photo hero, snow falls in its sky, behind the words and buttons; elsewhere behind the page.
+    (document.querySelector(".hero-landscape") || document.body).append(layer);
     return layer;
   }
   function syncButtons(on) {
     document.querySelectorAll(".snow-toggle").forEach((b) => {
+      const label = on ? "Turn off snow" : "Let it snow";
       b.setAttribute("aria-pressed", on ? "true" : "false");
-      b.setAttribute("aria-label", on ? "Stop the snow" : "Let it snow");
+      b.setAttribute("aria-label", label); // same words as the visible label
       const t = b.querySelector(".snow-toggle-txt");
-      if (t) t.textContent = on ? "Snowing — stop" : "Let it snow";
+      if (t) t.textContent = label;
     });
   }
   function setSnow(on, save) {

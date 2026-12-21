@@ -16,7 +16,7 @@ When a call stutters or a page hangs, the first question is whether it is the Wi
 
 ## In the menu bar
 
-- **Ping** to up to four hosts, with **no root needed**. Hosts that drop ping can be checked with `tcp:host:443` instead.
+- **Ping** monitoring for the hosts you choose (two by default), with **no root needed**. Hosts that drop ping can be checked with `tcp:host:443` instead.
 - A **status dot**: the centre colour is latency, the ring is packet loss, with amber and red thresholds you set.
 - Network up and down rates next to your other stats.
 
@@ -34,6 +34,6 @@ When a call stutters or a page hangs, the first question is whether it is the Wi
 
 Top Frame covers PingBar's features: latency and loss in the menu bar, the loss ring, sparkline, resolver list, DNS presets including dnscrypt-proxy, captive portal detection and HTTP probes of a URL. It adds jitter, a quality grade and resolver latency. The full table is in the [comparison document](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md).
 
-The difference is scope: Top Frame is also a system monitor, can hide menu bar icons on macOS 27, keeps the Mac awake and caps battery charge, all in one app at about 20 MB of memory at idle.
+The difference is scope: Top Frame is also a system monitor, can hide menu bar icons on macOS 27, keeps the Mac awake and caps battery charge, all in one app at about 22 MB of memory at idle.
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.

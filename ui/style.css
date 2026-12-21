@@ -119,6 +119,7 @@ main { flex: 1; min-height: 0; position: relative; }
 .pane { position: absolute; inset: 0; overflow-y: auto; padding: 8px 14px 100px; display: none; flex-direction: column; gap: 12px; }
 .pane.on { display: flex; }
 .pane.enter { animation: paneIn .34s cubic-bezier(.2, .8, .2, 1); }
+.pane { scrollbar-width: none; }
 .pane::-webkit-scrollbar { width: 0; }
 .pane#p-ov > .card { content-visibility: auto; contain-intrinsic-size: auto 240px; }
 /* Labelled clusters: a pane full of cards reads as a list, sections read as groups. */
@@ -306,7 +307,7 @@ body.settings-body { background: var(--bg); }
 .nav.on .ib { color: var(--accent); }
 /* System Settings style: a white glyph on a coloured rounded tile */
 .nav .ib.sq { width: 26px; height: 26px; border-radius: 7px; font-size: 15px; color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--t) 86%, #fff), var(--t)); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .35), 0 1px 2px rgba(0, 0, 0, .16); }
-.content { overflow-y: auto; padding: 14px 10px 40px 8px; border-radius: 26px; }
+.content { overflow-y: auto; padding: 14px 16px 40px 8px; border-radius: 26px; }
 .content::-webkit-scrollbar { width: 10px; }
 .content::-webkit-scrollbar-thumb { background: var(--fg3); border-radius: 5px; border: 3px solid transparent; background-clip: padding-box; }
 .content h1 { margin: 2px 0 4px 6px; font-size: 26px; letter-spacing: -.022em; }
@@ -499,7 +500,10 @@ input[type=search] { -webkit-appearance: none; appearance: none; outline: none; 
 /* 0.13.1 polish: scroll edge, press feedback, contrast */
 /* Content fades out under the tab bar instead of being cut by a hard edge (a gradient, not a blur: no GPU layer). */
 main::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 14px; z-index: 2; pointer-events: none; background: linear-gradient(var(--panel), transparent); }
+/* Content fades out behind the floating toolbar instead of being sliced by it: a hint that the pane scrolls. */
+main::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 72px; z-index: 1; pointer-events: none; background: linear-gradient(transparent, var(--panel) 70%); }
 html[data-m=glass] main::before, html[data-m=frosted] main::before { background: linear-gradient(var(--tint), transparent); }
+html[data-m=glass] main::after, html[data-m=frosted] main::after { background: linear-gradient(transparent, var(--tint) 70%); }
 /* Feedback on press, not on release. */
 .nav, .vseg button, .pinb, button.status, .search-sec, .mods label, .achip { transition: background .2s, box-shadow .2s, color .2s, transform .12s cubic-bezier(.3, 1.4, .4, 1); }
 .nav:active { transform: scale(.98); }
@@ -647,6 +651,7 @@ html[data-m=glass] main::before, html[data-m=frosted] main::before { background:
 .cmdk-q input { flex: 1; min-width: 0; padding: 0; border: 0; background: none; box-shadow: none !important; font-size: 16px; font-weight: 500; }
 kbd { flex: none; padding: 2px 7px; border-radius: 6px; background: var(--well); box-shadow: inset 0 0 0 .5px var(--edge); font: 600 10.5px var(--font); color: var(--fg2); }
 .cmdk-l { overflow-y: auto; padding: 6px; }
+.cmdk-l { scrollbar-width: none; }
 .cmdk-l::-webkit-scrollbar { width: 0; }
 .cmdk-i { display: flex; align-items: center; gap: 11px; width: 100%; padding: 7px 10px; border: 0; border-radius: 12px; background: none; text-align: left; font-size: 13.5px; font-weight: 500; }
 .cmdk-i.on { background: var(--lens); box-shadow: var(--rim), 0 2px 8px rgba(0, 0, 0, .10); }
@@ -967,7 +972,8 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
   #p-ov.pane.on > .viewbar, #p-ov.pane.on > .tiles, #p-ov.pane.on > .health-card, #p-ov.pane.on > .banner, #p-ov.pane.on > .pnote, #p-ov.pane.on > .ov-custom { column-span: all; }
   #p-ov.pane.on > .viewbar { margin-bottom: 10px; }
   main:has(> #p-ov.on) { overflow-y: auto; }
-  main:has(> #p-ov.on)::before { display: none; }
+  main:has(> #p-ov.on)::before, main:has(> #p-ov.on)::after { display: none; }
+  main { scrollbar-width: none; }
   main::-webkit-scrollbar { width: 0; }
 }
 @container app (min-width: 860px) {
@@ -982,7 +988,7 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
   .app > .seg button kbd { display: inline; margin-left: auto; font: 500 10.5px var(--font); color: var(--fg3); }
   .app > .seg button.on kbd { color: rgba(255, 255, 255, .75); }
   .app > main { grid-column: 2; grid-row: 2 / -1; margin-left: 12px; box-shadow: inset .5px 0 0 var(--edge); }
-  .app > main::before { display: none; }
+  .app > main::before, .app > main::after { display: none; }
   .pane { padding: 14px 18px 24px; }
   .app > .ft { left: 12px; right: auto; bottom: 12px; width: 184px; flex-direction: column; align-items: stretch; gap: 1px; padding: 4px; border-radius: 12px; background: var(--well); box-shadow: var(--hair); }
   .app > .ft .sp { display: none; }
@@ -1089,6 +1095,7 @@ body.settings-body { background: var(--panel); }
 @media (prefers-reduced-motion: reduce) { .thanks-heart { animation: none; } }
 /* A titled box draws its title outside itself: paint containment (content-visibility) would clip it. */
 .content .group:has(> h2) { content-visibility: visible; }
+.side { scrollbar-width: none; }
 .side::-webkit-scrollbar { width: 0; }
 .shell:not(.adv-on) .side .adv { display: none; }
 

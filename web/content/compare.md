@@ -22,8 +22,8 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 
 | | Bartender + iStat Menus + Amphetamine + AlDente | Top Frame |
 |---|---|---|
-| **Cost** | ~$35+ in licences | **Free, GPL-3.0 open source** |
-| **Memory** | ~250+ MB across four apps | **About 21 MB idle** |
+| **Cost** | $35+ in licenses, as of December 2026 | **Free, GPL-3.0-or-later open source** |
+| **Memory** | 250+ MB across four apps | **About 22 MB idle** |
 | **Privacy** | Separate accounts and telemetry settings | **Zero telemetry, no account** |
 | **Approach** | Four separate menu bar apps | One app, one menu bar process |
 

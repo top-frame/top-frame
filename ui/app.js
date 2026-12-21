@@ -849,7 +849,7 @@
       ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor")],
       ["pin", "--wifi-a", "Pin the dashboard open", "⌘P", () => $("#b-pin").click()],
       ["gauge", "--cpu-b", pref("view", "detailed") === "simple" ? "Show detailed cards" : "Show simple numbers", "", () => { setPref("view", pref("view", "detailed") === "simple" ? "detailed" : "simple"); selectTab("ov"); }],
-      ["clock", "--temp-a", d.pomodoro ? "Stop the pomodoro" : "Pomodoro: 25 min focus, 5 min break", "", async () => did(d.pomodoro ? "Pomodoro stopped" : "Pomodoro started")(await (d.pomodoro ? call("timer_stop") : call("pomodoro_start", { work: 25, rest: 5, rounds: 4 }))), "focus tomato work"],
+      ["clock", "--temp-a", d.pomodoro ? "Stop the Pomodoro" : "Pomodoro: 25 min focus, 5 min break", "", async () => did(d.pomodoro ? "Pomodoro stopped" : "Pomodoro started")(await (d.pomodoro ? call("timer_stop") : call("pomodoro_start", { work: 25, rest: 5, rounds: 4 }))), "focus tomato work"],
       ...MAC_ACTIONS.map(([id, label, kw]) => ["wrench", "--misc-b", label, "", () => runMac(id, label), kw]),
       ["music", "--gpu-a", "Play or pause music", "", () => mediaCmd("playpause"), "spotify song track"],
       ["music", "--gpu-a", "Next track", "", () => mediaCmd("next"), "spotify music song skip"],
@@ -1894,8 +1894,11 @@
 
   function updateCpu(s) {
     const c = ov.cpu, cr = c.r;
-    c.ring.set(s.cpu / 100, String(Math.round(s.cpu)), "%", "CPU");
-    set(cr.split, `User ${pct(s.cpu_user)} · System ${pct(s.cpu_system)} · Idle ${pct(s.cpu_idle)}`);
+    // The ring and the User/System/Idle line come from the same tick sample, so they always add up.
+    const split = s.cpu_user + s.cpu_system + s.cpu_idle > 0, u = Math.round(s.cpu_user), sy = Math.round(s.cpu_system);
+    const busy = split ? Math.min(100, u + sy) : Math.round(s.cpu);
+    c.ring.set(busy / 100, String(busy), "%", "CPU");
+    set(cr.split, split ? `User ${u}% · System ${sy}% · Idle ${100 - busy}%` : "");
     c.spark.set(s.cpu_hist, 100, false, s.cpu_hist_times, "pct");
     const load = "Load average 1 / 5 / 15 min: " + s.load.map((v) => v.toFixed(2)).join(" / ");
     set(cr.load, s.load[0].toFixed(2)); if (cr.load.parentElement.title !== load) cr.load.parentElement.title = load;
@@ -1941,7 +1944,7 @@
     for (const [k, b] of [["down", s.net_down], ["up", s.net_up]]) { const [, v, u] = rate(b).match(/^([\d.]+)(.*)$/); bigUnit(nr[k], v, u + "/s"); }
     n.sd.set(s.down_hist, 0, true, s.down_hist_times, "rate"); n.su.set(s.up_hist, 0, true, s.up_hist_times, "rate");
     const now = Date.now(), lanes = (s.iface_rates || []).filter(([name, d, u]) => { if (d + u > 0) ifaceSeen.set(name, now); return now - (ifaceSeen.get(name) || 0) < 60000; }).map(([name, d, u]) => [name, `↓ ${rate(d)}/s   ↑ ${rate(u)}/s`]);
-    const usage = [["Today", `↓ ${size(s.today_down)}   ↑ ${size(s.today_up)}`], ["Since launch", `↓ ${size(s.session_down)}   ↑ ${size(s.session_up)}`], ...lanes];
+    const usage = [["Today", `↓ ${size(s.today_down)}   ↑ ${size(s.today_up)}`], ["Since app launch", `↓ ${size(s.session_down)}   ↑ ${size(s.session_up)}`], ...lanes];
     swap(nr.kv, usage.join(), () => [kvEl(usage)]);
   }
 
@@ -1960,7 +1963,7 @@
     set(disk.cv, pct((100 * s.disk_used) / Math.max(1, s.disk_total)));
     const sig = vols.map((v) => v.mount).join("|");
     if (disk.sig !== sig) { disk.sig = sig; volEls.clear(); disk.vols.replaceChildren(...vols.map((v) => { const w = el("div", "vol"), top = el("div", "top"), b = bar(0, "--disk-a", "--disk-b"); top.append(el("span", "", v.name), el("span", "mut small", "")); w.append(top, b); if (v.mount) { const found = el("div", "sub"), scan = btn("Find large folders", () => findFolders(v, found, scan), ""); w.append(scan, found); } volEls.set(v.mount, { top: top.lastChild, fill: $("i", b) }); return w; })); }
-    vols.forEach((v) => { const r = volEls.get(v.mount); if (r) { set(r.top, `${gb(v.used)} of ${gb(v.total)}`); css(r.fill, "width", (100 * v.used) / Math.max(1, v.total) + "%"); } });
+    vols.forEach((v) => { const r = volEls.get(v.mount); if (r) { set(r.top, `${size(v.used)} of ${size(v.total)}`); css(r.fill, "width", (100 * v.used) / Math.max(1, v.total) + "%"); } });
     const io = [["Read", rate(s.disk_read) + "/s"], ["Write", rate(s.disk_write) + "/s"], smart ? ["Health (SMART)", smart] : null];
     // All physical disks, shown only when they read differently from the startup volume above.
     if (s.disk_read_all != null && (rate(s.disk_read_all) !== rate(s.disk_read) || rate(s.disk_write_all) !== rate(s.disk_write))) io.splice(2, 0, ["All disks", `R ${rate(s.disk_read_all)}/s · W ${rate(s.disk_write_all)}/s`]);
@@ -1982,7 +1985,7 @@
     swap(ov.batt.body, Math.round(b.percent) + rows.join(), () => [
       bar(b.percent / 100, "--batt-a", "--mem-b"),
       kvEl(rows),
-      el("div", "sub", "Health, cycles and what charging gently saved are in Settings → Battery."),
+      (() => { const d = el("div", "sub", "Health, cycles and what charging gently saved are in "); d.append(btn("Settings → Battery", () => call("open_settings", { section: "battery" }), "link"), "."); return d; })(),
     ]);
   }
 
@@ -2375,14 +2378,14 @@
   function hostCard(t, i) {
     let c = netCards.get(i);
     if (!c) {
-      c = card(t.host, "activity", i ? "--net-a" : "--ping-a", i ? "--net-b" : "--ping-b", ""); c.classList.add("hostc"); c.tabIndex = -1;
+      c = card(hostLabel(t.host), "activity", i ? "--net-a" : "--ping-a", i ? "--net-b" : "--ping-b", ""); c.classList.add("hostc"); c.tabIndex = -1;
       c.q = el("span"); $(".ct", c).after(c.q);
       c.sp = sparkEl(i ? "var(--net-a)" : "var(--ping-a)"); c.kv = el("div"); c.append(c.sp, c.kv);
       netCards.set(i, c);
     }
     set(c.cv, t.last == null ? (t.samples ? "lost" : "…") : ms(t.last));
     c.cv.title = t.last == null && t.fail ? t.fail : "";
-    const q = i === 0 ? quality(t) : null, qk = q ? q.join() : "";
+    const q = quality(t), qk = q ? q.join() : "";
     swap(c.q, qk, () => (q ? [chip(q[0], q[1])] : []));
     c.sp.set(t.hist, 0, false, t.hist_times, "ms");
     const any = t.loss < 100, m = (v) => ms(any ? v : null);
@@ -2392,11 +2395,15 @@
   }
   let netExtra = null, netExtraAt = 0;
   // Public resolvers Top Frame can switch to in one click (same names as `topframe dns <preset>`).
+  const RESOLVER_NAME = { "1.1.1.1": "Cloudflare", "1.0.0.1": "Cloudflare", "8.8.8.8": "Google", "8.8.4.4": "Google", "9.9.9.9": "Quad9", "149.112.112.112": "Quad9" };
+  const hostLabel = (h) => (RESOLVER_NAME[h] ? `${RESOLVER_NAME[h]} (${h})` : h);
   const DNS_PRESET_OF = { "1.1.1.1": "cloudflare", "1.0.0.1": "cloudflare", "8.8.8.8": "google", "8.8.4.4": "google", "9.9.9.9": "quad9", "149.112.112.112": "quad9", "94.140.14.14": "adguard", "94.140.15.15": "adguard" };
   function dnsLatencyList(rows) {
     const l = el("div", "list"), best = rows.filter((r) => r.ms != null).reduce((a, r) => (!a || r.ms < a.ms ? r : a), null);
     rows.forEach((r) => {
-      const li = liRow(r.server + (r.system ? "  (system)" : "") + (r === best && rows.length > 1 ? " · fastest" : ""), r.ms == null ? "no reply" : ms(r.ms)), preset = !r.system && DNS_PRESET_OF[r.server];
+      const li = liRow(hostLabel(r.server) + (r.system ? "  (system)" : "") + (r === best && rows.length > 1 ? " · fastest" : ""), r.ms == null ? "no reply" : ms(r.ms)), preset = !r.system && DNS_PRESET_OF[r.server];
+      // The tag says which resolver was asked: the Mac's own setting, or a public one queried directly.
+      if (r.system) li.title = "The DNS server your Mac uses by default";
       if (preset && r.ms != null) {
         const b = btn("Use", async () => { b.disabled = true; const x = await call("dns_set", { preset }); b.disabled = false; toast(done(x) ? `DNS: ${preset}` : errText(x), !done(x)); if (done(x)) loadDns(); }, "mini qb");
         b.title = `Use ${preset} for this network (asks for your password)`; b.setAttribute("aria-label", `Use ${r.server} as DNS`);
@@ -2540,12 +2547,12 @@
     else if (tools.procErr) { tools.procErr.remove(); tools.procErr = null; }
     // Cards are rebuilt only when their set of processes changes; otherwise values are updated in place, so a
     // click on Quit is never lost to a rebuild between mouse down and up, and hover state survives.
-    const mk = (title, ico, a, b, rows, f) => {
+    const mk = (title, ico, a, b, rows, f, empty = "Nothing to show") => {
       const key = rows.map((r) => r.pid + clean(r.name)).join("|");
       let c = procCards[title];
       if (c && c.key === key) { rows.forEach((r, i) => { set(c.vals[i], f(r)); c.qbs[i].sync(); }); return c; }
       c = procCards[title] = card(title, ico, a, b); c.key = key; c.vals = []; c.qbs = [];
-      if (!rows.length) { c.append(el("div", "sub", "Nothing to show")); return c; }
+      if (!rows.length) { c.append(el("div", "sub", empty)); return c; }
       const l = el("div", "list");
       rows.forEach((r) => { const li = liRow(clean(r.name), f(r)), q = quitBtn(r); li.title = "pid " + r.pid; li.tabIndex = 0; li.classList.add("proc-row"); c.vals.push(li.children[1]); c.qbs.push(q); const more = btn("", () => { const open = li.classList.toggle("open"); more.setAttribute("aria-expanded", open); }, "mini qb more", "more"); more.setAttribute("aria-label", `More actions for ${clean(r.name)}`); more.setAttribute("aria-expanded", "false"); more.title = "Pause, resume, terminate or deprioritize";
         li.insertBefore(wrapEl("qbs", q, more), li.lastChild); li.append(wrapEl("pill proc-actions", signalBtn(r, "stop", "Pause"), signalBtn(r, "cont", "Resume"), signalBtn(r, "term", "TERM", true), signalBtn(r, "kill", "KILL", true), reniceControl(r))); l.append(li); });
@@ -2562,7 +2569,7 @@
     const cards = [
       mk("Top CPU", "cpu", "--cpu-a", "--cpu-b", only(p.cpu), (r) => r.cpu.toFixed(1) + "%"),
       mk("Top memory", "mem", "--mem-a", "--mem-b", only(p.mem), (r) => size(r.mem)),
-      mk("Top disk activity", "disk", "--disk-a", "--disk-b", only(p.disk.filter((r) => r.io > 0)), (r) => rate(r.io) + "/s"),
+      mk("Top disk activity", "disk", "--disk-a", "--disk-b", only(p.disk.filter((r) => r.io > 0)), (r) => rate(r.io) + "/s", "No active disk I/O right now."),
     ];
     if (cards.some((c, i) => live.children[i] !== c) || live.children.length !== cards.length) live.replaceChildren(...cards);
     if (!procsMoreBuilt) {
@@ -2664,7 +2671,7 @@
     const power = card("Power", "power", "--misc-a", "--misc-b"), pRow = el("div", "pill");
     pRow.append(btn("Sleep display", () => call("power_action", { action: "display" }).then(failToast)), btn("Sleep Mac", async () => { if (!(await window.TopFrameDialogs.confirm("Sleep the Mac now? Downloads, calls and any running job stop until you wake it.", { title: "Sleep the Mac?", confirmLabel: "Sleep", danger: true }))) return; failToast(await call("power_action", { action: "sleep" })); }), btn("Lock screen", () => call("power_action", { action: "lock" }).then(failToast)));
     const lpRow = el("div", "pill");
-    lpRow.append(el("span", "sub", "Low Power Mode for"), ...[30, 60, 120].map((m) => btn(`${m} min`, async () => { const r = await call("low_power_timer", { minutes: m }); toast(done(r) ? `Low Power Mode for ${m} min` : errText(r)); }, "mini")), btn("Cancel timer", async () => { const r = await call("low_power_timer", {}); toast(done(r) ? "Low Power timer cancelled" : errText(r)); }, "mini"));
+    lpRow.append(el("span", "sub", "Low Power Mode for"), ...[[30, "30 min"], [60, "1 h"], [120, "2 h"]].map(([m, label]) => btn(label, async () => { const r = await call("low_power_timer", { minutes: m }); toast(done(r) ? `Low Power Mode for ${label}` : errText(r)); }, "mini")), btn("Cancel timer", async () => { const r = await call("low_power_timer", {}); toast(done(r) ? "Low Power timer cancelled" : errText(r)); }, "mini"));
     power.append(pRow, lpRow);
 
     const tr = card("Traceroute", "globe", "--ping-a", "--ping-b"), trIn = el("input"), trOut = el("div", "list"), trMsg = el("div", "msg"), trRow = el("div", "pill");
@@ -2686,17 +2693,17 @@
 
     const awake = card("Keep awake", "power", "--disk-a", "--disk-b", ""), aRow = el("div", "pill");
     tools.awakeCv = awake.cv; tools.awakeInfo = el("div", "sub"); tools.awakeAgents = el("div", "list");
-    [[25, "25 min"], [50, "50 min"], [90, "90 min"], [120, "2 h"], [240, "4 h"], [0, "Until I stop it"]].forEach(([m, l]) => aRow.append(btn(l, async () => { const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? "Keeping your Mac awake" : ok(r) ? "Could not start" : errText(r, "keep the Mac awake"), !ok(r)); })));
+    [[25, "25 min"], [50, "50 min"], [90, "90 min"], [120, "2 h"], [240, "4 h"], [0, "Until stopped"]].forEach(([m, l]) => aRow.append(btn(l, async () => { const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? "Keeping your Mac awake" : ok(r) ? "Could not start" : errText(r, "keep the Mac awake"), !ok(r)); })));
     tools.awakeStop = btn("Stop", () => call("awake_set", { on: false }).then(failToast), "danger");
     // A timed session gets the "Add time" setting's minutes more, without a gap (the backend starts the new process first).
     tools.awakeMore = btn("Add time", async () => { const r = await call("awake_extend"); toast(ok(r) ? "Time added to the session" : errText(r)); });
     tools.awakeLog = el("div", "list");
     aRow.append(tools.awakeMore, tools.awakeStop);
     const aMin = el("input"), aCustom = el("div", "pill");
-    aMin.type = "text"; aMin.placeholder = "Minutes, or until 18:30"; aMin.style.flex = "1";
+    aMin.type = "text"; aMin.placeholder = "Minutes (45), or a time (6:30 pm)"; aMin.style.flex = "1";
     const startCustom = async () => {
       const m = minutesFrom(aMin.value);
-      if (m == null) { toast("Type minutes (45), 1h 30m or a time (18:30)"); return; }
+      if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)"); return; }
       const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? `Awake for ${dur(m * 60)}` : errText(r, "keep the Mac awake"), !ok(r));
     };
     aMin.addEventListener("keydown", (e) => { if (e.key === "Enter") startCustom(); });
@@ -2732,8 +2739,8 @@
     tools.timerMore = btn("+5 min", () => { const left = (lastDash && lastDash.timer && lastDash.timer[0]) || 0; call("timer_start", { secs: left + 300 }).then(failToast); });
     tools.timerStop = btn("Stop", async () => { const r = await call("timer_stop"); if (!done(r)) toast(errText(r), true); }, "danger");
     tRow.append(tools.timerMore, tools.timerStop);
-    const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes, or until 18:30"; tIn.style.flex = "1";
-    const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45), 1h 30m or a time (18:30)"); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); };
+    const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes (45), or a time (6:30 pm)"; tIn.style.flex = "1";
+    const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)"); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); };
     tIn.addEventListener("keydown", (e) => { if (e.key === "Enter") startTimer(); });
     tCustom.append(tIn, btn("Start", startTimer));
     timer.append(tRow, tCustom, el("div", "sub", "Notifies you when it ends. Add the Timer module to the menu bar to watch it count down."));
@@ -3267,7 +3274,9 @@
     else if (first) { const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; cls = first.loss >= bad ? "bad" : first.loss >= warn ? "warn" : ""; txt = ms(first.last); st0 = `${first.host} · ${first.loss.toFixed(first.loss > 0 && first.loss < 1 ? 1 : 0)}% loss`; }
     const st = $("#status"), sc = "status " + cls; if (st.className !== sc) st.className = sc;
     set($("#status-txt"), txt); if (st.title !== st0) st.title = st0;
-    set($("#sub"), d.paused ? "Monitoring paused" : `${s.host || "This Mac"}${s.uptime ? " · up " + uptime(s.uptime) : ""}`);
+    set($("#sub"), d.paused ? "Monitoring paused" : `${s.host || "This Mac"}`);
+    // A missing CPU temperature is explained on hover, not left as a bare dash.
+    const tempSlot = ov.cpu?.r?.temp?.parentElement; if (tempSlot) tempSlot.title = s.cpu_temp == null ? "Not available on this Mac: macOS reports no CPU temperature" : "";
     // Settings that were reset on load (#B9): say so once, with a Dismiss that clears the notice.
     const bn = $("#badnote");
     if (bn && bn.dataset.txt !== (d.settings_bad || "")) {
@@ -3310,7 +3319,7 @@
       const ag = d.agents || [], agKey = JSON.stringify(ag);
       swap(tools.awakeAgents, agKey, () => ag.map((x) => liRow(x.name, x.working ? "working" : "idle")));
       // The newest 20 finished sessions, from the local keep-awake log.
-      const log = d.awake_log || [], logKey = JSON.stringify(log);
+      const log = (d.awake_log || []).filter((x) => x.secs >= 60), logKey = JSON.stringify(log);
       swap(tools.awakeLog, logKey, () => (log.length ? log.map((x) => liRow(`${new Date(x.start * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} · ${dur(x.secs)}`, `${x.reason} · ${x.ended}`)) : [liRow("No finished sessions yet", "")]));
       set(tools.awakeInfo, (d.awake ? (d.awake_trigger ? (d.awake_why ? d.awake_why + ": keeping the Mac awake. " : "Started by a trigger. ") : d.awake_left != null ? "Stays awake until the time is up. " : "Stays awake until you stop it. ") : "Keeps the Mac from sleeping. Pick how long. ") + (n ? `${n} session${n > 1 ? "s" : ""}, ${dur(total)} awake since launch.` : ""));
       if (tools.powerbankBtn) {
@@ -3351,7 +3360,7 @@
   // [id, title, icon, tile colour, lead]
   // Grouped in the sidebar under the heading in NAV_GROUP (none for the everyday ones at the top).
   const SECTIONS = [
-    ["general", "General", "sliders", "#8e8e93", "Start-up, updates and units."],
+    ["general", "General", "sliders", "#8e8e93", "Startup, updates, timers, screenshots and monitoring."],
     ["appearance", "Appearance", "palette", "#ff2d55", "Themes, accent colour, text size and density."],
     ["dashboard", "Dashboard", "gauge", "#30b0c7", "Simple numbers or detailed cards, and what each one shows."],
     ["menubar", "Menu bar", "menubar", "#0a84ff", "What shows in the menu bar and how it looks."],
@@ -3441,6 +3450,11 @@
       if (subId) f.setAttribute("aria-describedby", subId);
     }
   }
+  /** Rows that only act while a switch above them is on: dimmed and disabled while it is off. */
+  const gateRows = (rows) => (on) => rows.forEach((r) => {
+    r.style.opacity = on ? "" : ".5"; r.style.pointerEvents = on ? "" : "none";
+    r.querySelectorAll("input, select, button").forEach((c) => (c.disabled = !on));
+  });
   function row(title, sub, control) {
     const r = el("div", "set"), t = el("div", "t");
     const name = el("span", "", title); name.id = "set-t" + (++rowSeq); t.append(name);
@@ -3479,7 +3493,7 @@
   function number(get, setv, min, max, suffix, floor = 0) {
     const w = el("span", "numwrap"), i = el("input"); i.type = "number"; i.min = min; i.max = max; i.value = get();
     // Clamped and whole: the tray stores these as unsigned integers and refuses anything else. A nonzero value under `floor` is raised to it, as the tray does.
-    i.addEventListener("change", () => { let v = Math.round(Math.min(max, Math.max(min, Number(i.value) || 0))); if (v && v < floor) v = floor; i.value = v; setv(v); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", " " + suffix)); return w;
+    i.addEventListener("change", () => { let v = Math.round(Math.min(max, Math.max(min, Number(i.value) || 0))); if (v && v < floor) v = floor; i.value = v; setv(v); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", (suffix === "%" ? "" : " ") + suffix)); return w;
   }
   // Bind a control to obj[key]: the setting key names are the ones the tray process stores.
   const onoff = (o, k) => { const c = toggle(() => o[k], (v) => (o[k] = v)); c._settingPath = settingPath(o, k); return c; };
@@ -3771,7 +3785,7 @@
       await saveNow();
       say(hookNote, await call("alert_webhook_test"), "Sent. Check the receiving end.");
     });
-    return row("Webhook", "Also POST each shown notice as JSON (title, text, time) to an https:// address. Empty = off.", wrapEl("field-col", wrapEl("pill", hookIn, test), hookNote));
+    return row("Webhook", "Also POST each shown notice as JSON (title, text, time) to an https:// address. Empty = off. Each notice is sent once, with no retry.", wrapEl("field-col", wrapEl("pill", hookIn, test), hookNote));
   }
   function alertsGroups() {
     const A = S.alerts, rule = (title, sub, key, suffix, min, max) => row(title, sub, amount(A, key, min, max, suffix));
@@ -4245,11 +4259,11 @@
 
   const LID_ACTIONS = [["poweroff", "Power off"], ["reboot", "Restart"], ["hard", "Hard shut down"], ["hard-restart", "Hard restart"], ["nuke", "Cut power (no disk flush, can lose data)"]];
   const LID_PRESETS = [
-    ["Default", "Power off after 1 s, always. Also turns the hook and the lid page off", { action: "poweroff", delay_s: 1, when: "any", ignore_external: false, notify: false, dry_run: false, hook_enabled: false, page_enabled: false, cancel_on_open: true }],
-    ["Safe", "Power off after 5 s, with a notification", { action: "poweroff", delay_s: 5, when: "any", ignore_external: false, notify: true }],
-    ["Desk", "Power off after 3 s, ignored with an external display", { action: "poweroff", delay_s: 3, when: "any", ignore_external: true }],
-    ["Guard", "Hard shut down at once, silently", { action: "hard", delay_s: 0, when: "any", ignore_external: false, notify: false }],
-    ["Battery", "Power off after 3 s, only on battery", { action: "poweroff", delay_s: 3, when: "battery", ignore_external: false }],
+    ["Default", "Power off after 1 s, always. Also turns off the script and the Lid page.", { action: "poweroff", delay_s: 1, when: "any", ignore_external: false, notify: false, dry_run: false, hook_enabled: false, page_enabled: false, cancel_on_open: true }],
+    ["Safe", "Power off after 5 s, with a notification.", { action: "poweroff", delay_s: 5, when: "any", ignore_external: false, notify: true }],
+    ["Desk", "Power off after 3 s, but not with an external display.", { action: "poweroff", delay_s: 3, when: "any", ignore_external: true }],
+    ["Guard", "Hard shut down at once, without letting apps save and without a notice.", { action: "hard", delay_s: 0, when: "any", ignore_external: false, notify: false }],
+    ["Battery", "Power off after 3 s, only on battery.", { action: "poweroff", delay_s: 3, when: "battery", ignore_external: false }],
   ];
   function lidGroups() {
     const L = S.lid, info = el("div", "msg"), ctl = el("div", "pill"), log = el("div", "list"), box = el("div"), helper = el("div", "pill"), hMsg = el("div", "sub");
@@ -4259,7 +4273,7 @@
       if (!ok(v)) return;
       if (hKey !== v.helper) {
         hKey = v.helper;
-        hMsg.textContent = v.helper ? "Power helper installed: no more passwords. It stays off by default, so turn on Arm again every time Top Frame starts if you want it after a restart." : "The first time you arm, macOS asks for your password once (a small helper). Never again after that.";
+        hMsg.textContent = v.helper ? "The power helper is installed, so arming needs no password. It stays off by default: turn on Arm again every time Top Frame starts if you want it after a restart." : "The first time you arm, macOS asks for your password once, to install the power helper.";
         helper.replaceChildren(v.helper ? btn("Remove helper", () => act("lid_helper_remove"), "danger") : btn("Install helper now", () => act("lid_helper_install")));
       }
       if (key !== lidKey(v)) { key = lidKey(v); ctl.replaceChildren(...lidButtons(v, act)); }
@@ -4268,18 +4282,19 @@
     const act = async (cmd, args) => draw(await call(cmd, args));
     const poll = async () => { if (!info.isConnected) return clearInterval(timer); draw(await call("lid_status")); };
     const timer = setInterval(poll, 1000); call("lid_status").then(draw);
-    const controls = () => [
+    let presetBtns = []; // [preset, button] pairs, so the one that matches the settings can say Active
+    const markPresets = () => presetBtns.forEach(([p, b]) => { const on = Object.keys(p).every((k) => L[k] === p[k]); b.textContent = on ? "Active" : "Use"; b.classList.toggle("primary", on); });
+    const controls = () => { presetBtns = []; return [
       group("Action",
-        row("When the lid closes", "Hard modes skip apps' save prompts: unsaved work is lost", choose(LID_ACTIONS, L, "action")),
-        row("Delay", "The lid must stay shut this long", amount(L, "delay_s", 0, 60, "s")),
-        row("Opening the lid cancels", "Off: the countdown keeps running; cancel it from the menu or the lid page", onoff(L, "cancel_on_open")),
-        row("Notify when the countdown starts", null, onoff(L, "notify")),
-        row("…with a sound", null, onoff(L, "sound")),
-        row("Dry run", "Log what would happen instead of doing it. Use it to test", onoff(L, "dry_run"))),
+        row("When the lid closes", "Hard modes skip apps' save prompts: unsaved work is lost.", choose(LID_ACTIONS, L, "action")),
+        row("Delay", "The lid must stay shut this long.", amount(L, "delay_s", 0, 60, "s")),
+        row("Opening the lid cancels", "Off: the countdown keeps running. Cancel it from the menu or the Lid page.", onoff(L, "cancel_on_open")),
+        ...(() => { const notifyRow = row("Notify when the countdown starts", null, onoff(L, "notify")), soundRow = row("…with a sound", null, onoff(L, "sound")); gateRows([soundRow])(!!L.notify); notifyRow.querySelector("input").addEventListener("change", (e) => gateRows([soundRow])(e.target.checked)); return [notifyRow, soundRow]; })(),
+        row("Dry run", "Log what would happen instead of doing it. Use it to test.", onoff(L, "dry_run"))),
       group("Only when",
         row("Power source", null, choose([["any", "Always"], ["battery", "On battery only"], ["ac", "On the power adapter only"]], L, "when")),
         row("Ignore with an external display", "Closing the lid at a desk then keeps the Mac running", onoff(L, "ignore_external")),
-        row("Arm again every time Top Frame starts", "Off by default: the lid action stays off at launch until you turn this on. The helper arms it without a password", onoff(L, "arm_at_launch"))),
+        row("Arm again every time Top Frame starts", "Off by default, so the lid action stays off at launch until you turn this on. The power helper arms it without a password.", onoff(L, "arm_at_launch"))),
       adv(group("Hook script",
         note("Runs a script of yours right before the action, for example to save work or send a message. It runs as you, never as administrator, with no arguments; it gets TOPFRAME_LID_ACTION (and LIDKILL_MODE) and is stopped at the time limit. The action follows either way. It must belong to you and other users must not be able to change it. Not run in a dry run. Off unless you switch it on."),
         row("Run a script before the action", null, onoff(L, "hook_enabled")),
@@ -4297,26 +4312,27 @@
         note("Like Lidkill's Lid Page: when the lid closes, a window shows this website with the countdown and a Cancel button (on an external display while the lid is shut). It stays on that site: no other sites, pop-ups or downloads. It runs in its own short-lived process."),
         row("Show a website on lid close", null, onoff(L, "page_enabled")),
         row("Website", "http:// or https://", text(() => L.page_url || "", (v) => (L.page_url = v.trim()), "https://example.com")),
-        row("Countdown with the page", "5-120 s, instead of the delay", amount(L, "page_secs", 5, 120, "s")))),
+        row("Countdown on the Lid page", "5 to 120 s, used instead of the delay.", amount(L, "page_secs", 5, 120, "s")))),
       group("Try it",
         (() => {
           const m = el("div", "msg");
           return wrapEl("", wrapEl("pill",
             btn("Preview countdown", async () => say(m, await call("lid_preview"), "Previewing: the menu (and the lid page) count down, then nothing happens.")),
-            btn("Test the lid for 30 s", async () => say(m, await call("lid_test", { seconds: 30 }), "For 30 s, close and open the lid: each change is logged below. Nothing runs.")),
-            btn("Copy diagnostic report", async () => { const r = await call("lid_report"); const c = ok(r) && (await copyText(r)); say(m, r, c ? "Report copied." : "Could not copy the report."); })), m);
+            Object.assign(btn("Test the lid for 30 s", async () => say(m, await call("lid_test", { seconds: 30 }), "For 30 s, close and open the lid: each change is logged below. Nothing runs.")), { title: "Logs each lid close and open for 30 s. Nothing powers off or runs." }),
+            btn("Copy diagnostics", async () => { const r = await call("lid_report"); const c = ok(r) && (await copyText(r)); say(m, r, c ? "Diagnostics copied." : "Could not copy the diagnostics."); })), m);
         })()),
-      adv(group("Presets", ...LID_PRESETS.map(([name, sub, p]) => row(name, sub, btn("Use", async () => {
+      adv(group("Presets", ...LID_PRESETS.map(([name, sub, p]) => { const pb = btn("Use", async () => {
         // A preset that acts with no delay or with a hard action asks first: it overwrites the choices already made.
         if (p.delay_s === 0 || p.action.startsWith("hard") || p.action === "nuke") {
           const what = (LID_ACTIONS.find(([v]) => v === p.action) || [])[1] || p.action;
           const when = p.delay_s ? `after ${p.delay_s} s` : "with no delay";
           if (!(await window.TopFrameDialogs.confirm(`The ${name} preset sets the lid action to ${what}, ${when}${p.notify === false ? ", and turns notifications off" : ""}. It replaces the lid settings you have now.`, { title: `Apply ${name}?`, confirmLabel: "Apply", danger: true }))) return;
         }
-        Object.assign(L, p); save(); box.replaceChildren(...controls());
-      }))))),
-    ];
+        Object.assign(L, p); save(); box.replaceChildren(...controls()); markPresets();
+      }); presetBtns.push([p, pb]); return row(name, sub, pb); }))),
+    ]; };
     box.append(...controls());
+    box.addEventListener("change", markPresets); box.addEventListener("click", markPresets); markPresets();
     return [
       group("Status", info, ctl, hMsg, helper, note("While armed, sleep is off so the Mac stays on with the lid shut until the action runs. Disarming needs no password and restores normal sleep, as does quitting Top Frame.")),
       box,
@@ -4341,7 +4357,7 @@
       if (!ok(v)) return;
       if (hKey !== v.helper) {
         hKey = v.helper;
-        hMsg.textContent = v.helper ? "Power helper installed: the action needs no password." : "The first time the schedule runs, macOS asks for your password once (a small helper). Never again after that.";
+        hMsg.textContent = v.helper ? "Power helper installed: the action needs no password." : "The first time the schedule runs, macOS asks for your password once, to install the power helper.";
         helper.replaceChildren(v.helper ? btn("Remove helper", () => act("lid_helper_remove"), "danger") : btn("Install helper now", () => act("lid_helper_install")));
       }
       if (key !== skKey(v)) { key = skKey(v); ctl.replaceChildren(...scheduleButtons(v, act)); }
@@ -4354,10 +4370,10 @@
     at.addEventListener("change", () => { const [h, m] = at.value.split(":").map(Number); if (at.value && Number.isFinite(h)) { C.at = h * 60 + (m || 0); save(); } });
     const controls = () => [
       group("Schedule",
-        row("Run on a clock", "Off by default. The action happens at the time itself, not at some point after it", onoff(C, "enabled")),
-        row("Time", "Local, 24-hour", at),
+        row("Run on a clock", "Off by default. Runs strictly at the scheduled time.", onoff(C, "enabled")),
+        row("Time", "Local time, in the format your Mac uses.", at),
         row("Action", "Through the same power helper as the lid action", choose(SCHEDULE_ACTIONS, C, "action")),
-        row("Repeat", "\u201cOnce\u201d waits for the next time, then switches itself off", choose(SCHEDULE_REPEAT, C, "repeat")),
+        row("Repeat", "\u201cOnce\u201d waits for the next time, then it switches itself off.", choose(SCHEDULE_REPEAT, C, "repeat")),
         row("Specific days", "Ticked days only. Leave all unticked for the repeat above", (() => {
           const box = el("div", "mods"), set = new Set((C.repeat || "").split(",")), keys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
           const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -4377,7 +4393,7 @@
       group("Try it", (() => {
         const m = el("div", "msg");
         return wrapEl("", wrapEl("pill",
-          btn("Copy diagnostic report", async () => { const r = await call("schedule_report"); const c = ok(r) && (await copyText(r)); say(m, r, c ? "Report copied." : "Could not copy the report."); })), m);
+          btn("Copy diagnostics", async () => { const r = await call("schedule_report"); const c = ok(r) && (await copyText(r)); say(m, r, c ? "Diagnostics copied." : "Could not copy the diagnostics."); })), m);
       })()),
     ];
     box.append(...controls());
@@ -4506,9 +4522,9 @@
     // #B5: which power-helper backend this copy uses, and whether it is installed yet.
     const ph = ctxData.helper, phGroup = group("Power helper",
       row("Backend", ph ? `This copy uses the ${ph.backend === "smappservice" ? "SMAppService" : "LaunchDaemon"} path` : "Unknown", null),
-      note(ph ? (ph.installed ? (ph.current ? "Installed and up to date." : "An older helper is installed; it is replaced the next time a privileged action needs a newer one.") : "Not installed yet — it is installed the first time a feature that needs it runs.") : "The backend could not be read."));
+      note(ph ? (ph.installed ? (ph.current ? "Installed and up to date." : "An older helper is installed; it is replaced the next time a privileged action needs a newer one.") : "Not installed yet. It is installed the first time a feature that needs it runs.") : "The backend could not be read."));
     const wnBox = el("div", "md-whatsnew"); wnBox.hidden = true;
-    const wnBtn = btn("What's new", async () => {
+    const wnBtn = btn("Show release notes", async () => {
       wnBox.hidden = !wnBox.hidden; wnBtn.setAttribute("aria-expanded", String(!wnBox.hidden));
       if (wnBox.hidden || wnBox.dataset.loaded) return;
       wnBox.replaceChildren(el("div", "sub", "Loading the changelog…"));
@@ -4517,7 +4533,7 @@
       wnBox.dataset.loaded = "1"; wnBox.replaceChildren(mdEl(String(r)));
     });
     wnBtn.setAttribute("aria-expanded", "false");
-    const whatsNew = group("What's new", row("Release notes", "The changelog for this and earlier versions, bundled with the app", wnBtn), wnBox);
+    const whatsNew = group("", row("What's new", "Release notes for this and earlier versions, bundled with the app.", wnBtn), wnBox);
     return [about, whatsNew, phGroup, group("Export", row("Your data", "Daily download and upload as a spreadsheet, or everything the dashboard shows right now", null), exW), ...backupGroups(), adv(group("Scripting", row("Command line and URLs", "Bind them to Shortcuts, Raycast or BetterTouchTool.", null), (() => { const w = el("div", "set col"); w.append(cli); return w; })()))];
   }
 
@@ -4557,12 +4573,12 @@
       out.push(w);
     }
     out.push(
-      group("Start-up",
+      group("Startup",
         row("Launch at login", autoKnown ? null : `Unknown: ${ctxData.auto.__error}`, login),
         adv(row("Show in the Dock", "Top Frame is a menu bar app and hides its Dock icon by default", onoff(S, "dock_icon"))),
-        row("Install updates automatically", "Checks every 6 hours and installs a new version while Top Frame is idle, then restarts it. Downloads are checked against the release's SHA-256 and signature", onoff(S, "update_check")),
-        adv(row("Beta updates", "Also offer pre-releases", onoff(S, "update_beta")))),
-      group("Timer", row("Play a sound when the timer ends", "Also at each pomodoro switch", onoff(S, "timer_sound"))),
+        row("Install updates automatically", "Checks every 6 hours and installs a new version while Top Frame is idle, then restarts it. Downloads are checked against the release's SHA-256 hash and its ad-hoc signature.", onoff(S, "update_check")),
+        adv(row("Beta updates", "Also offer pre-releases.", onoff(S, "update_beta")))),
+      group("Timer", row("Play a sound when the timer ends", "Also at each Pomodoro switch.", onoff(S, "timer_sound"))),
       group("Screenshots", row("Also copy screenshots to the clipboard", "Screenshots are always saved to Downloads and shown in Finder", onoff(S, "screenshot_clipboard"))),
       group("Speed test", row("Run on a schedule", "Runs the speed test in the background and keeps each result for the Tools tab. Skipped on metered Wi-Fi and in power bank mode", (() => {
         const c = select([[0, "Off"], [1, "Every hour"], [2, "Every 2 hours"], [4, "Every 4 hours"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Once a day"]], () => S.speed_every_h ?? 0, (v) => (S.speed_every_h = v));
@@ -4797,26 +4813,34 @@
 
   function powerbankGroups() {
     const PB = S.powerbank || {};
+    let setKids = () => {}; // the settings below follow the mode switch; set once they exist
     const pbToggle = () => {
       const i = checkbox("sw", false);
       i.addEventListener("change", async () => {
         const on = i.checked; i.disabled = true;
         const r = await call("powerbank_set", { on }); i.disabled = false;
         if (ok(r)) { i.checked = r; flash(on ? "Power bank mode: charging in a bag" : "Power bank mode off"); } else { i.checked = !on; flash(errText(r)); }
+        setKids(i.checked);
       });
-      call("powerbank_get").then((r) => { if (ok(r)) i.checked = !!r; });
+      call("powerbank_get").then((r) => { if (ok(r)) { i.checked = !!r; setKids(i.checked); } });
       return i;
     };
+    const mode = pbToggle();
+    const kids = [
+      row("Stop at this battery level", "0 = never. The Mac then sleeps normally again.", amount(PB, "min_battery", 0, 90, "%")),
+      row("CPU temperature limit", "Power bank mode stops when the CPU reaches this temperature, because a closed bag has no airflow to cool the Mac. 0 = never.", amount(PB, "max_temp_c", 0, 110, "°C", 50)),
+      row("Let the screen sleep", "The Mac stays awake. The bag is dark anyway.", onoff(PB, "screen_off")),
+      row("Quiet while charging", "No pings, icon scans or process scans. Reads only the battery and CPU.", onoff(PB, "slow_updates")),
+      row("Low Power Mode while charging", "Needs the power helper. Turned back off when the mode stops.", onoff(PB, "low_power")),
+      row("Notify when it starts or stops", null, onoff(PB, "notify")),
+    ];
+    setKids = gateRows(kids);
+    setKids(mode.checked);
     return [
       group("Power bank mode",
-        note("Carry the Mac in a bag and charge a phone from it: Top Frame keeps it awake with the lid closed, lets the screen sleep and turns on macOS Low Power Mode. It also stops its own network probes, icon scans and process scans and reads only the battery and CPU temperature, so it adds as little heat as it can. It stops before the battery is drained or the Mac gets too hot. The dashboard's Keep awake card and `topframe powerbank on|off` switch it too."),
-        row("Power bank mode", "Turn it on now", pbToggle()),
-        row("Stop at this battery level", "0 = never; the Mac sleeps normally again", amount(PB, "min_battery", 0, 90, "%")),
-        row("Stop if it gets too hot", "CPU temperature; 0 = never. A bag has no airflow", amount(PB, "max_temp_c", 0, 110, "°C", 50)),
-        row("Let the screen sleep", "The Mac stays awake; the bag is dark anyway", onoff(PB, "screen_off")),
-        row("Quiet while charging", "No pings, icon scans or process scans; reads only the battery and CPU", onoff(PB, "slow_updates")),
-        row("Low Power Mode while charging", "Needs the power helper; put back when it stops", onoff(PB, "low_power")),
-        row("Notify when it starts or stops", null, onoff(PB, "notify"))),
+        note("Carry the Mac in a bag and charge a phone from it. Top Frame keeps it awake with the lid closed, lets the screen sleep and turns on macOS Low Power Mode. It also stops its own network probes, icon scans and process scans, and reads only the battery and CPU temperature, so it adds as little heat as it can. It stops before the battery is drained or the Mac gets too hot. The dashboard's Keep awake card and `topframe powerbank on|off` switch it too."),
+        row("Power bank mode", "Turn it on now.", mode),
+        ...kids),
     ];
   }
 
@@ -5447,7 +5471,7 @@
       r.content.classList.remove("q"); // cards rise in again (not while typing a search)
       const groups = BUILDERS[id]();
       const heading = wrapEl("settings-heading", el("h1", "", title), btn("Reset section", () => resetSection(id, () => show(id)), "mini"));
-      if (id === "thanks") $(".btn", heading)?.remove(); // nothing to reset
+      if (id === "thanks" || id === "about") $(".btn", heading)?.remove(); // nothing to reset
       r.content.replaceChildren(heading, el("p", "lead", lead), ...groups);
       const changed = !!$$(".modified", r.content).length;
       const nav = $(`.nav[data-id=${id}]`, shell); if (nav) { nav.classList.toggle("changed", changed); nav.title = changed ? "Has settings changed from defaults" : title; }
@@ -5558,6 +5582,10 @@
     return fine.score === 100 && !fine.items.length && hot.items.length === 2 && hot.items[0].lv === "bad" && hot.score === 50;
   })(), "healthCheck");
   applyTheme(); applyMotion();
-  if (VIEW === "settings") buildSettings();
+  if (VIEW === "settings") {
+    buildSettings();
+    // The settings window also stays hidden until its first frame exists (no blank white window).
+    requestAnimationFrame(() => requestAnimationFrame(() => native("popover_ready"))); setTimeout(() => native("popover_ready"), 30);
+  }
   else { buildPopover(); tick(); setInterval(tick, 1000); }
 })();

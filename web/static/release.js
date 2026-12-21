@@ -1,7 +1,8 @@
-/* Top Frame 5.0 release page (web/templates/whatsnew.html only): scroll progress, reveal on
-   scroll, count-up highlights, the live menu-bar strip, the plugin-tile spotlight, the Overview
-   tiles that reorder, the Homebrew copy button and smooth in-page links.
-   Nothing here is needed to read the page, and prefers-reduced-motion turns the motion off. */
+/* Top Frame 5.0 release page (web/templates/whatsnew.html only): scroll progress, the live menu-bar
+   strip, the plugin-tile spotlight, the Overview tiles that reorder, the Homebrew and share copy
+   buttons, the theme toggle, the quick-jump palette (⌘K), the tour video, and smooth in-page links.
+   Content never waits on this script: nothing is hidden until it runs, and prefers-reduced-motion
+   turns the motion off. */
 (() => {
   "use strict";
   const reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -21,49 +22,6 @@
       window.addEventListener("scroll", onScroll, { passive: true });
       window.addEventListener("resize", onScroll);
       update();
-    }
-
-    // --- reveal on scroll ------------------------------------------------------------------
-    const reveals = [...document.querySelectorAll("[data-reveal]")];
-    if (reduced || !("IntersectionObserver" in window)) {
-      // nothing to do: everything stays visible
-    } else if (reveals.length) {
-      document.documentElement.classList.add("rel-anim");
-      let batch = 0, lastAt = 0;
-      const io = new IntersectionObserver((entries) => {
-        const now = performance.now();
-        if (now - lastAt > 320) batch = 0;
-        lastAt = now;
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          e.target.style.setProperty("--rd", Math.min(240, batch * 45) + "ms");
-          batch++;
-          e.target.classList.add("in");
-          io.unobserve(e.target);
-        }
-      }, { rootMargin: "0px 0px -7% 0px", threshold: 0.06 });
-      reveals.forEach((el) => io.observe(el));
-    }
-
-    // --- count-up highlights -----------------------------------------------------------------
-    const nums = [...document.querySelectorAll(".rel-stats b[data-count]")];
-    const count = (el) => {
-      const target = parseInt(el.dataset.count, 10) || 0;
-      if (target < 20) return; // 2 and 8 pop in place; only the big numbers count up
-      const t0 = performance.now(), dur = 950;
-      const step = (now) => {
-        const k = Math.min(1, (now - t0) / dur), eased = 1 - Math.pow(1 - k, 3);
-        el.textContent = String(Math.round(target * eased));
-        if (k < 1) requestAnimationFrame(step); else el.textContent = String(target);
-      };
-      el.textContent = "0";
-      requestAnimationFrame(step);
-    };
-    if (!reduced && nums.length && "IntersectionObserver" in window) {
-      const io = new IntersectionObserver((entries) => {
-        for (const e of entries) { if (e.isIntersecting) { count(e.target); io.unobserve(e.target); } }
-      }, { threshold: 0.5 });
-      nums.forEach((n) => io.observe(n));
     }
 
     // --- the live menu-bar strip -------------------------------------------------------------
@@ -102,7 +60,6 @@
     // --- Overview tiles that reorder (FLIP) ---------------------------------------------------
     const board = document.getElementById("ov-board");
     if (board && board.children.length > 1 && !reduced && typeof Element.prototype.animate === "function") {
-      const tile = (i) => board.children[i];
       const swap = () => {
         const kids = [...board.children];
         const before = new Map(kids.map((k) => [k, k.getBoundingClientRect()]));
@@ -178,6 +135,48 @@
         }
       };
       thmBtns.forEach((b) => b.addEventListener("click", () => pickTheme(b.dataset.thm)));
+    }
+
+    // --- the site theme toggle in the header (same key as the homepage: top-frame-theme) -------
+    const themeBtn = document.querySelector(".rel-head .theme-toggle");
+    if (themeBtn) {
+      themeBtn.hidden = false;
+      themeBtn.addEventListener("click", () => {
+        const dark = document.documentElement.dataset.theme !== "dark";
+        if (dark) document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme;
+        try { localStorage.setItem("top-frame-theme", dark ? "dark" : "light"); } catch (_) { /* private mode */ }
+      });
+    }
+
+    // --- quick jump (⌘K / Ctrl+K): filters the links in the palette list, Enter follows the first ---
+    const pal = document.getElementById("palette");
+    const palBtn = document.querySelector(".rel-head .palette-open");
+    if (pal && palBtn) {
+      const input = pal.querySelector("input");
+      const links = [...pal.querySelectorAll("#palette-list a")];
+      const filter = () => {
+        const q = input.value.trim().toLowerCase();
+        links.forEach((a) => { a.parentElement.hidden = !a.textContent.toLowerCase().includes(q); });
+      };
+      const open = () => { input.value = ""; filter(); pal.showModal(); input.focus(); };
+      palBtn.hidden = false;
+      palBtn.addEventListener("click", open);
+      input.addEventListener("input", filter);
+      input.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        const first = links.find((a) => !a.parentElement.hidden);
+        if (first) { e.preventDefault(); pal.close(); first.click(); }
+      });
+      document.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (pal.open) pal.close(); else open(); }
+      });
+      pal.addEventListener("click", (e) => { if (e.target === pal) pal.close(); });
+      const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+      const key = mac ? "⌘K" : "Ctrl+K";
+      palBtn.title = "Quick navigation (" + key + ")";
+      palBtn.setAttribute("aria-label", "Quick navigation, " + key);
+      const label = palBtn.querySelector(".palette-key");
+      if (label) { label.textContent = key; label.hidden = false; }
     }
 
     // --- copy the page link to share -------------------------------------------------------------

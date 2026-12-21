@@ -44,4 +44,4 @@ Turn on **Keep agents working with the lid closed** and a long run can continue 
 - **A shortcut.** Option-Command-A starts or stops a keep-awake session by hand; `topframe awake 30` does the same from a terminal.
 - **A local MCP bridge.** `topframe mcp` gives an agent five read-only tools for your Mac's status over stdio. Writes are off unless you enable them, need a token, and ask for confirmation on the Mac every time.
 
-Everything runs locally. There is no account and no telemetry, and the menu bar process uses about 19 to 22 MB at idle in the project's measurements.
+Everything runs locally. There is no account and no telemetry, and the menu bar process uses about 22 MB at idle in the project's measurements.

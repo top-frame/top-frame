@@ -12,7 +12,7 @@ llms_blurb = "hide menu bar icons on macOS 27"
 llms_order = 1
 +++
 
-People look for a Bartender alternative mostly to declutter a crowded menu bar without paying for a licence. Top Frame can do that job, with one important limit up front: **hiding icons is experimental and works on macOS 27 only.** On macOS 12 to 26 Top Frame still runs, but it does not hide other apps' icons.
+People look for a Bartender alternative mostly to declutter a crowded menu bar without paying for a license. Top Frame can do that job, with one important limit up front: **hiding icons is experimental and works on macOS 27 only.** On macOS 12 to 26 Top Frame still runs, but it does not hide other apps' icons.
 
 ## How to hide menu bar icons with Top Frame
 
@@ -29,13 +29,13 @@ macOS 26 and later also ask you to allow each app's menu bar items under System 
 - Reveal by chevron (click toggles, double-click reveals everything), the hotkeys Option-Command-comma and Control-Option-Command-comma, hover with a delay, middle click, or an opt-in click on empty menu bar space.
 - A type-to-find list of menu bar apps, and separators and app launchers.
 - A command line (`topframe hide`, `topframe reveal`) and `topframe://` links for Shortcuts.
-- Free, GPL-3.0, no account, no telemetry. The menu bar process uses about 19 to 22 MB at idle in the project's measurements.
+- Free, GPL-3.0, no account, no telemetry. The menu bar process uses about 22 MB at idle in the project's measurements.
 
 ## Honest differences from Bartender
 
 | | Bartender | Top Frame |
 |---|---|---|
-| Price | Paid licence | Free, open source |
+| Price | Paid license | Free, open source |
 | Icon hiding | Long-established, animated | Experimental, macOS 27 only, no animation styles of its own |
 | Per-display behaviour | Not something Top Frame claims to match | Not implemented |
 | Beyond hiding | Focused on the menu bar | Also a system monitor, ping and DNS view, keep-awake and a charge limit |

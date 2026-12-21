@@ -12,7 +12,7 @@
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#08130e">
   <meta name="description" content="{{ page.description }}">
-  <title>{{ page.title }}</title>
+  <title>{{ page.title }} · Top Frame</title>
   <link rel="canonical" href="{{ page.permalink }}">
   <link rel="icon" type="image/png" sizes="32x32" href="{{ get_url(path='icons/icon-32.png') }}">
   <link rel="icon" type="image/png" sizes="48x48" href="{{ get_url(path='icons/icon-48.png') }}">
@@ -122,21 +122,20 @@
               Download for macOS
             </a>
             {% else %}
-            <button type="button" class="button primary is-soon" disabled
-                    aria-disabled="true"
-                    title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">
-              <svg width="19" height="19" viewBox="0 0 24 24"
-                   fill="none" stroke="currentColor"
-                   stroke-width="2" stroke-linecap="round"
-                   stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
-              </svg>
-              Top Frame 5.0 — not ready yet
-            </button>
+            <a href="{{ config.extra.repo }}/releases" class="button primary">
+              Get the beta <span aria-hidden="true">↗</span>
+            </a>
             {% endif %}
             <a href="#playground" class="button secondary">
               Try the demos <span aria-hidden="true">↗</span>
             </a>
+            {% if not out %}
+            <button type="button" class="button secondary is-soon" disabled
+                    aria-disabled="true"
+                    title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">
+              Top Frame 5.0 — not ready yet
+            </button>
+            {% endif %}
           </div>
 
           <p class="micro">
@@ -146,7 +145,7 @@
           <div class="release-note">
             <span class="gold">✦</span>
             <span>
-              The current public release is <strong>{{ v }}</strong>.
+              The current public release is <strong>v{{ v }}</strong>.
               We skipped 4.0 on purpose.
             </span>
           </div>
@@ -203,7 +202,7 @@
           <span>Built-in themes</span>
         </div>
         <div>
-          <strong>33</strong>
+          <strong>34</strong>
           <span>Verified plugins</span>
         </div>
         <div>
@@ -270,7 +269,7 @@
     <!-- RELEASE CATALOGUE -->
     <section id="new" class="container section">
       <div class="section-heading">
-        <p class="eyebrow">THE 5.0.0 RELEASE</p>
+        <p class="eyebrow">THE 5.0 RELEASE</p>
         <h2>What's <em>new.</em></h2>
         <p>
           A new plugin store. Smarter battery tools.
@@ -400,7 +399,7 @@
                 set a charge limit or switch DNS.
               </li>
               <li>
-                <strong>Rules v2 conditions</strong> add weekdays,
+                <strong>Rule conditions</strong> add weekdays,
                 a local time window that can wrap midnight,
                 and battery or charger conditions.
               </li>
@@ -534,9 +533,10 @@ topframe plugin … clear-cache</code></pre>
                 It's opt-in and off by default.
               </li>
               <li>
-                <strong>Power helper via SMAppService</strong>
-                (#263) has a LaunchDaemon fallback. The dashboard
-                shows its backend and whether it's current.
+                <strong>Power helper</strong>
+                (#263) runs in the background, with a fallback for
+                older systems. The dashboard shows which one is in
+                use and whether it's current.
               </li>
             </ul>
           </div>
@@ -555,7 +555,7 @@ topframe plugin … clear-cache</code></pre>
           <img src="{{ get_url(path='5/assets/01-settings-plugin-detail.png') }}"
                width="1800" height="1322" loading="lazy"
                alt="Top Frame Settings showing the Hacker News plugin detail: its line icon, Verified badge, +0 MB RAM, Data and built-in tags, and a preview of its rows.">
-          <figcaption>Top Frame 5.0.0 · The app's own interface, rendered in a browser</figcaption>
+          <figcaption>Top Frame 5.0 · The app's own interface, rendered in a browser</figcaption>
         </figure>
 
         <div class="feature-grid">
@@ -574,7 +574,7 @@ topframe plugin … clear-cache</code></pre>
               and is tested alongside the other store plugins.
             </p>
             <p>
-              A Rust test installs all 33 side by side and
+              A Rust test installs all 34 side by side and
               removes them cleanly.
             </p>
           </div>
@@ -757,19 +757,19 @@ topframe plugin … clear-cache</code></pre>
         <div class="feature-head">
           <p class="eyebrow">DRESSED FOR THE OCCASION</p>
           <h3>Themes, schedule<br>and Christmas.</h3>
-          <p>Forty ways to make Top Frame feel at home.</p>
+          <p>40 ways to make Top Frame feel at home.</p>
         </div>
 
         <figure class="screenshot showcase">
           <img src="{{ get_url(path='5/assets/03-appearance-themes.png') }}"
                width="1800" height="1322" loading="lazy"
-               alt="Actual Top Frame 5.0.0 macOS Appearance settings with the theme grid, settings sidebar and Reset section button.">
+               alt="Actual Top Frame 5.0 macOS Appearance settings with the theme grid, settings sidebar and Reset section button.">
           <figcaption>Settings › Appearance · Actual macOS app</figcaption>
         </figure>
 
         <div class="feature-grid">
           <div class="feature-block glass">
-            <h4>Choose your colours.</h4>
+            <h4>Choose your colors.</h4>
             <p>
               <strong>40 themes built in</strong>, each with
               its own ⌘K command:
@@ -779,7 +779,7 @@ topframe plugin … clear-cache</code></pre>
               <strong>Settings › Appearance shows 15 featured
               themes in its grid</strong>. The
               <strong>More themes (25)</strong> button opens
-              a sheet containing the others. Your active theme
+              a full theme browser with the others. Your active theme
               always remains visible in the grid.
             </p>
             <p>
@@ -842,7 +842,7 @@ topframe plugin … clear-cache</code></pre>
         <figure class="screenshot">
           <img src="{{ get_url(path='5/assets/07-appearance-schedule-focus.png') }}"
                width="1800" height="1322" loading="lazy"
-               alt="Browser-rendered mock Appearance settings with Theme during a Focus, Follow the Mac, scheduled appearance time fields, accent colours and text size.">
+               alt="Browser-rendered mock Appearance settings with Theme during a Focus, Follow the Mac, scheduled appearance time fields, accent colors and text size.">
           <figcaption>Appearance schedule · Browser mock snapshot</figcaption>
         </figure>
       </article>
@@ -869,7 +869,7 @@ topframe plugin … clear-cache</code></pre>
     <!-- INTERACTIVE PLAYGROUND -->
     <section id="playground" class="container section">
       <div class="section-heading">
-        <p class="eyebrow">THE PLAYGROUND</p>
+        <p class="eyebrow">THE LIVE DEMO</p>
         <h2>Go ahead.<br><em>Click things.</em></h2>
         <p>
           Try the interface right here. These are interactive
@@ -882,7 +882,7 @@ topframe plugin … clear-cache</code></pre>
         <div class="demo-heading">
           <div>
             <p class="eyebrow">APPEARANCE</p>
-            <h3>Forty different moods.</h3>
+            <h3>40 different moods.</h3>
           </div>
           <span id="currentTheme" role="status">System</span>
         </div>
@@ -1079,7 +1079,7 @@ topframe plugin … clear-cache</code></pre>
         <p class="eyebrow">OUT NOW</p>
         <h2>A cleaner menu bar,<br><em>yours today.</em></h2>
         <p>
-          Top Frame {{ v }} is out now.
+          Top Frame v{{ v }} is out now.
           Free, open source and built for macOS.
         </p>
 
@@ -1089,7 +1089,7 @@ topframe plugin … clear-cache</code></pre>
         </a>
 
         <p class="micro">
-          Top Frame {{ v }} · macOS 12 or later
+          Top Frame v{{ v }} · macOS 12 or later
         </p>
         {% else %}
         <p class="eyebrow">DECEMBER 24, 2026</p>
@@ -1099,14 +1099,17 @@ topframe plugin … clear-cache</code></pre>
           Free, open source and built for macOS.
         </p>
 
+        <a href="{{ config.extra.repo }}/releases" class="button primary">
+          Get the 5.0 beta
+        </a>
         <button id="releaseDownload" type="button"
-                class="button primary is-soon" disabled aria-disabled="true"
+                class="button secondary is-soon" disabled aria-disabled="true"
                 title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">
           Top Frame 5.0 — not ready yet
         </button>
 
         <p class="micro">
-          Not ready yet · Current public release: {{ v }} · 5.0.0 coming Christmas Eve
+          Public beta now · Current stable release: v{{ v }} · Final 5.0 on December 24, 2026
         </p>
         {% endif %}
         <p id="downloadStatus" role="status"></p>
