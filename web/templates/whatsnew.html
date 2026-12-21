@@ -71,7 +71,7 @@
 <dialog class="modal palette" id="palette" aria-label="Quick navigation">
 <div class="palette-field"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="text" placeholder="Jump to a section…" aria-label="Search" aria-controls="palette-list" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
 <ul id="palette-list" role="listbox" aria-label="Results">
-<li><a href="#watch">Watch the 5.0 tour</a></li>
+<li><a href="#watch">Watch the 5.0 launch film</a></li>
 <li><a href="#live-demo">Try the live demo</a></li>
 <li><a href="#automation">Rules and automation</a></li>
 <li><a href="#battery">Battery</a></li>
@@ -146,18 +146,17 @@
 
 <main id="main" class="rel-main">
 
-<!-- ───────────────────────────── the 27-second tour ───────────────────────────── -->
+<!-- ───────────────────────────── launch film ───────────────────────────── -->
 <section class="rel-sec rel-clip-sec" id="watch" aria-labelledby="clip-title">
 <div class="rel-sec-head">
-<p class="rel-eyebrow">Watch it</p>
-<h2 id="clip-title">5.0 in 28 seconds</h2>
-<p class="rel-lead">A quick tour of the real 5.0 interface: the Health check and Quick actions, live network and process charts, the plugin store and a theme switch with snow. Muted, looping.</p>
+<h2 id="clip-title">Top Frame 5.0 launch film</h2>
+<p class="rel-lead">See the new dashboard, battery and system insights, automation, plugins, and themes in 80 seconds. The film shows the real 5.0 interface with sample data and has an original soundtrack.</p>
 </div>
 <div class="rel-clip">
-<video id="clip-video" class="rel-clip-video" muted loop playsinline controls preload="metadata" poster="{{ get_url(path='clip/top-frame-5-poster.jpg') }}" width="1280" height="720" aria-label="Top Frame 5.0 in 28 seconds: a tour of the dashboard, plugin store and themes">
-<source src="{{ get_url(path='clip/top-frame-5.webm') }}" type="video/webm">
-<source src="{{ get_url(path='clip/top-frame-5.mp4') }}" type="video/mp4">
-<p>Your browser can’t play the clip. <a href="{{ get_url(path='clip/top-frame-5.mp4') }}">Download it (MP4)</a>.</p>
+<video id="clip-video" class="rel-clip-video" playsinline controls preload="none" poster="{{ get_url(path='clip/top-frame-5-launch-film-poster.jpg') }}" width="1280" height="720" aria-labelledby="clip-title">
+<source src="{{ get_url(path='clip/top-frame-5-launch-film.webm') }}" type="video/webm">
+<source src="{{ get_url(path='clip/top-frame-5-launch-film.mp4') }}" type="video/mp4">
+<p>Your browser can’t play the film. <a href="{{ get_url(path='clip/top-frame-5-launch-film.mp4') }}">Download it (MP4)</a>.</p>
 </video>
 </div>
 </section>
