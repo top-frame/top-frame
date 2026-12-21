@@ -94,8 +94,9 @@ real users and no measurements are behind these numbers.
 
 **[Top Frame 2 — The prototype plan (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf)**
 lays out a few weeks of work on the code that already ships: 25 small prototypes on the existing Rust
-core and Tauri 2 dashboard, no rewrite, assembled into the eight concepts above. It is a plan with
-estimates — nothing in it is built yet, and nothing in it is promised.
+core and Tauri 2 dashboard, no rewrite, assembled into the eight concepts above. Around them it keeps
+a long list of 62 more ideas and 36 more rough mockups, most of which will never be built. It is a
+plan with estimates — nothing in it is built yet, and nothing in it is promised.
 
 ## Tell us what to build
 

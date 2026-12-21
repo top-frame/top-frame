@@ -34,7 +34,8 @@ already look — still about 20 MB idle for the core, opt-in and GPL-3.0.
 **[Read the Top Frame 2 vision and its eight concept prototypes → docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md)**
 · [see the gallery on the website](https://top-frame.github.io/top-frame/#top-frame-2)
 · **[the build plan (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf)** — how the next
-few weeks would turn into a bench of working prototypes on the code that already ships.
+few weeks would turn into a bench of working prototypes on the code that already ships, plus a long
+list of 62 more ideas and 36 rough mockups.
 
 *Concept prototypes only — not shipping software, not a commitment.* The prototypes sketch Ask Top
 Frame, System replay, Agent cockpit, Flow studio, Everywhere widgets, Pulse, In your pocket and
