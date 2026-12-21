@@ -135,6 +135,11 @@ fn label_of(module: &str) -> &'static str {
 }
 
 /// Label above the value, or just the value when labels are switched off.
+/// The highest finite reading in a history (lost samples are NaN), or 0.
+fn peak(hist: &[f32]) -> f32 {
+    hist.iter().copied().filter(|v| v.is_finite()).fold(0.0, f32::max)
+}
+
 fn block(cfg: &Settings, label: &str, value: String, reserve: impl Into<Cow<'static, str>>) -> Part {
     let reserve = reserve.into();
     if cfg.bar_labels && !label.is_empty() {
@@ -373,8 +378,18 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
     // Load percentages reserve `99%`: a `100%` reserve left a blank digit after every usual
     // two-digit reading, which read as extra space between items. Only a full 100% widens the item.
     let pct = fmt::pct;
+    // A reading that prints as `100%` is one digit wider than the usual two. Reserving it only while
+    // the recent history reached it keeps the item narrow normally, yet a load hovering at 99–100 %
+    // no longer resizes the item (and shifts every icon to its left) on each update.
     let simple = |value: String, hist: &Arc<[f32]>, max: f32, frac: f32, tip: String| Face {
-        parts: styled(style, cols, block(cfg, label, value, "99%"), hist, max, frac),
+        parts: styled(
+            style,
+            cols,
+            block(cfg, label, value, if frac >= 0.995 || peak(hist) >= 99.5 { "100%" } else { "99%" }),
+            hist,
+            max,
+            frac,
+        ),
         tip,
     };
     let empty = Arc::<[f32]>::default();
@@ -440,10 +455,17 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                     (text.trim_start_matches("⚠ ").to_string(), if warn { "SLOW" } else { label })
                 };
                 // Loss after the latency when it is above zero; a host with only lost probes reads `— 100%`.
+                // Room for as many digits as the slowest reply in the recent history: a ping that
+                // wavers around 100 ms would otherwise resize the item on every probe.
+                let digits = match peak(&hist) {
+                    ms if ms >= 999.5 => "9999ms",
+                    ms if ms >= 99.5 => "999ms",
+                    _ => "99ms",
+                };
                 let (value, reserve) = match cfg.ping_loss_in_bar {
-                    true if loss > 0.0 => (format!("{value} {loss:.0}%"), "99ms 100%"),
-                    true => (value, "99ms 100%"),
-                    false => (value, "99ms"),
+                    true if loss > 0.0 => (format!("{value} {loss:.0}%"), format!("{digits} 100%")),
+                    true => (value, format!("{digits} 100%")),
+                    false => (value, digits.to_string()),
                 };
                 Face {
                     parts: styled(style, cols, block(cfg, name, value, reserve), &hist, cfg.ping_warn_ms as f32, loss / 100.0),
@@ -1479,7 +1501,7 @@ mod tests {
         assert_eq!(ping_levels(&cfg, &view(Some(f32::NAN))).0, 5);
         assert_eq!(ping_text(&cfg, &ping::View::default()), None);
         let slow = face("ping", &cfg, &snap(), &view(Some(250.0)), &ctx);
-        assert_eq!(slow.parts[0], mini("SLOW", "250ms", "99ms"));
+        assert_eq!(slow.parts[0], mini("SLOW", "250ms", "999ms"), "a three-digit reply reserves three digits");
         let down = face("ping", &cfg, &snap(), &view(None), &ctx);
         assert_eq!(down.parts[0], mini("OFFLINE", "—", "99ms"));
         assert_eq!(face("ping", &cfg, &snap(), &view(Some(14.2)), &ctx).parts[0], mini("PING", "14ms", "99ms"));
@@ -1795,6 +1817,26 @@ mod tests {
         assert_eq!(face("ping", &cfg, &snap(), &probes(Some(14.2), 3.0), &ctx).parts[0], mini("PING", "14ms 3%", "99ms 100%"));
         assert_eq!(face("ping", &cfg, &snap(), &probes(None, 100.0), &ctx).parts[0], mini("OFFLINE", "— 100%", "99ms 100%"));
         assert_eq!(face("ping", &Settings::default(), &snap(), &probes(Some(14.2), 3.0), &ctx).parts[0], mini("PING", "14ms", "99ms"));
+        // A slow reply in the history keeps a third digit reserved, so 95 ms and 223 ms share a width.
+        let wavering = |last: f32| ping::View {
+            targets: vec![ping::Summary {
+                host: "1.1.1.1".into(),
+                last: Some(last),
+                samples: 50,
+                hist: vec![Some(223.0), None, Some(last)],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let def = Settings::default();
+        assert_eq!(face("ping", &def, &snap(), &wavering(95.0), &ctx).parts[0], mini("PING", "95ms", "999ms"));
+        assert_eq!(face("ping", &cfg, &snap(), &wavering(95.0), &ctx).parts[0], mini("PING", "95ms", "999ms 100%"));
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                widget::compose(&face("ping", &def, &snap(), &wavering(95.0), &ctx).parts).w,
+                widget::compose(&face("ping", &def, &snap(), &wavering(223.0), &ctx).parts).w
+            );
+        }
     }
 
     #[test]
@@ -1802,8 +1844,10 @@ mod tests {
         let (cfg, ctx) = (Settings::default(), Ctx::default());
         let at = |cpu: f32| face("cpu", &cfg, &Snapshot { cpu, ..snap() }, &view(None), &ctx);
         assert_eq!(at(99.4).parts[0], mini("CPU", "99%", "99%"));
-        assert_eq!(at(99.6).parts[0], mini("CPU", "100%", "99%"));
-        assert_eq!(at(100.0).parts[0], mini("CPU", "100%", "99%"));
+        assert_eq!(at(99.6).parts[0], mini("CPU", "100%", "100%"), "a 100 % reading reserves its third digit");
+        assert_eq!(at(100.0).parts[0], mini("CPU", "100%", "100%"));
+        let recent = |cpu: f32| face("cpu", &cfg, &Snapshot { cpu, cpu_hist: Arc::from([100.0, cpu]), ..snap() }, &view(None), &ctx);
+        assert_eq!(recent(97.0).parts[0], mini("CPU", "97%", "100%"), "and keeps it while 100 % is in the history");
         // Text is only measured on macOS; elsewhere every width is 0.
         if cfg!(target_os = "macos") {
             assert_eq!(widget::compose(&at(4.0).parts).w, widget::compose(&at(99.4).parts).w, "one and two digits share a width");

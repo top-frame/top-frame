@@ -12,6 +12,16 @@ conditions and outgoing webhooks, 34 bundled plugins with a plugin gallery, and 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### Fixed in beta.9
+
+- **About half the memory.** Top Frame now uses macOS's space-efficient heap: idle memory went from
+  21–25 MB to 12–13 MB, with no extra CPU.
+- **A calmer dashboard.** Rings and bars no longer replay an animation for every small change, only
+  for a visible jump. The Overview tab idles at about a quarter of the CPU it used, and the Processes
+  cards no longer re-pop their icons every two seconds.
+- **No more jumping menu bar.** A ping wavering around 100 ms (or a load at 99–100 %) no longer
+  resizes its item on every update and shifts the icons beside it.
+
 ### Fixed in beta.8
 
 - **Ask My Mac runs again** when Node comes from Homebrew. The plugin sandbox blocked Node's OpenSSL

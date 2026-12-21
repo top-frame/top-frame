@@ -325,6 +325,14 @@
   const set = (node, t) => { if (node && node.textContent !== t) node.textContent = t; };
   /** Writes an inline style / attribute / hidden flag only when it changed: no style invalidation on quiet ticks. */
   const css = (n, p, v) => { if (n["_" + p] !== v) { n["_" + p] = v; n.style[p] = v; } };
+  /** A meter (ring arc or bar fill) moved to `frac` (0–1) as CSS value `v`. A visible jump animates; the
+   *  tick-to-tick wobble under 3 % lands at once, so an idle dashboard is not repainting a transition
+   *  every second (that alone cost ~10 % of a core in WebKit). */
+  const meter = (n, p, frac, v) => {
+    if (n._f === frac) return;
+    const jump = n._f == null || Math.abs(frac - n._f) >= 0.03;
+    n._f = frac; css(n, "transition", jump ? "" : "none"); css(n, p, v);
+  };
   const attr = (n, k, v) => { if (n["_a" + k] !== v) { n["_a" + k] = v; n.setAttribute(k, v); } };
   const hide = (n, h) => { if (n.hidden !== h) n.hidden = h; };
   /** "<big><i>unit</i></big>" updated in place: a text node and an <i>, never rebuilt. */
@@ -408,7 +416,7 @@
     const e = tpl(`<div class="ring"><svg viewBox="0 0 92 92"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(${a})"/><stop offset="1" stop-color="var(${b})"/></linearGradient></defs><circle class="trk" cx="46" cy="46" r="38"/><circle class="prg" cx="46" cy="46" r="38" stroke="url(#${id})" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 46 46)"/></svg><div class="mid"><b data-r="v"></b><small data-r="s"></small></div></div>`);
     const r = refs(e), prg = $(".prg", e);
     e.set = (frac, big, unit, small) => {
-      css(prg, "strokeDashoffset", C * (1 - Math.min(1, Math.max(0, frac || 0))));
+      const f = Math.min(1, Math.max(0, frac || 0)); meter(prg, "strokeDashoffset", f, C * (1 - f));
       bigUnit(r.v, big, unit);
       set(r.s, small || "");
     };
@@ -441,7 +449,7 @@
       const s = d.snap, busy = [];
       RINGS.forEach(([k, label, , , f], i) => {
         const v = f(s), has = v != null, frac = has ? Math.min(1, Math.max(0, v / 100)) : 0;
-        css(arcEls[i], "strokeDashoffset", (C[i] * (1 - frac)).toFixed(1));
+        meter(arcEls[i], "strokeDashoffset", frac, (C[i] * (1 - frac)).toFixed(1));
         if (k === "batt") set(battLbl, s.battery ? "Battery" : "GPU");
         set(valEls[i], has ? pct(v) : "—");
         if (has && k !== "batt" && v >= 90) busy.push(label + " high");
@@ -536,7 +544,7 @@
     };
     c.update = (d) => {
       const h = healthCheck(d), lv = h.score >= 90 ? "" : h.score >= 60 ? "warn" : "bad";
-      css(r.arc, "strokeDashoffset", (C * (1 - h.score / 100)).toFixed(1));
+      meter(r.arc, "strokeDashoffset", h.score / 100, (C * (1 - h.score / 100)).toFixed(1));
       c.style.setProperty("--hc", `var(--${lv || "ok"})`);
       set(r.n, String(h.score));
       set(r.verdict, HEALTH_VERDICT(h.score)); r.verdict.className = "chip " + lv;
@@ -1927,7 +1935,7 @@
         sp.append(dot, v, document.createTextNode(n)); mr.legend.append(sp); return v;
       });
     }
-    mr.stackEls.forEach((i, k) => css(i, "width", (100 * s[ramParts[k][1]]) / Math.max(1, s.mem_total) + "%"));
+    mr.stackEls.forEach((i, k) => { const f = s[ramParts[k][1]] / Math.max(1, s.mem_total); meter(i, "width", f, 100 * f + "%"); });
     mr.legendVals.forEach((v, k) => set(v, gb(s[ramParts[k][1]]) + " "));
     const pg = s.paging || {}, moving = [["compressed", pg.compress], ["decompressed", pg.decompress], ["swapped in", pg.swap_in], ["swapped out", pg.swap_out]].filter(([, v]) => v >= 1).map(([n, v]) => `${Math.round(v)} ${n}/s`);
     set(mr.swap, (s.swap_total ? `Swap ${gb(s.swap_used)} of ${gb(s.swap_total)}` : "No swap in use") + (moving.length ? ` · ${moving.join(", ")}` : ""));
@@ -1963,7 +1971,7 @@
     set(disk.cv, pct((100 * s.disk_used) / Math.max(1, s.disk_total)));
     const sig = vols.map((v) => v.mount).join("|");
     if (disk.sig !== sig) { disk.sig = sig; volEls.clear(); disk.vols.replaceChildren(...vols.map((v) => { const w = el("div", "vol"), top = el("div", "top"), b = bar(0, "--disk-a", "--disk-b"); top.append(el("span", "", v.name), el("span", "mut small", "")); w.append(top, b); if (v.mount) { const found = el("div", "sub"), scan = btn("Find large folders", () => findFolders(v, found, scan), ""); w.append(scan, found); } volEls.set(v.mount, { top: top.lastChild, fill: $("i", b) }); return w; })); }
-    vols.forEach((v) => { const r = volEls.get(v.mount); if (r) { set(r.top, `${size(v.used)} of ${size(v.total)}`); css(r.fill, "width", (100 * v.used) / Math.max(1, v.total) + "%"); } });
+    vols.forEach((v) => { const r = volEls.get(v.mount); if (r) { set(r.top, `${size(v.used)} of ${size(v.total)}`); const f = v.used / Math.max(1, v.total); meter(r.fill, "width", f, 100 * f + "%"); } });
     const io = [["Read", rate(s.disk_read) + "/s"], ["Write", rate(s.disk_write) + "/s"], smart ? ["Health (SMART)", smart] : null];
     // All physical disks, shown only when they read differently from the startup volume above.
     if (s.disk_read_all != null && (rate(s.disk_read_all) !== rate(s.disk_read) || rate(s.disk_write_all) !== rate(s.disk_write))) io.splice(2, 0, ["All disks", `R ${rate(s.disk_read_all)}/s · W ${rate(s.disk_write_all)}/s`]);
@@ -2551,7 +2559,10 @@
       const key = rows.map((r) => r.pid + clean(r.name)).join("|");
       let c = procCards[title];
       if (c && c.key === key) { rows.forEach((r, i) => { set(c.vals[i], f(r)); c.qbs[i].sync(); }); return c; }
-      c = procCards[title] = card(title, ico, a, b); c.key = key; c.vals = []; c.qbs = [];
+      // A new ranking rebuilds the rows only: the card and its header stay, so the header icon does not
+      // replay its entrance animation (and the card is not re-inserted) on every reshuffle.
+      if (c) while (c.lastElementChild !== c.firstElementChild) c.lastElementChild.remove(); else c = procCards[title] = card(title, ico, a, b);
+      c.key = key; c.vals = []; c.qbs = [];
       if (!rows.length) { c.append(el("div", "sub", empty)); return c; }
       const l = el("div", "list");
       rows.forEach((r) => { const li = liRow(clean(r.name), f(r)), q = quitBtn(r); li.title = "pid " + r.pid; li.tabIndex = 0; li.classList.add("proc-row"); c.vals.push(li.children[1]); c.qbs.push(q); const more = btn("", () => { const open = li.classList.toggle("open"); more.setAttribute("aria-expanded", open); }, "mini qb more", "more"); more.setAttribute("aria-label", `More actions for ${clean(r.name)}`); more.setAttribute("aria-expanded", "false"); more.title = "Pause, resume, terminate or deprioritize";

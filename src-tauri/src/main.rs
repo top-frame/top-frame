@@ -301,6 +301,19 @@ fn main() {
             std::process::exit(1);
         }
         _ => {
+            // macOS's allocator keeps freed heap pages around for speed; its space-efficient mode packs
+            // the heap instead (measured: 23-25 MB idle down to 12-13 MB). It is read once at launch,
+            // so set it and start over before any thread or window exists. The dashboard and other
+            // child processes inherit it.
+            #[cfg(target_os = "macos")]
+            if std::env::var_os("MallocSpaceEfficient").is_none() {
+                use std::os::unix::process::CommandExt;
+                if let Ok(exe) = std::env::current_exe() {
+                    let err = std::process::Command::new(exe).args(&args[1..]).env("MallocSpaceEfficient", "1").exec();
+                    eprintln!("topframe: starting without the compact heap: {err}");
+                    // exec only returns on failure
+                }
+            }
             // Undo a crash between the two renames of an update, if this copy still knows its bundle.
             if let Some(bundle) = tools::own_bundle() {
                 tools::restore_interrupted_update(&bundle);
