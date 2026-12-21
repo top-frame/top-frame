@@ -8,9 +8,26 @@ features of its own.**
 ## 5.0.0
 
 **The biggest update yet: new menu bar modules, two insight packs (battery and system), automation with
-conditions and outgoing webhooks, 33 bundled plugins with a plugin store, and a long list of bug fixes and
+conditions and outgoing webhooks, 34 bundled plugins with a plugin gallery, and a long list of bug fixes and
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
+
+### Fixed in beta.5
+
+- **No more blank white windows.** The dashboard stays clear until its first frame is drawn, and the
+  Settings window stays hidden until its sidebar and page exist (the window title no longer flashes
+  before moving into the sidebar).
+- **CPU numbers add up.** The CPU ring and its User / System / Idle line come from the same sample.
+- **Scrolling.** Dashboard panes fade out behind the floating toolbar instead of being sliced by it,
+  and overlay scroll bars no longer cross labels or card borders.
+- Disk volumes show sizes in TB past 1,000 GB; "Since launch" reads "Since app launch".
+- **Settings.** Power bank options are disabled while power bank mode is off, and the lid-action
+  sound while its notification is off; the Presets list marks the active preset; the CPU
+  temperature limit says it is the CPU's temperature; Alerts webhooks say plainly that they send once.
+- Network: every ping target gets a quality badge, and well-known resolvers show their names
+  (Cloudflare, Google, Quad9).
+- Keep awake: sessions under a minute are left out of Recent sessions; "Until stopped".
+- A long list of wording, consistency and accessibility fixes in Settings and on the website.
 
 ### Changed in beta.4
 

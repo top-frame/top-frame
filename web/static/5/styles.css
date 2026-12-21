@@ -1567,6 +1567,7 @@ dialog .stat-value {
 
 #snowLayer {
   inset: 0;
+  z-index: -1; /* behind the page content: flakes never cross text or buttons */
 }
 
 .flake {

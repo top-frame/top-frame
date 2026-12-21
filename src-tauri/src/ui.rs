@@ -508,16 +508,23 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                     .always_on_top(true)
                     .skip_taskbar(true)
                     .visible(false)
+                    // Clear until the page's first frame, so a cold open never shows a white rectangle.
+                    .transparent(true)
                     .build()?
             } else {
                 // The native file-drop handler would swallow the layout editor's in-page drag and drop.
-                builder
+                // Hidden until the page has drawn (popover_ready), like the dashboard.
+                let builder = builder
                     .title("Top Frame")
                     .inner_size(900.0, 660.0)
                     .min_inner_size(660.0, 460.0)
                     .center()
                     .disable_drag_drop_handler()
-                    .build()?
+                    .visible(false);
+                // The sidebar carries the name (macOS-only builder option).
+                #[cfg(target_os = "macos")]
+                let builder = builder.hidden_title(true);
+                builder.build()?
             };
             if popover {
                 listen_for_reopen(app.handle().clone());
@@ -549,7 +556,7 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                 // The page shows the window once it has drawn; if it never does (script error), show it anyway.
                 later(&w, "bw-show", Duration::from_millis(2000), popover_ready);
             } else {
-                let _ = w.set_focus();
+                later(&w, "bw-show", Duration::from_millis(2000), popover_ready);
                 // Closing the settings window must not lose a save that is still debounced or in flight:
                 // hold the close, let the page flush (it calls close_window), and give up waiting after 2 s.
                 let w2 = w.clone();

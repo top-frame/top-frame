@@ -13,12 +13,7 @@ const vt = fn => {
 };
 const plainClick = e => !(e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
 
-// ---- Visibility: reveals, in-view flags, header material, scrollspy --------
-const reveal = new IntersectionObserver(entries => {
-  for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); reveal.unobserve(e.target); }
-}, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
-$$('[data-reveal]').forEach(el => reveal.observe(el));
-
+// ---- Visibility: in-view flags, header material, scrollspy
 const inview = new IntersectionObserver(entries => {
   for (const e of entries) e.target.classList.toggle('inview', e.isIntersecting);
 });
@@ -30,14 +25,19 @@ sentinel.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:32px;p
 document.body.prepend(sentinel);
 new IntersectionObserver(([e]) => header.classList.toggle('scrolled', !e.isIntersecting)).observe(sentinel);
 
-const navLinks = $$('.desktop-nav a[href^="#"]');
-const spy = new IntersectionObserver(entries => {
-  for (const e of entries) {
-    if (!e.isIntersecting) continue;
-    navLinks.forEach(a => a.hash === '#' + e.target.id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
-  }
-}, { rootMargin: '-35% 0px -60% 0px' });
-navLinks.forEach(a => { const s = $(a.hash); if (s) spy.observe(s); });
+// The section under a line 35% down the viewport owns the active link (a section with no link clears them all).
+const spyLinks = $$('.desktop-nav a[href^="#"], .header-download');
+const spySections = $$('main > section[id]');
+let spyFrame = 0;
+function spyNow() {
+  spyFrame = 0;
+  const y = innerHeight * 0.35;
+  const id = spySections.find(s => { const r = s.getBoundingClientRect(); return r.top <= y && r.bottom > y; })?.id || '';
+  spyLinks.forEach(a => (id && a.hash === '#' + id) ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+}
+addEventListener('scroll', () => { if (!spyFrame) spyFrame = requestAnimationFrame(spyNow); }, { passive: true });
+addEventListener('resize', spyNow);
+spyNow();
 
 // ---- Theme: circular reveal from the toggle --------------------------------
 $('.theme-toggle').addEventListener('click', e => {
@@ -137,7 +137,7 @@ $$('.commands').forEach(box => {
     try {
       await navigator.clipboard.writeText(code.textContent);
       status.textContent = 'Copied';
-      btn.innerHTML = CHECK;
+      btn.innerHTML = CHECK + '<span>Copied</span>';
       btn.classList.add('copied');
     } catch {
       getSelection().selectAllChildren(code);
@@ -291,24 +291,6 @@ $$('dialog.modal').forEach(d => d.addEventListener('click', e => {
   vd.addEventListener('close', () => { if (vOpener) vOpener.focus(); });
 })();
 
-// ---- Stats count up once -------------------------------------------------------
-const counter = new IntersectionObserver(entries => {
-  for (const e of entries) {
-    if (!e.isIntersecting) continue;
-    counter.unobserve(e.target);
-    const el = e.target, to = +el.dataset.count;
-    if (!to || calm.matches) continue;
-    const t0 = performance.now();
-    const tick = now => {
-      const p = Math.min(1, (now - t0) / 1300);
-      el.textContent = Math.round(to * (1 - (1 - p) ** 4));
-      if (p < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
-}, { threshold: 0.6 });
-$$('[data-count]').forEach(el => counter.observe(el));
-
 // ---- Hero: the window leans toward the pointer ------------------------------------
 const tilt = $('.product-preview .tilt');
 if (fine.matches && !calm.matches) {
@@ -382,7 +364,7 @@ pList.addEventListener('click', e => { const li = e.target.closest('li[role=opti
 palette.addEventListener('click', e => { if (e.target === palette) palette.close(); });
 // The shortcut label shows only where a hardware keyboard is likely (a fine pointer), so touch visitors never see it.
 const paletteBtn = $('.palette-open');
-const paletteKey = ua.includes('mac') ? 'Cmd+K' : 'Ctrl+K';
+const paletteKey = ua.includes('mac') ? '⌘K' : 'Ctrl+K';
 if (fine.matches) {
   const keyLabel = $('.palette-key', paletteBtn);
   keyLabel.textContent = paletteKey;
@@ -396,6 +378,12 @@ document.addEventListener('keydown', e => {
 });
 
 // ---- The macOS desktop demo: the dropdown and the Settings window really work --------
+const demoClock = $('.mb-clock');
+if (demoClock) {
+  const tickClock = () => { demoClock.textContent = new Date().toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/[,\u202f]/g, '').replace(/\s+/g, ' '); };
+  tickClock();
+  setInterval(tickClock, 15000);
+}
 (() => {
   const stage = $('.mac');
   if (!stage) return;

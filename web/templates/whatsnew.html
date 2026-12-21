@@ -10,7 +10,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ page.title }} | Top Frame</title>
+<title>{{ page.title }} · Top Frame</title>
 <meta name="description" content="{{ page.description }}">
 <link rel="canonical" href="{{ url }}">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -40,22 +40,51 @@
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":{{ page.extra.h1 | json_encode() | safe }},"description":{{ page.description | json_encode() | safe }},"mainEntityOfPage":"{{ url }}","inLanguage":"en","dateModified":"{{ page.updated | default(value='2026-12-19') }}","author":{"@type":"Organization","name":"Top Frame","url":"{{ config.extra.repo }}"},"publisher":{"@type":"Organization","name":"Top Frame","logo":{"@type":"ImageObject","url":"{{ get_url(path='images/top-frame.png') }}"}},"image":"{{ get_url(path='images/social.png') }}"}</script>
 </head>
 <body class="rel-page">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="li-battery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/></symbol><symbol id="li-thermo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></symbol><symbol id="li-disk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01M10 16h.01"/></symbol><symbol id="li-fan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7s3 4-2 7M14 12c4 0 7 1 7 4s-4 3-7-2M12 14c0 4-1 7-4 7s-3-4 2-7M10 12c-4 0-7-1-7-4s4-3 7 2"/></symbol><symbol id="li-cpu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol><symbol id="li-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol><symbol id="li-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol><symbol id="li-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol><symbol id="li-news" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8M15 18h-5M10 6h8v4h-8z"/></symbol><symbol id="li-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12M3.3 7l8.7 5 8.7-5"/></symbol><symbol id="li-coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18M7 6h1v4"/></symbol><symbol id="li-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol><symbol id="li-weather" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41M15.95 12.65a4 4 0 0 0-5.93-4.61"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/></symbol><symbol id="li-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></symbol><symbol id="li-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.86a10 10 0 0 1 14 0M8.5 16.43a5 5 0 0 1 7 0"/></symbol><symbol id="li-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></symbol><symbol id="li-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol><symbol id="li-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol><symbol id="li-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.56C22 6 17.5 2 12 2z"/><path d="M13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01"/></symbol><symbol id="li-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol><symbol id="li-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol><symbol id="li-plug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol><symbol id="li-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8"/></symbol><symbol id="li-a11y" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="1.5"/><path d="M5 8.5l7 1.5 7-1.5M12 10v4.5M8.5 21l3.5-6.5 3.5 6.5"/></symbol><symbol id="li-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol><symbol id="li-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></symbol></defs></svg>
+
 <a href="#main" class="skip-link">Skip to content</a>
 <div class="rel-progress" aria-hidden="true"><i></i></div>
 
-<header class="lp-head">
+<header class="lp-head rel-head">
 <div class="lp-head-in">
 <a class="brand" href="{{ home }}" aria-label="Top Frame home"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="32" height="32" class="night-only">Top Frame</a>
+<div class="rel-head-nav">
 <nav aria-label="Main">
-<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}" aria-current="page"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="nav-50-cd" data-cd-short data-xmas="2026-12-24T00:00:00" aria-hidden="true" hidden></span></a>
+<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}" aria-current="page"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="nav-50-cd" data-cd-short data-xmas="2026-12-24T00:00:00" title="Midnight, December 24, 2026, your local time" aria-hidden="true" hidden></span><span class="sr-only"> — the big 5.0 release: everything it adds</span></a>
+<a class="hide-sm" href="{{ home }}#agents">Agents</a>
 <a class="hide-sm" href="{{ home }}#features">Features</a>
+<a class="hide-sm" href="https://github.com/top-frame/top-frame#screenshots">Screenshots</a>
+<a class="hide-sm" href="{{ home }}#platforms">Platforms</a>
+<a class="hide-sm" href="{{ home }}#privacy">Privacy</a>
 <a class="hide-sm" href="{{ home }}#faq">FAQ</a>
-<a class="hide-sm" href="{{ hub }}">Guides</a>
-<a href="{{ config.extra.repo }}">GitHub</a>
-<a class="button button-dark" href="#download">Download</a>
+<a class="hide-sm" href="{{ home }}#feedback">Feedback</a>
+<a class="hide-sm" href="https://github.com/top-frame/top-frame#documentation">Docs ↗</a>
 </nav>
 </div>
+<div class="rel-tools">
+<button type="button" class="icon-button palette-open" aria-label="Quick navigation" aria-keyshortcuts="Meta+K Control+K" title="Quick navigation" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="palette-key" hidden></span></button>
+<button type="button" class="icon-button theme-toggle" aria-label="Switch theme" title="Switch theme" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></button>
+<a class="button button-dark" href="#download">Download</a>
+</div>
+</div>
 </header>
+<dialog class="modal palette" id="palette" aria-label="Quick navigation">
+<div class="palette-field"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="text" placeholder="Jump to a section…" aria-label="Search" aria-controls="palette-list" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
+<ul id="palette-list" role="listbox" aria-label="Results">
+<li><a href="#watch">Watch the 5.0 tour</a></li>
+<li><a href="#live-demo">Try the live demo</a></li>
+<li><a href="#automation">Rules and automation</a></li>
+<li><a href="#battery">Battery</a></li>
+<li><a href="#insights">System insight</a></li>
+<li><a href="#plugins">Plugins</a></li>
+<li><a href="#overview">Overview</a></li>
+<li><a href="#themes">Themes and snow</a></li>
+<li><a href="#download">Download</a></li>
+<li><a href="{{ home }}#features">Features on the homepage</a></li>
+<li><a href="{{ home }}#faq">FAQ</a></li>
+<li><a href="{{ hub }}">Guides</a></li>
+</ul>
+</dialog>
 
 <!-- ───────────────────────────── hero ───────────────────────────── -->
 <section class="rel-hero rel-xmas" aria-labelledby="rel-title">
@@ -71,17 +100,19 @@
 </h1>
 <p class="rel-sub">{{ page.description }}</p>
 <div class="rel-count{% if out %} is-out{% endif %}" data-xmas="2026-12-24T00:00:00">
-<p class="rel-count-cap"><span class="rel-count-pre">Unwrapping on Christmas Eve</span><span class="rel-count-tail">&nbsp;— in</span><span class="rel-count-out">🎁 Out now — Merry Christmas from Top Frame</span></p>
+<p class="rel-count-cap"><span class="rel-count-pre">Unwrapping on Christmas Eve</span><span class="rel-count-tail">&nbsp;— in</span><span class="rel-count-out">Out now — Merry Christmas from Top Frame</span></p>
 <div class="rel-clock" role="timer" aria-label="Time until Top Frame 5.0 lands on Christmas Eve" hidden>
 <div class="rel-unit"><b data-cd="d">00</b><span>days</span></div>
 <div class="rel-unit"><b data-cd="h">00</b><span>hours</span></div>
 <div class="rel-unit"><b data-cd="m">00</b><span>minutes</span></div>
 <div class="rel-unit"><b data-cd="s">00</b><span>seconds</span></div>
 </div>
+<p class="rel-count-zone">Midnight, December 24, 2026, your local time</p>
 </div>
 <div class="rel-actions">
-<a class="button button-dark" href="#live-demo">Try the live demo</a>
-{% if out %}<a class="button button-outline" href="#download">Download for macOS</a>{% else %}<button type="button" class="button button-outline is-soon" disabled aria-disabled="true" title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">Download 5.0 — not ready yet</button>{% endif %}
+{% if out %}<a class="button button-dark" href="#download">Download for macOS</a>{% else %}<a class="button button-dark" href="{{ config.extra.repo }}/releases">Get the beta</a>{% endif %}
+<a class="button button-outline" href="#live-demo">Try the live demo</a>
+{% if not out %}<button type="button" class="button button-outline is-soon" disabled aria-disabled="true" title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">Download 5.0 — not ready yet</button>{% endif %}
 <a class="rel-ghost" href="{{ get_url(path='@/5.md') }}">Explore the 5.0 showcase <span aria-hidden="true">→</span></a>
 <a class="rel-ghost" href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Full changelog <span aria-hidden="true">→</span></a>
 </div>
@@ -89,40 +120,40 @@
 
 <div class="rel-mb" role="img" aria-label="The Top Frame menu bar: weather, CPU, memory, battery, ping and VPN items, the numbers updating live">
 <span class="rel-mb-brand" aria-hidden="true"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="16" height="16" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="16" height="16" class="night-only"></span>
-<span class="rel-mb-i" aria-hidden="true">🌤 8°</span>
+<span class="rel-mb-i" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-weather"/></svg> 8°</span>
 <span class="rel-mb-i" aria-hidden="true"><i class="rel-mb-dot"></i>CPU <b data-live="cpu">24%</b></span>
 <span class="rel-mb-i" aria-hidden="true">Memory <b data-live="mem">43%</b></span>
-<span class="rel-mb-i" aria-hidden="true">🔋 83%</span>
+<span class="rel-mb-i" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-battery"/></svg> 83%</span>
 <span class="rel-mb-i" aria-hidden="true"><i class="rel-mb-dot g"></i><b data-live="ping">14 ms</b></span>
 <span class="rel-mb-i" aria-hidden="true">VPN</span>
 </div>
 
 <div class="rel-stats" role="list" aria-label="Release highlights">
-<div class="rel-stat" role="listitem"><b data-count="34">34</b><span>verified plugins</span></div>
-<div class="rel-stat" role="listitem"><b data-count="40">40</b><span>built-in themes</span></div>
-<div class="rel-stat" role="listitem"><b data-count="2">2</b><span>insight packs</span></div>
-<div class="rel-stat" role="listitem"><b data-count="8">8</b><span>rule templates</span></div>
-<div class="rel-stat" role="listitem"><b data-count="0">0</b><span>telemetry</span></div>
+<div class="rel-stat" role="listitem"><b>34</b><span>verified plugins</span></div>
+<div class="rel-stat" role="listitem"><b>40</b><span>built-in themes</span></div>
+<div class="rel-stat" role="listitem"><b>2</b><span>insight packs</span></div>
+<div class="rel-stat" role="listitem"><b>8</b><span>rule templates</span></div>
+<div class="rel-stat" role="listitem"><b>0</b><span>telemetry</span></div>
 </div>
 <p class="rel-scroll"><a href="#main" aria-label="Jump to what's new"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a></p>
 </div>
 </section>
 
 <div class="rel-ribbon" aria-hidden="true"><div class="rel-ribbon-track">
-<span>Rules v2</span><i></i><span>Webhooks</span><i></i><span>Battery insights</span><i></i><span>Smart charging</span><i></i><span>34 verified plugins</span><i></i><span>System insights</span><i></i><span>40 themes</span><i></i><span>Snow</span><i></i><span>Overview drag &amp; drop</span><i></i><span>Energy attribution</span><i></i><span>Timeline replay</span><i></i><span>Focus profiles</span><i></i><span>Icon designer</span><i></i><span>Clipboard history</span><i></i><span>Time Machine</span><i></i><span>Weather + AQI</span><i></i>
-<span>Rules v2</span><i></i><span>Webhooks</span><i></i><span>Battery insights</span><i></i><span>Smart charging</span><i></i><span>34 verified plugins</span><i></i><span>System insights</span><i></i><span>40 themes</span><i></i><span>Snow</span><i></i><span>Overview drag &amp; drop</span><i></i><span>Energy attribution</span><i></i><span>Timeline replay</span><i></i><span>Focus profiles</span><i></i><span>Icon designer</span><i></i><span>Clipboard history</span><i></i><span>Time Machine</span><i></i><span>Weather + AQI</span><i></i>
+<span>Rules engine</span><i></i><span>Webhooks</span><i></i><span>Battery insights</span><i></i><span>Smart charging</span><i></i><span>34 verified plugins</span><i></i><span>System insights</span><i></i><span>40 themes</span><i></i><span>Snow</span><i></i><span>Overview drag &amp; drop</span><i></i><span>Energy attribution</span><i></i><span>Timeline replay</span><i></i><span>Focus profiles</span><i></i><span>Icon designer</span><i></i><span>Clipboard history</span><i></i><span>Time Machine</span><i></i><span>Weather + AQI</span><i></i>
+<span>Rules engine</span><i></i><span>Webhooks</span><i></i><span>Battery insights</span><i></i><span>Smart charging</span><i></i><span>34 verified plugins</span><i></i><span>System insights</span><i></i><span>40 themes</span><i></i><span>Snow</span><i></i><span>Overview drag &amp; drop</span><i></i><span>Energy attribution</span><i></i><span>Timeline replay</span><i></i><span>Focus profiles</span><i></i><span>Icon designer</span><i></i><span>Clipboard history</span><i></i><span>Time Machine</span><i></i><span>Weather + AQI</span><i></i>
 </div></div>
 
 <main id="main" class="rel-main">
 
 <!-- ───────────────────────────── the 27-second tour ───────────────────────────── -->
 <section class="rel-sec rel-clip-sec" id="watch" aria-labelledby="clip-title">
-<div class="rel-sec-head" data-reveal>
+<div class="rel-sec-head">
 <p class="rel-eyebrow">Watch it</p>
 <h2 id="clip-title">5.0 in 28 seconds</h2>
-<p class="rel-lead">A quick tour of the real 5.0 interface: the Health check and Quick actions, live network and process charts, the plugin store, and a theme switch with snow. Muted, looping.</p>
+<p class="rel-lead">A quick tour of the real 5.0 interface: the Health check and Quick actions, live network and process charts, the plugin store and a theme switch with snow. Muted, looping.</p>
 </div>
-<div class="rel-clip" data-reveal>
+<div class="rel-clip">
 <video id="clip-video" class="rel-clip-video" muted loop playsinline controls preload="metadata" poster="{{ get_url(path='clip/top-frame-5-poster.jpg') }}" width="1280" height="720" aria-label="Top Frame 5.0 in 28 seconds: a tour of the dashboard, plugin store and themes">
 <source src="{{ get_url(path='clip/top-frame-5.webm') }}" type="video/webm">
 <source src="{{ get_url(path='clip/top-frame-5.mp4') }}" type="video/mp4">
@@ -133,33 +164,33 @@
 
 <!-- ───────────────────────────── live demo ───────────────────────────── -->
 <section class="rel-sec rel-demo-sec" id="live-demo" aria-labelledby="demo-title">
-<div class="rel-sec-head" data-reveal>
+<div class="rel-sec-head">
 <p class="rel-eyebrow">Try it right now</p>
 <h2 id="demo-title">The real menu bar popover, live in your browser</h2>
-<p class="rel-lead">This is the 5.0 popover itself — the very code the Mac app runs — at its actual size, on sample data. Click around: switch tabs, open <b>Settings</b>, press <kbd>⌘K</kbd> for the command palette, drag a tile. No install, no account.</p>
+<p class="rel-lead">This is the 5.0 popover, built from the same code as the Mac app, shown at its real size with sample data. Click around: switch tabs, open <b>Settings</b>, press <kbd>⌘K</kbd> for the command palette, or drag a tile to move it. No install, no account.</p>
 </div>
-<div class="rel-demo" data-reveal>
+<div class="rel-demo">
 <div class="rel-demo-bar">
 <span class="rel-demo-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-<span class="rel-demo-url"><span class="rel-demo-live" aria-hidden="true"></span>Top Frame 5.0 — live demo</span>
+<span class="rel-demo-url"><span class="rel-demo-live" aria-hidden="true"></span>Top Frame 5.0 · live demo</span>
 <a class="rel-demo-open" href="../app/index.html#mock" target="_blank" rel="noopener">Open full page ↗</a>
 </div>
 <iframe id="live-frame" src="../app/index.html#mock" title="Top Frame 5.0's menu bar popover, live in your browser, on sample data" loading="lazy" height="720"></iframe>
 </div>
-<p class="rel-demo-note" data-reveal>This is the real menu bar popover at its true 440 × 720 — the vertical drop-down the app shows under its menu bar icon. Its <b>Settings</b> button opens the 5.0 Settings window in place (the frame widens to it), with a button back to the popover.</p>
+<p class="rel-demo-note">This is the real menu bar popover at its true size, 440 × 720 px: the drop-down the app shows under its menu bar icon. Its <b>Settings</b> button opens the 5.0 Settings window in place, with a button back to the popover.</p>
 </section>
 
 <!-- ───────────────────────────── 1. automation ───────────────────────────── -->
 <section class="rel-sec rel-feat" id="automation" aria-labelledby="f-auto-title">
-<div class="rel-feat-copy" data-reveal>
+<div class="rel-feat-copy">
 <p class="rel-eyebrow">Automation</p>
 <h2 id="f-auto-title">Rules that <span class="rel-hl">act for you</span></h2>
 <p class="rel-lead">If a metric crosses a line for a sustained stretch, Top Frame can notify, run a Shortcut or shell command (double opt-in), set a charge limit or switch DNS. Conditions make a rule aware of the day, the time, the power source and the network — so “at the office, on weekdays” means exactly that.</p>
 <ul class="rel-pills">
-<li>Rules v2 conditions</li><li>8 starter templates</li><li>Per-rule cooldowns</li><li>Outgoing webhooks</li><li>HMAC-SHA256 signing</li><li>3 attempts with backoff</li>
+<li>Multi-condition triggers</li><li>8 starter templates</li><li>Per-rule cooldowns</li><li>Outgoing webhooks</li><li>HMAC-SHA256 signing</li><li>3 attempts with backoff</li>
 </ul>
 </div>
-<div class="rel-feat-art art-flow" data-art="Rules" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-flow" data-art="Rules" aria-hidden="true">
 <div class="flow-line"><span class="flow-dot"></span></div>
 <div class="flow-node"><small>IF</small><b>CPU &gt; 90%</b><span>for 60 s</span></div>
 <div class="flow-node"><small>WHEN</small><b>Weekdays</b><span>on battery · Wi-Fi “Office”</span></div>
@@ -169,7 +200,7 @@
 
 <!-- ───────────────────────────── 2. battery ───────────────────────────── -->
 <section class="rel-sec rel-feat rev" id="battery" aria-labelledby="f-batt-title">
-<div class="rel-feat-copy" data-reveal>
+<div class="rel-feat-copy">
 <p class="rel-eyebrow">Battery</p>
 <h2 id="f-batt-title">Understood, and <span class="rel-hl">looked after</span></h2>
 <p class="rel-lead">A full battery insight pack: charger wattage, a live charge-rate graph, why the Mac woke, the overnight drain and an aging forecast. Smart charging holds at your limit and tops up once before the time you pick; calibration keeps the gauge honest; and when the pack sits at 95% for days, Top Frame quietly suggests a stretch on battery.</p>
@@ -177,7 +208,7 @@
 <li>Charge-rate graph</li><li>Overnight drain report</li><li>Aging forecast</li><li>Smart top-up</li><li>Calibration log</li><li>Heat-aware pause</li>
 </ul>
 </div>
-<div class="rel-feat-art art-batt" data-art="Battery insights" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-batt" data-art="Battery insights" aria-hidden="true">
 <div class="batt-top">
 <svg class="batt-ring" viewBox="0 0 120 120" width="132" height="132">
 <circle cx="60" cy="60" r="50" class="ring-bg"/>
@@ -190,21 +221,21 @@
 <path class="g-area" d="M0,70 C30,66 42,58 64,54 C92,48 104,50 128,36 C152,24 168,30 190,18 C212,10 226,12 240,6 L240,90 L0,90 Z" fill="url(#bg1)"/>
 <path class="g-line" d="M0,70 C30,66 42,58 64,54 C92,48 104,50 128,36 C152,24 168,30 190,18 C212,10 226,12 240,6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
 </svg>
-<div class="batt-chips"><span>38.6 W in</span><span>to 100% by 07:00</span><span>forecast: 91% at 12 mo</span></div>
+<div class="batt-chips"><span>Charging at 38.6 W</span><span>Full by 07:00</span><span>Est. health: 91% in 12 mo</span></div>
 </div>
 </section>
 
 <!-- ───────────────────────────── 3. system insight ───────────────────────────── -->
 <section class="rel-sec rel-feat" id="insights" aria-labelledby="f-ins-title">
-<div class="rel-feat-copy" data-reveal>
+<div class="rel-feat-copy">
 <p class="rel-eyebrow">System insight</p>
 <h2 id="f-ins-title">The whole Mac, <span class="rel-hl">in plain words</span></h2>
-<p class="rel-lead">A disk fill forecast and the biggest growers, a plain-words SMART verdict, thermal history, a memory-leak hunter, a crash digest and listening ports. Plus which apps are draining the battery, live per-app network use, one-click Performance / Silent / Battery profiles, scrubbable timeline replay and the SMAppService power helper.</p>
+<p class="rel-lead">A disk fill forecast and the biggest growers, a plain-words SMART verdict, thermal history, a memory-leak hunter, a crash digest and listening ports. Plus which apps are draining the battery, live per-app network use, one-click Performance / Silent / Battery profiles, scrubbable timeline replay and the power helper.</p>
 <ul class="rel-pills">
 <li>Disk fill forecast</li><li>Leak hunter</li><li>Crash digest</li><li>Listening ports</li><li>Energy attribution</li><li>Timeline replay</li>
 </ul>
 </div>
-<div class="rel-feat-art art-ins" data-art="System insights" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-ins" data-art="System insights" aria-hidden="true">
 <div class="ins-row"><span>Disk fill</span><i class="ins-bar"><b style="--w:82%"></b></i><em>38 days</em></div>
 <div class="ins-row"><span>SMART</span><i class="ins-bar"><b style="--w:97%"></b></i><em>Healthy</em></div>
 <div class="ins-row"><span>Memory leak</span><i class="ins-bar warn"><b style="--w:64%"></b></i><em>1 app</em></div>
@@ -218,28 +249,28 @@
 
 <!-- ───────────────────────────── 4. plugins ───────────────────────────── -->
 <section class="rel-sec rel-feat rev" id="plugins" aria-labelledby="f-plug-title">
-<div class="rel-feat-copy" data-reveal>
+<div class="rel-feat-copy">
 <p class="rel-eyebrow">Plugins</p>
 <h2 id="f-plug-title">34 plugins, verified, <span class="rel-hl">one click</span></h2>
-<p class="rel-lead">A real store in Settings: search, install, enable, run, remove and clear cache. Every bundled plugin is sandboxed, local and verified — checked by the plugin lint in CI, run under the app’s sandbox, with a read-only <code>data</code> permission and a “+0 MB RAM” promise. A little authoring kit lets you make your own.</p>
+<p class="rel-lead">A built-in plugin gallery in Settings: search, install, enable, run, remove and clear cache. Every bundled plugin is sandboxed, local and verified — checked by the plugin lint in CI, run under the app’s sandbox, with a read-only <code>data</code> permission and no idle memory cost. A little authoring kit lets you make your own.</p>
 <ul class="rel-pills">
-<li>34 bundled plugins</li><li>✓ Verified badge</li><li>Search &amp; categories</li><li>Detail page with README</li><li>Cache cap 16 MiB</li><li>Authoring kit + lint</li>
+<li>34 bundled plugins</li><li>Verified badge</li><li>Search &amp; categories</li><li>Detail page with README</li><li>Cache cap 16 MiB</li><li>Authoring kit + lint</li>
 </ul>
 </div>
-<div class="rel-feat-art art-plug" data-art="Plugin store" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-plug" data-art="Plugin store" aria-hidden="true">
 <div class="plug-search"><span>Search 34 plugins…</span><em>✓ All verified</em></div>
 <div class="plug-grid">
-<span class="plug">🔋<small>battery</small></span><span class="plug">🌡<small>thermal</small></span><span class="plug">💽<small>disk</small></span><span class="plug">🌀<small>fan</small></span>
-<span class="plug">🧠<small>memory</small></span><span class="plug">🔐<small>firewall</small></span><span class="plug">🛰<small>public ip</small></span><span class="plug">🔒<small>tls expiry</small></span>
-<span class="plug">📰<small>hackernews</small></span><span class="plug">🍺<small>brew</small></span><span class="plug">💰<small>crypto</small></span><span class="plug">💬<small>ask my mac</small></span>
+<span class="plug"><svg class="li" aria-hidden="true"><use href="#li-battery"/></svg><small>battery</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-thermo"/></svg><small>thermal</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-disk"/></svg><small>disk</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-fan"/></svg><small>fan</small></span>
+<span class="plug"><svg class="li" aria-hidden="true"><use href="#li-cpu"/></svg><small>memory</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-shield"/></svg><small>firewall</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-globe"/></svg><small>public ip</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-lock"/></svg><small>tls expiry</small></span>
+<span class="plug"><svg class="li" aria-hidden="true"><use href="#li-news"/></svg><small>hackernews</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-box"/></svg><small>brew</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-coin"/></svg><small>crypto</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-chat"/></svg><small>ask my mac</small></span>
 </div>
-<p class="plug-more">+ 21 more · all verified · all local</p>
+<p class="plug-more">+ 22 more · all verified · all local</p>
 </div>
 </section>
 
 <!-- ───────────────────────────── 5. overview ───────────────────────────── -->
 <section class="rel-sec rel-feat" id="overview" aria-labelledby="f-ov-title">
-<div class="rel-feat-copy" data-reveal>
+<div class="rel-feat-copy">
 <p class="rel-eyebrow">Overview</p>
 <h2 id="f-ov-title">Make the Overview <span class="rel-hl">yours</span></h2>
 <p class="rel-lead">Drag a card by its header or a tile across the grid — or move it with the arrow keys. <b>Customize</b> turns every tile and card into a chip, without leaving the page. Click a tile for its figures in a pop-out sheet; press <kbd>⌘F</kbd> to find a card; save whole arrangements as presets; pin your favourite palette commands.</p>
@@ -247,7 +278,7 @@
 <li>Drag &amp; keyboard reorder</li><li>Customize panel</li><li>Stats pop-outs</li><li>Find a card · ⌘F</li><li>Layout presets</li><li>Pinned commands</li>
 </ul>
 </div>
-<div class="rel-feat-art art-ov" data-art="Overview" data-reveal aria-hidden="true">
+<div class="rel-feat-art art-ov" data-art="Overview" aria-hidden="true">
 <div class="ov-board" id="ov-board">
 <span class="ov-tile" data-ov="0"><i>◉</i><b>CPU</b><em>24%</em><small class="ov-grip">⋮⋮</small></span>
 <span class="ov-tile" data-ov="1"><i>▤</i><b>Memory</b><em>43%</em><small class="ov-grip">⋮⋮</small></span>
@@ -260,15 +291,15 @@
 
 <!-- ───────────────────────────── 6. themes ───────────────────────────── -->
 <section class="rel-sec rel-feat rev" id="themes" aria-labelledby="f-thm-title">
-<div class="rel-feat-copy" data-reveal>
+<div class="rel-feat-copy">
 <p class="rel-eyebrow">Themes &amp; snow</p>
-<h2 id="f-thm-title">Forty themes — and <span class="rel-hl">a little snow</span></h2>
-<p class="rel-lead">Five new themes plus two winter ones (Gingerbread and Frosted), a shorter grid with the fifteen featured and a “More themes (25)” sheet, a theme that follows your Focus, Appearance on a schedule, and snow that drifts down the window. One palette command turns Snow and the Christmas lights on together.</p>
+<h2 id="f-thm-title">40 themes — and <span class="rel-hl">a little snow</span></h2>
+<p class="rel-lead">Five new themes plus two winter ones (Gingerbread and Frosted), a shorter grid with the fifteen featured and a full browser for the other 25, a theme that follows your Focus, Appearance on a schedule, and snow that drifts down the window. One palette command turns Snow and the Christmas lights on together.</p>
 <ul class="rel-pills">
-<li>40 built in</li><li>Focus theme</li><li>Scheduled light/dark</li><li>Snow · compositor-only</li><li>Festive mode</li><li>More-themes sheet</li>
+<li>40 built in</li><li>Focus theme</li><li>Scheduled light or dark</li><li>Snow in the window</li><li>Festive mode</li><li>Full theme browser</li>
 </ul>
 </div>
-<div class="rel-feat-art art-thm" data-art="Appearance" data-reveal>
+<div class="rel-feat-art art-thm" data-art="Appearance">
 <div class="thm-stage">
 <div class="thm-app" aria-hidden="true">
 <div class="thm-app-head"><span>Health check</span><em>Good</em></div>
@@ -293,34 +324,34 @@
 
 <!-- ───────────────────────────── also new ───────────────────────────── -->
 <section class="rel-sec rel-also" aria-labelledby="also-title">
-<div class="rel-sec-head" data-reveal>
+<div class="rel-sec-head">
 <p class="rel-eyebrow">Also new</p>
 <h2 id="also-title">Everything else that landed in 5.0</h2>
 </div>
 <div class="also-grid">
-<article data-reveal><i class="also-ico" aria-hidden="true">🌦</i><b>Weather &amp; air quality</b><span>In the bar and popover, via Open-Meteo — temperature, hourly forecast and PM2.5 / AQI, no key needed.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">🕰</i><b>Time Machine</b><span>Last backup, live progress and a “stale” warning, right in the menu bar.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">🛰</i><b>VPN &amp; Wi-Fi detail</b><span>Interface, exit location, MTU and session bytes; signal, noise, link speed, channel, band, PHY and a roaming log.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">🎧</i><b>Bluetooth &amp; audio</b><span>Peripheral battery levels for AirPods, mice and keyboards, plus the current audio output and volume.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">📅</i><b>Meetings, reminders, Focus</b><span>Opt-in modules, each asking only for its own macOS permission.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">📋</i><b>Clipboard, scratchpad, countdowns</b><span>Opt-in clipboard history with pin and search, a local note file, and “days until” items.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">🎨</i><b>Icon designer &amp; overflow</b><span>Pick an SF Symbol or emoji and a width per module; low-priority modules collapse behind a chevron.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">📶</i><b>Per-app network</b><span>Live bytes per app and per-connection “Other”, plus 7-day per-app bandwidth history (opt-in).</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">🖥</i><b>Per-display bars</b><span>Choose which menu bar modules each display shows.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">🔌</i><b>Power helper via SMAppService</b><span>With the LaunchDaemon fallback; Settings says which backend is in use and whether it is current.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">⌨️</i><b>CLI &amp; topframe:// verbs</b><span><code>topframe rules</code>, <code>webhooks</code>, <code>insights</code>, <code>battery-insights</code>, <code>bar-rects</code>, plugin cache clearing — and the missing commands are registered.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">♿️</i><b>Accessibility pass</b><span>VoiceOver and keyboard pass across the dashboard, WAI-ARIA tabs, Reduce Motion and Increase Contrast, text size up to 200%.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">🧪</i><b>Hardened by review</b><span>A two-batch independent source review of the Rust backend, UI, plugins and scripts — dozens of bugs fixed before release, plus everything from 3.1.0 and 3.1.1.</span></article>
-<article data-reveal><i class="also-ico" aria-hidden="true">📖</i><b>Settings › About › What’s new</b><span>The bundled changelog opens right in the window; section resets say what they reset.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-weather"/></svg></i><b>Weather &amp; air quality</b><span>In the bar and popover, via Open-Meteo — temperature, hourly forecast and PM2.5 / AQI, no key needed.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-history"/></svg></i><b>Time Machine</b><span>Last backup, live progress and a “stale” warning, right in the menu bar.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-wifi"/></svg></i><b>VPN &amp; Wi-Fi detail</b><span>Interface, exit location, MTU and session bytes; signal, noise, link speed, channel, band, PHY and a roaming log.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-audio"/></svg></i><b>Bluetooth &amp; audio</b><span>Peripheral battery levels for AirPods, mice and keyboards, plus the current audio output and volume.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-cal"/></svg></i><b>Meetings, reminders, Focus</b><span>Opt-in modules, each asking only for its own macOS permission.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-clip"/></svg></i><b>Clipboard, scratchpad, countdowns</b><span>Opt-in clipboard history with pin and search, a local note file, and “days until” items.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-palette"/></svg></i><b>Icon designer &amp; overflow</b><span>Pick an SF Symbol or emoji and a width per module; low-priority modules collapse behind a chevron.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-activity"/></svg></i><b>Per-app network</b><span>Live bytes per app and per-connection “Other”, plus 7-day per-app bandwidth history (opt-in).</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-monitor"/></svg></i><b>Per-display bars</b><span>Choose which menu bar modules each display shows.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-plug"/></svg></i><b>Power helper</b><span>Runs in the background with a fallback for older systems; Settings shows which one is in use and whether it is current.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-term"/></svg></i><b>CLI &amp; topframe:// verbs</b><span><code>topframe rules</code>, <code>webhooks</code>, <code>insights</code>, <code>battery-insights</code>, <code>bar-rects</code>, plugin cache clearing — and the missing commands are registered.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-a11y"/></svg></i><b>Accessibility pass</b><span>VoiceOver and keyboard pass across the dashboard, WAI-ARIA tabs, Reduce Motion and Increase Contrast, text size up to 200%.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-check"/></svg></i><b>Hardened by review</b><span>A two-batch independent source review of the Rust backend, UI, plugins and scripts — dozens of bugs fixed before release, plus everything from 3.1.0 and 3.1.1.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-book"/></svg></i><b>Settings › About › What’s new</b><span>The bundled changelog opens right in the window; section resets say what they reset.</span></article>
 </div>
-<div class="rel-changelog" data-reveal>
+<div class="rel-changelog">
 <p>Want every line, issue by issue?</p>
 <a class="button button-outline" href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Read the full changelog</a>
 </div>
 </section>
 
 <!-- ───────────────────────────── what comes after 5.0 ───────────────────────────── -->
-<section class="rel-next" aria-labelledby="next-title" data-reveal>
+<section class="rel-next" aria-labelledby="next-title">
 <span class="rel-next-ico" aria-hidden="true">✦</span>
 <div>
 <strong id="next-title">What comes after 5.0</strong>
@@ -329,28 +360,29 @@
 </section>
 
 <!-- ───────────────────────────── download ───────────────────────────── -->
-<section class="cta rel-cta" id="download" aria-labelledby="download-title" data-reveal>
+<section class="cta rel-cta" id="download" aria-labelledby="download-title">
 {% if out %}
-<h2 id="download-title">🎁 Top Frame 5.0 is out</h2>
-<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27). The button below downloads Top Frame {{ v }}.</p>
+<h2 id="download-title">Top Frame 5.0 is out</h2>
+<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27 and is experimental). The button below downloads v{{ v }}.</p>
 <div class="actions">
 <a class="button button-dark" href="{{ dl }}">Download for macOS (.dmg)</a>
 <a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">All downloads</a>
 </div>
 {% else %}
-<h2 id="download-title">🎁 Top Frame 5.0 lands on Christmas Eve</h2>
-<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27). Top Frame 5.0 is <b>not ready yet</b> — it lands on Christmas Eve, December 24, 2026. Until then the releases page has the current stable version, Top Frame {{ v }}.</p>
+<h2 id="download-title">Top Frame 5.0 lands on Christmas Eve</h2>
+<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27 and is experimental). The final 5.0 is not out yet. Get the public beta now, or download the current stable release, v{{ v }}.</p>
 <div class="actions">
-<button type="button" class="button button-dark is-soon" disabled aria-disabled="true" title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">Top Frame 5.0 — not ready yet</button>
-<a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">Current release ({{ v }})</a>
+<a class="button button-dark" href="{{ config.extra.repo }}/releases">Get the beta</a>
+<a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">Current release (v{{ v }})</a>
+<button type="button" class="button button-outline is-soon" disabled aria-disabled="true" title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">Top Frame 5.0 — not ready yet</button>
 </div>
 {% endif %}
 <div class="rel-share">
-<span class="rel-share-label">Share the launch</span>
+<span class="rel-share-label">{% if out %}Share the launch{% else %}Share{% endif %}</span>
 <button type="button" class="rel-share-btn rel-share-copy"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy link</button>
 <a class="rel-share-btn" href="https://twitter.com/intent/tweet?text=Top%20Frame%205.0%20%E2%80%94%20the%20biggest%20update%20ever%2C%20unwrapping%20Christmas%20Eve&amp;url={{ url | urlencode }}" target="_blank" rel="noopener">Share on X</a>
-<a class="rel-share-btn" href="https://www.reddit.com/submit?url={{ url | urlencode }}&amp;title=Top%20Frame%205.0%20%E2%80%94%20the%20biggest%20update%20ever" target="_blank" rel="noopener">Reddit</a>
-<a class="rel-share-btn" href="https://news.ycombinator.com/submitlink?u={{ url | urlencode }}&amp;t=Top%20Frame%205.0" target="_blank" rel="noopener">Hacker News</a>
+<a class="rel-share-btn" href="https://www.reddit.com/submit?url={{ url | urlencode }}&amp;title=Top%20Frame%205.0%20%E2%80%94%20the%20biggest%20update%20ever" target="_blank" rel="noopener">Share on Reddit</a>
+<a class="rel-share-btn" href="https://news.ycombinator.com/submitlink?u={{ url | urlencode }}&amp;t=Top%20Frame%205.0" target="_blank" rel="noopener">Share on Hacker News</a>
 <span class="rel-share-feedback copy-feedback" role="status"></span>
 </div>
 <p class="small">Or install with Homebrew. Add the project tap first; Homebrew 7 also asks you to trust a third-party tap once:</p>
@@ -370,16 +402,17 @@ brew install --cask top-frame/top-frame/top-frame</code></pre>
 <ul>
 <li><a href="{{ home }}">Home</a></li>
 <li><a href="{{ hub }}">Guides</a></li>
+<li><a href="{{ get_url(path='@/compare.md') }}">Compare apps</a></li>
 <li><a href="{{ get_url(path='@/press.md') }}">Press kit</a></li>
 <li><a href="{{ config.extra.repo }}">Source code</a></li>
 <li><a href="{{ config.extra.repo }}/releases">Releases</a></li>
 <li><a href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Changelog</a></li>
 <li><a href="{{ config.extra.repo }}/issues/new/choose">Report a bug</a></li>
 </ul>
-Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ config.extra.repo }}/blob/main/docs/COMPARISON.md">feature comparison</a>.
+Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ config.extra.repo }}/blob/main/docs/COMPARISON.md">feature&nbsp;comparison</a>.
 </div>
 </footer>
-<button type="button" class="snow-toggle" aria-pressed="false" aria-label="Let it snow"><span class="snow-toggle-ico" aria-hidden="true">❄</span><span class="snow-toggle-txt">Let it snow</span></button>
+<button type="button" class="snow-toggle" aria-pressed="false"><span class="snow-toggle-ico" aria-hidden="true">❄</span><span class="snow-toggle-txt">Let it snow</span></button>
 <script defer src="{{ get_url(path='launch.js', cachebust=true) }}"></script>
 <script defer src="{{ get_url(path='release.js', cachebust=true) }}"></script>
 </body>
