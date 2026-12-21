@@ -1,180 +1,79 @@
 #!/bin/sh
-# Item count and the latest titles for one RSS 2.0 or Atom feed.
-# Needs "permissions": {"network": true}; the URL comes from $RSS_URL.
-#
-# Most feeds do not publish an unread count, so this shows the item count and says so in a row.
-# $RSS_COUNT_REGEX is the escape hatch: set it to a regex with one capture group and the first
-# number in that group is shown as the count instead (for a feed that embeds a real total).
-#
-# Parsing is perl, which ships with macOS and is on the plugin PATH; a missing perl is an honest row.
+# New items in one RSS or Atom feed: how many were published in the last 24 hours, and the latest
+# titles. Needs "permissions": {"network": true}.
+#   RSS_URL          the feed address
+#   RSS_COUNT_REGEX  optional, for feeds that carry their own number: the first number matched by
+#                    this Perl regex (or its first group) is shown instead
+# Feeds do not know what you have read, so this counts new items, not unread ones.
 set -u
 
-feed_url=${RSS_URL:-}
+say() { printf '%s\n---\n' "$1"; shift; printf '%s\n' "$@"; exit 0; }
 
-if [ -z "$feed_url" ]; then
-  printf 'Feed ?\n'
-  printf -- '---\n'
-  printf 'set RSS_URL in plugin settings\n'
-  exit 0
-fi
-case "$feed_url" in
-  http://*|https://*) ;;
-  *) printf 'Feed ?\n'; printf -- '---\n'; printf 'RSS_URL must be an http(s) address, not "%s"\n' "$feed_url"; exit 0 ;;
-esac
+url=${RSS_URL:-}
+[ -n "$url" ] || say 'Set up News feed' 'Set RSS_URL to a feed address in Settings › Plugins'
+case "$url" in http://* | https://*) ;; *) say 'Feed ?' 'RSS_URL must start with http:// or https://' ;; esac
+[ -x /usr/bin/perl ] || say 'Feed ?' 'perl is missing, so the feed cannot be read'
 
-if [ ! -x /usr/bin/perl ]; then
-  printf 'Feed ?\n'
-  printf -- '---\n'
-  printf 'perl is missing, so the feed cannot be parsed\n'
-  exit 0
-fi
+# The program is a quoted string, not a heredoc: a heredoc needs a temp file the sandbox refuses.
+/usr/bin/curl -q -sS -L --compressed --connect-timeout 3 --max-time 7 --max-filesize 5000000 "$url" 2>/dev/null |
+  /usr/bin/perl -CS -MTime::Local -e '
+use strict; use utf8;
+my $xml = do { local $/; <STDIN> } // "";
+sub out { print shift, "\n---\n", map { "$_\n" } @_; exit }
+out("Feed offline", "The feed did not answer") if $xml eq "";
 
-feed=$(/usr/bin/curl -q -sS -L --connect-timeout 3 --max-time 6 "$feed_url" 2>/dev/null) || feed=""
-if [ -z "$feed" ]; then
-  printf 'Feed offline\n'
-  printf -- '---\n'
-  printf 'URL: %s\n' "$feed_url"
-  printf 'The feed did not answer (offline, DNS blocked, or a bad URL)\n'
-  exit 0
-fi
-
-# The program is a plain single-quoted string, not a heredoc: bash backs a heredoc with a temp file
-# and the sandbox does not let a plugin write one, so a heredoc fails with "cannot create temp file".
-perl_program='
-use strict;
-use warnings;
-
-my $xml = do { local $/; <STDIN> };
-$xml = "" unless defined $xml;
-
-sub clean {
-  my $t = shift;
-  $t =~ s{<!\[CDATA\[(.*?)\]\]>}{$1}gs;
-  $t =~ s{<[^>]*>}{}g;
-  $t =~ s/&lt;/</g;
-  $t =~ s/&gt;/>/g;
-  $t =~ s/&quot;/"/g;
-  $t =~ s/&apos;/\x27/g;
-  # Numeric entities: the common typographic ones become ASCII, the rest only below U+0100 so the
-  # output stays plain UTF-8 bytes without a wide-character warning from perl.
-  my %ent = (8216 => "\x27", 8217 => "\x27", 8220 => "\x22", 8221 => "\x22", 8211 => "-", 8212 => "-", 8230 => "...", 160 => " ");
-  $t =~ s/&#x([0-9A-Fa-f]+);/do { my $c = hex($1); exists $ent{$c} ? $ent{$c} : ($c < 256 ? chr($c) : "") }/ge;
-  $t =~ s/&#([0-9]+);/do { my $c = $1; exists $ent{$c} ? $ent{$c} : ($c < 256 ? chr($c) : "") }/ge;
-  $t =~ s/&amp;/&/g;
-  $t =~ s/[\x00-\x1f\x7f]+/ /g;
-  $t =~ s/\s+/ /g;
-  $t =~ s/^ //;
-  $t =~ s/ $//;
+sub text {
+  my ($t) = @_;
+  $t =~ s/<!\[CDATA\[(.*?)\]\]>/$1/gs;
+  for (1, 2) {   # titles are often escaped twice
+    $t =~ s/<[^>]*>//g;
+    $t =~ s/&#x([0-9a-f]+);/chr hex $1/gie; $t =~ s/&#([0-9]+);/chr $1/ge;
+    $t =~ s/&lt;/</g; $t =~ s/&gt;/>/g; $t =~ s/&quot;/"/g; $t =~ s/&apos;/\x27/g; $t =~ s/&nbsp;/ /g; $t =~ s/&amp;/&/g;
+  }
+  $t =~ s/[\x00-\x1f\x7f-\x9f\s]+/ /g; $t =~ s/^ | $//g; $t =~ s/ \| / · /g;
   return $t;
 }
+sub field { my ($b, @n) = @_; for (@n) { return text($1) if $b =~ m{<$_\b[^>]*>(.*?)</$_>}is } "" }
 
-sub field {
-  my ($blk, @names) = @_;
-  for my $n (@names) {
-    return clean($1) if $blk =~ m{<$n\b[^>]*>(.*?)</$n>}is;
-  }
-  return "";
+my %mon; @mon{qw(jan feb mar apr may jun jul aug sep oct nov dec)} = 0 .. 11;
+my %zone = (EST => -5, EDT => -4, CST => -6, CDT => -5, MST => -7, MDT => -6, PST => -8, PDT => -7);
+sub when {
+  my ($d) = @_; my @t;
+  if ($d =~ /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d))?/) { @t = (0, $5 // 0, $4 // 0, $3, $2 - 1, $1) }
+  elsif ($d =~ /(\d{1,2}) ([a-z]{3})[a-z]* (\d{4})(?: (\d\d):(\d\d))?/i && exists $mon{lc $2}) { @t = (0, $5 // 0, $4 // 0, $1, $mon{lc $2}, $3) }
+  else { return }
+  my $at = eval { timegm(@t) } or return;
+  if ($d =~ /\d\d:\d\d\S* ?([+-])(\d\d):?(\d\d)$/) { $at -= ($1 eq "-" ? -1 : 1) * ($2 * 3600 + $3 * 60) }
+  elsif ($d =~ / ([A-Z]{3})$/ && $zone{$1}) { $at -= $zone{$1} * 3600 }
+  return $at;
 }
 
-sub short_date {
-  my $d = shift;
-  return "" if $d eq "";
-  return "$1-$2-$3" if $d =~ /(\d{4})-(\d{2})-(\d{2})/;
-  return "$1 $2 $3" if $d =~ /(\d{1,2}) ([A-Za-z]{3}) (\d{4})/;
-  return substr($d, 0, 16);
+my $count;
+if (my $re = $ENV{RSS_COUNT_REGEX}) {
+  $re = eval { qr/$re/ } or out("Feed ?", "RSS_COUNT_REGEX is not a valid regular expression");
+  ($count) = ($1 // $&) =~ /(\d+)/ if $xml =~ $re;
 }
-
-sub link_of {
-  my $blk = shift;
-  return clean($1) if $blk =~ m{<link\b[^>]*>(.*?)</link>}is;
-  return $1 if $blk =~ m{<link\b[^>]*\shref="([^"]+)"}is;
-  return "";
+my @items;
+while ($xml =~ m{<(item|entry)\b[^>]*>(.*?)</\1>}gis) {
+  my $b = $2;
+  my $title = field($b, "title") || "(no title)";
+  my ($link) = $b =~ m{<link\b(?=[^>]*\bhref="([^"]+)")(?![^>]*\brel="(?!alternate))[^>]*>}is;
+  $link = $link ? text($link) : field($b, "link");
+  push @items, [$title, $link, when(field($b, qw(pubDate published updated dc:date)))];
 }
+@items or defined $count or out($xml =~ /<(rss|feed|rdf:RDF)\b/i ? ("No news", "The feed is empty") : ("Feed ?", "That address is not an RSS or Atom feed"));
+@items = sort { ($b->[2] // 0) <=> ($a->[2] // 0) } @items;
 
-if (defined $ENV{RSS_COUNT_REGEX} && $ENV{RSS_COUNT_REGEX} ne "") {
-  my $re = eval { qr/$ENV{RSS_COUNT_REGEX}/ };
-  if ($re && $xml =~ $re) {
-    my $n = (defined $1 && $1 ne "") ? $1 : $&;
-    $n =~ s/[^0-9]//g;
-    print "count\t$n\n" if $n ne "";
-  }
-}
-
-# A feed, and not an error page, must open with one of these.
-my $feedish = ($xml =~ m{<(?:rss|feed|channel)\b}i) ? 1 : 0;
-my $openers = () = ($xml =~ m{<(?:item|entry)\b}gi);
-
-my @blocks;
-while ($xml =~ m{<item\b[^>]*>(.*?)</item>}gis) { push @blocks, $1; }
-while ($xml =~ m{<entry\b[^>]*>(.*?)</entry>}gis) { push @blocks, $1; }
-
-print "meta\t$feedish\t$openers\t" . scalar(@blocks) . "\n";
-
-my $shown = 0;
-for my $b (@blocks) {
-  my $title = field($b, qw(title));
-  next if $title eq "";
-  $title =~ s/ \| / · /g;              # a literal " | " would split the row into two fields
-  my $date = short_date(field($b, qw(pubDate published updated date)));
-  my $link = link_of($b);
-  print "item\t$date\t$link\t$title\n";
-  $shown++;
-  last if $shown >= 8;
-}
-'
-
-parsed=$(printf '%s' "$feed" | /usr/bin/perl -e "$perl_program" 2>/dev/null) || parsed=""
-
-if [ -z "$parsed" ]; then
-  printf 'Feed ?\n'
-  printf -- '---\n'
-  printf 'URL: %s\n' "$feed_url"
-  printf 'The feed could not be parsed (malformed XML?)\n'
-  exit 0
-fi
-
-printf '%s\n' "$parsed" | /usr/bin/awk -F '\t' '
-  BEGIN { url = ENVIRON["RSS_URL"]; gsub(/ \| /, " · ", url); kind = ""; total = ""; i = 0 }
-  $1 == "count" { kind = "regex"; total = $2; next }
-  $1 == "meta"  { feedish = $2; openers = $3; entries = $4; next }
-  $1 == "item"  { i++; date[i] = $2; link[i] = $3; title[i] = $4; next }
-  END {
-    if (kind == "") {
-      if (feedish != 1) {
-        print "Feed ?"
-        print "---"
-        printf "URL: %s\n", url
-        print "That address did not return an RSS or Atom feed"
-        exit
-      }
-      if (entries == 0 && openers > 0) {
-        print "Feed ?"
-        print "---"
-        printf "URL: %s\n", url
-        print "The feed has items the parser could not read (malformed XML?)"
-        exit
-      }
-      total = entries
-    }
-    if (total == 0) {
-      print "Feed 0"
-      print "---"
-      printf "URL: %s\n", url
-      print "The feed reports no items"
-      exit
-    }
-    printf "Feed %d\n", total
-    print "---"
-    if (kind == "regex")
-      printf "Items: %d (read from RSS_COUNT_REGEX)\n", total
-    else
-      printf "Recent items: %d (this feed does not expose an unread count)\n", total
-    for (j = 1; j <= i; j++) {
-      line = title[j]
-      if (date[j] != "") line = line " · " date[j]
-      if (link[j] ~ /^https?:\/\/[^ ]*$/) line = line " | href=" link[j]
-      print line
-    }
-  }
-'
+my $dated = grep { $_->[2] } @items;
+my $new = grep { $_->[2] && $_->[2] > time - 86400 } @items;
+my ($name) = $xml =~ m{^(.*?)<(?:item|entry)\b}is; $name = field($name // $xml, "title");
+print defined $count ? "Feed $count" : $dated ? ($new ? "$new new" : "No news") : @items . " items", "\n---\n";
+print "$name\n" if $name;
+print "$new in the last 24 hours\n" if $dated;
+for my $i (grep { $_ } @items[0 .. 9]) {
+  my @t = $i->[2] ? localtime $i->[2] : ();
+  my $day = @t ? sprintf(" · %d %s", $t[3], (qw(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec))[$t[4]]) : "";
+  my $title = length $i->[0] > 90 ? substr($i->[0], 0, 89) . "…" : $i->[0];
+  print $title, $day, ($i->[1] =~ m{^https?://\S+$} ? " | href=$i->[1]" : ""), "\n";
+}'
 exit 0

@@ -1,7 +1,7 @@
 {
   "id": "hackernews",
   "name": "Hacker News",
-  "description": "Top Hacker News story: its score in the menu bar, the top five with points and comments in the dropdown.",
+  "description": "The five top Hacker News stories with points and comments. The menu bar shows the points of the first.",
   "entry": "hackernews.sh",
   "refreshSeconds": 600,
   "timeoutSeconds": 10,

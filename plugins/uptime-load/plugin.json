@@ -1,9 +1,9 @@
 {
   "id": "uptime-load",
   "name": "Uptime and load",
-  "description": "Uptime, load average and the busiest process by CPU, with an honest row when the sandbox blocks ps.",
+  "description": "Time since the last restart, and how busy the CPU is on average.",
   "entry": "uptime-load.sh",
-  "refreshSeconds": 15,
+  "refreshSeconds": 60,
   "timeoutSeconds": 5,
   "environment": [],
   "permissions": {

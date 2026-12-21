@@ -1,7 +1,7 @@
 {
   "id": "memory-pressure",
   "name": "Memory pressure",
-  "description": "System-wide memory free percentage from memory_pressure, with wired, compressed and app memory from vm_stat.",
+  "description": "Memory macOS can still use, and how much is wired, compressed or used by apps.",
   "entry": "memory-pressure.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 5,

@@ -1,7 +1,7 @@
 {
   "id": "json-api",
-  "name": "JSON API value",
-  "description": "Fetch any JSON URL and show the value at a dot-path, with an optional unit suffix.",
+  "name": "JSON value",
+  "description": "One value from any JSON web address, such as a home sensor or your own service.",
   "entry": "json-api.sh",
   "refreshSeconds": 120,
   "timeoutSeconds": 10,

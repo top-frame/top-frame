@@ -1,7 +1,7 @@
 {
   "id": "macos-version",
   "name": "macOS version",
-  "description": "The macOS version and build from sw_vers, plus the Darwin kernel version.",
+  "description": "The macOS version, build and kernel version.",
   "entry": "macos-version.sh",
   "refreshSeconds": 3600,
   "timeoutSeconds": 5,

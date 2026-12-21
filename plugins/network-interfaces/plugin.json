@@ -1,7 +1,7 @@
 {
   "id": "network-interfaces",
-  "name": "Local addresses",
-  "description": "The Mac's local IPv4/IPv6 addresses per active interface, plus the default gateway and its interface.",
+  "name": "Local IP address",
+  "description": "This Mac's address on the local network, other ports and VPN tunnels, and the router.",
   "entry": "network-interfaces.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 6,

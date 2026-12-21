@@ -1,16 +1,18 @@
 {
   "id": "docker-ps",
-  "name": "Running containers",
-  "description": "How many Docker containers are running, with up to three names.",
+  "name": "Docker containers",
+  "description": "Running Docker containers and how long they have been up. Works with Docker Desktop, OrbStack, Colima and Rancher Desktop.",
   "entry": "docker-ps.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 10,
-  "environment": [],
+  "environment": [
+    "DOCKER_SOCKET"
+  ],
   "permissions": {
-    "network": false
+    "network": true
   },
   "render": "both",
-  "quality": 3,
+  "quality": 4,
   "ramMb": 3,
   "icon": "box",
   "category": "developer"

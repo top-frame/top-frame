@@ -1,9 +1,9 @@
 {
   "id": "ask-my-mac",
   "name": "Ask My Mac",
-  "description": "Ask plain-language questions about your own recorded history (battery, DVR, disk), answered by a local model or your own API key.",
+  "description": "Ask a question in plain words about your own recorded history. A local model or your own API key answers it.",
   "entry": "ask-my-mac.sh",
-  "refreshSeconds": 900,
+  "refreshSeconds": 21600,
   "timeoutSeconds": 30,
   "environment": [
     "ASK_QUESTION",

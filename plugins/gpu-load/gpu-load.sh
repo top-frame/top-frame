@@ -31,7 +31,7 @@ printf -- '---\n'
 if [ -n "$model" ]; then
   if [ -n "$cores" ]; then printf 'GPU: %s (%s cores)\n' "$model" "$cores"; else printf 'GPU: %s\n' "$model"; fi
 else
-  printf 'GPU: not reported - the IO Registry exposes no accelerator node\n'
+  printf 'GPU: not reported\n'
 fi
 if [ -n "$util" ]; then printf 'Utilisation: %s%%\n' "$util"; else printf 'Utilisation: not reported\n'; fi
 if [ -n "$rend" ]; then printf 'Renderer: %s%%\n' "$rend"; else printf 'Renderer: not reported\n'; fi

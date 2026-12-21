@@ -1,7 +1,7 @@
 {
   "id": "pihole-stats",
-  "name": "Pi-hole blocked queries",
-  "description": "Queries blocked today on a Pi-hole, with the blocked share and whether blocking is on.",
+  "name": "Pi-hole",
+  "description": "Ads and trackers your Pi-hole blocked today, and whether blocking is on. Pi-hole 5 and 6.",
   "entry": "pihole-stats.sh",
   "refreshSeconds": 300,
   "timeoutSeconds": 10,

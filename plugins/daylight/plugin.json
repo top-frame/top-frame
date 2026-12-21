@@ -1,9 +1,9 @@
 {
   "id": "daylight",
   "name": "Daylight",
-  "description": "Sunrise, sunset and the daylight left today for one city, from Open-Meteo. The bar is the daylight remaining.",
+  "description": "Sunrise, sunset and the daylight left today for your city. From Open-Meteo, no key needed.",
   "entry": "daylight.sh",
-  "refreshSeconds": 3600,
+  "refreshSeconds": 900,
   "timeoutSeconds": 10,
   "environment": [
     "DAYLIGHT_LOCATION"

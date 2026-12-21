@@ -1,16 +1,17 @@
 {
   "id": "fan-speed",
   "name": "Fan speed",
-  "description": "Fan RPM when this Mac exposes it without root, and an honest row when it does not.",
+  "description": "Fan speed in revolutions per minute.",
   "entry": "fan-speed.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 5,
   "environment": [],
   "permissions": {
-    "network": false
+    "network": false,
+    "data": true
   },
   "render": "both",
-  "quality": 4,
+  "quality": 5,
   "ramMb": 3,
   "icon": "fan",
   "category": "system"

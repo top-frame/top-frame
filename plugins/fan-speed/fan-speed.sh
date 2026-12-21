@@ -1,34 +1,21 @@
 #!/bin/sh
-# Fan RPM when this Mac exposes it without root. When it does not, the plugin prints an honest
-# "fans are not exposed on this Mac" row and still exits 0. Read-only, no network.
+# Fan speed in revolutions per minute.
+# The plugin sandbox cannot read the sensors, so the app passes its own last reading in
+# $TOPFRAME_STATUS (one line of JSON, the same as `topframe status`). That needs "data": true.
+set -u
 
-rpm=''
-
-# Intel Macs that publish fan speed as an IOHWSensor of type "fans".
-hw=$(/usr/sbin/ioreg -r -c IOHWSensor -d 1 2>/dev/null || true)
-if [ -n "$hw" ]; then
-  rpm=$(printf '%s\n' "$hw" | awk '
-    /"type" *= *"fans"/ { f = 1; next }
-    f && match($0, /"current-value" *= *[0-9]+/) {
-      s = substr($0, RSTART, RLENGTH); sub(/.*= */, "", s); print s; exit
-    }')
-fi
-
-# Some Macs surface the SMC fan key through the IO Registry instead.
-if [ -z "$rpm" ]; then
-  smc=$(/usr/sbin/ioreg -r -c AppleSMC -d 1 2>/dev/null || true)
-  if [ -n "$smc" ]; then
-    rpm=$(printf '%s\n' "$smc" | sed -n 's/.*"F0Ac" *= *\([0-9][0-9]*\).*/\1/p' | head -1)
-  fi
-fi
-
-if [ -n "$rpm" ] && [ "$rpm" -gt 0 ] 2>/dev/null; then
-  printf 'Fan %s rpm\n' "$rpm"
-  printf -- '---\n'
-  printf 'Fan: %s rpm\n' "$rpm"
-else
-  printf 'Fan n/a\n'
-  printf -- '---\n'
-  printf 'Fans are not exposed on this Mac\n'
-  printf 'No fan RPM is readable without root; macOS keeps fan speed behind the SMC user client, which needs a tool like smc or iStats, or root.\n'
-fi
+s=${TOPFRAME_STATUS:-}
+case "$s" in
+  *'"fans":['*) ;;
+  *) printf 'Fan ?\n---\nNo reading yet. This plugin needs Top Frame 5.0 or later\n'; exit 0 ;;
+esac
+printf '%s' "$s" | sed 's/.*"fans":\[\([^]]*\)\].*/\1/' | awk -F, '
+  {
+    for (i = 1; i <= NF; i++) if ($i != "") { n++; r[n] = int($i + 0.5); if (r[n] > top) top = r[n] }
+    if (!n) { print "No fan\n---\nThis Mac has no fan, or does not report its speed"; exit }
+    print (top ? "Fan " top " rpm" : "Fan off")
+    print "---"
+    for (i = 1; i <= n; i++) printf "%s: %s\n", (n > 1 ? "Fan " i : "Fan"), (r[i] ? r[i] " rpm" : "off")
+  }
+  END { if (!NR) print "No fan\n---\nThis Mac has no fan, or does not report its speed" }'
+exit 0

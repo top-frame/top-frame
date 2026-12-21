@@ -1,13 +1,13 @@
 {
   "id": "brew-outdated",
-  "name": "Outdated Homebrew formulae",
-  "description": "How many Homebrew formulae are behind, served from a 6-hour cache because brew is slow.",
+  "name": "Homebrew updates",
+  "description": "Homebrew formulae you installed that have a newer version. Asks formulae.brew.sh every 6 hours.",
   "entry": "brew-outdated.sh",
   "refreshSeconds": 21600,
-  "timeoutSeconds": 15,
+  "timeoutSeconds": 30,
   "environment": [],
   "permissions": {
-    "network": false
+    "network": true
   },
   "render": "both",
   "quality": 4,

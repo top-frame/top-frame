@@ -1,7 +1,7 @@
 {
   "id": "tls-expiry",
-  "name": "TLS expiry",
-  "description": "Days until the TLS certificate for one host expires, read from the live handshake.",
+  "name": "Certificate expiry",
+  "description": "Days until a website's certificate expires, with a warning under 14 days.",
   "entry": "tls-expiry.sh",
   "refreshSeconds": 21600,
   "timeoutSeconds": 10,
@@ -12,7 +12,7 @@
     "network": true
   },
   "render": "both",
-  "quality": 4,
+  "quality": 5,
   "ramMb": 8,
   "icon": "lock",
   "category": "security"

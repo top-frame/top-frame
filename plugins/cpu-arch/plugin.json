@@ -1,7 +1,7 @@
 {
   "id": "cpu-arch",
   "name": "Chip and cores",
-  "description": "The Mac's chip, architecture, CPU core split and installed memory, read from sysctl and uname.",
+  "description": "Your Mac's chip, CPU cores and memory.",
   "entry": "cpu-arch.sh",
   "refreshSeconds": 3600,
   "timeoutSeconds": 5,
