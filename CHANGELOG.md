@@ -12,6 +12,24 @@ conditions and outgoing webhooks, 34 bundled plugins with a plugin gallery, and 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### Fixed in beta.10
+
+- **The Plugins switches on the dashboard work.** Settings › Plugins ▸ *Plugins on the Overview* /
+  *Plugins in the Tools tab* were web-storage preferences, and every window has its own copy: the
+  switch reached the Settings window only, never a dashboard that was already open. Both are
+  settings now, so flipping one shows the plugin card (or tools rows) on the next refresh.
+- **Menu bar items appear when macOS starts the app for you.** Started by LaunchServices
+  (`open -a`, Finder, Spotlight), Top Frame 5.0's status items never got a slot on the menu bar
+  (they stayed off-screen, even re-created); the app now starts again as its own child, without the
+  LaunchServices environment, where macOS places them.
+
+### Changed in beta.10
+
+- **The lid action is on at every launch.** Once the power helper is installed it arms itself at
+  every start without a password, so closing the lid does what the settings say with nothing to
+  switch on. *Settings › Lid action ▸ Arm again every time Top Frame starts* is now on by default
+  and turns it off again.
+
 ### Fixed in beta.9
 
 - **About half the memory.** Top Frame now uses macOS's space-efficient heap: idle memory went from
@@ -21,13 +39,6 @@ switch it on.
   cards no longer re-pop their icons every two seconds.
 - **No more jumping menu bar.** A ping wavering around 100 ms (or a load at 99–100 %) no longer
   resizes its item on every update and shifts the icons beside it.
-
-### Changed in beta.9
-
-- **The lid action is on at every launch.** Once the power helper is installed it arms itself at
-  every start without a password, so closing the lid does what the settings say with nothing to
-  switch on. *Settings › Lid action ▸ Arm again every time Top Frame starts* is now on by default
-  and turns it off again.
 
 ### Fixed in beta.8
 

@@ -3227,9 +3227,11 @@
     tools.sec.plugins.append(c); tools.sec.plugins.hidden = true;
     tools.pluginSurf = { card: c, list, msg };
   }
-  // A surface is drawn only while it is visible: prefs live in web storage and can change in Settings.
+  // A surface is drawn only while it is visible. The two switches are settings (plugins_ov /
+  // plugins_tools), refreshed with the rest of the settings each tick: this window has its own copy
+  // of web storage, so a preference written in the settings window would never arrive here.
   function syncPluginSurfaces() {
-    const ovOn = pref("ov-plugins", "") === "1", toolsOn = pref("tools-plugins", "") === "1";
+    const ovOn = pluginsOv, toolsOn = pluginsTools;
     if (ov.plugins) { const want = ovOn && pref("view", "detailed") !== "simple"; if (ov.plugins.hidden !== !want) { ov.plugins.hidden = !want; if (want) drawPluginSurfaces(); } else if (want && Date.now() - plugins.at > 8000) drawPluginSurfaces(); }
     if (tools.sec?.plugins) { if (tools.sec.plugins.hidden !== !toolsOn) { tools.sec.plugins.hidden = !toolsOn; if (toolsOn) drawPluginSurfaces(); } else if (toolsOn && Date.now() - plugins.at > 8000) drawPluginSurfaces(); }
   }
@@ -5556,6 +5558,7 @@
   // World clocks live in the settings, which another window can change: re-read them every 5 s, and keep
   // the last good list when a read fails instead of blanking the card (#109, #122).
   let clocksCache = null, clocksAt = 0, clocksLast = [], pendingFocus = null;
+  let pluginsOv = false, pluginsTools = false; // Settings › Plugins switches, read from settings_get each tick
   // The window stays hidden until the first frame exists (no white flash).
   // WebKit pauses requestAnimationFrame in a window that was never shown, so the timer is what
   // actually fires there (before, the window waited for the 2 s fallback in the tray process).
@@ -5583,6 +5586,8 @@
       clocksLast = Array.isArray(s.clocks) ? s.clocks : [];
       weatherUnit = s.weather && s.weather.unit === "F" ? "F" : "C";
       weatherRefreshMin = (s.weather && Number(s.weather.refresh_min)) || 15;
+      pluginsOv = !!s.plugins_ov;
+      pluginsTools = !!s.plugins_tools;
     } else if (clocksCache === pending) clocksCache = null;
     d.clocks = clocksLast;
     if (smart == null) { smart = ""; call("smart").then((r) => { if (ok(r) && r) smart = r; }); }

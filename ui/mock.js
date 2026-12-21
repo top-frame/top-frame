@@ -59,7 +59,10 @@
     weather: { location: "Berlin", unit: "C", refresh_min: 15, air_quality: true, air_refresh_min: 30 }, timemachine: { stale_hours: 24 },
     countdowns: [{ label: "Trip", date: "2027-03-01" }], bar_icons: {}, bar_overflow: false, bar_priority: [],
     clipboard_enabled: false, clipboard_clear_on_quit: true, clipboard_remember_n: 100, bt_device: "", bt_interval_s: 60, audio_interval_s: 5,
-    webhooks: [{ url: "https://example.com/hook", enabled: true, secret: "", events: [] }] };
+    webhooks: [{ url: "https://example.com/hook", enabled: true, secret: "", events: [] }],
+    // The dashboard switches are settings; in the demo, a test can preset them through the old
+    // web-storage keys (the mock keeps the two in step, see settings_set).
+    plugins_ov: localStorage.getItem("bw-ov-plugins") === "1", plugins_tools: localStorage.getItem("bw-tools-plugins") === "1" };
   const defaultSettings = structuredClone(settings);
   let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";
   let mockClip = [{ text: "https://example.com/some/long/link", at: Math.floor(Date.now() / 1000) - 90, pinned: false }, { text: "ssh deploy@example.com", at: Math.floor(Date.now() / 1000) - 600, pinned: true }];
@@ -147,7 +150,11 @@
     ] }),
     // Per-display bar (#265).
     displays: () => [{ name: "Built-in Retina Display", active: true, custom: !!settings.bar_displays["Built-in Retina Display"], items: settings.bar_displays["Built-in Retina Display"] || settings.bar }, { name: "DELL U2723QE", active: false, custom: !!settings.bar_displays["DELL U2723QE"], items: settings.bar_displays["DELL U2723QE"] || settings.bar }],
-    settings_get: () => settings, settings_defaults: () => structuredClone(defaultSettings), settings_set: ({ settings: s }) => (settings = s),
+    settings_get: () => settings, settings_defaults: () => structuredClone(defaultSettings),
+    settings_set: ({ settings: s }) => {
+      try { localStorage.setItem("bw-ov-plugins", s.plugins_ov ? "1" : ""); localStorage.setItem("bw-tools-plugins", s.plugins_tools ? "1" : ""); } catch (_) { /* private mode */ }
+      return (settings = s);
+    },
     dvr_usage: () => 3145728, settings_clear_bad: () => null, plugin_clear_cache: ({ id }) => ({ id, cleared_bytes: 12000 }),
     mode: ({ name } = {}) => { if (name === "undo") name = ""; if (name === "off") name = ""; if (name != null) modeName = name; return { requested: modeName, effective: modeName || "normal", cost: modeName ? "reduced" : "normal", pending: false, available: ["gaming", "work", "meeting", "battery-saver", "cooldown"] }; },
     dvr: ({ minutes }) => Array.from({ length: Math.min(144, Math.max(12, Math.floor(minutes / 10))) }, (_, i) => ({ ts: Math.floor(Date.now() / 1000) - (143 - i) * 600, cpu: H.cpu[i % H.cpu.length], gpu: H.gpu[i % H.gpu.length], mem: 45 * GB, read: 5e5 + i * 900, write: 4e5 + i * 500, down: H.down[i % H.down.length], up: H.up[i % H.up.length], battery: 83, temp: 65 + (i % 7), system_watts: 18 + i % 11, charger_watts: 52, top: { cpu: "Xcode", mem: "Chrome", disk: "mds_stores" }, marks: i % 29 === 0 ? ["CPU spike"] : [] })),

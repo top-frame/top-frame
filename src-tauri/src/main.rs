@@ -301,6 +301,30 @@ fn main() {
             std::process::exit(1);
         }
         _ => {
+            // macOS 27: the status items of an app started by LaunchServices ("open -a", Finder,
+            // Spotlight) never get a slot on the menu bar — they sit off-screen at 66×0 for good,
+            // even when re-created later — while the same binary started by launchd (the login
+            // item) or as a child process places them normally. So start again as our own child,
+            // without the LaunchServices variables, and let this process go.
+            // shortcut: a `topframe://` link that starts the app cold dies with this process;
+            // upgrade by handing RunEvent::Opened URLs to the child.
+            #[cfg(target_os = "macos")]
+            if std::env::var("XPC_SERVICE_NAME").is_ok_and(|v| v.starts_with("application."))
+                && std::env::var_os("TOPFRAME_RESPAWNED").is_none()
+            {
+                if let Ok(exe) = std::env::current_exe() {
+                    let spawned = std::process::Command::new(exe)
+                        .args(&args[1..])
+                        .env_remove("XPC_SERVICE_NAME")
+                        .env_remove("__CFBundleIdentifier")
+                        .env_remove("LaunchInstanceID")
+                        .env("TOPFRAME_RESPAWNED", "1")
+                        .spawn();
+                    if spawned.is_ok() {
+                        return;
+                    }
+                }
+            }
             // macOS's allocator keeps freed heap pages around for speed; its space-efficient mode packs
             // the heap instead (measured: 23-25 MB idle down to 12-13 MB). It is read once at launch,
             // so set it and start over before any thread or window exists. The dashboard and other

@@ -190,6 +190,20 @@ test("the Tools switch shows plugin rows with Run now", async ({ page }) => {
   await expect(sec.getByText("Ran kiosk: ok")).toBeVisible();
 });
 
+test("the Settings switch for plugins on the Overview turns the card on", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins" }).click();
+  const sw = page.getByRole("checkbox", { name: "Plugins on the Overview" });
+  await expect(sw).not.toBeChecked();
+  await sw.check();
+  await expect(sw).toBeChecked();
+  // The switch is a setting (saved through settings_set), so a dashboard opened later reads it.
+  expect(await page.evaluate(() => localStorage.getItem("bw-ov-plugins"))).toBe("1");
+  await page.goto("/index.html#mock");
+  await page.reload(); // only the hash changed: load the dashboard view fresh
+  await expect(page.locator('#p-ov [data-m="plugins"]')).toBeVisible();
+});
+
 test("clipboard search pins and copies the entry it shows, not the store index", async ({ page }) => {
   await page.goto("/index.html#mock");
   await page.getByRole("tab", { name: "Tools" }).click();

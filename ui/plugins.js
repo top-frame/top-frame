@@ -7,9 +7,6 @@
   const callDone = (v) => !(v && v.__error);
   const size = (b) => { let v = Math.max(0, b || 0), i = 0; while (v >= 1023.5 && i < 4) { v /= 1024; i++; } return v.toFixed(i > 2 ? 1 : v >= 100 || i === 0 ? 0 : 1) + " " + ["B", "KB", "MB", "GB", "TB"][i]; };
   const err = (v) => v && v.__error ? v.__error : "Request failed";
-  // View preferences shared with the dashboard (web storage). "" is off.
-  const pref = (k, d) => { try { return localStorage.getItem("bw-" + k) || d; } catch (_) { return d; } };
-  const setPref = (k, v) => { try { localStorage.setItem("bw-" + k, v); } catch (_) { /* private mode */ } };
   // The record's `openTarget` is the rule the backend applies on Open (plugins.rs open_url): the button
   // is drawn only when that target exists. Shared with the dashboard surfaces.
   const hasOpen = (p) => !!(p && p.openTarget);
@@ -77,20 +74,28 @@
     });
     pasteBox.append(pasteArea, el("p", "muted", "Pasted plugins cannot ask for network access. The script is written into the plugin folder like any other install."), pasteInstall);
     heading.append(el("h2", "", "Plugins"), pasteToggle, browse, guide, refresh); container.append(heading, intro, installRow, codeReview, pasteBox);
-    // Optional: the same plugins on the dashboard, off by default. Both switches live in one place.
+    // Optional: the same plugins on the dashboard, off by default. Both switches live in one place
+    // and are settings (plugins_ov / plugins_tools): the dashboard is another process with its own
+    // web storage, so it reads them from the settings, not from a preference written here.
     const surfaceRow = (key, label, sub) => {
-      const r = el("div", "set"), t = el("div", "t", label), on = pref(key, "") === "1";
+      const r = el("div", "set"), t = el("div", "t", label);
       t.append(el("small", "", sub));
-      const mark = el("span", "modified-mark", "Shown"); mark.hidden = !on;
-      if (on) r.classList.add("modified");
-      const i = el("input", "sw"); i.type = "checkbox"; i.checked = on; i.setAttribute("aria-label", label);
-      i.addEventListener("change", () => { setPref(key, i.checked ? "1" : ""); r.classList.toggle("modified", i.checked); mark.hidden = !i.checked; });
+      const mark = el("span", "modified-mark", "Shown"); mark.hidden = true;
+      const i = el("input", "sw"); i.type = "checkbox"; i.checked = false; i.setAttribute("aria-label", label);
+      const show = (on) => { i.checked = on; r.classList.toggle("modified", on); mark.hidden = !on; };
+      call("settings_get").then((s) => { if (callOk(s)) show(!!s[key]); });
+      i.addEventListener("change", async () => {
+        const s = await call("settings_get");
+        if (!callOk(s)) { show(!i.checked); return; }
+        const x = await call("settings_set", { settings: { ...s, [key]: i.checked } });
+        if (!callDone(x)) { show(!i.checked); message.className = "msg err"; message.textContent = err(x); } else show(i.checked);
+      });
       t.append(mark); r.append(t, i); return r;
     };
     const surfaces = el("section", "group");
     surfaces.append(el("h2", "", "On the dashboard"),
-      surfaceRow("ov-plugins", "Plugins on the Overview", "A card on the Overview tab with each enabled plugin and its Open or Guide button."),
-      surfaceRow("tools-plugins", "Plugins in the Tools tab", "The same plugins as rows in the Tools tab, next to the other tools."));
+      surfaceRow("plugins_ov", "Plugins on the Overview", "A card on the Overview tab with each enabled plugin and its Open or Guide button."),
+      surfaceRow("plugins_tools", "Plugins in the Tools tab", "The same plugins as rows in the Tools tab, next to the other tools."));
     container.append(surfaces);
     const message = el("p", "msg"); container.append(message);
     const gallery = el("section", "plugin-gallery"); gallery.hidden = true; container.append(gallery);

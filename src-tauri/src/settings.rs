@@ -896,6 +896,13 @@ pub struct Settings {
     pub full_by: String,
     /// Ping probes run half as often on battery and in Low Power Mode.
     pub slow_probes_on_battery: bool,
+    /// Optional Plugins card on the dashboard's Overview tab (the switch in Settings › Plugins).
+    /// A setting, not a web-storage view preference: the dashboard and the settings window are
+    /// separate processes and each has its own copy of web storage, so a switch flipped in Settings
+    /// never reached a dashboard that was already open.
+    pub plugins_ov: bool,
+    /// Optional Plugins rows in the Tools tab, same switch pair.
+    pub plugins_tools: bool,
 }
 
 impl Default for Settings {
@@ -992,6 +999,8 @@ impl Default for Settings {
             hot_pack_hold: false,
             full_by: String::new(),
             slow_probes_on_battery: true,
+            plugins_ov: false,
+            plugins_tools: false,
         }
     }
 }
