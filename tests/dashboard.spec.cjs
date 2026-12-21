@@ -1,5 +1,14 @@
 const { test, expect } = require("@playwright/test");
 
+// WebKit lays out content-visibility:auto cards a frame after a jump scroll, so a click aimed at a
+// card far down a pane lands on the old layout (press on the button, release on the card). Render
+// everything eagerly in tests; the lazy rendering itself is a paint optimisation, not behaviour.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+    const s = document.createElement("style"); s.textContent = "* { content-visibility: visible !important; }"; document.head.append(s);
+  }));
+});
+
 test("system history renders byte memory, event scrubber and charts", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "System history" }).click();
@@ -185,10 +194,7 @@ test("clipboard search pins and copies the entry it shows, not the store index",
   await page.goto("/index.html#mock");
   await page.getByRole("tab", { name: "Tools" }).click();
   const clip = page.locator("#p-tools .card").filter({ has: page.locator(".ct", { hasText: "Clipboard history" }) });
-  // Toggle with Space, not a click: the Tools pane is still filling in and can shift the switch between
-  // pointerdown and pointerup (WebKit then clicks the section). The card re-renders, so re-query to verify.
-  await clip.getByRole("checkbox", { name: "Keep clipboard history" }).press("Space");
-  await expect(clip.getByRole("checkbox", { name: "Keep clipboard history" })).toBeChecked();
+  await clip.getByRole("checkbox", { name: "Keep clipboard history" }).check();
   await expect(clip.getByRole("button", { name: "Unpin" })).toHaveCount(1);
   await clip.getByRole("searchbox", { name: "Search the clipboard history" }).fill("ssh");
   await expect(clip.getByText("https://example.com/some/long/link")).toHaveCount(0);
