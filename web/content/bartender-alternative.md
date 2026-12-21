@@ -26,6 +26,7 @@ macOS 26 and later also ask you to allow each app's menu bar items under System 
 ## What you get
 
 - Three sections per app: Visible, Hidden, Always hidden.
+- The same three sections for macOS's own items: the clock, Control Center, Wi-Fi, Bluetooth, battery, sound, displays, keyboard and Screen Mirroring.
 - Reveal by chevron (click toggles, double-click reveals everything), the hotkeys Option-Command-comma and Control-Option-Command-comma, hover with a delay, middle click, or an opt-in click on empty menu bar space.
 - A type-to-find list of menu bar apps, and separators and app launchers.
 - A command line (`topframe hide`, `topframe reveal`) and `topframe://` links for Shortcuts.

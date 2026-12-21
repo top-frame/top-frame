@@ -32,20 +32,20 @@ test("settings points at the developer guide", async ({ page }) => {
 test("the plugin store lists bundled plugins with quality and RAM", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Plugins" }).click();
-  await expect(page.locator(".store-card")).toHaveCount(2);
+  await expect(page.locator(".store-card")).toHaveCount(3);
   await expect(page.getByText(/★★★★★ quality/).first()).toBeVisible();
   await expect(page.getByText("+0 MB RAM").first()).toBeVisible();
-  await expect(page.locator(".store-card .chip-verified")).toHaveCount(2);
+  await expect(page.locator(".store-card .chip-verified")).toHaveCount(3);
   await expect(page.getByText(/verified by Top Frame/).first()).toBeVisible();
   // Category chips filter the grid.
   await page.getByRole("button", { name: /^AI 1$/ }).click();
   await expect(page.locator(".store-card:visible")).toHaveCount(1);
   await expect(page.getByText("1 plugin", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /^All 2$/ }).click();
+  await page.getByRole("button", { name: /^All 3$/ }).click();
   await page.getByRole("searchbox", { name: "Search the plugin gallery" }).fill("humanizer");
   await expect(page.locator(".store-card:visible")).toHaveCount(1);
   await page.getByRole("searchbox", { name: "Search the plugin gallery" }).fill("");
-  await expect(page.locator(".store-card:visible")).toHaveCount(2);
+  await expect(page.locator(".store-card:visible")).toHaveCount(3);
 });
 
 test("clicking a store card opens a detail page with preview and README", async ({ page }) => {
@@ -66,7 +66,7 @@ test("clicking a store card opens a detail page with preview and README", async 
   await page.getByRole("button", { name: "Back to the plugin store" }).click();
   await expect(page.locator(".store-list")).toBeVisible();
   await expect(page.locator(".store-detail")).toBeHidden();
-  await expect(page.locator(".store-card")).toHaveCount(2);
+  await expect(page.locator(".store-card")).toHaveCount(3);
   // Installing from the detail page copies the plugin and says it is off until switched on.
   await page.locator(".store-card", { hasText: "Humanizer" }).getByRole("button", { name: "Install plugin: Humanizer" }).click();
   await expect(page.getByText("Humanizer installed, switched off")).toBeVisible();
@@ -737,7 +737,7 @@ test("Focus theme switches to the chosen theme while a Focus is on", async ({ pa
 test("About has a What's new changelog viewer", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "About" }).click();
-  await page.getByRole("button", { name: "What's new" }).click();
+  await page.getByRole("button", { name: "Show release notes" }).click();
   await expect(page.locator(".md-whatsnew")).toBeVisible();
   await expect(page.locator(".md-whatsnew")).toContainText("mock changelog for tests");
 });
@@ -1049,4 +1049,33 @@ test("action feedback and the saved state are polite live regions", async ({ pag
   // A query string forces a real navigation: a hash-only change would not reload the mock's view.
   await page.goto("/index.html?saved-live=1#mock-settings");
   await expect(page.locator("#saved")).toHaveAttribute("role", "status");
+});
+
+test("the Battery page draws its charge limit and smart charging without errors", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="battery"]').click();
+  await expect(page.locator(".group > h2", { hasText: "Charge limit" })).toBeVisible();
+  await expect(page.locator(".group > h2", { hasText: "Smart charging" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("system items such as the clock can go to Always hidden (#657)", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const clock = page.locator(".sysrow", { hasText: "Clock" }).getByRole("combobox", { name: "Clock" });
+  await expect(page.locator(".sysrow", { hasText: "Control Center" }).getByRole("combobox")).toHaveValue("always");
+  await clock.selectOption("always");
+  await page.getByRole("button", { name: "General" }).click();
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await expect(clock).toHaveValue("always");
+});
+
+test("the tab lens lands without lingering: slide and stretch share one duration", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  const thumb = page.locator("#tabs .thumb");
+  await page.locator("#tab-net").click();
+  const t = await thumb.evaluate((el) => { const cs = getComputedStyle(el); return { tr: cs.transitionDuration, an: cs.animationDuration }; });
+  expect(t.an).toBe(t.tr);
 });

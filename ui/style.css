@@ -105,9 +105,11 @@ html[data-m=solid], html[data-m=solid] body { background: var(--panel); }
 
 /* a glass capsule with a lens that slides under the selected tab */
 .seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 4px 14px 8px; padding: 4px; border-radius: 99px; background: var(--well); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .10), inset 0 0 0 .5px var(--edge); }
-.seg .thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--tabs, 4)); border-radius: 99px; background: var(--lens); box-shadow: var(--rim), 0 3px 10px rgba(0, 0, 0, .15); transition: transform .5s cubic-bezier(.3, 1.3, .4, 1); }
-.seg .thumb.go { animation: lens .55s cubic-bezier(.3, 1.2, .4, 1); }
-@keyframes lens { 0% { scale: 1 1; } 38% { scale: 1.16 .92; } 100% { scale: 1 1; } }
+.seg .thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--tabs, 4)); border-radius: 99px; background: var(--lens); box-shadow: var(--rim), 0 3px 10px rgba(0, 0, 0, .15); transition: transform var(--seg-t) cubic-bezier(.2, .9, .25, 1); }
+/* The lens stretches while it slides and settles as it lands: one duration (--seg-t) for the slide,
+   the stretch and the pane, so nothing keeps wobbling after the lens has stopped. */
+.seg .thumb.go { animation: lens var(--seg-t) cubic-bezier(.3, 0, .3, 1); }
+@keyframes lens { 0% { scale: 1 1; } 45% { scale: 1.07 .95; } 100% { scale: 1 1; } }
 .seg button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 8px 0; border: 0; border-radius: 99px; background: none; font-size: clamp(11px, 2.8vw, 12.5px); font-weight: 600; color: var(--fg2); transition: color .2s; white-space: nowrap; }
 .seg button:hover { color: var(--fg); }
 .seg button.on { color: var(--fg); }
@@ -118,7 +120,7 @@ main { flex: 1; min-height: 0; position: relative; }
 /* content scrolls under the floating dock; no blur or mask layers, to keep GPU memory small */
 .pane { position: absolute; inset: 0; overflow-y: auto; padding: 8px 14px 100px; display: none; flex-direction: column; gap: 12px; }
 .pane.on { display: flex; }
-.pane.enter { animation: paneIn .34s cubic-bezier(.2, .8, .2, 1); }
+.pane.enter { animation: paneIn var(--seg-t) cubic-bezier(.2, .8, .2, 1); }
 .pane { scrollbar-width: none; }
 .pane::-webkit-scrollbar { width: 0; }
 .pane#p-ov > .card { content-visibility: auto; contain-intrinsic-size: auto 240px; }
@@ -459,8 +461,8 @@ input.find { width: 100%; margin-top: 10px; }
 .pane.enter > :nth-child(n+6) { --i: 110ms; }
 .pane.enter > * { animation: panel-arrive .22s cubic-bezier(.16, 1, .3, 1) var(--i) both; }
 @keyframes panel-arrive { from { opacity: .62; transform: translateY(5px); } }
-:root[data-motion="snappy"] .seg .thumb { transition-duration: .18s; transition-timing-function: cubic-bezier(.16, 1, .3, 1); }
-:root[data-motion="expressive"] .seg .thumb { transition-duration: .42s; transition-timing-function: cubic-bezier(.16, 1, .3, 1); }
+:root { --seg-t: .26s; }
+:root[data-motion="expressive"] { --seg-t: .42s; }
 :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .pane.enter > *, .app { animation: none !important; } }
 .tile.warn b { color: var(--warn); }
@@ -589,7 +591,6 @@ html[data-m=glass] main::after, html[data-m=frosted] main::after { background: l
 @keyframes pop { from { transform: scale(.7); } }
 
 /* Springs where things move because you touched them. */
-.seg .thumb { transition: transform .6s var(--bounce); }
 .sw::after { transition: transform .45s var(--bounce), width .25s var(--spring); }
 .sw { transition: background .25s; }
 .btn, .tile, .nav, .vseg button, .seg button, .pinb, button.status, .mods label, .achip {
@@ -1116,3 +1117,36 @@ body.settings-body { background: var(--panel); }
 .coregroup small { white-space: nowrap; }
 .hlist { max-width: 640px; }
 .card > .kv + .btn, .card > .kv + .pill, .card > .sub + .t { margin-top: 12px; }
+
+/* ---------- 5.1 settings: closer to Dimble ----------
+   Line glyphs in the sidebar instead of colour tiles, the selection as a soft accent wash with
+   accent text, roomier rows, and boxes without hairlines between their rows. Written against the
+   theme variables, so every theme and dark mode follow. */
+.side { padding: 40px 14px 14px; gap: 3px; }
+.nav { gap: 12px; padding: 8px 12px; border-radius: 10px; font-size: 14px; font-weight: 500; color: var(--fg); }
+.nav .ib.sq { width: 20px; height: 20px; border-radius: 0; font-size: 18px; color: var(--fg); background: none; box-shadow: none; }
+.nav:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.nav.on, .nav.on:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: 600; }
+.nav.on .ib.sq { color: var(--accent); box-shadow: none; }
+.side .nav-h { margin: 16px 12px 4px; }
+.side .nav-sep { margin: 12px; }
+.content { padding: 44px 44px 64px; }
+.content h1 { font-size: 30px; }
+.group { padding: 6px 20px; border-radius: 16px; background: color-mix(in srgb, var(--fg) 3.5%, var(--panel)); box-shadow: none; }
+.set { padding: 11px 0; border-top: 0; }
+.set .t { font-size: 14px; font-weight: 400; }
+.set .t small { margin-top: 3px; font-size: 12px; }
+.optcard { background: color-mix(in srgb, var(--fg) 4%, transparent); box-shadow: none; }
+/* In the dashboard's wide layout the tab list follows the same selection. */
+@container app (min-width: 860px) {
+  .app > .seg button .ic { color: var(--fg); }
+  .app > .seg button.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: 650; }
+  .app > .seg button.on .ic, .app > .seg button.on kbd { color: var(--accent); }
+}
+/* System items (#657): a grey glyph tile per row, like System Settings › Menu Bar. */
+.sysrow { justify-content: flex-start; gap: 12px; }
+.sysico { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; font-size: 16px; color: var(--fg2); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+@media (prefers-contrast: more) { .group { box-shadow: inset 0 0 0 1px var(--edge); } .nav.on { box-shadow: inset 0 0 0 1.5px var(--accent); } }
+/* Folder editor chips carry a name only (no tile): compact pills. The Hide icons tile style made
+   them a 76 px column that wrapped one word per line. */
+.lane > .achip { flex-direction: row; align-self: flex-start; width: auto; max-width: 100%; padding: 5px 11px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: var(--hair); font-size: 12.5px; text-align: left; }
