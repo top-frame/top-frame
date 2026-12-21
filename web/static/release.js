@@ -191,16 +191,6 @@
       });
     });
 
-    // --- the 27-second tour: play (muted, looping) only while it is on screen, never with reduced motion
-    const clip = document.getElementById("clip-video");
-    if (clip && !reduced && "IntersectionObserver" in window) {
-      const io = new IntersectionObserver((es) => es.forEach((e) => {
-        if (e.isIntersecting) { if (clip.paused) { const p = clip.play(); if (p && p.catch) p.catch(() => {}); } }
-        else if (!clip.paused) clip.pause();
-      }), { threshold: 0.35 });
-      io.observe(clip);
-    }
-
     // --- smooth in-page links ------------------------------------------------------------------
     document.querySelectorAll('.rel-actions a[href^="#"], .rel-scroll a[href^="#"]').forEach((a) => {
       a.addEventListener("click", (ev) => {
