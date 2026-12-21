@@ -22,6 +22,12 @@ switch it on.
   (`open -a`, Finder, Spotlight), Top Frame 5.0's status items never got a slot on the menu bar
   (they stayed off-screen, even re-created); the app now starts again as its own child, without the
   LaunchServices environment, where macOS places them.
+- **Dashboard never off-screen.** Opened from Finder, a hotkey or the menu, the dashboard now sits
+  under the first menu bar item macOS actually shows, not under one it left off a full bar (where it
+  opened below the bottom of the screen).
+- **Compact heap without a restart.** beta.9 restarted itself at launch to switch on macOS's
+  space-efficient heap; macOS now sets it from the app's Info.plist, so memory stays at about 10 MB
+  with no extra start.
 
 ### Changed in beta.10
 
