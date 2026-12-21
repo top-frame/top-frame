@@ -1588,6 +1588,7 @@ mod tests {
     }
 
     /// SMAppService only finds a daemon plist in this exact place inside the bundle.
+    #[cfg(unix)]
     #[test]
     fn bundled_daemon_sits_where_smappservice_looks() {
         let p = super::bundled_daemon_in(std::path::Path::new("/Applications/Top Frame.app"));

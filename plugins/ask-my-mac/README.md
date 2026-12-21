@@ -58,7 +58,7 @@ so an enabled plugin re-asks every 15 minutes on its own.
 
 - `plugin.json` — the manifest (network permission on, refresh 900 s, timeout 30 s).
 - `ask-my-mac.sh` — entry point; locates Node inside the sandbox allowlist.
-- `ask-my-mac.js` — reads the recordings, builds the digest, calls the backend, prints rows.
+- `ask-my-mac.cjs` — reads the recordings, builds the digest, calls the backend, prints rows.
 
 Data reading inside the plugin sandbox is currently blocked — **ASK-MY-MAC.md** explains that hook
 and the stopgap that works today.

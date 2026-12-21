@@ -1804,8 +1804,11 @@ mod tests {
         assert_eq!(at(99.4).parts[0], mini("CPU", "99%", "99%"));
         assert_eq!(at(99.6).parts[0], mini("CPU", "100%", "99%"));
         assert_eq!(at(100.0).parts[0], mini("CPU", "100%", "99%"));
-        assert_eq!(widget::compose(&at(4.0).parts).w, widget::compose(&at(99.4).parts).w, "one and two digits share a width");
-        assert!(widget::compose(&at(42.0).parts).w < widget::compose(&at(100.0).parts).w, "no blank digit after a usual reading");
+        // Text is only measured on macOS; elsewhere every width is 0.
+        if cfg!(target_os = "macos") {
+            assert_eq!(widget::compose(&at(4.0).parts).w, widget::compose(&at(99.4).parts).w, "one and two digits share a width");
+            assert!(widget::compose(&at(42.0).parts).w < widget::compose(&at(100.0).parts).w, "no blank digit after a usual reading");
+        }
     }
 
     #[test]
@@ -1917,6 +1920,6 @@ mod tests {
         assert_eq!(v["screen_width"], 1000.0);
         assert_eq!(v["unplaced"], serde_json::json!(["mem"]));
         assert!(items.iter().any(|i| i["module"] == "mem" && i["unplaced"] == true), "{v}");
-        assert!(items.iter().all(|i| i["width_px"].as_f64().is_some_and(|w| w > 0.0)), "{v}");
+        assert!(items.iter().all(|i| i["width_px"].as_f64().is_some_and(|w| w > 0.0 || !cfg!(target_os = "macos"))), "{v}");
     }
 }
