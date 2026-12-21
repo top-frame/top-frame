@@ -85,8 +85,10 @@ pub struct Conn {
 /// Counters per key from one reading: (bytes in, bytes out, sockets merged into the key).
 type Counters = HashMap<String, (u64, u64, u32)>;
 
+/// A connection line (`tcp4`, `udp6`, `quic4`...) rather than a process line. Told by its shape, not by
+/// protocol: an unknown one read as a process would drop its bytes and every later line of that process.
 fn is_conn(line: &str) -> bool {
-    ["tcp4 ", "tcp6 ", "udp4 ", "udp6 "].iter().any(|p| line.starts_with(p))
+    line.contains("<->")
 }
 
 /// Remote end on this Mac: local traffic never touches the network.
@@ -95,7 +97,7 @@ fn loopback(conn: &str) -> bool {
 }
 
 /// Parses `nettop -x -n -L 1 -J bytes_in,bytes_out`: a process line (`name.pid,in,out,`)
-/// followed by one line per connection (`tcp4 a:1<->b:2,in,out,`). Connections without a
+/// followed by one line per connection (`tcp4 a:1<->b:2,in,out,`, or `quic4` for HTTP/3). Connections without a
 /// remote end (`*:*`) share one key per process, since several look alike.
 pub fn parse(text: &str) -> Vec<Conn> {
     let mut out: Vec<Conn> = vec![];
@@ -289,6 +291,14 @@ tcp4 127.0.0.1:5000<->127.0.0.1:3000,10,10,
         let wild = c.iter().find(|x| x.key == "812 udp4").unwrap();
         assert_eq!(wild.rx, 10, "two look-alike sockets merged");
         assert!(c.iter().all(|x| x.pid != 77), "loopback traffic is not network traffic");
+    }
+
+    #[test]
+    fn http3_traffic_counts_and_does_not_hide_the_lines_after_it() {
+        let c = parse(
+            ",bytes_in,bytes_out,\nSafari Networki.812,900,100,\nquic4 192.168.1.14:58955<->17.57.144.102:443,500,60,\ntcp4 192.168.1.14:58956<->17.57.144.103:443,400,40,\n",
+        );
+        assert_eq!(c.iter().map(|c| (c.pid, c.rx, c.tx)).collect::<Vec<_>>(), [(812, 500, 60), (812, 400, 40)]);
     }
 
     #[test]
