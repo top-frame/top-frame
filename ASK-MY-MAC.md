@@ -126,7 +126,7 @@ Set `ASK_DATA_DIR` to read somewhere else; otherwise the plugin uses `$TOPFRAME_
 ## Verify it
 
 ```console
-$ node plugins/ask-my-mac/ask-my-mac.js --self-check
+$ node plugins/ask-my-mac/ask-my-mac.cjs --self-check
 $ topframe plugin run ask-my-mac    # runs the sandboxed script and prints its rows
 ```
 

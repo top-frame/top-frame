@@ -9,6 +9,7 @@
 //! AirPods, so a battery level cannot be captured here; the parser is written against the
 //! keys `system_profiler` uses (`device_batteryLevel`, `device_batteryLevelMain`, `...Left`,
 //! `...Right`, `...Case`) and takes the lowest one the device reports.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use serde::Serialize;
 

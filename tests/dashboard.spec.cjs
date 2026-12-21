@@ -1,5 +1,14 @@
 const { test, expect } = require("@playwright/test");
 
+// WebKit lays out content-visibility:auto cards a frame after a jump scroll, so a click aimed at a
+// card far down a pane lands on the old layout (press on the button, release on the card). Render
+// everything eagerly in tests; the lazy rendering itself is a paint optimisation, not behaviour.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+    const s = document.createElement("style"); s.textContent = "* { content-visibility: visible !important; }"; document.head.append(s);
+  }));
+});
+
 test("system history renders byte memory, event scrubber and charts", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "System history" }).click();

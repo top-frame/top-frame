@@ -14,6 +14,7 @@
 //!
 //! Parsing and summarising are pure functions over the values that were read, so the tests need no
 //! EventKit, no bundle and no permission.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::time::{Duration, Instant};
 
@@ -650,6 +651,7 @@ mod tests {
     }
 
     /// Real probe output from this Mac: `Assertions.json` is not readable without Full Disk Access.
+    #[cfg(unix)]
     #[test]
     fn focus_reports_needs_fda_for_a_permission_error() {
         let e = std::io::Error::from_raw_os_error(libc::EPERM);

@@ -309,7 +309,7 @@ function main() {
   return answer(cfg, digest(data), data);
 }
 
-// `node ask-my-mac.js --self-check` — no network, no real data; proves the digest and the row
+// `node ask-my-mac.cjs --self-check` — no network, no real data; proves the digest and the row
 // cleaner behave before a model is ever involved.
 function selfCheck() {
   const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "ask-my-mac-"));
