@@ -1,4 +1,6 @@
 {%- set v = config.extra.version -%}
+{%- set major = v | split(pat=".") | first -%}
+{%- set out = major == "5" -%}
 {%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v ~ "-macOS.dmg" -%}
 {%- set home = get_url(path='/') -%}
 {%- set hub = get_url(path='@/guides.md') -%}
@@ -68,7 +70,7 @@
 <span class="rel-launch-tag">The biggest update <span class="rel-launch-ever">ever</span>.</span>
 </h1>
 <p class="rel-sub">{{ page.description }}</p>
-<div class="rel-count" data-xmas="2026-12-24T00:00:00">
+<div class="rel-count{% if out %} is-out{% endif %}" data-xmas="2026-12-24T00:00:00">
 <p class="rel-count-cap"><span class="rel-count-pre">Unwrapping on Christmas Eve</span><span class="rel-count-tail">&nbsp;— in</span><span class="rel-count-out">🎁 Out now — Merry Christmas from Top Frame</span></p>
 <div class="rel-clock" role="timer" aria-label="Time until Top Frame 5.0 lands on Christmas Eve" hidden>
 <div class="rel-unit"><b data-cd="d">00</b><span>days</span></div>
@@ -79,10 +81,11 @@
 </div>
 <div class="rel-actions">
 <a class="button button-dark" href="#live-demo">Try the live demo</a>
-<a class="button button-outline" href="#download">Download for macOS</a>
+{% if out %}<a class="button button-outline" href="#download">Download for macOS</a>{% else %}<button type="button" class="button button-outline is-soon" disabled aria-disabled="true" title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">Download 5.0 — not ready yet</button>{% endif %}
+<a class="rel-ghost" href="{{ get_url(path='@/5.md') }}">Explore the 5.0 showcase <span aria-hidden="true">→</span></a>
 <a class="rel-ghost" href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Full changelog <span aria-hidden="true">→</span></a>
 </div>
-<p class="rel-beta-note">In public beta today — the final 5.0 unwraps on Christmas Eve. <a href="{{ config.extra.repo }}/releases">Get the beta</a></p>
+{% if out %}<p class="rel-beta-note">Top Frame 5.0 is out now — free, open source, no account, no telemetry. <a href="{{ config.extra.repo }}/releases">All releases</a></p>{% else %}<p class="rel-beta-note">In public beta today — the final 5.0 unwraps on Christmas Eve. <a href="{{ config.extra.repo }}/releases">Get the beta</a></p>{% endif %}
 
 <div class="rel-mb" role="img" aria-label="The Top Frame menu bar: weather, CPU, memory, battery, ping and VPN items, the numbers updating live">
 <span class="rel-mb-brand" aria-hidden="true"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="16" height="16" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="16" height="16" class="night-only"></span>
@@ -327,12 +330,21 @@
 
 <!-- ───────────────────────────── download ───────────────────────────── -->
 <section class="cta rel-cta" id="download" aria-labelledby="download-title" data-reveal>
-<h2 id="download-title">🎁 Top Frame 5.0 lands on Christmas Eve</h2>
-<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27). The buttons below fetch the latest published release — Top Frame {{ v }}.</p>
+{% if out %}
+<h2 id="download-title">🎁 Top Frame 5.0 is out</h2>
+<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27). The button below downloads Top Frame {{ v }}.</p>
 <div class="actions">
 <a class="button button-dark" href="{{ dl }}">Download for macOS (.dmg)</a>
 <a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">All downloads</a>
 </div>
+{% else %}
+<h2 id="download-title">🎁 Top Frame 5.0 lands on Christmas Eve</h2>
+<p>Free, GPL-3.0, no account, no telemetry. macOS 12 or later (hiding icons needs macOS 27). Top Frame 5.0 is <b>not ready yet</b> — it lands on Christmas Eve, December 24, 2026. Until then the releases page has the current stable version, Top Frame {{ v }}.</p>
+<div class="actions">
+<button type="button" class="button button-dark is-soon" disabled aria-disabled="true" title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">Top Frame 5.0 — not ready yet</button>
+<a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">Current release ({{ v }})</a>
+</div>
+{% endif %}
 <div class="rel-share">
 <span class="rel-share-label">Share the launch</span>
 <button type="button" class="rel-share-btn rel-share-copy"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy link</button>

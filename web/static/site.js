@@ -150,6 +150,8 @@ $$('.commands').forEach(box => {
 
 // ---- Screenshots: feature preview and gallery -------------------------------
 const SHOTS = [
+  ['settings-dark', 'Settings', 'Top Frame 5.0 Settings in dark mode: General, Appearance, Dashboard, Menu bar, Hide icons, Plugins and the rest of the sidebar sections'],
+  ['settings-light', 'Settings in light mode', 'Top Frame 5.0 Settings in light mode, with the sidebar and the General section'],
   ['wide-dark', 'Detailed dashboard', 'Top Frame activity rings beside CPU, memory and network graphs in the wide dashboard'],
   ['menubar', 'Live menu bar', 'A real macOS menu bar with Top Frame reading CPU, memory and ping beside the chevron that reveals hidden icons'],
   ['overview-dark', 'Overview in dark mode', 'Top Frame activity rings, CPU usage by core and memory use in dark mode'],
@@ -159,8 +161,6 @@ const SHOTS = [
   ['processes-dark', 'Processes', 'Top processes by CPU, memory and disk activity'],
   ['tools-dark', 'Tools', 'Keep awake options, coding agent activity, timers and menu bar icon status'],
   ['command-palette-dark', 'Command palette', 'The command palette searching for awake with keep-awake actions available'],
-  ['settings-light', 'Settings in light mode', 'Keep awake session settings in an earlier release of Top Frame'],
-  ['settings-dark', 'Settings in dark mode', 'Dark appearance of keep awake settings in an earlier release of Top Frame'],
 ];
 const shot = id => SHOTS.find(s => s[0] === id);
 const format = id => id === 'wide-dark' ? 'wide' : id === 'menubar' ? 'strip' : id.startsWith('settings') ? 'settings' : 'portrait';
@@ -225,7 +225,7 @@ function openGallery(id) {
   paint();
   gallery.showModal();
 }
-const mainShot = () => matchMedia('(max-width: 40rem)').matches ? 'overview-dark' : 'wide-dark';
+const mainShot = () => 'settings-dark';
 $$('a[aria-haspopup="dialog"]').forEach(a => a.addEventListener('click', e => {
   if (!plainClick(e) || a === macButton) return;
   e.preventDefault();

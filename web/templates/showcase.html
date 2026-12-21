@@ -1,0 +1,1186 @@
+{%- set v = config.extra.version -%}
+{%- set major = v | split(pat=".") | first -%}
+{%- set out = major == "5" -%}
+{%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v ~ "-macOS.dmg" -%}
+{%- set home = get_url(path='/') -%}
+{%- set hub = get_url(path='@/guides.md') -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#08130e">
+  <meta name="description" content="{{ page.description }}">
+  <title>{{ page.title }}</title>
+  <link rel="canonical" href="{{ page.permalink }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ get_url(path='icons/icon-32.png') }}">
+  <link rel="icon" type="image/png" sizes="48x48" href="{{ get_url(path='icons/icon-48.png') }}">
+  <link rel="stylesheet" href="{{ get_url(path='5/styles.css', cachebust=true) }}">
+  <script defer src="{{ get_url(path='5/app.js', cachebust=true) }}"></script>
+</head>
+
+<body id="top">
+  <a href="#main" class="skip">Skip to content</a>
+
+  <!-- Original vector mark -->
+  <svg xmlns="http://www.w3.org/2000/svg"
+       width="0" height="0" aria-hidden="true"
+       style="position:absolute">
+    <defs>
+      <linearGradient id="iconFill" x2="0" y2="1">
+        <stop stop-color="#414441"/>
+        <stop offset="1" stop-color="#090b0a"/>
+      </linearGradient>
+
+      <symbol id="brandIcon" viewBox="0 0 64 64">
+        <rect x="1" y="1" width="62" height="62"
+              rx="17" fill="url(#iconFill)"
+              stroke="#ffffff" stroke-opacity=".17"/>
+        <path d="M17 27 Q17 25 19 24 L38 15
+                 Q40 14 42 16 L48 21
+                 Q49 22 49 24 L49 36
+                 Q49 38 47 39 L27 49
+                 Q25 50 23 48 L17 43 Z"
+              fill="none" stroke="white" stroke-width="4.5"
+              stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M26 35 L39 29" stroke="white"
+              stroke-width="4.5" stroke-linecap="round"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div id="snowLayer" aria-hidden="true" hidden></div>
+  <div id="lightLayer" aria-hidden="true" hidden></div>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a href="#top" class="brand">
+        <svg width="38" height="38" aria-hidden="true">
+          <use href="#brandIcon"/>
+        </svg>
+        Top Frame
+      </a>
+
+      <nav id="navigation" aria-label="Main navigation">
+        <a href="#new">What's new</a>
+        <a href="#playground">Try it</a>
+        <a href="#themes">Themes</a>
+        <a href="#store">Plugins</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="appearance" class="icon-button"
+                aria-label="Switch website appearance"
+                title="Website appearance">
+          <span aria-hidden="true">◐</span>
+        </button>
+        <a class="button primary compact" href="#download">
+          Download
+        </a>
+        <button id="menuButton" class="icon-button mobile-only"
+                aria-label="Toggle navigation"
+                aria-controls="navigation"
+                aria-expanded="false">☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="release-pill">
+            <i></i> {% if out %}Out now{% else %}Shipping Christmas Eve{% endif %}
+          </div>
+
+          <h1>
+            Top Frame <span>5.0</span>
+            <small>— the biggest<br>release yet.</small>
+          </h1>
+
+          <p class="hero-description">
+            Your menu bar is a mess. Let's fix that.
+            Hide the clutter, keep an eye on your Mac and
+            put the things you actually use within reach.
+          </p>
+
+          <div class="actions">
+            {% if out %}
+            <a href="#download" class="button primary">
+              <svg width="19" height="19" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round"
+                   stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+              </svg>
+              Download for macOS
+            </a>
+            {% else %}
+            <button type="button" class="button primary is-soon" disabled
+                    aria-disabled="true"
+                    title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">
+              <svg width="19" height="19" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round"
+                   stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+              </svg>
+              Top Frame 5.0 — not ready yet
+            </button>
+            {% endif %}
+            <a href="#playground" class="button secondary">
+              Try the demos <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+
+          <p class="micro">
+            Free &amp; open source · Local-first · Opt-in
+          </p>
+
+          <div class="release-note">
+            <span class="gold">✦</span>
+            <span>
+              The current public release is <strong>{{ v }}</strong>.
+              We skipped 4.0 on purpose.
+            </span>
+          </div>
+        </div>
+
+        <div class="hero-stage">
+          <div class="stage-art" aria-hidden="true">
+            <div class="moon"></div>
+            <div class="stars"></div>
+            <div class="mountain mountain-back"></div>
+            <div class="mountain mountain-front"></div>
+            <div class="forest" id="forest"></div>
+          </div>
+
+          <div class="demo-menubar" aria-hidden="true">
+            <div class="bar-left">
+              <svg width="22" height="22">
+                <use href="#brandIcon"/>
+              </svg>
+              <b>Top Frame</b>
+            </div>
+            <div class="bar-right">
+              <span>⌁</span>
+              <span>◖</span>
+              <span>▰</span>
+              <span>⌕</span>
+            </div>
+          </div>
+
+          <img class="hero-app"
+               src="{{ get_url(path='5/assets/02-overview-detailed.png') }}"
+               width="880" height="1440"
+               fetchpriority="high"
+               alt="Top Frame's real macOS Detailed Overview showing CPU, memory, disk and battery activity rings, Timeline and a CPU graph.">
+
+          <div class="floating-label label-top">
+            <span class="status-dot"></span>
+            Local-first
+          </div>
+
+          <div class="floating-label label-bottom">
+            <kbd>⌘</kbd><kbd>K</kbd> Command palette
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FACTS -->
+    <section class="container facts-section"
+             aria-label="Top Frame at a glance">
+      <div class="facts glass">
+        <div>
+          <strong>40</strong>
+          <span>Built-in themes</span>
+        </div>
+        <div>
+          <strong>33</strong>
+          <span>Verified plugins</span>
+        </div>
+        <div>
+          <strong>+0 MB</strong>
+          <span>Added to Top Frame by a plugin</span>
+        </div>
+        <div>
+          <strong class="fact-text">Opt-in.</strong>
+          <span>Everything is local-first</span>
+        </div>
+      </div>
+
+      <p class="fineprint">
+        A plugin runs as its own small child process, so it adds
+        nothing to Top Frame's own memory (each run's child process
+        peaks between 3 and 297 MB on its own).
+      </p>
+    </section>
+
+    <!-- PRODUCT INTRO -->
+    <section class="container section intro">
+      <div class="section-heading">
+        <p class="eyebrow">ONE MENU BAR. YOUR MAC.</p>
+        <h2>Less clutter.<br><em>More clarity.</em></h2>
+        <p>
+          Hide menu bar icons you don't need. Watch your network,
+          CPU, memory, disk, battery, sensors and temperatures from
+          a dashboard that's always within reach.
+        </p>
+      </div>
+
+      <div class="intro-grid">
+        <article class="glass intro-card">
+          <div class="feature-icon green">⌁</div>
+          <h3>A dashboard that fits.</h3>
+          <p>
+            Overview, Network, Processes and Tools.
+            Four tabs, a ⌘K command palette and a Settings
+            window that puts you in control.
+          </p>
+        </article>
+
+        <article class="glass intro-card">
+          <div class="feature-icon amber">◇</div>
+          <h3>Your Mac. Your call.</h3>
+          <p>
+            Nothing starts sampling, notifying or sending
+            until you switch it on. Enable only the modules
+            you actually want.
+          </p>
+        </article>
+
+        <article class="glass intro-card">
+          <div class="feature-icon red">✦</div>
+          <h3>Make it yours.</h3>
+          <p>
+            Arrange your cards, choose a theme, save a layout
+            and decide which modules belong on each display.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- RELEASE CATALOGUE -->
+    <section id="new" class="container section">
+      <div class="section-heading">
+        <p class="eyebrow">THE 5.0.0 RELEASE</p>
+        <h2>What's <em>new.</em></h2>
+        <p>
+          A new plugin store. Smarter battery tools.
+          A dashboard you can rearrange. And a little snow,
+          if you're in the mood.
+        </p>
+      </div>
+
+      <nav class="chips" aria-label="Feature categories">
+        <a href="#menubar">Menu bar</a>
+        <a href="#automation">Automation</a>
+        <a href="#battery">Battery</a>
+        <a href="#system">System</a>
+        <a href="#plugins">Plugins</a>
+        <a href="#overview">Overview</a>
+        <a href="#appearance-features">Appearance</a>
+        <a href="#fixes">Changed / Fixed</a>
+      </nav>
+
+      <article id="menubar" class="feature-section">
+        <div class="feature-head">
+          <p class="eyebrow">RIGHT AT THE TOP</p>
+          <h3>Menu bar and its popover</h3>
+          <p>See what matters without opening another window.</p>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-block glass">
+            <h4>Outside and online.</h4>
+            <ul>
+              <li>
+                <strong>Weather and air quality</strong> in the
+                bar and popover. Open-Meteo supplies temperature,
+                condition and hourly forecasts without an API key.
+                Turn on air quality for PM2.5 and AQI.
+              </li>
+              <li>
+                <strong>VPN session detail</strong> shows interface,
+                address, exit location, MTU, connected time,
+                session bytes and the services list.
+              </li>
+              <li>
+                <strong>Wi-Fi detail</strong> covers signal, noise,
+                link speed, channel, band and PHY, plus a roaming
+                log showing joined and roamed events.
+              </li>
+              <li>
+                <strong>Per-app bandwidth history</strong> keeps
+                seven days when enabled, with an
+                <strong>App bandwidth history</strong> dashboard card.
+              </li>
+            </ul>
+          </div>
+
+          <div class="feature-block glass">
+            <h4>Your day, in reach.</h4>
+            <ul>
+              <li>
+                <strong>Time Machine</strong> shows the last backup,
+                live progress and a stale-backup warning in the
+                menu bar and popover.
+              </li>
+              <li>
+                <strong>Bluetooth battery levels</strong> for
+                AirPods, mice and keyboards, plus an
+                <strong>audio output</strong> module showing
+                the device and volume.
+              </li>
+              <li>
+                <strong>Next meeting, Reminders and Focus</strong>
+                are opt-in modules. Each asks for its own macOS
+                permission.
+              </li>
+              <li>
+                <strong>Clipboard history</strong> is opt-in,
+                searchable and pinnable, with clear-on-quit.
+                There's also a <strong>scratchpad</strong> backed
+                by a local note file and
+                <strong>custom countdowns</strong> for days until
+                an event.
+              </li>
+            </ul>
+          </div>
+
+          <div class="feature-block glass full">
+            <h4>Make room for what matters.</h4>
+            <div class="three">
+              <p>
+                <strong>Icon designer</strong><br>
+                Choose an SF Symbol or emoji and set the width
+                of each menu bar module.
+              </p>
+              <p>
+                <strong>Overflow</strong><br>
+                Low-priority modules collapse behind a chevron.
+              </p>
+              <p>
+                <strong>Per-display menu bar layouts</strong><br>
+                Give each connected display its own selection
+                of modules.
+              </p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article id="automation" class="feature-section">
+        <div class="feature-head">
+          <p class="eyebrow">WHEN THIS HAPPENS…</p>
+          <h3>Automation</h3>
+          <p>Set the conditions. Choose the response.</p>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-block glass">
+            <div class="flow" aria-hidden="true">
+              <span>Metric</span><i>→</i>
+              <span>Condition</span><i>→</i>
+              <span>Action</span>
+            </div>
+            <ul>
+              <li>
+                <strong>Rules engine</strong>: when CPU, memory,
+                temperature, disk, battery or ping crosses a
+                threshold for a sustained stretch, notify, run
+                a shell command or Shortcut with double opt-in,
+                set a charge limit or switch DNS.
+              </li>
+              <li>
+                <strong>Rules v2 conditions</strong> add weekdays,
+                a local time window that can wrap midnight,
+                and battery or charger conditions.
+              </li>
+              <li>
+                <strong>Outgoing webhooks</strong> POST JSON for
+                alerts, rule fires, low battery and mode changes
+                to up to eight endpoints.
+              </li>
+            </ul>
+          </div>
+
+          <div class="feature-block glass terminal">
+            <div class="traffic" aria-hidden="true">
+              <i></i><i></i><i></i>
+            </div>
+            <h4>Terminal, meet Top Frame.</h4>
+            <p>
+              <strong>CLI and <code>topframe://</code> verbs</strong>
+              for the new features.
+            </p>
+            <pre><code>topframe insights
+topframe battery-insights
+topframe rules
+topframe webhooks
+topframe bar-rects
+topframe plugin … clear-cache</code></pre>
+          </div>
+        </div>
+      </article>
+
+      <article id="battery" class="feature-section">
+        <div class="feature-head">
+          <p class="eyebrow">POWER, EXPLAINED</p>
+          <h3>Battery insight pack</h3>
+          <p>Understand the charge. Plan the next one.</p>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-block glass">
+            <h4>Know what the charger is doing.</h4>
+            <ul>
+              <li>
+                <strong>Battery insights card and pack</strong>
+                includes charger wattage, a slow-charger warning,
+                live charge rate, watt-hours to fill, cycles left,
+                measured AC time and an expanded savings estimate.
+              </li>
+              <li>
+                <strong>Smart charging</strong> (#273) holds at
+                your charge limit, then adds one top-up so the
+                battery is full by a time you choose.
+              </li>
+            </ul>
+          </div>
+          <div class="feature-block glass">
+            <h4>Look after the battery.</h4>
+            <ul>
+              <li>
+                <strong>Calibration log and reminder</strong>
+                (#274) records dates and capacity and gives you
+                a quiet reminder.
+              </li>
+              <li>
+                <strong>“Let it drain” nudge and battery advice</strong>
+                (#279, #277) uses time at high charge and heat
+                to make a plain recommendation tailored to
+                whether your Mac can hold a charge limit.
+              </li>
+              <li>
+                <strong>Battery health history</strong> keeps
+                accruing without the full recorder (#266).
+              </li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article id="system" class="feature-section">
+        <div class="feature-head">
+          <p class="eyebrow">UNDER THE HOOD</p>
+          <h3>System insight pack</h3>
+          <p>Find out what's growing, draining or getting hot.</p>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-block glass">
+            <h4>Spot the patterns.</h4>
+            <ul>
+              <li>
+                <strong>System insights card and pack</strong>
+                forecasts when a disk will be full in N days,
+                identifies its biggest growers and provides a
+                plain-words SMART verdict.
+              </li>
+              <li>
+                <strong>Thermal history</strong> records throttle
+                events. The <strong>memory leak hunter</strong>
+                looks for monotonic RSS growth.
+              </li>
+              <li>
+                A <strong>crash digest</strong> reads
+                DiagnosticReports. A <strong>listening-ports
+                list</strong> includes new-port-opened events.
+              </li>
+              <li>
+                <strong>Energy attribution</strong> (#289) identifies
+                battery-draining apps, with estimated watts
+                and GPU use.
+              </li>
+            </ul>
+          </div>
+
+          <div class="feature-block glass">
+            <h4>Take control.</h4>
+            <ul>
+              <li>
+                <strong>Per-app network monitor</strong> (#290)
+                shows live bytes per app and per-connection
+                “Other”.
+              </li>
+              <li>
+                <strong>Focus / energy profiles</strong> (#293)
+                offers one-click Performance, Silent and Battery
+                profiles. They change Spotlight, Time Machine
+                and other settings, then restore what they
+                changed — including on quit.
+              </li>
+              <li>
+                <strong>Timeline replay</strong> (#288) lets you
+                scrub recorded history in either direction.
+                It's opt-in and off by default.
+              </li>
+              <li>
+                <strong>Power helper via SMAppService</strong>
+                (#263) has a LaunchDaemon fallback. The dashboard
+                shows its backend and whether it's current.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- PLUGINS -->
+      <article id="plugins" class="feature-section">
+        <div class="feature-head">
+          <p class="eyebrow">SMALL ADDITIONS</p>
+          <h3>33 bundled plugins.<br>One verified store.</h3>
+          <p>Find them directly in Settings.</p>
+        </div>
+
+        <figure class="screenshot showcase">
+          <img src="{{ get_url(path='5/assets/01-settings-plugin-detail.png') }}"
+               width="1800" height="1322" loading="lazy"
+               alt="Actual Top Frame macOS Settings window showing the Hacker News plugin detail, Verified badge, +0 MB RAM, Data and built-in tags, and Christmas lights.">
+          <figcaption>Top Frame 5.0.0 · Actual macOS app</figcaption>
+        </figure>
+
+        <div class="feature-grid">
+          <div class="feature-block glass">
+            <h4>What verified means.</h4>
+            <p>
+              <strong>33 bundled plugins</strong>, all local and
+              sandboxed, live in the new
+              <strong>plugin store in Settings</strong>.
+            </p>
+            <p>
+              Every plugin in the <strong>Verified store</strong>
+              ships with Top Frame, passes
+              <code>scripts/plugin-lint.sh</code> in CI
+              (manifest rules, sandboxed run and output rows),
+              and is tested alongside the other store plugins.
+            </p>
+            <p>
+              A Rust test installs all 33 side by side and
+              removes them cleanly.
+            </p>
+          </div>
+
+          <div class="feature-block glass">
+            <h4>Install. Reinstall. Remove.</h4>
+            <p>
+              One-click <strong>install</strong> and
+              <strong>reinstall</strong>, plus
+              <strong>Remove from the store detail page</strong>
+              with an in-app confirmation.
+            </p>
+            <p>
+              Plugins installed from outside the store, including
+              a folder or a pasted URL, are your own responsibility.
+            </p>
+            <p>
+              The <strong>Plugin authoring kit</strong> includes
+              an authoring prompt, starter template and
+              <code>scripts/plugin-lint.sh</code> to check a
+              plugin folder before sharing it.
+            </p>
+          </div>
+
+          <div class="feature-block glass full">
+            <div class="badges">
+              <span class="verified">✓ Verified</span>
+              <span class="memory-badge">+0 MB RAM</span>
+            </div>
+            <p>
+              Both badges appear on store cards and the detail
+              page. A plugin runs as its own small child process,
+              so it adds nothing to Top Frame's own memory
+              (each run's child process peaks between 3 and
+              297 MB on its own).
+            </p>
+
+            <details>
+              <summary>Explore all 33 bundled plugins</summary>
+              <div class="plugin-names" id="pluginNames"></div>
+            </details>
+          </div>
+        </div>
+
+        <figure class="screenshot">
+          <img src="{{ get_url(path='5/assets/09-plugin-store.png') }}"
+               width="1800" height="1322" loading="lazy"
+               alt="Browser-rendered mock snapshot of the Settings plugin store, including search, category filters and example plugin cards.">
+          <figcaption>
+            Browser render · Mock snapshot, not the bundled catalogue
+          </figcaption>
+        </figure>
+      </article>
+
+      <!-- OVERVIEW -->
+      <article id="overview" class="feature-section">
+        <div class="feature-head">
+          <p class="eyebrow">YOUR DASHBOARD</p>
+          <h3>Arrange. Customize.<br>Go deeper.</h3>
+          <p>Give everything a place. Then change your mind.</p>
+        </div>
+
+        <div class="portrait-gallery">
+          <figure class="screenshot">
+            <img src="{{ get_url(path='5/assets/04-overview-popout-stats.png') }}"
+                 width="880" height="1440" loading="lazy"
+                 alt="Browser render with mock data showing the CPU statistics sheet over a dimmed light Overview.">
+            <figcaption>More stats · Browser mock snapshot</figcaption>
+          </figure>
+          <figure class="screenshot">
+            <img src="{{ get_url(path='5/assets/05-customize-presets.png') }}"
+                 width="880" height="1440" loading="lazy"
+                 alt="Browser render of Customize with tile and card chips, the saved Desk layout and layout reset controls.">
+            <figcaption>Customize · Browser mock snapshot</figcaption>
+          </figure>
+          <figure class="screenshot">
+            <img src="{{ get_url(path='5/assets/06-palette-pinned-commands.png') }}"
+                 width="880" height="1440" loading="lazy"
+                 alt="Browser render showing the command palette with Timer: 5 minutes pinned at the top.">
+            <figcaption>Command palette · Browser mock snapshot</figcaption>
+          </figure>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-block glass">
+            <h4>Put things where you want them.</h4>
+            <p>
+              <strong>Rearrange the Overview by dragging</strong>
+              a card's header or grip. Drag tiles left, right,
+              up or down in a wrapping grid, across rows and
+              columns. The item moves live under the pointer;
+              the drop is matched against the layout captured
+              when the drag started.
+            </p>
+            <p>
+              With a tile or card grip focused, the
+              <strong>arrow keys</strong> move it too.
+              Order is saved on this Mac, including the
+              Calendar &amp; Focus card.
+            </p>
+            <p>
+              <strong>Drag the tab bar</strong> to switch between
+              Overview, Network, Processes and Tools. The lens
+              follows your finger and settles on the tab beneath it.
+              Clicking works too.
+            </p>
+          </div>
+
+          <div class="feature-block glass">
+            <h4>Keep a layout for every occasion.</h4>
+            <p>
+              The <strong>Customize</strong> button opens a panel
+              beneath the view bar with a chip for every tile and
+              card. Changes apply immediately, with a short hint,
+              <strong>Reset layout</strong> and
+              <strong>Open Dashboard settings</strong>.
+            </p>
+            <p>
+              <strong>Layout presets</strong> save the view,
+              tiles, cards and both orders under a name such
+              as Travel or Desk. Restore a preset in one click,
+              or remove it.
+            </p>
+            <p>
+              <strong>Pin palette commands</strong> with the star.
+              Pinned commands stay at the top of an empty
+              palette and rank higher during searches.
+            </p>
+          </div>
+
+          <div class="feature-block glass full">
+            <h4>More stats, without leaving the Overview.</h4>
+            <p>
+              <strong>More stats on a click</strong>: click a tile
+              or double-click a card header to open a sheet
+              over the Overview. Escape, Close or a click outside
+              dismisses it and returns focus.
+            </p>
+            <div class="three">
+              <p>
+                <strong>CPU and memory</strong><br>
+                User, system, idle, load, cores, temperature and
+                uptime. Used, app, wired, compressed, cached and
+                free memory, plus swap.
+              </p>
+              <p>
+                <strong>Disk and network</strong><br>
+                Every disk volume. Average, minimum, maximum,
+                jitter and loss for each ping target. Wi-Fi link
+                rate, noise, channel and roaming.
+              </p>
+              <p>
+                <strong>Battery and weather</strong><br>
+                Health, cycles, temperature, adapter and power
+                flow. Hourly weather and air quality, and more.
+              </p>
+            </div>
+            <p>
+              <strong>Find a card</strong> with ⌘F on the Overview
+              or from the palette. Type a name and press Enter
+              to open its stats.
+            </p>
+            <p>
+              <strong>What's new</strong> in Settings › About
+              opens the bundled changelog right in the window.
+            </p>
+          </div>
+        </div>
+
+        <figure class="screenshot">
+          <img src="{{ get_url(path='5/assets/08-about-whats-new.png') }}"
+               width="1800" height="1322" loading="lazy"
+               alt="Browser-rendered Settings About page with mock changelog data and What's new expanded.">
+          <figcaption>Settings › About · Browser mock snapshot</figcaption>
+        </figure>
+      </article>
+
+      <!-- APPEARANCE -->
+      <article id="appearance-features" class="feature-section">
+        <div class="feature-head">
+          <p class="eyebrow">DRESSED FOR THE OCCASION</p>
+          <h3>Themes, schedule<br>and Christmas.</h3>
+          <p>Forty ways to make Top Frame feel at home.</p>
+        </div>
+
+        <figure class="screenshot showcase">
+          <img src="{{ get_url(path='5/assets/03-appearance-themes.png') }}"
+               width="1800" height="1322" loading="lazy"
+               alt="Actual Top Frame 5.0.0 macOS Appearance settings with the theme grid, settings sidebar and Reset section button.">
+          <figcaption>Settings › Appearance · Actual macOS app</figcaption>
+        </figure>
+
+        <div class="feature-grid">
+          <div class="feature-block glass">
+            <h4>Choose your colours.</h4>
+            <p>
+              <strong>40 themes built in</strong>, each with
+              its own ⌘K command:
+              <code>Theme: &lt;name&gt;</code>.
+            </p>
+            <p>
+              <strong>Settings › Appearance shows 15 featured
+              themes in its grid</strong>. The
+              <strong>More themes (25)</strong> button opens
+              a sheet containing the others. Your active theme
+              always remains visible in the grid.
+            </p>
+            <p>
+              New in 5.0: <strong>Bubbly</strong>, a candy-bright
+              light theme, <strong>Sunrise</strong>,
+              <strong>Sakura</strong>, <strong>Aurora</strong>,
+              <strong>Cocoa</strong>, and the winter pair
+              <strong>Gingerbread</strong> and
+              <strong>Frosted</strong>.
+            </p>
+            <a class="text-link" href="#themes">Try every theme →</a>
+          </div>
+
+          <div class="feature-block glass">
+            <h4>Change with your day.</h4>
+            <p>
+              <strong>Theme during a Focus</strong> lets you
+              choose a theme in Settings › Appearance.
+              The whole window switches while any Focus,
+              such as Work or Sleep, is running and returns
+              to your theme when it ends.
+            </p>
+            <p>
+              <strong>Appearance on a schedule</strong> joins
+              Follow the Mac, Light and Dark. Set two time fields
+              to switch automatically. The default is dark
+              from 20:00 until 07:00.
+            </p>
+            <p>
+              Appearance is re-checked every 20 seconds, so an
+              open window changes on its own.
+            </p>
+          </div>
+
+          <div class="feature-block glass full">
+            <h4>Just a little Christmas magic.</h4>
+            <div class="three">
+              <p>
+                <strong>Snow</strong><br>
+                A few dozen drifting flakes using transform
+                and opacity only. Available in Appearance
+                and the palette; off by default and hidden
+                under Reduce Motion.
+              </p>
+              <p>
+                <strong>Christmas lights</strong><br>
+                A twinkling string of bulbs across the top
+                of the window.
+              </p>
+              <p>
+                <strong>Festive mode</strong><br>
+                One palette command turns snow and Christmas
+                lights on together. The same command turns
+                both off.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <figure class="screenshot">
+          <img src="{{ get_url(path='5/assets/07-appearance-schedule-focus.png') }}"
+               width="1800" height="1322" loading="lazy"
+               alt="Browser-rendered mock Appearance settings with Theme during a Focus, Follow the Mac, scheduled appearance time fields, accent colours and text size.">
+          <figcaption>Appearance schedule · Browser mock snapshot</figcaption>
+        </figure>
+      </article>
+
+      <article id="fixes" class="feature-section">
+        <div class="feature-block glass">
+          <p class="eyebrow">THE SMALL THINGS MATTER</p>
+          <h3>Changed / Fixed</h3>
+          <p>
+            <strong>Changed / Fixed</strong> in 5.0 includes
+            a long list of real bug fixes and hardening across
+            the dashboard, Settings, plugins and the menu bar.
+          </p>
+          <p>
+            That includes the clipboard master switch, webhook
+            and weather-location validation, custom icon
+            validation, Settings reset coverage, plugin
+            install/remove tests and more.
+          </p>
+        </div>
+      </article>
+    </section>
+
+    <!-- INTERACTIVE PLAYGROUND -->
+    <section id="playground" class="container section">
+      <div class="section-heading">
+        <p class="eyebrow">THE PLAYGROUND</p>
+        <h2>Go ahead.<br><em>Click things.</em></h2>
+        <p>
+          Try the interface right here. These are interactive
+          website previews, not live readings from your Mac.
+        </p>
+      </div>
+
+      <!-- THEME DEMO -->
+      <article id="themes" class="demo glass">
+        <div class="demo-heading">
+          <div>
+            <p class="eyebrow">APPEARANCE</p>
+            <h3>Forty different moods.</h3>
+          </div>
+          <span id="currentTheme" role="status">System</span>
+        </div>
+
+        <div class="theme-layout">
+          <div class="preview-window">
+            <div class="preview-title">
+              <svg width="36" height="36" aria-hidden="true">
+                <use href="#brandIcon"/>
+              </svg>
+              <strong>Top Frame</strong>
+            </div>
+
+            <div class="preview-tabs" aria-hidden="true">
+              <span>Overview</span>
+              <span>Network</span>
+              <span>Processes</span>
+              <span>Tools</span>
+            </div>
+
+            <div class="preview-card">
+              <strong>At a glance</strong>
+              <div class="ring-layout">
+                <svg class="rings" viewBox="0 0 130 130"
+                     aria-hidden="true">
+                  <g transform="rotate(-90 65 65)"
+                     fill="none" stroke-width="8">
+                    <circle cx="65" cy="65" r="54"
+                            stroke="var(--accent)" opacity=".15"/>
+                    <circle cx="65" cy="65" r="42"
+                            stroke="var(--accent2)" opacity=".15"/>
+                    <circle cx="65" cy="65" r="30"
+                            stroke="var(--accent3)" opacity=".15"/>
+                    <circle cx="65" cy="65" r="18"
+                            stroke="var(--accent4)" opacity=".15"/>
+                    <g stroke-linecap="round">
+                      <circle cx="65" cy="65" r="54" pathLength="100"
+                              stroke="var(--accent)"
+                              stroke-dasharray="48 100"/>
+                      <circle cx="65" cy="65" r="42" pathLength="100"
+                              stroke="var(--accent2)"
+                              stroke-dasharray="79 100"/>
+                      <circle cx="65" cy="65" r="30" pathLength="100"
+                              stroke="var(--accent3)"
+                              stroke-dasharray="44 100"/>
+                      <circle cx="65" cy="65" r="18" pathLength="100"
+                              stroke="var(--accent4)"
+                              stroke-dasharray="64 100"/>
+                    </g>
+                  </g>
+                </svg>
+                <div class="ring-stats">
+                  <div>CPU <b>48%</b></div>
+                  <div>Memory <b>79%</b></div>
+                  <div>Disk <b>44%</b></div>
+                  <div>Battery <b>64%</b></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="preview-card">
+              <strong>Timeline</strong>
+              <p>Off — turn on Timeline replay in Dashboard settings.</p>
+            </div>
+            <p class="preview-note">
+              Illustrative palettes · Snapshot values
+            </p>
+          </div>
+
+          <div>
+            <div id="themeGrid" class="theme-grid"></div>
+            <div id="activeExtra"></div>
+            <button id="moreThemes" class="button secondary">
+              More themes (25)
+            </button>
+          </div>
+        </div>
+      </article>
+
+      <!-- STATS DEMO -->
+      <article id="statsDemo" class="demo glass">
+        <div class="demo-heading">
+          <div>
+            <p class="eyebrow">OVERVIEW</p>
+            <h3>A little more detail.</h3>
+          </div>
+          <div class="segmented" role="group"
+               aria-label="Overview display">
+            <button id="simple" aria-pressed="true">Simple</button>
+            <button id="detailed" aria-pressed="false">Detailed</button>
+          </div>
+        </div>
+
+        <p>
+          Choose a tile to open its stats.
+          Use the arrow keys on a focused tile to rearrange it.
+        </p>
+
+        <div id="statTiles" class="stat-tiles"></div>
+        <p id="reorderStatus" class="sr-only" role="status"></p>
+
+        <p class="fineprint">
+          Demonstration using supplied screenshot values.
+          Different snapshots may reflect different moments.
+        </p>
+      </article>
+
+      <!-- STORE DEMO -->
+      <article id="store" class="demo glass">
+        <div class="demo-heading">
+          <div>
+            <p class="eyebrow">SETTINGS › PLUGINS</p>
+            <h3>Browse the store.</h3>
+          </div>
+          <span class="verified">✓ Verified</span>
+        </div>
+
+        <p>Select a plugin to see its detail page.</p>
+
+        <label class="search-field">
+          <span aria-hidden="true">⌕</span>
+          <input id="pluginSearch" type="search"
+                 placeholder="Search sample plugins"
+                 aria-label="Search sample plugins">
+        </label>
+
+        <div id="storeGrid" class="store-grid"></div>
+        <p id="storeStatus" role="status"></p>
+
+        <div class="memory-note">
+          <strong>What does +0 MB RAM mean?</strong>
+          <p>
+            A plugin runs as its own small child process,
+            so it adds nothing to Top Frame's own memory
+            (each run's child process peaks between 3 and
+            297 MB on its own).
+          </p>
+        </div>
+
+        <p class="fineprint">
+          Simulated installation only. Nothing is installed
+          or executed on your Mac.
+        </p>
+      </article>
+
+      <!-- FESTIVE DEMO -->
+      <article id="festive" class="demo glass festive-card">
+        <div class="demo-heading">
+          <div>
+            <p class="eyebrow">A LITTLE HOLIDAY CHEER</p>
+            <h3>Make it festive.</h3>
+          </div>
+          <span class="festive-star" aria-hidden="true">✧</span>
+        </div>
+
+        <p>
+          A little snowfall. A string of lights.
+          Entirely optional, naturally.
+        </p>
+
+        <div class="festive-controls">
+          <label class="switch-label" id="snowControl">
+            <span>Snow</span>
+            <input type="checkbox" id="snowToggle" role="switch">
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+
+          <label class="switch-label">
+            <span>Christmas lights</span>
+            <input type="checkbox" id="lightsToggle" role="switch">
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+
+          <button id="festiveButton" class="button primary"
+                  aria-pressed="false">
+            ✦ Festive mode
+          </button>
+        </div>
+
+        <p id="festiveStatus" class="fineprint" role="status">
+          Festive effects are off.
+        </p>
+      </article>
+    </section>
+
+    <!-- DOWNLOAD -->
+    <section id="download" class="container section">
+      <div class="download-panel glass">
+        <svg width="88" height="88" aria-hidden="true">
+          <use href="#brandIcon"/>
+        </svg>
+
+        {% if out %}
+        <p class="eyebrow">OUT NOW</p>
+        <h2>A cleaner menu bar,<br><em>yours today.</em></h2>
+        <p>
+          Top Frame {{ v }} is out now.
+          Free, open source and built for macOS.
+        </p>
+
+        <a id="releaseDownload" href="{{ dl }}" download
+           class="button primary">
+          ↓ Download for macOS
+        </a>
+
+        <p class="micro">
+          Top Frame {{ v }} · macOS 12 or later
+        </p>
+        {% else %}
+        <p class="eyebrow">DECEMBER 24, 2026</p>
+        <h2>A cleaner menu bar<br>for <em>Christmas.</em></h2>
+        <p>
+          Top Frame 5.0 ships Christmas Eve.
+          Free, open source and built for macOS.
+        </p>
+
+        <button id="releaseDownload" type="button"
+                class="button primary is-soon" disabled aria-disabled="true"
+                title="Top Frame 5.0 is not out yet — it lands on Christmas Eve">
+          Top Frame 5.0 — not ready yet
+        </button>
+
+        <p class="micro">
+          Not ready yet · Current public release: {{ v }} · 5.0.0 coming Christmas Eve
+        </p>
+        {% endif %}
+        <p id="downloadStatus" role="status"></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <a class="brand" href="#top">
+      <svg width="32" height="32" aria-hidden="true">
+        <use href="#brandIcon"/>
+      </svg>
+      Top Frame
+    </a>
+    <span>Free &amp; open source · Local-first · Opt-in</span>
+    <a href="#top">Back to top ↑</a>
+  </footer>
+  <div class="container footer-links">
+    <a href="{{ home }}">Top Frame home</a>
+    <a href="{{ get_url(path='@/whats-new-5.md') }}">What's new in 5.0</a>
+    <a href="{{ hub }}">Guides</a>
+    <a href="{{ get_url(path='@/compare.md') }}">Compare apps</a>
+    <a href="{{ get_url(path='@/press.md') }}">Press kit</a>
+    <a href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="{{ config.extra.repo }}">GitHub</a>
+  </div>
+
+  <!-- MODAL SHEETS -->
+  <dialog id="themeDialog" aria-labelledby="themeDialogTitle">
+    <div class="sheet-head">
+      <h2 id="themeDialogTitle">More themes</h2>
+      <button class="button secondary compact" data-close>
+        Close
+      </button>
+    </div>
+    <div id="moreThemeGrid" class="theme-grid"></div>
+  </dialog>
+
+  <dialog id="statsDialog" aria-labelledby="statsTitle">
+    <div class="sheet-head">
+      <h2 id="statsTitle">More stats</h2>
+      <button class="button secondary compact" data-close>
+        Close
+      </button>
+    </div>
+    <div id="statsContent"></div>
+  </dialog>
+
+  <dialog id="pluginDialog" aria-labelledby="pluginTitle">
+    <div class="sheet-head">
+      <h2 id="pluginTitle">Plugin</h2>
+      <button class="button secondary compact" data-close>
+        Close
+      </button>
+    </div>
+
+    <div id="pluginContent"></div>
+    <div class="actions">
+      <button id="pluginAction" class="button primary">Install</button>
+      <button id="pluginReinstall"
+              class="button secondary" hidden>Reinstall</button>
+    </div>
+
+    <div id="removeConfirm" hidden>
+      <p>Remove this plugin from the demo?</p>
+      <div class="actions">
+        <button class="button danger" id="confirmRemove">
+          Confirm removal
+        </button>
+        <button class="button secondary" id="cancelRemove">
+          Cancel
+        </button>
+      </div>
+    </div>
+
+    <p id="installStatus" role="status"></p>
+  </dialog>
+</body>
+</html>
