@@ -219,6 +219,7 @@ fn blocked_env_key(key: &str) -> bool {
             | "TEMP"
             | "TOPFRAME_CACHE"
             | "TOPFRAME_CONFIG_DIR"
+            | "TOPFRAME_STATUS"
             | "XDG_CACHE_HOME"
     ) || key.starts_with("DYLD_")
         || key.starts_with("LD_")
@@ -274,6 +275,10 @@ const KNOWN_KEYS: &[&str] = &[
     "guide",
     "open",
     "script",
+    "quality",
+    "ramMb",
+    "icon",
+    "category",
 ];
 /// One warning per top-level key the manifest does not know; a near miss names the key it meant.
 /// Unknown keys are only reported: the install still succeeds, as it always has.
@@ -644,7 +649,7 @@ pub fn update(base: &Path, source: &str) -> Result<Value, String> {
     if !dst.join("plugin.json").is_file() {
         return Err("plugin is not installed; install it first".into());
     }
-    if dst.join(".running").exists() {
+    if is_running(&dst) {
         return Err("stop plugin before updating it".into());
     }
     let staging = temp_path("plugin-update");
@@ -879,15 +884,13 @@ fn state(p: &Path) -> Value {
     fs::read(state_path(p)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({"enabled":false}))
 }
 fn write_state(p: &Path, v: &Value) -> Result<(), String> {
+    CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
     let path = state_path(p);
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err("plugin state file cannot be a symlink".into());
     }
-    let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create(true).truncate(true), 0o600)
-        .open(path)
-        .map_err(|e| e.to_string())?;
-    crate::platform::proc::set_file_mode(&f, 0o600).map_err(|e| e.to_string())?;
-    f.write_all(&serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    // Replaced whole: a half-written state file reads as "off", and the plugin would quietly stop.
+    crate::history::replace_file(&path, &path, &serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 /// The granted variables that hold a saved value, by name only: the values stay in `.env.json`.
 fn env_saved(p: &Path, m: &Manifest) -> Vec<String> {
@@ -1224,7 +1227,7 @@ pub fn clear_cache(base: &Path, id: &str) -> Result<Value, String> {
     if !p.is_dir() {
         return Err("plugin not found".into());
     }
-    if p.join(".running").exists() {
+    if is_running(&p) {
         return Err("wait for plugin run to finish before clearing its cache".into());
     }
     let cache = p.join("cache");
@@ -1270,15 +1273,16 @@ pub fn remove(base: &Path, id: &str) -> Result<Value, String> {
     if !p.is_dir() {
         return Err("plugin not found".into());
     }
-    if p.join(".running").exists() {
+    if is_running(&p) {
         return Err("stop plugin before removing it".into());
     }
+    CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
     fs::remove_dir_all(p).map_err(|e| e.to_string())?;
     Ok(json!({"removed":id}))
 }
 pub fn set_enabled(base: &Path, id: &str, enabled: bool) -> Result<Value, String> {
     let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
-    if p.join(".running").exists() {
+    if is_running(&p) {
         return Err("wait for plugin run to finish before changing its state".into());
     }
     let mut s = state(&p);
@@ -1293,7 +1297,7 @@ pub fn set_enabled(base: &Path, id: &str, enabled: bool) -> Result<Value, String
 /// Store only manifest-granted variables in a user-only file; values never enter logs or list output.
 pub fn set_env(base: &Path, id: &str, values: &Value) -> Result<Value, String> {
     let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
-    if p.join(".running").exists() {
+    if is_running(&p) {
         return Err("wait for plugin run to finish before changing its environment".into());
     }
     let object = values.as_object().ok_or("environment must be an object")?;
@@ -1356,18 +1360,21 @@ impl Drop for RunLock {
         let _ = fs::remove_file(&self.0);
     }
 }
+/// Whether a run holds the lock at `path`. A run lasts 30 s at most, so a lock older than a minute, or
+/// one dated in the future, was left by a crash and must not block the plugin for good.
+fn lock_live(path: &Path) -> bool {
+    fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age <= Duration::from_secs(60)))
+}
+fn is_running(p: &Path) -> bool {
+    lock_live(&p.join(".running"))
+}
 fn acquire_run_lock(p: &Path) -> Result<RunLock, String> {
     let path = p.join(".running");
     for _ in 0..2 {
         match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(_) => return Ok(RunLock(path)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let stale = fs::metadata(&path)
-                    .and_then(|m| m.modified())
-                    .ok()
-                    .and_then(|t| t.elapsed().ok())
-                    .is_some_and(|age| age > Duration::from_secs(60));
-                if stale {
+                if !lock_live(&path) {
                     let _ = fs::remove_file(&path);
                     continue;
                 }
@@ -1540,6 +1547,10 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
     // recordings somewhere it chose. `blocked_env_key` also refuses the key from a manifest.
     if let Some(d) = &data_dir {
         cmd.env("TOPFRAME_CONFIG_DIR", d);
+        // The app's own last readings: the sandbox keeps a script from most of these.
+        if let Some(status) = STATUS.get().and_then(|read| read()) {
+            cmd.env("TOPFRAME_STATUS", status.to_string());
+        }
     }
     let env_values: Value = fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}));
     for key in &m.environment {
@@ -1634,25 +1645,35 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
 }
 
 /// Called by an isolated blocking worker; runs enabled plugins only when refresh period elapsed.
-pub fn run_due(base: &Path) -> Result<Value, String> {
+/// Answers whether any did. The state file is looked at first, so a plugin that is off costs one small read.
+pub fn run_due(base: &Path) -> bool {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-    let entries = dirs(base)?;
-    let mut results = Vec::new();
-    for (p, m) in entries {
+    let Ok(rd) = fs::read_dir(root(base)) else { return false };
+    let mut ran = false;
+    for p in rd.flatten().filter(|ent| ent.file_type().is_ok_and(|t| t.is_dir())).map(|ent| ent.path()) {
         let s = state(&p);
         if !s["enabled"].as_bool().unwrap_or(false) || s["paused"].as_bool().unwrap_or(false) {
             continue;
         }
-        let last = s["lastRunMs"].as_u64().unwrap_or(0);
-        if now.saturating_sub(last) < m.refresh_seconds as u64 * 1000 {
+        let Ok(m) = checked_manifest(&p) else { continue };
+        // A clock set back must not stop a plugin until the old time comes round again.
+        let last = s["lastRunMs"].as_u64().filter(|t| *t <= now).unwrap_or(0);
+        if now - last < u64::from(m.refresh_seconds) * 1000 {
             continue;
         }
-        match run(base, &m.id) {
-            Ok(v) => results.push(v),
-            Err(e) => results.push(json!({"id":m.id,"error":e})),
-        }
+        let _ = run(base, &m.id);
+        ran = true;
     }
-    Ok(Value::Array(results))
+    ran
+}
+
+/// What `TOPFRAME_STATUS` holds, set at start-up. `None` until there is a first sample.
+pub static STATUS: std::sync::OnceLock<Box<dyn Fn() -> Option<Value> + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Set by every state change and removal, so the menu bar items are compared only after one.
+static CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn take_changed() -> bool {
+    CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
 thread_local! {
@@ -2370,6 +2391,42 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         for name in RUNTIME_FILES {
             assert!(!dir.join(name).exists(), "{name} was copied from the source folder");
         }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_lock_left_by_a_crash_does_not_block_a_plugin_for_good() {
+        let (root, source) = fixture(5, &[], "#!/bin/sh\necho hi\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        let lock = base.join("runner-test").join(".running");
+        let held = fs::File::create(&lock).unwrap();
+        assert!(set_enabled(&base, "runner-test", true).is_err(), "a run is in progress");
+        held.set_modified(SystemTime::now() - Duration::from_secs(120)).unwrap();
+        assert!(set_enabled(&base, "runner-test", true).is_ok(), "no run lasts two minutes");
+        held.set_modified(SystemTime::now() + Duration::from_secs(3600)).unwrap();
+        assert!(set_enabled(&base, "runner-test", false).is_ok(), "a clock set back does not hold it either");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_enabled_and_due_plugins_run() {
+        let (root, source) = fixture(5, &[], "#!/bin/sh\necho hi\n");
+        let base = root.join("store");
+        assert!(!run_due(&base), "nothing installed");
+        install(&base, source.to_str().unwrap()).unwrap();
+        assert!(!run_due(&base), "installed but off");
+        set_enabled(&base, "runner-test", true).unwrap();
+        assert!(take_changed(), "switching it on is a change the menu bar has to follow");
+        assert!(run_due(&base), "on and never ran");
+        assert!(!run_due(&base), "ran a moment ago");
+        // The clock was set back since the last run: run now instead of waiting for the old time.
+        let dir = base.join("runner-test");
+        let mut s = state(&dir);
+        s["lastRunMs"] = json!(u64::MAX);
+        write_state(&dir, &s).unwrap();
+        assert!(run_due(&base));
         let _ = fs::remove_dir_all(root);
     }
 

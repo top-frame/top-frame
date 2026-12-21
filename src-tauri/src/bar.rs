@@ -134,12 +134,12 @@ fn label_of(module: &str) -> &'static str {
     LABELS.iter().find(|(m, _)| *m == module).map_or("", |(_, l)| *l)
 }
 
-/// Label above the value, or just the value when labels are switched off.
 /// The highest finite reading in a history (lost samples are NaN), or 0.
 fn peak(hist: &[f32]) -> f32 {
     hist.iter().copied().filter(|v| v.is_finite()).fold(0.0, f32::max)
 }
 
+/// Label above the value, or just the value when labels are switched off.
 fn block(cfg: &Settings, label: &str, value: String, reserve: impl Into<Cow<'static, str>>) -> Part {
     let reserve = reserve.into();
     if cfg.bar_labels && !label.is_empty() {
@@ -171,7 +171,6 @@ fn tip_due(shown: &str, new: &str, since: Duration) -> bool {
     shown != new && (since >= TIP_EVERY || !same_shape(shown, new))
 }
 
-/// Latency for the menu bar: the fastest host's last reply, `offline` when every host failed.
 fn power_tip(s: &Snapshot, w: f32, full: u32) -> String {
     let mut t = format!("Mac power draw {w:.1} W (gauge full at {full} W)");
     if let Some(x) = &s.sensors {
@@ -196,6 +195,7 @@ fn ping_target(v: &ping::View) -> Option<&ping::Summary> {
         .or_else(|| v.targets.first())
 }
 
+/// Latency for the menu bar: the fastest host's last reply, `offline` when every host failed.
 pub fn ping_text(cfg: &Settings, v: &ping::View) -> Option<String> {
     if v.targets.is_empty() {
         return None;
@@ -1132,9 +1132,10 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
 }
 
 /// Pushes fresh widgets. Main thread (AppKit drawing and status item calls). Only touches an
-/// item when its picture changed.
+/// item when its picture changed. `paused`: only the items that show no measurement are fresh, the
+/// others read `paused`.
 #[cfg(target_os = "macos")]
-pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) {
+pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx, paused: bool) {
     // Status-item updates share one AppKit composition pass.
     let transaction = objc2::runtime::AnyClass::get(c"CATransaction");
     // SAFETY: CATransaction is a system class, on the main thread with a paired commit below.
@@ -1145,7 +1146,7 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
         }
     }
     for it in &mut bar.items {
-        if it.module.starts_with("app:") {
+        if it.module.starts_with("app:") || paused && paused_item(&it.module) {
             continue;
         }
         let f = face_for(&it.module, cfg, s, v, ctx);
@@ -1175,6 +1176,9 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
             it.tip = f.tip;
             it.tip_at = Instant::now();
         }
+    }
+    if paused {
+        mark_paused(bar);
     }
     if let Some(class) = transaction {
         // SAFETY: pairs the transaction we opened above.
@@ -1235,9 +1239,9 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>
 
 /// Windows and Linux: refreshes the tooltip with the bar's text, throttled like macOS's tips.
 #[cfg(not(target_os = "macos"))]
-pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) {
+pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx, paused: bool) {
     let Some(it) = bar.items.first_mut() else { return };
-    let f = face_for(MAIN, cfg, s, v, ctx);
+    let f = if paused { Face { parts: Vec::new(), tip: "Top Frame: monitoring is paused".into() } } else { face_for(MAIN, cfg, s, v, ctx) };
     if tip_due(&it.tip, &f.tip, it.tip_at.elapsed()) {
         // Windows caps a tooltip at 127 characters.
         let tip: String = f.tip.chars().take(120).collect();
@@ -1305,6 +1309,7 @@ pub fn debug_rects(bar: &Bar) -> String {
 
 /// Items that show measurements, so they read `paused` while sampling is paused. Chevron, extras
 /// and the time-only items keep working.
+#[cfg(target_os = "macos")]
 fn paused_item(module: &str) -> bool {
     module != CHEVRON
         && !is_extra(module)
@@ -1314,7 +1319,8 @@ fn paused_item(module: &str) -> bool {
 /// Shows `paused` on every measurement item while sampling is paused, so no live number is
 /// left on the bar. Items hidden by their own rules stay hidden. Main thread. `update` replaces
 /// these again once monitoring resumes, because the parts no longer match.
-pub fn mark_paused(bar: &mut Bar) {
+#[cfg(target_os = "macos")]
+fn mark_paused(bar: &mut Bar) {
     for it in bar.items.iter_mut().filter(|i| paused_item(&i.module) && !i.parts.is_empty()) {
         let parts = vec![Part::Value { text: "paused".into(), reserve: "paused".into() }];
         if parts == it.parts {
@@ -1781,6 +1787,7 @@ mod tests {
         assert_eq!(item_modules(&cfg), ["cpu", "sep:1", "mem"], "items mode follows the list exactly");
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn paused_marks_measurements_only() {
         assert!(paused_item("cpu") && paused_item(MAIN) && paused_item("ping"));

@@ -115,6 +115,8 @@ pub struct AppState {
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// Number of open UI processes: the sampler reads the heavy details only while > 0.
     pub ui_open: AtomicUsize,
+    /// Display asleep or screen locked, as the sampler last saw it: nothing on screen needs work.
+    dark: AtomicBool,
     pub closed_at: AtomicU64,
     pub trim_in: AtomicU32,
     pub pop_pid: Mutex<Option<u32>>,
@@ -338,6 +340,29 @@ fn rows_text(rows: &[String]) -> String {
     rows.iter().map(|r| r.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
 }
 
+/// Everything besides the samples that the bar draws. `hidden_icons` is the caller's count.
+fn bar_ctx(st: &AppState, cfg: &Settings, now: u64, timer: Option<(u64, u64)>, privacy: (bool, bool), hidden_icons: usize) -> bar::Ctx {
+    // Never wait for these: the tick threads hold them only briefly, but a frozen sampler is worse
+    // than a bar one tick out of date.
+    let (weather, air) = st.weather.try_lock().ok().map_or((None, None), |rt| (rt.reading.clone(), rt.air.clone()));
+    let session = st.vpn_detail.try_lock().ok().and_then(|d| d.session.clone());
+    bar::Ctx {
+        timer,
+        hide_open: hide::mode() != hide::Mode::Hidden,
+        clock: bar::clock(cfg),
+        awake: awake_on(st).then(|| awake_left(st)),
+        privacy,
+        vpn_geo: lock(&st.vpn_geo).value.clone(),
+        personal: lock(&st.personal).view.clone(),
+        weather,
+        air,
+        tm: st.tm.try_lock().ok().and_then(|rt| rt.reading.clone()),
+        vpn_up: session.as_ref().and_then(|s| s.since).map(|t| now.saturating_sub(t)),
+        vpn_name: session.map(|s| s.name),
+        hidden_icons,
+    }
+}
+
 /// Menu rows are updated here; the status item widgets are drawn and pushed on the main thread.
 /// One main-thread hop per tick: each menu setter called from the sampler waited for its own.
 fn refresh(app: &AppHandle, st: &AppState, cfg: &Arc<Settings>, s: Arc<stats::Snapshot>, v: ping::View, ctx: bar::Ctx) {
@@ -355,11 +380,8 @@ fn refresh(app: &AppHandle, st: &AppState, cfg: &Arc<Settings>, s: Arc<stats::Sn
                 }
             }
             // Checked live, not from `cfg`: a refresh queued before a pause must not paint numbers over it (#116).
-            if lock(&st.cfg).paused {
-                bar::mark_paused(&mut lock(&st.bar));
-            } else {
-                bar::update(&mut lock(&st.bar), &cfg, &s, &v, &ctx);
-            }
+            let paused = lock(&st.cfg).paused;
+            bar::update(&mut lock(&st.bar), &cfg, &s, &v, &ctx, paused);
         })
     });
 }
@@ -3119,36 +3141,39 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     }
 }
 
-/// Clipboard history (F10). Its own thread: a slow change-count poll that reads the pasteboard
-/// only while the setting is on. The sampler never waits on this.
-fn spawn_clipboard(app: AppHandle) {
+/// Clipboard history (F10). Its own thread: a slow change-count poll that exists only while the
+/// setting is on. The sampler never waits on this. Called at start-up and after every settings save.
+fn sync_clipboard(app: &AppHandle) {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    let on = |a: &AppHandle| lock(&a.state::<AppState>().cfg).clipboard_enabled;
+    if !on(app) || RUNNING.swap(true, Relaxed) {
+        return;
+    }
     let a = app.clone();
-    thread::Builder::new()
-        .name("bw-clipboard".into())
-        .spawn(move || {
-            let mut last = -1isize;
-            loop {
-                thread::sleep(Duration::from_millis(600));
-                let st = a.state::<AppState>();
-                let (enabled, remember) = {
-                    let c = lock(&st.cfg);
-                    (c.clipboard_enabled, c.clipboard_remember_n as usize)
-                };
-                if !enabled {
-                    // Re-enabling later starts from whatever is on the clipboard then.
-                    last = -1;
-                    continue;
-                }
-                let Some(reading) = clipboard::read() else { continue };
-                if reading.change == last {
-                    continue;
-                }
+    let spawned = thread::Builder::new().name("bw-clipboard".into()).stack_size(256 << 10).spawn(move || {
+        // Whatever is on the clipboard when the feature is switched on is the first entry.
+        let mut last = -1isize;
+        while on(&a) {
+            let st = a.state::<AppState>();
+            if let Some(reading) = clipboard::read().filter(|r| r.change != last) {
                 last = reading.change;
+                let remember = lock(&st.cfg).clipboard_remember_n as usize;
                 let _ = clipboard::record(&st.data_dir, remember, &reading);
             }
-        })
-        .expect("spawn clipboard");
+            thread::sleep(Duration::from_millis(600));
+        }
+        RUNNING.store(false, Relaxed);
+        // Switched on again between the last look and the line above.
+        sync_clipboard(&a);
+    });
+    if spawned.is_err() {
+        RUNNING.store(false, Relaxed);
+    }
 }
+
+/// Seconds between ticks while the bar cannot be seen or monitoring is paused: short enough that the
+/// bar is current right after unlocking.
+const SLOW_TICK_S: u32 = 5;
 
 fn spawn_sampler(app: AppHandle) {
     let a = app.clone();
@@ -3181,6 +3206,9 @@ fn spawn_sampler(app: AppHandle) {
             let (mut n, mut prev_captive, mut trimmed, mut watched) = (0u32, String::new(), Instant::now(), Instant::now());
             let mut apps_watched = Instant::now();
             let mut displays_watched = Instant::now();
+            let (mut locked, mut lock_checked) = (false, Instant::now());
+            // Icons held back by hiding, and when they were last counted.
+            let mut held: (usize, Option<Instant>) = (0, None);
             // Whether macOS offers a charge limit here: asked once, since the answer never changes. A limit
             // still held at 80% from an earlier run (the app quit while it held a hot pack) is given back.
             // shortcut: that only happens when a limit above 80% was saved; with none saved, a quit mid-hold leaves 80% until the limit is changed. Upgrade by saving the hold in the settings file.
@@ -3213,6 +3241,15 @@ fn spawn_sampler(app: AppHandle) {
                 let cfg = mode_cfg(&st, base_cfg);
                 let pending_mode = lock(&st.modes).pending().is_some();
                 let ui = st.ui_open.load(Relaxed) > 0;
+                // Display asleep or screen locked: nothing draws, the bar's own readings stop and the loop
+                // slows down. Alerts, triggers and recording go on. A lock is looked for every 10 s, an
+                // unlock on every tick.
+                if locked || lock_checked.elapsed() >= Duration::from_secs(10) {
+                    lock_checked = Instant::now();
+                    locked = system::screen_locked();
+                }
+                let dark = !ui && (locked || system::display_asleep());
+                st.dark.store(dark, Relaxed);
                 let timer = timer_left(&st);
                 let timer_running = lock(&st.timer).is_some();
                 let mut on_battery = false;
@@ -3240,8 +3277,12 @@ fn spawn_sampler(app: AppHandle) {
                     };
                     awake_tick(&a, &st, &cfg, &snap, timer_running, (false, false));
                     sync_awake_text(&st);
-                    let a2 = a.clone();
-                    let _ = a.run_on_main_thread(move || bar::mark_paused(&mut lock(&a2.state::<AppState>().bar)));
+                    if !dark {
+                        // The clock, timer and keep-awake items keep working; the rest reads `paused`.
+                        let ctx = bar_ctx(&st, &cfg, history::unix_now(), timer, (false, false), held.0);
+                        let view = lock(&st.ping).view();
+                        refresh(&a, &st, &cfg, snap, view, ctx);
+                    }
                 } else {
                     // In power bank mode, read as little as possible: the battery (the safety
                     // floor still has to be watched) and nothing of the heavy detail.
@@ -3258,7 +3299,7 @@ fn spawn_sampler(app: AppHandle) {
                         && cfg.alerts.enabled
                         && cfg.alerts.bluetooth_low
                         && bluetooth_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(30));
-                    let has = |m: &str| !quiet && cfg.bar.iter().any(|b| b == m);
+                    let has = |m: &str| !quiet && !dark && cfg.bar.iter().any(|b| b == m);
                     let chart = |m: &str| has(m) && matches!(bar::style_of(&cfg, m), "bars" | "line");
                     let aw = &cfg.awake;
                     // Enabled automation rules are consumers too: ask the sampler for what they
@@ -3720,7 +3761,6 @@ fn spawn_sampler(app: AppHandle) {
                         }
                         prev_captive.clone_from(&view.captive.state);
                     }
-                    let awake = awake_on(&st).then(|| awake_left(&st));
                     vpn_geo_tick(&a, &st, &cfg, &snap);
                     weather_tick(&a, &st, &cfg);
                     tm_tick(&a, &st, &cfg);
@@ -3729,43 +3769,27 @@ fn spawn_sampler(app: AppHandle) {
                     if let Some(w) = &snap.wifi {
                         lock(&st.wifi_roam).observe(w.ssid.as_deref(), w.bssid.as_deref(), now);
                     }
-                    let vpn_geo = lock(&st.vpn_geo).value.clone();
                     personal_tick(&a, &st, &cfg);
-                    let personal = lock(&st.personal).view.clone();
-                    // Never wait for these: the tick threads hold them only briefly, but a frozen
-                    // sampler is worse than a bar one tick out of date.
-                    let (weather, air) = st.weather.try_lock().ok().map_or((None, None), |rt| (rt.reading.clone(), rt.air.clone()));
-                    let tm = st.tm.try_lock().ok().and_then(|rt| rt.reading.clone());
-                    let (vpn_name, vpn_up) = {
-                        let session = st.vpn_detail.try_lock().ok().and_then(|d| d.session.clone());
-                        let up = session.as_ref().and_then(|s| s.since).map(|t| now.saturating_sub(t));
-                        (session.map(|s| s.name), up)
-                    };
-                    let held = hide::hidden_now(&cfg.hide);
-                    let ctx = bar::Ctx {
-                        timer,
-                        hide_open: hide::mode() != hide::Mode::Hidden,
-                        clock: bar::clock(&cfg),
-                        awake,
-                        privacy,
-                        vpn_geo,
-                        personal,
-                        weather,
-                        air,
-                        tm,
-                        vpn_name,
-                        vpn_up,
-                        hidden_icons: held.apps_hidden + held.system_hidden,
-                    };
-                    refresh(&a, &st, &cfg, snap, view, ctx);
+                    if !dark {
+                        // Only the chevron's tooltip shows this count, and it lists every running app.
+                        if !hide::is_active() {
+                            held = (0, None);
+                        } else if held.1.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
+                            let n = hide::hidden_now(&cfg.hide);
+                            held = (n.apps_hidden + n.system_hidden, Some(Instant::now()));
+                        }
+                        let ctx = bar_ctx(&st, &cfg, now, timer, privacy, held.0);
+                        refresh(&a, &st, &cfg, snap, view, ctx);
+                    }
                 }
-                if !powerbank_on(&st) && cost != modes::Cost::Minimal && watched.elapsed() >= Duration::from_secs(20) {
+                if !dark && !powerbank_on(&st) && cost != modes::Cost::Minimal && watched.elapsed() >= Duration::from_secs(20) {
                     watched = Instant::now();
                     watch_icons(&a);
                 }
                 // Apps launching during a reveal or in Hidden mode (#73, #68): checked every 2 s, and
                 // only while hiding is on.
                 if cfg.hide.enabled
+                    && !dark
                     && !powerbank_on(&st)
                     && cost != modes::Cost::Minimal
                     && apps_watched.elapsed() >= Duration::from_secs(2)
@@ -3776,6 +3800,7 @@ fn spawn_sampler(app: AppHandle) {
                 // Per-display bars (#265): the menu-bar display can change while running. Independent
                 // of hiding, which `watch_apps` only reconciles while it is on.
                 if !cfg.bar_displays.is_empty()
+                    && !dark
                     && !powerbank_on(&st)
                     && cost != modes::Cost::Minimal
                     && displays_watched.elapsed() >= Duration::from_secs(2)
@@ -3801,6 +3826,9 @@ fn spawn_sampler(app: AppHandle) {
                     if powerbank_on(&st) && cfg.powerbank.slow_updates {
                         e = e.max(10); // charge quietly: fewer wakeups, less heat
                     }
+                    if dark || cfg.paused {
+                        e = e.max(SLOW_TICK_S);
+                    }
                     match mode {
                         Some(modes::Mode::BatterySaver) => e.max(60),
                         Some(modes::Mode::Cooldown) => e.max(10),
@@ -3810,7 +3838,7 @@ fn spawn_sampler(app: AppHandle) {
                 let countdown = lock(&st.lid).pending.is_some() || lock(&st.schedule).pending.is_some();
                 // A quiet charge tick never runs at 1 s just because a window happens to be open.
                 // A running timer wakes at each minute change unless the bar draws its seconds.
-                let timer_seconds = timer_running && cfg.bar.iter().any(|m| m == "timer");
+                let timer_seconds = timer_running && !dark && cfg.bar.iter().any(|m| m == "timer");
                 let tick = if countdown || timer_seconds || pending_mode || (ui && !powerbank_on(&st) && cost != modes::Cost::Minimal) {
                     1
                 } else if let (true, Some((left, _))) = (timer_running, timer) {
@@ -4139,13 +4167,14 @@ fn spawn_plugins(app: &AppHandle, path: PathBuf) {
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
             let st = app.state::<AppState>();
-            if powerbank_on(&st) || active_mode(&st).is_some_and(|m| m.cost() != modes::Cost::Normal) || !path.is_dir() {
+            if st.dark.load(Relaxed) || powerbank_on(&st) || active_mode(&st).is_some_and(|m| m.cost() != modes::Cost::Normal) {
                 continue;
             }
             let path = path.clone();
-            if let Ok(Ok(list)) = blocking(move || {
-                plugins::run_due(&path)?;
-                plugins::list(&path)
+            // The menu bar items follow only what ran or was switched since the last look.
+            if let Ok(Some(list)) = blocking(move || {
+                let ran = plugins::run_due(&path);
+                (plugins::take_changed() || ran).then(|| plugins::list(&path).ok()).flatten()
             })
             .await
             {
@@ -5582,9 +5611,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         }
     }
     tools::BETA.store(new.update_beta, Relaxed);
-    if old.sep_opacity != new.sep_opacity || old.clock_12h != new.clock_12h || old.widgets != new.widgets {
-        st.wake();
-    }
+    sync_clipboard(app);
     if let Some(m) = st.menu.get() {
         let _ = m.pause.set_checked(new.paused);
         let _ = m.numbers.set_checked(new.bar_text_only);
@@ -5953,7 +5980,6 @@ fn icon_spacing(px: Option<u32>) -> Result<Value, String> {
     }
 }
 
-/// Command line and `topframe://` URL actions.
 /// A compact, machine-readable summary of the last sample. This is the `system_snapshot`
 /// primitive the planned agent bridge (1.0) will expose: stable, additive-only field names.
 fn snapshot_json(s: &stats::Snapshot) -> Value {
@@ -5989,6 +6015,22 @@ fn snapshot_json(s: &stats::Snapshot) -> Value {
         })),
         "vpn": s.vpn.as_ref().map(|(iface, address)| json!({ "iface": iface, "address": address })),
     })
+}
+
+/// What a plugin with the data permission finds in `TOPFRAME_STATUS`: the snapshot and ping of
+/// `topframe status`, and the fans (rpm) and CPU temperature, read now when the last sample did not
+/// hold them. `None` before the first sample.
+fn plugin_status(st: &AppState) -> Option<Value> {
+    let snap = st.snapshot();
+    if snap.mem_total == 0 {
+        return None;
+    }
+    let mut out =
+        json!({ "version": env!("CARGO_PKG_VERSION"), "snapshot": snapshot_json(&snap), "ping": ping_json(&lock(&st.ping).view()) });
+    let fans = snap.sensors.as_ref().map_or_else(stats::read_fans, |s| s.fans.clone());
+    out["fans"] = json!(fans.iter().map(|f| f.rpm.round() as u32).collect::<Vec<_>>());
+    out["cpu_temp"] = json!(snap.cpu_temp.or_else(stats::read_cpu_temp));
+    Some(out)
 }
 
 /// Preserve the summary fields while exposing every configured target.
@@ -7802,6 +7844,7 @@ pub fn run() {
                 ping: shared,
                 tasks: Mutex::new(tasks),
                 ui_open: AtomicUsize::new(0),
+                dark: AtomicBool::new(false),
                 closed_at: AtomicU64::new(0),
                 // Trim start-up garbage back to the OS after the first few ticks.
                 trim_in: AtomicU32::new(3),
@@ -7887,10 +7930,12 @@ pub fn run() {
                 let _ = auto.enable();
             }
             spawn_sampler(handle.clone());
-            spawn_clipboard(handle.clone());
+            sync_clipboard(&handle);
             spawn_updater(&handle);
             spawn_speed_schedule(&handle);
             spawn_charge_watch(&handle);
+            let a = handle.clone();
+            let _ = plugins::STATUS.set(Box::new(move || plugin_status(&a.state::<AppState>())));
             spawn_plugins(&handle, st.data_dir.join("plugins"));
             #[cfg(target_os = "macos")]
             if cfg.dock_icon {
@@ -8389,5 +8434,30 @@ mod tests {
         assert_eq!(hide.hidden, vec!["Slack".to_string()]);
         assert_eq!(hide.visible, vec!["Dropbox".to_string()], "an absent key keeps its section");
         assert_eq!(hide.always_hidden, vec!["Slack".to_string()]);
+    }
+
+    /// `cargo test -- --ignored --nocapture bench_glue`: per-call time of what the sampler does
+    /// around `stats::Sampler::tick`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn bench_glue() {
+        fn t<R>(name: &str, n: u32, mut f: impl FnMut() -> R) {
+            let mut run = || crate::platform::proc::autorelease(|| _ = std::hint::black_box(f()));
+            run();
+            let t0 = Instant::now();
+            (0..n).for_each(|_| run());
+            println!("glue {name}: {:.3} ms", t0.elapsed().as_secs_f64() * 1e3 / f64::from(n));
+        }
+        let (cfg, snap, view) = (Settings::default(), stats::Snapshot::default(), ping::View::default());
+        t("hidden_now", 200, || hide::hidden_now(&cfg.hide));
+        t("display_asleep", 200, system::display_asleep);
+        t("screen_locked", 200, system::screen_locked);
+        t("menu_rows", 1000, || menu_rows(&cfg, &snap, &view));
+        t("windows", 100, mouse::windows);
+        t("external_displays", 100, lid::external_displays);
+        t("camera_mic", 100, || (system::camera_in_use(), system::mic_in_use()));
+        t("helper_installed", 20, tools::helper_installed);
+        t("low_power_state", 10, tools::low_power_state);
     }
 }
