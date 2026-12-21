@@ -29,6 +29,7 @@ pub const CALENDAR_SETTINGS: &str = "x-apple.systempreferences:com.apple.prefere
 pub const REMINDERS_SETTINGS: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders";
 
 /// How long one background read may take before it is abandoned and reported as an error.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often an enabled module is re-read. Calendar data changes rarely; a minute keeps the bar
 /// fresh after an event ends without waking the Mac up often.
@@ -43,7 +44,9 @@ pub enum Access {
     Off,
     Granted,
     /// Not decided yet, or the prompt was declined: the honest "open System Settings" path.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     NotGranted,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Denied,
     /// There is no such source on this build (not macOS).
     #[allow(dead_code)]
@@ -109,6 +112,7 @@ pub enum FocusState {
     /// A Focus mode is on.
     Active,
     /// The source exists but cannot be read without Full Disk Access.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     NeedsFda,
     /// No such source on this build.
     #[allow(dead_code)]
@@ -196,6 +200,7 @@ pub fn reminders_bar(v: &RemindersView) -> String {
 
 /// Classifies reminders into (overdue, due-today, overdue-soonest-first). A reminder without a due
 /// date is ignored.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn classify_reminders(reminders: &[Reminder], now: i64, day_end: i64) -> (u32, u32, Vec<Reminder>) {
     let mut overdue = Vec::new();
     let mut due_today = 0;
@@ -212,6 +217,7 @@ pub fn classify_reminders(reminders: &[Reminder], now: i64, day_end: i64) -> (u3
 }
 
 /// Picks the next event and today's remaining ones from a list of events.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn summarize_meeting(events: &[Event], now: i64, day_end: i64) -> (Option<Event>, Vec<Event>) {
     let mut today: Vec<Event> = events.iter().filter(|e| e.end > now && e.start < day_end).cloned().collect();
     today.sort_by_key(|e| e.start);
@@ -220,6 +226,7 @@ pub fn summarize_meeting(events: &[Event], now: i64, day_end: i64) -> (Option<Ev
 }
 
 /// `CFAbsoluteTime` (seconds since 2001) to Unix seconds. A value past 1e9 is already Unix.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn apple_time_to_unix(secs: f64) -> i64 {
     if secs >= 1_000_000_000.0 {
         secs as i64
@@ -229,6 +236,7 @@ pub fn apple_time_to_unix(secs: f64) -> i64 {
 }
 
 /// A friendly name for a Focus mode identifier, e.g. `com.apple.donotdisturb.mode.work` -> "Work".
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn focus_name(identifier: &str) -> String {
     match identifier {
         "com.apple.donotdisturb.mode.default" => return "Do Not Disturb".into(),
@@ -244,6 +252,7 @@ pub fn focus_name(identifier: &str) -> String {
 
 /// Parses `~/Library/DoNotDisturb/DB/Assertions.json`. Tolerant by design: the mode identifier and
 /// the end date live in a couple of places depending on the macOS version.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_assertions(text: &str, now: i64) -> FocusView {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
         return FocusView { state: FocusState::NeedsFda, reason: "Assertions.json is not valid JSON".into(), ..Default::default() };
@@ -271,6 +280,7 @@ pub fn parse_assertions(text: &str, now: i64) -> FocusView {
 }
 
 /// Parses the `defaults -currentHost read com.apple.notificationcenterui doNotDisturb` value.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_defaults_dnd(text: &str) -> Option<bool> {
     match text.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" => Some(true),
@@ -650,6 +660,8 @@ mod tests {
     }
 
     /// Real probe output from this Mac: `Assertions.json` is not readable without Full Disk Access.
+    // EPERM is a unix errno; Windows maps libc::EPERM to another io::ErrorKind.
+    #[cfg(unix)]
     #[test]
     fn focus_reports_needs_fda_for_a_permission_error() {
         let e = std::io::Error::from_raw_os_error(libc::EPERM);

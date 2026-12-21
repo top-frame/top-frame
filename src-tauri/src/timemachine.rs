@@ -6,6 +6,7 @@
 //! when it does this reports "unknown" rather than inventing a date. The parsers are pure
 //! functions over trimmed real output so they are tested without running `tmutil`.
 
+#[cfg(target_os = "macos")]
 use crate::tools;
 use serde::Serialize;
 use std::time::Duration;
@@ -57,6 +58,7 @@ pub fn age_short(secs: u64) -> String {
 
 /// `Running`, `Percent` (fraction 0.42 or whole 42, `-1` means "not measurable") and `BackupPhase`
 /// from `tmutil status`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_status(text: &str) -> (bool, String, Option<f64>) {
     let val = |k: &str| {
         text.lines().find_map(|l| {
@@ -81,6 +83,7 @@ pub fn parse_status(text: &str) -> (bool, String, Option<f64>) {
 
 /// Unix time of the `YYYY-MM-DD-HHMMSS` stamp in a `latestbackup` path (local time), or `None`
 /// when the output carries no stamp.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_latest(text: &str) -> Option<u64> {
     for part in text.split('/') {
         let head: String = part.chars().take(17).collect();
@@ -95,6 +98,7 @@ pub fn parse_latest(text: &str) -> Option<u64> {
 
 /// Destinations from `tmutil destinationinfo`. Blocks are `Name : ...` lines separated by a rule
 /// of `=`; an empty list (or the "No destinations configured" line) gives none.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_destinations(text: &str) -> Vec<Dest> {
     let mut out: Vec<Dest> = Vec::new();
     let mut cur = Dest::default();
