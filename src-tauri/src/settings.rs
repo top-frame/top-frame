@@ -265,7 +265,8 @@ pub struct LidSettings {
     pub notify: bool,
     /// Log what would happen instead of doing it.
     pub dry_run: bool,
-    /// Arm when Top Frame starts.
+    /// Arm when Top Frame starts (the default: armed at every launch once the power helper is
+    /// installed, so the lid action is always on until it is turned off here).
     pub arm_at_launch: bool,
     /// Armed (until stopped) when Top Frame last ran: it arms again at launch, without a password
     /// once the power helper is installed. Kept by Top Frame, not edited by the settings page.
@@ -297,7 +298,7 @@ impl Default for LidSettings {
             ignore_external: false,
             notify: false,
             dry_run: false,
-            arm_at_launch: false,
+            arm_at_launch: true,
             armed: false,
             hook_enabled: false,
             hook: String::new(),
@@ -1656,6 +1657,15 @@ mod tests {
         s.bar.push("weather".into());
         s.bar.push("timemachine".into());
         assert!(s.on_bar("weather") && s.on_bar("timemachine"));
+    }
+
+    #[test]
+    fn the_lid_action_arms_at_launch_by_default() {
+        assert!(LidSettings::default().arm_at_launch, "armed at every launch once the helper is installed");
+        // A settings file written before the default changed gets it too: the key is simply absent.
+        let s: Settings = serde_json::from_str(r#"{"lid":{"action":"hard"}}"#).unwrap();
+        assert!(s.lid.arm_at_launch);
+        assert_eq!(s.lid.action, "hard");
     }
 
     #[test]

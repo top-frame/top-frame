@@ -3254,7 +3254,7 @@
   function lidText(v) {
     if (!v.supported) return "This Mac has no lid.";
     if (v.pending_left != null) return `Lid closed: ${v.action} in ${v.pending_left} s. Open the lid to cancel.`;
-    if (!v.armed) return "Off. Closing the lid sleeps the Mac as usual." + (v.auto_arm ? " It arms itself again when Top Frame starts." : " Off by default, so it stays off after a restart.");
+    if (!v.armed) return "Off. Closing the lid sleeps the Mac as usual." + (v.auto_arm ? " It arms itself again when Top Frame starts." : " Turn on \u201cArm again every time Top Frame starts\u201d to keep it on after a restart.");
     return `Armed${v.armed_left != null ? ` for ${dur(v.armed_left)} more` : ""}: closing the lid will ${v.action}.` + (v.skip_next ? " The next close is skipped." : "") + (v.auto_arm ? " Arms itself every time Top Frame starts." : "");
   }
   function lidButtons(v, act) {
@@ -3381,7 +3381,7 @@
     ["battery", "Battery", "batt", "#34c759", "Charge, health, what charging gently saved, the time spent on AC, and the charge limit."],
     ["awake", "Keep awake", "power", "#ff9500", "Keep the Mac from sleeping, for a while or while something runs."],
     ["powerbank", "Power bank", "batt", "#ff9f0a", "Charge a phone from the Mac in a bag without heating it up."],
-    ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Off by default, and off again after a restart unless you ask it to stay armed."],
+    ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Arms itself at every launch once the power helper is installed."],
     ["schedule", "Scheduled power", "clock", "#ff9500", "Power off or restart at a clock time, every day or just once. Off by default; a missed time is skipped, never run late."],
     ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
     ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
@@ -4295,7 +4295,7 @@
       if (!ok(v)) return;
       if (hKey !== v.helper) {
         hKey = v.helper;
-        hMsg.textContent = v.helper ? "The power helper is installed, so arming needs no password. It stays off by default: turn on Arm again every time Top Frame starts if you want it after a restart." : "The first time you arm, macOS asks for your password once, to install the power helper.";
+        hMsg.textContent = v.helper ? "The power helper is installed, so arming needs no password. On by default: the lid action arms itself at every launch." : "The first time you arm, macOS asks for your password once, to install the power helper.";
         helper.replaceChildren(v.helper ? btn("Remove helper", () => act("lid_helper_remove"), "danger") : btn("Install helper now", () => act("lid_helper_install")));
       }
       if (key !== lidKey(v)) { key = lidKey(v); ctl.replaceChildren(...lidButtons(v, act)); }
@@ -4316,7 +4316,7 @@
       group("Only when",
         row("Power source", null, choose([["any", "Always"], ["battery", "On battery only"], ["ac", "On the power adapter only"]], L, "when")),
         row("Ignore with an external display", "Closing the lid at a desk then keeps the Mac running", onoff(L, "ignore_external")),
-        row("Arm again every time Top Frame starts", "Off by default, so the lid action stays off at launch until you turn this on. The power helper arms it without a password.", onoff(L, "arm_at_launch"))),
+        row("Arm again every time Top Frame starts", "On by default: with the power helper installed, the lid action is armed at every launch without a password. Turn it off to keep it off after a restart.", onoff(L, "arm_at_launch"))),
       adv(group("Hook script",
         note("Runs a script of yours right before the action, for example to save work or send a message. It runs as you, never as administrator, with no arguments; it gets TOPFRAME_LID_ACTION (and LIDKILL_MODE) and is stopped at the time limit. The action follows either way. It must belong to you and other users must not be able to change it. Not run in a dry run. Off unless you switch it on."),
         row("Run a script before the action", null, onoff(L, "hook_enabled")),

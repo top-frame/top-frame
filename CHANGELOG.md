@@ -22,6 +22,13 @@ switch it on.
 - **No more jumping menu bar.** A ping wavering around 100 ms (or a load at 99–100 %) no longer
   resizes its item on every update and shifts the icons beside it.
 
+### Changed in beta.9
+
+- **The lid action is on at every launch.** Once the power helper is installed it arms itself at
+  every start without a password, so closing the lid does what the settings say with nothing to
+  switch on. *Settings › Lid action ▸ Arm again every time Top Frame starts* is now on by default
+  and turns it off again.
+
 ### Fixed in beta.8
 
 - **Ask My Mac runs again** when Node comes from Homebrew. The plugin sandbox blocked Node's OpenSSL

@@ -1429,7 +1429,7 @@ struct LidView {
     pending_left: Option<u64>,
     skip_next: bool,
     action: &'static str,
-    /// Arms itself at every launch (armed once with the helper in place).
+    /// Arms itself at every launch when the helper is installed.
     auto_arm: bool,
     log: Vec<String>,
 }
@@ -1445,7 +1445,7 @@ fn lid_view(st: &AppState) -> LidView {
         pending_left: rt.pending.map(secs_until),
         skip_next: rt.skip_next,
         action,
-        auto_arm: lock(&st.cfg).lid.arm_at_launch && tools::helper_installed() && lid_auto_file(st).exists(),
+        auto_arm: lock(&st.cfg).lid.arm_at_launch && tools::helper_installed(),
         log: rt.log.iter().rev().cloned().collect(),
     }
 }
@@ -7925,10 +7925,10 @@ pub fn run() {
                 // No tray host: the dashboard is the only way in, so it opens once (its note says why).
                 ui::open(&handle, "popover", None);
             }
-            // Off by default: the lid action only arms at launch when you asked for that
-            // (Settings › Lid action ▸ Arm again every time Top Frame starts). A leftover armed flag
-            // from an earlier session is dropped instead of resurrecting the lid action.
-            let auto = cfg.lid.arm_at_launch && tools::helper_installed() && lid_auto_file(&st).exists();
+            // On by default: the lid action arms at launch whenever the power helper is installed
+            // (Settings › Lid action ▸ Arm again every time Top Frame starts turns it off). Without
+            // the helper there is nothing to arm with, so a leftover armed flag is dropped.
+            let auto = cfg.lid.arm_at_launch && tools::helper_installed();
             if auto {
                 match lid_arm(&handle, None) {
                     Ok(()) if !cfg.lid.armed => alerts::notify(

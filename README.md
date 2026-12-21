@@ -230,7 +230,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 ### 5. Power & Lid Utilities
 
 - **Charge limit**: stop charging at 80 / 85 / 90 / 95% (macOS 26.4+ uses macOS's own limit, so it holds while asleep and needs no password), or charge to 100% once before a trip.
-- **Lid action**: closing the lid powers off, restarts, or does a hard shut down / restart — with a countdown (opening the lid cancels), conditions (battery/adapter/external display), presets and a dry run. **Off by default, and off again after every restart** unless you turn on *Arm again every time Top Frame starts*. An optional **hook script** runs as you, never as admin.
+- **Lid action**: closing the lid powers off, restarts, or does a hard shut down / restart — with a countdown (opening the lid cancels), conditions (battery/adapter/external display), presets and a dry run. **Armed at every launch once the power helper is installed** (turn off *Arm again every time Top Frame starts* to keep it off after a restart). An optional **hook script** runs as you, never as admin.
 - The optional **root helper** is installed only when you explicitly arm the lid action or turn on power bank mode; it runs only allow-listed commands. See [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md).
 - **Mac toolbox**: toggle Dark Mode, desktop icons and hidden files; restart Finder or the Dock; screen saver; mute the mic; eject external disks; Time Machine status. **Sleep display** / **Sleep Mac**.
 
