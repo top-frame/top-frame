@@ -147,7 +147,7 @@ and [the release notes](CHANGELOG.md#100).
 <table align="center">
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings-light.png" width="380" alt="Top Frame Settings in light mode, with System Settings-style sidebar icons">
+      <img src="docs/screenshots/settings-light.png" width="380" alt="Top Frame Settings in light mode, with line icons and an accent-tinted selection in the sidebar">
       <br><sub><b>Settings · Light</b></sub>
     </td>
     <td align="center" width="50%">
@@ -221,7 +221,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 
 ### 4. Menu Bar Manager
 
-- **Hide icons** (macOS 27, experimental): pick the apps to hide; everything else stays. **Visible / Hidden / Always hidden** sections per app, like Dimble, or switch off **Keep other apps visible** to hide every app not in Visible.
+- **Hide icons** (macOS 27, experimental): pick the apps to hide; everything else stays. **Visible / Hidden / Always hidden** sections per app, like Dimble, and for the clock, Control Center and the other system items, or switch off **Keep other apps visible** to hide every app not in Visible.
 - Reveal with the **chevron** (click toggles, double-click reveals everything), **⌥⌘,**, **⌃⌥⌘,**, **hover**, middle click, or the menu. Hide again after a delay or when you click elsewhere.
 - **Nine chevron styles** (line, circle, grid, panel, two dots…) and a one-click **icon spacing** choice (Tight / Compact / Roomy / macOS default).
 - **Layout editor** with app icons and drag-and-drop; per-app `topframe move`. Extras: app launchers, Shortcut buttons, separators, AirDrop and Lock screen items.

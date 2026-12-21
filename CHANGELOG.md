@@ -12,6 +12,24 @@ conditions and outgoing webhooks, 34 bundled plugins with a plugin gallery, and 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### New in beta.7
+
+- **Hide the clock, Control Center and other system items** (#657). Settings › Hide icons has a
+  System items list, like System Settings › Menu Bar: put each item in Visible, Hidden or Always
+  hidden. Always hidden items come back only with Reveal all.
+- **Settings look closer to Dimble:** line icons in the sidebar, the selected section as a soft
+  accent wash, and roomier rows without dividers.
+
+### Fixed in beta.7
+
+- **Settings › Battery was blank.** Two leftovers from a merge threw before the page could draw;
+  the Charge limit and Smart charging boxes are back (Smart charging hides on a Mac without a limit).
+- **Dashboard tabs:** the lens that slides between Overview, Network, Processes and Tools no longer
+  keeps stretching after it lands, and it moves in step with the page it opens.
+- **Menu bar spacing:** CPU, memory, GPU and disk readings no longer reserve room for a third digit,
+  which left a gap after every usual two-digit value.
+- Folders & layouts: the app names under Other apps no longer wrap one word per line.
+
 ### Fixed in beta.5
 
 - **No more blank white windows.** The dashboard stays clear until its first frame is drawn, and the

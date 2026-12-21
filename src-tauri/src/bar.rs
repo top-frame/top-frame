@@ -370,10 +370,11 @@ pub fn left_short(secs: u64) -> String {
 /// Widget parts and description for one module. A module with nothing to show yet reads `—`.
 fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
     let (style, label, cols) = (style_of(cfg, module), label_of(module), history_cols(cfg, module));
-    // Percentages reserve `100%`, so a value of 100 keeps the item's width.
+    // Load percentages reserve `99%`: a `100%` reserve left a blank digit after every usual
+    // two-digit reading, which read as extra space between items. Only a full 100% widens the item.
     let pct = fmt::pct;
     let simple = |value: String, hist: &Arc<[f32]>, max: f32, frac: f32, tip: String| Face {
-        parts: styled(style, cols, block(cfg, label, value, "100%"), hist, max, frac),
+        parts: styled(style, cols, block(cfg, label, value, "99%"), hist, max, frac),
         tip,
     };
     let empty = Arc::<[f32]>::default();
@@ -1452,10 +1453,10 @@ mod tests {
     fn default_widgets() {
         let (cfg, ctx) = (Settings::default(), Ctx::default());
         let cpu = face("cpu", &cfg, &snap(), &view(None), &ctx);
-        assert_eq!(cpu.parts[0], mini("CPU", "12%", "100%"));
+        assert_eq!(cpu.parts[0], mini("CPU", "12%", "99%"));
         assert!(matches!(cpu.parts[1], Part::Bars { .. }));
         let mem = face("mem", &cfg, &snap(), &view(None), &ctx);
-        assert_eq!(mem.parts[0], mini("RAM", "50%", "100%"));
+        assert_eq!(mem.parts[0], mini("RAM", "50%", "99%"));
         assert_eq!(mem.parts[1], Part::Capsule(0.5));
         assert_eq!(mem.tip, "Memory 0.0 GB of 0.0 GB");
         let net = face("net", &cfg, &snap(), &view(None), &ctx);
@@ -1466,7 +1467,7 @@ mod tests {
     fn labels_off_gives_single_line_values() {
         let cfg = Settings { bar_labels: false, ..Settings::default() };
         let f = face("cpu", &cfg, &snap(), &view(None), &Ctx::default());
-        assert_eq!(f.parts[0], Part::Value { text: "12%".into(), reserve: "100%".into() });
+        assert_eq!(f.parts[0], Part::Value { text: "12%".into(), reserve: "99%".into() });
     }
 
     #[test]
@@ -1800,10 +1801,11 @@ mod tests {
     fn percentages_keep_their_sign_at_100() {
         let (cfg, ctx) = (Settings::default(), Ctx::default());
         let at = |cpu: f32| face("cpu", &cfg, &Snapshot { cpu, ..snap() }, &view(None), &ctx);
-        assert_eq!(at(99.4).parts[0], mini("CPU", "99%", "100%"));
-        assert_eq!(at(99.6).parts[0], mini("CPU", "100%", "100%"));
-        assert_eq!(at(100.0).parts[0], mini("CPU", "100%", "100%"));
-        assert_eq!(widget::compose(&at(99.4).parts).w, widget::compose(&at(100.0).parts).w, "the bar does not shift at 100");
+        assert_eq!(at(99.4).parts[0], mini("CPU", "99%", "99%"));
+        assert_eq!(at(99.6).parts[0], mini("CPU", "100%", "99%"));
+        assert_eq!(at(100.0).parts[0], mini("CPU", "100%", "99%"));
+        assert_eq!(widget::compose(&at(4.0).parts).w, widget::compose(&at(99.4).parts).w, "one and two digits share a width");
+        assert!(widget::compose(&at(42.0).parts).w < widget::compose(&at(100.0).parts).w, "no blank digit after a usual reading");
     }
 
     #[test]

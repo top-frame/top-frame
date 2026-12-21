@@ -139,7 +139,12 @@ pub fn allowlist(cfg: &HideSettings, own: &str, mode: Mode, known: &[String]) ->
     if revealed || cfg.show_new.unwrap_or(true) {
         known.iter().filter(|id| !cfg.always_hidden.contains(id) && (revealed || !cfg.hidden.contains(id))).for_each(&mut add);
     }
-    (if revealed { ALL_SYSTEM_ITEMS.to_vec() } else { cfg.system_items.clone() }, ids)
+    let system = if revealed {
+        ALL_SYSTEM_ITEMS.iter().copied().filter(|i| !cfg.system_always_hidden.contains(i)).collect()
+    } else {
+        cfg.system_items.clone()
+    };
+    (system, ids)
 }
 
 /// What putting an allow-list in place did.
@@ -841,6 +846,10 @@ mod tests {
         let (items, revealed) = allowlist(&cfg, OWN_ID, Mode::Revealed, &running);
         assert_eq!(items, ALL_SYSTEM_ITEMS.to_vec(), "a reveal brings the system items back too");
         assert_eq!(revealed, vec![OWN_ID.to_string(), "com.vis".to_string(), "com.other".to_string()]);
+        // #657: the clock and Control Center put in Always Hidden stay away on a normal reveal.
+        let cfg = HideSettings { system_items: vec![6], system_always_hidden: vec![2, 8], ..cfg };
+        assert_eq!(allowlist(&cfg, OWN_ID, Mode::Revealed, &running).0, vec![0, 1, 3, 4, 5, 6, 7]);
+        assert_eq!(allowlist(&cfg, OWN_ID, Mode::Hidden, &running).0, vec![6], "hidden shows only the visible items");
     }
 
     #[test]

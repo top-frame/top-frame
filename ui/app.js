@@ -3356,6 +3356,7 @@
   const STYLE_OPTS = { cpu: ALL, mem: ALL, gpu: ALL, ping: [...ALL, "status"], net: ["auto", "text", "bars", "line"], batt: ["auto", "text", "ring", "pie"], disk: ONE, temp: ONE, power: ONE, fan: ONE, timer: ONE, load: ONE, vpn: ["auto", "text"] };
   const MENU_NAMES = [["stats", "Stats rows"], ["sparkline", "Ping graph and loss"], ["copy", "Copy stats"], ["numbers", "Numbers only"], ["hide", "Hide icons"], ["awake", "Keep awake"], ["powerbank", "Power bank mode"], ["lid", "Lid action"], ["schedule", "Scheduled power"], ["timer", "Timer"], ["pause", "Pause monitoring"]];
   const SYS = [[2, "Clock"], [8, "Control Center"], [6, "Wi-Fi"], [1, "Bluetooth"], [0, "Battery"], [5, "Sound"], [3, "Displays"], [4, "Keyboard"], [7, "Screen Mirroring"]];
+  const SYS_ICON = { 2: "clock", 8: "sliders", 6: "wifi", 1: "bt", 0: "batt", 5: "music", 3: "sun", 4: "keyboard", 7: "laptop" };
   const SPEEDS = [[1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"]];
   // [id, title, icon, tile colour, lead]
   // Grouped in the sidebar under the heading in NAV_GROUP (none for the everyday ones at the top).
@@ -4135,11 +4136,21 @@
       redrawLanes = draw;
       draw();
       const r1 = el("div", "set col"); r1.append(preview, el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
-      const sys = el("div", "mods");
-      SYS.forEach(([id, label]) => sys.append(checkLabel(label, H.system_items.includes(id), (on) => { H.system_items = H.system_items.filter((x) => x !== id); if (on) H.system_items.push(id); save(); })));
-      const r2 = el("div", "set col"); r2.append(el("div", "t", "System items that stay visible"), sys);
-      out.push(group("Layout", r1, r2));
+      out.push(group("Layout", r1));
     }
+    // System items (#657): the clock, Control Center and macOS's other items get the same three
+    // sections as apps, one row each like System Settings › Menu Bar. Shown even when the app list
+    // could not be read.
+    H.system_always_hidden ||= [];
+    const sysAt = (id) => (H.system_items.includes(id) ? "visible" : H.system_always_hidden.includes(id) ? "always" : "hidden");
+    out.push(group("System items", note("Always hidden items only come back with Reveal all."), ...SYS.map(([id, label]) => {
+      const r = row(label, null, select([["visible", "Visible"], ["hidden", "Hidden"], ["always", "Always hidden"]], () => sysAt(id), (to) => {
+        H.system_items = H.system_items.filter((x) => x !== id); H.system_always_hidden = H.system_always_hidden.filter((x) => x !== id);
+        if (to === "visible") H.system_items.push(id); else if (to === "always") H.system_always_hidden.push(id);
+      }));
+      r.classList.add("sysrow"); r.prepend(tpl(`<span class="sysico">${icon(SYS_ICON[id])}</span>`));
+      return r;
+    })));
     if (folderEditor) out.push(group("Folders & layouts", folderEditor));
     // Per-display bar (#265): AppKit has no per-screen status item, so Top Frame shows the item
     // list of the display hosting the menu bar. Everything here is the global `bar` unless a
@@ -4925,9 +4936,9 @@
     // The same charge-limit RPC as the Tools card: macOS holds the limit after Top Frame quits.
     const limRow = el("div", "pill"), limMsg = el("div", "msg");
     const limNote = el("div", "sub", "Stops charging at the level you pick, and macOS keeps it after Top Frame quits. 80% suits a Mac that stays plugged in.");
-    smart.hidden = true;
     const drawLimit = (r) => {
       limitInfo = ok(r) ? r : null; drawAdvice();
+      smart.hidden = !(ok(r) && r.supported); // smart charging needs a charge limit; runs after `smart` exists
       limMsg.className = "msg";
       if (!ok(r)) { say(limMsg, r); return; }
       if (!r.supported) { limMsg.textContent = "This Mac has no charge limit (a Mac laptop with macOS 26.4 or later has one)."; limRow.replaceChildren(); return; }
@@ -4950,6 +4961,7 @@
       }
     };
     limMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawLimit);
+    const limit = group("Charge limit", limRow, limMsg, limNote);
 
     // Smart charging: sit at the limit above and add ONE top-up so the pack is full by a set
     // time. macOS only accepts 80/85/90/95/100, so 80% is the floor: top Frame can add a top-up

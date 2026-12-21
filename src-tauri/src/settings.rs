@@ -382,6 +382,9 @@ pub struct HideSettings {
     pub always_hidden: Vec<String>,
     /// Allowed system items while hidden, 0..=8 (macOS 27+).
     pub system_items: Vec<i32>,
+    /// System items (clock, Control Center...) that only come back on "reveal all", like the apps
+    /// in `always_hidden` (#657). Never also in `system_items`.
+    pub system_always_hidden: Vec<i32>,
     /// Reveal when the pointer rests in the menu bar's right part.
     pub hover: bool,
     pub hover_delay_ms: u32,
@@ -414,6 +417,7 @@ impl Default for HideSettings {
             show_new: Some(true),
             always_hidden: vec![],
             system_items: (0..=8).collect(),
+            system_always_hidden: vec![],
             hover: false,
             hover_delay_ms: 300,
             click_away: true,
@@ -1381,6 +1385,11 @@ impl Settings {
         h.system_items.retain(|i| (0..=8).contains(i));
         h.system_items.sort_unstable();
         h.system_items.dedup();
+        // One section per item, as for apps: Visible wins over Always Hidden.
+        let shown = h.system_items.clone();
+        h.system_always_hidden.retain(|i| (0..=8).contains(i) && !shown.contains(i));
+        h.system_always_hidden.sort_unstable();
+        h.system_always_hidden.dedup();
         h.visible.retain(|b| valid_bundle_id(b));
         h.always_hidden.retain(|b| valid_bundle_id(b));
         h.hidden.retain(|b| valid_bundle_id(b));
@@ -1886,6 +1895,7 @@ mod tests {
         s.widgets.insert("net".into(), "status".into());
         s.widgets.insert("ping".into(), "status".into());
         s.hide.system_items = vec![-1, 3, 3, 99];
+        s.hide.system_always_hidden = vec![3, 8, 8, 42];
         s.hide.visible = vec!["com.a.b".into(), "bad id".into()];
         s.hide.always_hidden = vec!["com.a.b".into(), "com.c.d".into()];
         s.alerts.cpu_pct = 500;
@@ -1899,6 +1909,7 @@ mod tests {
         assert_eq!(s.widgets.len(), 2);
         assert_eq!(s.widgets.get("ping").map(String::as_str), Some("status"));
         assert_eq!(s.hide.system_items, vec![3]);
+        assert_eq!(s.hide.system_always_hidden, vec![8], "a visible item is not also always hidden");
         assert_eq!(s.hide.visible, vec!["com.a.b"]);
         assert_eq!(s.hide.always_hidden, vec!["com.c.d"]); // visible wins
         assert_eq!(s.alerts.cpu_pct, 100);
