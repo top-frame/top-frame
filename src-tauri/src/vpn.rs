@@ -5,6 +5,7 @@
 //! `scutil --nc list` prints one line per service; a connected service is only reported as
 //! connected after `scutil --nc status <name>` also says so, so nothing is claimed that macOS
 //! does not confirm.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 
 use crate::tools;
 use serde::Serialize;

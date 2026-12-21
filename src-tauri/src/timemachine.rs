@@ -5,6 +5,7 @@
 //! `tmutil latestbackup` can fail (a destination that will not mount) or need Full Disk Access;
 //! when it does this reports "unknown" rather than inventing a date. The parsers are pure
 //! functions over trimmed real output so they are tested without running `tmutil`.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 
 use crate::tools;
 use serde::Serialize;

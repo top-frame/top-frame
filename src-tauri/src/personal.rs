@@ -14,6 +14,7 @@
 //!
 //! Parsing and summarising are pure functions over the values that were read, so the tests need no
 //! EventKit, no bundle and no permission.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::time::{Duration, Instant};
 
