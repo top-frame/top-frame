@@ -611,6 +611,7 @@
 }
 
 .hero-note { width: fit-content; max-width: 100%; margin: .35rem auto 0; padding: .32rem .85rem; border-radius: 999px; text-align: center; color: var(--ink); font-size: .85rem; background: color-mix(in srgb, var(--paper) 80%, transparent); }
+.hero-note .text-link { font-size: inherit; }
 .hero-actions {
   --cta-height: 3.375rem;
   flex-wrap: wrap;
@@ -1432,6 +1433,7 @@
 }
 
 .privacy {
+  overflow-x: clip;
   --ink: #fff;
   --blue: #a2c7ff;
   isolation: isolate;
@@ -2698,6 +2700,7 @@ svg {
 
 .app-note { max-width: 40rem; margin: 1.15rem auto 0; color: var(--muted); font-size: 0.86rem; text-wrap: balance; }
 .app-note b { color: var(--ink); font-weight: 600; }
+@media (max-width: 56rem) { .app-note-window { display: none; } }
 
 @media (max-width: 56rem) {
   .mac-widgets, .mac-pop { display: none; }
@@ -3086,7 +3089,7 @@ svg {
 
 
 /* 5.0 launch bar at the top of the hero: live Christmas Eve countdown + the link to /whats-new-5/ */
-.hero-new { display: flex; justify-content: center; margin: 0 0 1.1rem; animation: .6s cubic-bezier(.2, .74, .3, 1) both enter; }
+.hero-new { display: flex; justify-content: center; margin: 0 0 1.75rem; animation: .6s cubic-bezier(.2, .74, .3, 1) both enter; }
 .hero-launch { display: flex; flex-direction: column; align-items: center; gap: .75rem; width: fit-content; max-width: 100%; margin-inline: auto; padding: 1rem 1.3rem 1.05rem; border-radius: 1.7rem; color: #fff; text-align: left; line-height: 1.2; background: rgb(14 18 40 / 54%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 40%), 0 28px 64px -26px rgb(20 26 78 / .72); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
 .hero-launch-top { display: flex; align-items: center; justify-content: center; gap: clamp(.7rem, 1.6vw, 1.15rem); }
 .hero-launch-bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .65rem .8rem; }
@@ -3178,5 +3181,5 @@ svg {
 
 /* Narrow screens put the hero line over the snowy peaks: a soft halo in the page colour keeps it readable. */
 @media (max-width: 49rem) {
-  .hero h1 + p { color: var(--ink); text-shadow: 0 0 2px var(--paper), 0 0 14px var(--paper), 0 0 28px color-mix(in srgb, var(--paper) 70%, transparent); }
+  .hero h1 + p { background: radial-gradient(closest-side, color-mix(in srgb, var(--paper) 72%, transparent) 55%, transparent); color: var(--ink); text-shadow: 0 0 2px var(--paper), 0 0 14px var(--paper), 0 0 28px color-mix(in srgb, var(--paper) 70%, transparent); }
 }

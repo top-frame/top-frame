@@ -62,7 +62,6 @@ Guide and page text lives in [`web/content/`](web/content/), and templates in `w
 The `/app` demo is not part of `zola serve`: the Pages job copies `ui/` into `web/public/app` after the
 build. To see it locally, run `mkdir -p web/public/app && cp -r ui/. web/public/app/` after `build`.
 Do not commit `web/public`.
-After a change to the interface, run `node web/shots.cjs`: it renders the website's pictures again, headless.
 
 ## Layout
 

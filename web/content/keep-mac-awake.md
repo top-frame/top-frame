@@ -1,7 +1,7 @@
 +++
-title = "Keep your Mac awake: free menu bar app with timers and triggers"
-description = "Top Frame can keep a Mac awake for a set time, until a clock time or when an app runs, even with the lid closed. Free and open source, an Amphetamine-style option."
-updated = 2026-12-15
+title = "Keep your Mac awake: free app with timers and triggers"
+description = "Keep a Mac awake for a set time, until a clock time or while an app runs, even with the lid closed. Free and open source, an Amphetamine-style option."
+updated = 2026-12-22
 template = "page.html"
 [extra]
 short = "Keep your Mac awake"
@@ -9,7 +9,7 @@ blurb = "Timers, triggers, AI agents and closed-lid sessions."
 h1 = "Keep your Mac awake with a free menu bar app"
 llms_title = "Keep your Mac awake"
 llms_blurb = "timers, triggers, AI agents, lid closed"
-llms_order = 3
+llms_order = 5
 +++
 
 Macs sleep to save power, which is a problem during a long download, a build, a presentation or a task running in the background. macOS ships a `caffeinate` command, and many people use an app such as Amphetamine. Top Frame has a keep-awake feature of its own, built into the same small menu bar app.
@@ -29,7 +29,7 @@ It can also watch **AI coding agents**. It stays awake while Claude Code, OpenCo
 
 ## Lid closed and power bank mode
 
-Keeping a Mac awake with the lid closed goes through the power helper, with no password per session. **Power bank mode** is for charging a phone from a Mac in a bag: it keeps the ports powered, sleeps the screen, turns on Low Power Mode, and stops at a battery floor or a CPU-temperature limit. Treat any closed-lid use with care for heat, and use the temperature limit.
+Keeping a Mac awake with the lid closed goes through the power helper, which asks for your password once, not per session. [How it works, with and without a display](@/keep-mac-awake-lid-closed.md). **Power bank mode** is for charging a phone from a Mac in a bag: it keeps the ports powered, sleeps the screen, turns on Low Power Mode, and stops at a battery floor or a CPU-temperature limit. Treat any closed-lid use with care for heat, and use the temperature limit.
 
 ## Compared with Amphetamine
 

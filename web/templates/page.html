@@ -2,7 +2,7 @@
 {%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v ~ "-macOS.dmg" -%}
 {%- set url = page.permalink -%}
 {%- set home = get_url(path='/') -%}
-{%- set guides = ["bartender-alternative.md", "istat-menus-alternative.md", "keep-mac-awake.md", "keep-mac-awake-ai-agents.md", "battery-charge-limit.md", "network-monitor.md", "wifi-vpn-menu-bar.md", "mac-temperature-monitor.md", "pomodoro-timer-menu-bar.md", "cli.md"] -%}
+{%- set guides = ["hide-menu-bar-icons.md", "menu-bar-system-monitor.md", "bartender-alternative.md", "istat-menus-alternative.md", "keep-mac-awake.md", "keep-mac-awake-ai-agents.md", "keep-mac-awake-lid-closed.md", "battery-charge-limit.md", "network-monitor.md", "wifi-vpn-menu-bar.md", "mac-temperature-monitor.md", "pomodoro-timer-menu-bar.md", "cli.md"] -%}
 {%- set kind = page.extra.kind | default(value="guide") -%}
 {%- set hub = get_url(path='@/guides.md') -%}
 <!doctype html>
@@ -139,15 +139,14 @@
 <a class="button button-dark" href="{{ dl }}">Download for macOS (.dmg)</a>
 <a class="button button-outline" href="{{ config.extra.repo }}/releases/latest">All downloads</a>
 </div>
-<p class="small">Or install with Homebrew. Add the project tap first; Homebrew 7 also asks you to trust a third-party tap once:</p>
+<p class="small">Or install with Homebrew. Add the project tap first:</p>
 <div class="commands">
 <pre><code>brew tap top-frame/top-frame https://github.com/top-frame/top-frame
-brew trust top-frame/top-frame
 brew install --cask top-frame/top-frame/top-frame</code></pre>
 <button type="button" class="icon-button" aria-label="Copy Homebrew commands" title="Copy Homebrew commands" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
 <span class="copy-feedback" role="status"></span>
 </div>
-<p class="small">The cask clears the download quarantine. Prefer not to trust the tap? <a href="{{ config.extra.repo }}/releases/latest">Download and verify the DMG from Releases</a>.</p>
+<p class="small">The cask clears the download quarantine. Prefer not to use Homebrew? <a href="{{ config.extra.repo }}/releases/latest">Download and verify the DMG from Releases</a>.</p>
 </section>
 {%- if kind != "hub" %}
 <section class="guides" aria-labelledby="guides-title">
@@ -166,6 +165,7 @@ brew install --cask top-frame/top-frame/top-frame</code></pre>
 <ul>
 <li><a href="{{ home }}">Home</a></li>
 <li><a href="{{ hub }}">Guides</a></li>
+<li><a href="{{ get_url(path='@/help.md') }}">Help</a></li>
 <li><a href="{{ get_url(path='@/compare.md') }}">Compare apps</a></li>
 <li><a href="{{ get_url(path='@/press.md') }}">Press kit</a></li>
 <li><a href="{{ config.extra.repo }}">Source code</a></li>
@@ -173,7 +173,7 @@ brew install --cask top-frame/top-frame/top-frame</code></pre>
 <li><a href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Changelog</a></li>
 <li><a href="{{ config.extra.repo }}/issues/new/choose">Report a bug</a></li>
 </ul>
-Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ config.extra.repo }}/blob/main/docs/COMPARISON.md">feature comparison</a>.
+Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ get_url(path='@/compare.md') }}">feature comparison</a>.
 </div>
 </footer>
 <script>

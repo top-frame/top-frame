@@ -1,6 +1,6 @@
 +++
-title = "topframe command line reference: every command with an example"
-description = "Every topframe command: toggle and hide menu bar icons, awake, timer, pomodoro, power bank, lid, schedule, charge limit, status and more, each with an example and what it prints."
+title = "topframe command line reference with examples"
+description = "Every topframe command: hide menu bar icons, awake, timer, pomodoro, power bank, lid, schedule, charge limit, status and more, each with an example."
 template = "page.html"
 [extra]
 short = "Command line"
@@ -8,12 +8,18 @@ blurb = "Every topframe command, with an example."
 h1 = "The topframe command line"
 llms_title = "topframe command line reference"
 llms_blurb = "every command with an example"
-llms_order = 10
+llms_order = 13
 +++
 
 `topframe` is the command line client for the menu bar app. Each command sends a request to the running Top Frame and prints its reply, so start the app first. A command that needs no app (`help`, `version`, `guide`, `platform`) works without it. Run `topframe help` for the same list on your Mac.
 
-Examples below use the `topframe` name on the path. Run the binary from the app bundle if the name is not on your path: `"/Applications/Top Frame.app/Contents/MacOS/barwatch"`.
+The program is inside the app. Give it its short name once, then open a new Terminal window:
+
+```
+echo "alias topframe='\"/Applications/Top Frame.app/Contents/MacOS/barwatch\"'" >> ~/.zshrc
+```
+
+Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Applications/Top Frame.app/Contents/MacOS/barwatch"` there.
 
 ## Menu bar icons
 
@@ -55,8 +61,8 @@ Examples below use the `topframe` name on the path. Run the binary from the app 
 
 ## Lid, schedule and charge limit
 
-- `topframe lid [on|off|min]`: arm the lid action (power off on lid close) for `<min>` minutes, or run `topframe lid skip`, `cancel`, `status`, `preview`, `report` or `test [seconds]`. Example: `$ topframe lid 60`.
-- `topframe schedule [HH:MM|on|off|cancel|skip|status]`: shut down or restart at a clock time, every day by default. Example: `$ topframe schedule 23:30 restart`. `topframe schedule status` reports the schedule.
+- `topframe lid [on|off|min]`: arm the lid action (power off on lid close) for `<min>` minutes. It is off unless you turn it on. Or run `topframe lid skip`, `cancel`, `status`, `preview`, `report` or `test [seconds]`. Example: `$ topframe lid 60`.
+- `topframe schedule [HH:MM|on|off|cancel|postpone [min]|skip|status]`: shut down or restart at a clock time, every day by default. Example: `$ topframe schedule 23:30 restart`. `topframe schedule status` reports the schedule.
 - `topframe charge [80-100|off|full]`: battery charge limit on macOS 26.4 and later. It stops charging at that level, switches the limit off, or charges to 100% once. Example: `$ topframe charge 80`. With no argument it prints the current limit.
 
 ## Plugins, updates and the app
@@ -73,7 +79,7 @@ Examples below use the `topframe` name on the path. Run the binary from the app 
 
 - `topframe rules`: print the automation rules and their conditions as JSON. Example: `$ topframe rules`.
 - `topframe webhooks`: print the configured outgoing webhooks as JSON. Example: `$ topframe webhooks`. Secrets are never printed.
-- `topframe mcp`: serve local MCP over stdio, for an AI agent to call. `topframe mcp token` prints a token; put it in `TOPFRAME_MCP_TOKEN` to let the agent use the tools that change things. Example: `$ topframe mcp token`. The keep-awake guide covers agent setup.
+- `topframe mcp`: serve local MCP over stdio, for an AI agent to call. `topframe mcp token` prints a token; put it in `TOPFRAME_MCP_TOKEN` to let the agent use the tools that change things. Example: `$ topframe mcp token`. [Setting it up with an agent](@/keep-mac-awake-ai-agents.md#also-useful-for-agents).
 - `topframe help` (or `topframe --help`): print the command list. Example: `$ topframe help`. Expected output: the usage text.
 - `topframe version` (or `topframe --version`): print the version. Example: `$ topframe version`. Expected output: `topframe` followed by the version number.
 
