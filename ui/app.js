@@ -330,7 +330,7 @@
    *  every second (that alone cost ~10 % of a core in WebKit). */
   const meter = (n, p, frac, v) => {
     if (n._f === frac) return;
-    const jump = n._f == null || Math.abs(frac - n._f) >= 0.03;
+    const jump = n._f == null || Math.abs(frac - n._f) >= 0.08;
     n._f = frac; css(n, "transition", jump ? "" : "none"); css(n, p, v);
   };
   const attr = (n, k, v) => { if (n["_a" + k] !== v) { n["_a" + k] = v; n.setAttribute(k, v); } };
@@ -564,20 +564,22 @@
     const c = nameCard(tpl(`<section class="card quick-card"><div class="ch">${badge("bolt", "--disk-a", "--disk-b")}<div class="ct">Quick actions</div><div class="grow"></div><button class="link" data-r="more" title="All commands (⌘K)">More</button></div><div class="qgrid" data-r="grid"></div></section>`));
     const r = refs(c), did = (t) => (x) => toast(x && x.__error ? x.__error : t, !!(x && x.__error));
     r.more.addEventListener("click", (e) => palette(e.currentTarget));
+    // [id, icon, colour, name, state, on, action, macOS only]
+    const left = (x) => (x == null ? "" : ` · ${hm(Math.max(1, Math.round(x / 60)))} left`);
     const Q = [
-      ["awake", "power", "--temp-b", (d) => (d.awake ? "Awake" : "Keep awake"), (d) => !!d.awake, async (d) => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
-      ["timer", "clock", "--temp-a", (d) => (d.timer ? mmss(d.timer[0]) : "Focus 25 min"), (d) => !!d.timer, async (d) => did(d.timer ? "Timer stopped" : "Focus timer started")(await (d.timer ? call("timer_stop") : call("timer_start", { secs: 1500 })))],
-      ["hide", "eyeoff", "--gpu-b", (d) => (d.hide === "hidden" ? "Icons hidden" : "Hide icons"), (d) => d.hide === "hidden", async (d) => did(d.hide === "hidden" ? "Icons shown" : "Icons hidden")(await call("hide_mode", { mode: d.hide === "hidden" ? "all" : "hidden" })), true],
-      ["speed", "activity", "--ping-a", () => "Speed test", () => false, () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
+      ["awake", "power", "--temp-b", "Keep awake", (d) => (d.awake ? "On" + left(d.awake_left) : "Off"), (d) => !!d.awake, async (d) => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
+      ["timer", "clock", "--temp-a", "Focus timer", (d) => (d.timer ? mmss(d.timer[0]) + " left" : "25 min"), (d) => !!d.timer, async (d) => did(d.timer ? "Timer stopped" : "Focus timer started")(await (d.timer ? call("timer_stop") : call("timer_start", { secs: 1500 })))],
+      ["hide", "eyeoff", "--gpu-b", "Hide icons", (d) => (d.hide === "hidden" ? "Hidden" : "Shown"), (d) => d.hide === "hidden", async (d) => did(d.hide === "hidden" ? "Icons shown" : "Icons hidden")(await call("hide_mode", { mode: d.hide === "hidden" ? "all" : "hidden" })), true],
+      ["speed", "activity", "--ping-a", "Speed test", () => tools.lastSpeed?.() || "Not run yet", () => false, () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
     ];
-    const btns = Q.map(([id, ico, col, , , act, mac]) => {
-      const b = tpl(`<button class="qbtn" aria-pressed="false"><span class="ib" style="--a:var(${col})">${icon(ico)}</span><span class="ql"></span></button>`);
+    const btns = Q.map(([id, ico, col, name, , , act, mac]) => {
+      const b = tpl(`<button class="qbtn" aria-pressed="false"><span class="ib" style="--a:var(${col})">${icon(ico)}</span><span class="qt"><span class="ql">${name}</span><small></small></span></button>`);
       b.dataset.q = id; if (mac) b.dataset.mac = "1";
       b.addEventListener("click", async () => { if (!lastDash || b.disabled) return; b.disabled = true; try { await act(lastDash); } finally { b.disabled = false; } });
       return b;
     });
     r.grid.append(...btns);
-    c.update = (d) => Q.forEach(([, , , label, on], i) => { set($(".ql", btns[i]), label(d)); const v = on(d); btns[i].classList.toggle("on", v); attr(btns[i], "aria-pressed", String(v)); });
+    c.update = (d) => Q.forEach(([, , , , state, on], i) => { set($("small", btns[i]), state(d)); const v = on(d); btns[i].classList.toggle("on", v); attr(btns[i], "aria-pressed", String(v)); });
     return c;
   }
   // WebKit gives a card flowed into columns an empty extra fragment at the box's top-left, so the
@@ -937,7 +939,7 @@
     const mark = () => { $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); b.setAttribute("aria-selected", String(i === sel)); if (i === sel) b.scrollIntoView({ block: "nearest" }); }); aim(); };
     const focusLauncher = () => { if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected) previous.focus(); };
     const close = (shouldRestoreFocus = true) => {
-      box.classList.add("out");
+      box.classList.add("out"); box.removeAttribute("aria-modal"); q.blur(); q.disabled = true; // while it fades it must not take or block the next keys
       setTimeout(() => {
         box.remove();
         if (shouldRestoreFocus) focusLauncher();
@@ -1026,7 +1028,7 @@
     if (!instant) { const p = $("#p-" + t); p.style.setProperty("--dx", Math.sign(i - from) * 18 + "px"); void p.offsetWidth; p.classList.add("enter"); }
     clearInterval(procTimer);
     if (t === "proc") { pollProcs(); procTimer = setInterval(pollProcs, 2000); } else call("procs_stop");
-    if (t === "net" && !netInit) { netInit = true; loadDns(); }
+    if (t === "net") { tools.netOpen(); if (!netInit) { netInit = true; loadDns(); } }
     if (lastDash) render(lastDash);
   }
 
@@ -1825,6 +1827,17 @@
 
   const tileRows = (d) => { const want = pref("tiles", TILE_DEFAULT).split(","), order = pref("tile-order", "").split(","); return TILES.filter(([id]) => want.includes(id)).map(([id, label, f]) => [id, label, f(d.snap, d)]).filter((r) => r[2]).sort((a, b) => { const ai = order.indexOf(a[0]), bi = order.indexOf(b[0]); return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi); }); };
   const tileText = (d) => tileRows(d).map(([, label, [big]]) => `${label} ${big}`).join(" · ");
+  // The small graph in a tile: a history as a line, or how full the disk and the battery are.
+  const TILE_GRAPH = {
+    cpu: ["--cpu-a", (s) => s.cpu_hist, 100], mem: ["--mem-a", (s) => s.mem_hist, 100], gpu: ["--gpu-a", (s) => s.gpu_hist, 100],
+    ping: ["--ping-a", (s, d) => bestTarget(d.ping && d.ping.targets)?.hist], down: ["--net-a", (s) => s.down_hist], up: ["--up-a", (s) => s.up_hist],
+    disk: ["--disk-a", (s) => s.disk_used / Math.max(1, s.disk_total)], batt: ["--batt-a", (s) => s.battery && s.battery.percent / 100],
+  };
+  /** `vals` (null = a gap) as an SVG path in a 100 x 24 box, newest at the right edge. */
+  function tinyPath(vals, max) {
+    const top = max || Math.max(1, ...vals.map((v) => v || 0)), step = 100 / Math.max(1, HIST - 1); let pen = "M";
+    return vals.map((v, i) => { if (v == null) { pen = "M"; return ""; } const p = `${pen}${(100 - (vals.length - 1 - i) * step).toFixed(1)} ${(22 - (Math.min(v, top) / top) * 20).toFixed(1)}`; pen = "L"; return p; }).join("");
+  }
   // A tile opens the card (or tab) with the details.
   const TILE_CARD = { down: "net", up: "net", load: "cpu", uptime: "cpu", fan: "power", swap: "mem", thermal: "temp", diskio: "disk" };
   function openTile(id) {
@@ -1839,7 +1852,13 @@
     ov.tiles.classList.toggle("compact", pref("tilesize", "") === "compact");
     swap(ov.tiles, rows.map((r) => r[0]).join() || "-", () => rows.length
       ? rows.map(([id, label]) => {
-        const t = tpl(`<button class="tile" type="button"><small></small><b></b><span></span><i class="drag-grip" aria-hidden="true"></i></button>`); t.dataset.id = id; t.dataset.orderId = id; t.tabIndex = 0; t.firstChild.textContent = label; t.title = "Click for more stats · drag to reorder"; t.addEventListener("click", () => ov.popOut(id)); return t;
+        const t = tpl(`<button class="tile" type="button"><small></small><b></b><span></span><i class="drag-grip" aria-hidden="true"></i></button>`); t.dataset.id = id; t.dataset.orderId = id; t.tabIndex = 0; t.firstChild.textContent = label; t.title = "Click for more stats · drag to reorder"; t.addEventListener("click", () => ov.popOut(id));
+        const g = TILE_GRAPH[id];
+        if (g) {
+          t.style.setProperty("--c", `var(${g[0]})`);
+          t.append(tpl(id === "disk" || id === "batt" ? '<i class="tfill" aria-hidden="true"><i></i></i>' : '<svg class="tline" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path/></svg>'));
+        }
+        return t;
       })
       : [el("div", "sub", "No tiles picked. Use Customize to choose them.")]);
     // Only after a rebuild: re-ordering every tick moved focus away and could put a new tile first.
@@ -1847,6 +1866,8 @@
     rows.forEach(([id, , [big, small, lv]]) => {
       const t = ov.tiles.querySelector(`.tile[data-id="${id}"]`); if (!t) return; set(t.children[1], big); set(t.children[2], small || "");
       t.classList.toggle("warn", lv === "warn"); t.classList.toggle("bad", lv === "bad"); // keeps .flash/.dragging
+      const g = TILE_GRAPH[id], v = g && g[1](d.snap, d);
+      if (Array.isArray(v)) attr($("path", t), "d", tinyPath(v, g[2])); else if (g && typeof v === "number") css($(".tfill > i", t), "width", pct(100 * Math.min(1, v)));
     });
   }
 
@@ -1991,9 +2012,9 @@
       bt ? ["Temperature", tmp(bt.c)] : b.temp_c != null ? ["Temperature", tmp(b.temp_c, 1)] : null,
     ];
     swap(ov.batt.body, Math.round(b.percent) + rows.join(), () => [
-      bar(b.percent / 100, "--batt-a", "--mem-b"),
+      bar(b.percent / 100, "--batt-a", "--batt-b"),
       kvEl(rows),
-      (() => { const d = el("div", "sub", "Health, cycles and what charging gently saved are in "); d.append(btn("Settings → Battery", () => call("open_settings", { section: "battery" }), "link"), "."); return d; })(),
+      (() => { const d = el("div", "sub", "Health, cycles and what charging gently saved are in "); d.append(btn("Settings → Battery", () => call("open_settings", { section: "battery" }), "link inline"), "."); return d; })(),
     ]);
   }
 
@@ -2336,8 +2357,7 @@
     }
     ah.append(ahHead, ahMsg, ahKv, ahBars, ahList, el("div", "mut small", "One sample a minute, taken only while the network monitor is reporting. A minute with no traffic is left out, and anything past the top 8 apps that minute is grouped as other. An app nettop could not name is grouped as unknown."));
     p.append(ah);
-    drawHist();
-    call("net_mon").then((r) => { if (ok(r)) { naLast = r; drawByApp(); } });
+    tools.netOpen = () => { drawHist(); call("net_mon").then((r) => { if (ok(r)) { naLast = r; drawByApp(); } }); };
     naBtns[0].classList.add("primary");
     $("#dns-go").addEventListener("click", () => applyDns("dns_set", { preset: $("#dns-sel").value }));
     $("#dns-go2").addEventListener("click", () => applyDns("dns_set_custom", { servers: $("#dns-custom").value }));
@@ -2436,7 +2456,9 @@
     p.targets.forEach((t, i) => out.push(hostCard(t, i)));
     if (!p.targets.length) out.push(keyed("empty", "", () => { const n = tpl('<div class="empty"><b>No hosts are set</b>Add up to four under Hosts in Settings › Network to see their ping, loss and latency here.</div>'); n.append(btn("Open Hosts in Settings", () => call("open_settings", { section: "ping" }), "mini")); return n; }));
     if (p.dns.length) {
-      out.push(keyed("dns", JSON.stringify(p.dns), () => { const c = card("DNS latency", "globe", "--net-a", "--net-b"); c.append(dnsLatencyList(p.dns)); return c; }));
+      const c = keyed("dns", "", () => bodyCard("DNS latency", "globe", "--net-a", "--net-b")); c.hidden = false;
+      swap(c.body, JSON.stringify(p.dns), () => [dnsLatencyList(p.dns)]);
+      out.push(c);
     }
     if (d.net_up) {
       // Reliability: share of time up (from the outage log), then the last outages.
@@ -2469,8 +2491,10 @@
         c.append(l); return c;
       }));
     }
+    // Only new or gone cards move: replacing them all restarted the icon animation and dropped the focus every second.
     const live = $("#net-live"), kids = live.children;
-    if (out.length !== kids.length || out.some((n, i) => kids[i] !== n)) live.replaceChildren(...out);
+    [...kids].forEach((k) => out.includes(k) || k.remove());
+    out.forEach((n, i) => { if (kids[i] !== n) live.insertBefore(n, kids[i] || null); });
   }
   async function loadDns() {
     const info = await call("dns_info"), msg = $("#dns-msg");
@@ -2637,6 +2661,7 @@
     const num = (v) => typeof v === "number" && Number.isFinite(v);
     // Old or hand-edited history must never break the Tools tab (#70, #92): keep only well-formed rows.
     const histGet = () => { try { const rows = JSON.parse(localStorage.getItem("bw-speed") || "[]"); return Array.isArray(rows) ? rows.filter((x) => x && num(x.t) && num(x.d) && (x.u == null || num(x.u))) : []; } catch (_) { return []; } };
+    tools.lastSpeed = () => { const r = histGet()[0]; return r ? r.d.toFixed(0) + " Mbit/s" : ""; };
     const saveSpeed = (r) => { if (!num(r.down_mbps)) return; try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: num(r.up_mbps) ? r.up_mbps : null, g: r.grade || null }, ...histGet()].slice(0, 8))); } catch (_) { /* private mode */ } };
     let speedAll = false;
     const drawSpeed = () => {
@@ -3383,8 +3408,8 @@
     ["battery", "Battery", "batt", "#34c759", "Charge, health, what charging gently saved, the time spent on AC, and the charge limit."],
     ["awake", "Keep awake", "power", "#ff9500", "Keep the Mac from sleeping, for a while or while something runs."],
     ["powerbank", "Power bank", "batt", "#ff9f0a", "Charge a phone from the Mac in a bag without heating it up."],
-    ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Arms itself at every launch once the power helper is installed."],
-    ["schedule", "Scheduled power", "clock", "#ff9500", "Power off or restart at a clock time, every day or just once. Off by default; a missed time is skipped, never run late."],
+    ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Off until you arm it."],
+    ["schedule", "Scheduled power", "clock", "#ff9500", "Power off or restart at a set time. A missed time is skipped, never run late."],
     ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
     ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
     ["dvr", "System history", "activity", "#34c759", "The last 24 hours of CPU, memory, battery and disk, with an incident report you can export."],
@@ -3401,7 +3426,7 @@
 
   // Switches the menu bar, the CLI and the dashboard also flip. Unless this page changed one,
   // the live value wins: an older copy here must not switch Pause or Hide back on a save.
-  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o, "clipboard_enabled"], [(o) => o, "clipboard_remember_n"], [(o) => o, "clipboard_clear_on_quit"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"], [(o) => o.schedule, "enabled"], [(o) => o.alerts, "weekly_sent"]];
+  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o, "clipboard_enabled"], [(o) => o, "clipboard_remember_n"], [(o) => o, "clipboard_clear_on_quit"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"], [(o) => o.schedule, "enabled"], [(o) => o.alerts, "weekly_sent"], [(o) => o, "plugins_ov"], [(o) => o, "plugins_tools"]];
   let base = null;
   const snapLive = (o) => LIVE.map(([f, k]) => f(o)[k]);
   let saving = null;
@@ -3548,21 +3573,21 @@
     const cards = el("div", "set col"); cards.append(el("div", "t", "Cards in the detailed view"), prefChips("cards", CARDS_OFF, CARDS, true));
     return [
       group("View",
-        row("Dashboard style", "Simple shows only percentages and values, like a status board. Also on the Overview tab", viewSel),
+        row("Dashboard style", "Simple shows numbers with small graphs. Also on the Overview tab", viewSel),
         row("Tile size", "Compact fits three tiles per row", prefSelect([["", "Large"], ["compact", "Compact"]], "tilesize", "")),
         tiles, cards, note("Click a tile to see its details. Cards with no data on this Mac (no GPU, no battery…) stay hidden either way.")),
-      group("History", row("Record local system history", "Stores 10-second samples on this Mac. Off by default; uses local disk while enabled.", onoff(S, "dvr_enabled")), row("Timeline replay", "Keep scrubbable gauge samples so the dashboard can look back at any moment. Off by default; shares the DVR's two-day window.", onoff(S, "timeline_enabled")), row("Keep recordings for", "Days of history kept on this Mac, today included; older recordings are deleted once a day. 2 is the old fixed 48 hours", amount(S, "dvr_keep_days", 1, 30, "days")), (() => { const u = el("div", "sub", "Reading disk use…"); call("dvr_usage").then((n) => { u.textContent = ok(n) ? `Recordings are using ${size(n)} on disk.` : ""; }); return u; })(), row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")), row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h"))),
+      group("History", row("Record local system history", "Stores a sample every 10 seconds on this Mac", onoff(S, "dvr_enabled")), row("Timeline replay", "Look back at any moment of the last two days on the dashboard", onoff(S, "timeline_enabled")), row("Keep recordings for", "Days, today included. Older recordings are deleted once a day", amount(S, "dvr_keep_days", 1, 30, "days")), (() => { const u = el("div", "sub", "Reading disk use…"); call("dvr_usage").then((n) => { u.textContent = ok(n) ? `Recordings are using ${size(n)} on disk.` : ""; }); return u; })(), row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")), row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h"))),
       group("Units",
         row("Temperature", null, prefSelect([["c", "Celsius"], ["f", "Fahrenheit"]], "temp", "c")),
         row("Network speeds", null, prefSelect([["bytes", "Bytes (MB/s)"], ["bits", "Bits (Mbit/s)"]], "units", "bytes"))),
       group("Motion", (() => { const w = el("div", "set col"); w.append(el("div", "t", "Animation"), optionCards([["off", "Instant", "m-off"], ["snappy", "Snappy", "m-snappy"], ["expressive", "Expressive", "m-expr"]], () => pref("animation", "snappy"), (v) => { setPref("animation", v); applyMotion(); flash("Saved"); })); return w; })()),
       adv(group("Memory",
-        row("Keep the dashboard ready after closing", "Reopening within this time is instant; after it, all its memory is freed. Off is lightest", select([[0, "Off"], [5, "5 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"]], () => S.ui_keep_s ?? 5, (v) => (S.ui_keep_s = v))))),
+        row("Keep the dashboard ready after closing", "Opens instantly within this time, then frees its memory", select([[0, "Off"], [5, "5 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"]], () => S.ui_keep_s ?? 5, (v) => (S.ui_keep_s = v))))),
       (() => {
         const I = S.insights, box = el("div");
         const drawI = () => {
           const sw = onoff(I, "enabled"); sw.addEventListener("change", () => drawI());
-          const rows = [row("System insights", "Disk fill forecast, disk health (SMART), thermal history, memory growth, crash digest and listening ports. Off by default: nothing is sampled or run while off", sw)];
+          const rows = [row("System insights", "Disk forecast and health (SMART), heat, memory growth, crashes and open ports", sw)];
           if (I.enabled) rows.push(
             ...["disk_forecast|Disk fill forecast|How fast the boot volume fills, and the date it would be full", "smart|Disk health (SMART)|The disk's own health verdict, in plain words", "thermal_history|Thermal history|Has the Mac been slowing itself down, and for how long", "memory_leaks|Memory growth|Which apps are growing, and how fast, in MB/min", "crash_digest|Crash digest|What has been crashing lately (DiagnosticReports)", "ports|Listening ports|Which TCP ports are listening, and what opened or closed"].map((s) => { const [k, t, sub] = s.split("|"); return row(t, sub, onoff(I, k)); }),
             row("Forecast window", "Days of disk history to average", amount(I, "forecast_days", 7, 365, "days")),
@@ -3604,7 +3629,7 @@
     draw();
     call("icon_spacing_get").then((v) => { if (ok(v)) { cur = v; draw(); } });
     const r = el("div", "set col");
-    const t = el("div", "t", "Icon spacing"); t.append(el("small", "", "Room between all menu bar icons. The system's icons change at once; other apps' follow when they restart."));
+    const t = el("div", "t", "Icon spacing"); t.append(el("small", "", "Room between all menu bar icons. Other apps follow when they restart."));
     r.append(t, wrapEl("spc", seg, prev));
     return r;
   }
@@ -3652,7 +3677,7 @@
     call("running_apps").then((a) => { if (!ok(a)) return; a.forEach((x) => (appNames[x.id] = x.name)); redraw(); appSel.replaceChildren(el("option", "", "Pick an app…"), ...a.filter((x) => x.id !== "com.apple.systemuiserver").map((x) => { const o = el("option", "", x.name); o.value = x.id; return o; })); });
     appSel.addEventListener("change", () => { if (appSel.value) add("app:" + appSel.value); appSel.selectedIndex = 0; });
     const extrasRows = [
-      row("App launcher", "The app's icon in the menu bar: a click opens it. Also the fix for apps whose own icon cannot be hidden", appSel),
+      row("App launcher", "Opens the app. Also helps when an app's own icon cannot be hidden", appSel),
       row("Shortcut button", "Runs a Shortcut from the Shortcuts app", wrapEl("pill", scIn, btn("Add", () => { const n = scIn.value.trim(); if (n) { add("sc:" + n); scIn.value = ""; } }))),
       row("Separator", "A thin divider; ⌘-drag it anywhere", btn("Add", () => { let n = 1; while (S.bar.includes("sep:" + n)) n++; add("sep:" + n); })),
       row("AirDrop · Lock screen", null, wrapEl("pill", btn("Add AirDrop", () => add("airdrop")), btn("Add Lock", () => add("lock")))),
@@ -3706,11 +3731,11 @@
       group("Modules", modsRow, note("Type an SF Symbols name (like bolt.fill) or one emoji in a module's Icon box to replace its look. Leave it empty for the normal face.")),
       group("Countdowns", cdEditor(), note("The bar shows the nearest one as 12d, or today on the day. Past countdowns drop off the bar.")),
       group("When the bar runs out of room",
-        row("Keep my priority modules", "Keep the modules you rank highest visible on the right, and let the lowest-priority ones be hidden first when the bar runs out of room", onoff(S, "bar_overflow")),
+        row("Keep my priority modules", "When the bar is full, the lowest-ranked modules are hidden first", onoff(S, "bar_overflow")),
         priWrap,
         note("macOS decides what fits; Top Frame cannot count the room. Ranked highest = created rightmost, which is the end macOS trims last. A chevron listing the trimmed modules is not built yet.")),
       group("Weather & Time Machine",
-        row("Weather location", "A city (Berlin) or literal lat,lon (52.52,13.41). Empty makes no request", (() => {
+        row("Weather location", "A city, or lat,lon (52.52,13.41). Empty makes no request", (() => {
           // Mirrors weather::valid_location: empty, or valid lat,lon, or a name of letters, digits
           // and , . - ' ’ (at most 64). A value the tray would silently clear is refused here,
           // with the last good one put back and a line saying why.
@@ -3736,15 +3761,15 @@
         })()),
         row("Temperature unit", null, choose([["C", "Celsius (°C)"], ["F", "Fahrenheit (°F)"]], S.weather, "unit", "C")),
         row("Refresh weather every", null, amount(S.weather, "refresh_min", 5, 120, "min")),
-        row("Air quality (U.S. AQI)", "Show the U.S. EPA Air Quality Index with the weather. A second Open-Meteo request; off by default", onoff(S.weather, "air_quality")),
+        row("Air quality (U.S. AQI)", "Shown with the weather. Makes a second Open-Meteo request", onoff(S.weather, "air_quality")),
         row("Refresh air quality every", null, amount(S.weather, "air_refresh_min", 5, 120, "min")),
         row("Time Machine: warn when older than", "Hours since the last backup; 0 never warns", amount(S.timemachine, "stale_hours", 0, 8760, "h"))),
       group("Bluetooth & audio",
-        row("Bluetooth batteries: show device", "Empty shows the connected device with the lowest battery. A device name picks that one", text(() => S.bt_device || "", (v) => (S.bt_device = v.trim()), "Magic Keyboard")),
+        row("Bluetooth batteries: show device", "A device name. Empty shows the one with the lowest battery", text(() => S.bt_device || "", (v) => (S.bt_device = v.trim()), "Magic Keyboard")),
         row("Read Bluetooth every", null, amount(S, "bt_interval_s", 15, 3600, "s")),
         row("Read the audio output every", null, amount(S, "audio_interval_s", 1, 3600, "s"))),
       group("Battery insights",
-        row("Power log", "Read the macOS power log for sleep and wake reasons. Takes about 15 seconds of CPU and disk, is read at most every 5 minutes, and only while this is on", onoff(S.battery, "power_log")),
+        row("Power log", "Shows sleep and wake reasons. Each reading takes about 15 seconds of CPU, at most every 5 minutes", onoff(S.battery, "power_log")),
         row("End of life at", "% battery health that counts as worn out for the aging forecast (50\u201395)", amount(S.battery, "eol_pct", 50, 95, "%")),
         row("Charge graph window", "Minutes of battery history shown on the charge-rate graph (60\u20131440)", amount(S.battery, "graph_minutes", 60, 1440, "min"))),
       group("Right-click menu", (() => {
@@ -3753,7 +3778,7 @@
         w.append(el("div", "t", "Items the menu shows"), box); return w;
       })()),
       adv(group("Extras", ...extrasRows, note("App launchers, Shortcut buttons, separators, AirDrop and Lock. Each gets its own item; untick one above to remove it."))),
-      group("Troubleshooting", row("Items not showing?", "macOS 26 and later ask you to allow each app under System Settings › Menu Bar. A full menu bar also hides items: show fewer modules.", btn("Open Menu Bar settings", () => call("open_menubar_settings")))),
+      group("Troubleshooting", row("Items not showing?", "Allow Top Frame in System Settings › Menu Bar (macOS 26 and later), or show fewer modules.", btn("Open Menu Bar settings", () => call("open_menubar_settings")))),
     ];
   }
 
@@ -3799,14 +3824,14 @@
       await saveNow();
       say(hookNote, await call("alert_webhook_test"), "Sent. Check the receiving end.");
     });
-    return row("Webhook", "Also POST each shown notice as JSON (title, text, time) to an https:// address. Empty = off. Each notice is sent once, with no retry.", wrapEl("field-col", wrapEl("pill", hookIn, test), hookNote));
+    return row("Webhook", "Sends each notice as JSON (title, text, time) to an https:// address, once. Empty = off.", wrapEl("field-col", wrapEl("pill", hookIn, test), hookNote));
   }
   function alertsGroups() {
     const A = S.alerts, rule = (title, sub, key, suffix, min, max) => row(title, sub, amount(A, key, min, max, suffix));
     return [
       alertHistoryGroup(),
       group("Notifications", row("Enable alerts", "Delivered through macOS notifications", onoff(A, "enabled")), rule("Quiet time between repeats", null, "cooldown_min", "min", 1, 1440),
-        row("Quiet hours", "No notifications from the first hour to the second. The same hour twice = off", wrapEl("pill", hourSel(A, "quiet_from"), el("span", "mut small", "to"), hourSel(A, "quiet_to", true))),
+        row("Quiet hours", "From the first hour to the second. The same hour twice = off", wrapEl("pill", hourSel(A, "quiet_from"), el("span", "mut small", "to"), hourSel(A, "quiet_to", true))),
         webhookRow(A)),
       group("Weekly summary", note("One notice a week: network uptime, outages with the longest, and battery health over the last seven days. Off by default."),
         row("Send a weekly summary", null, onoff(A, "weekly_summary")),
@@ -3823,8 +3848,8 @@
       group("Repeat cooldown per rule", note("Minutes before the same rule may repeat. 0 = use the cooldown above."),
         ...[["cpu", "High CPU load"], ["mem", "Memory pressure"], ["disk", "Disk almost full"], ["batt_low", "Battery low"], ["batt_full", "Battery full"], ["temp", "Mac running hot"], ["ping", "Slow network"], ["loss", "Packet loss"], ["outage", "Network down"], ["outage_end", "Network back"], ["captive", "Captive portal"], ["swap", "Heavy swapping"], ["charged", "Battery charged"], ["wifi", "Wi-Fi changed"], ["vpn", "VPN changed"], ["thermal", "Thermal throttling"], ["bluetooth_low", "Bluetooth battery"], ["data", "Data limit"]].map(([k, title]) => row(title, null, amount(A.rule_cooldown, k, 0, 1440, "min")))),
       group("Notices per mode", note("Which kinds of notice still show in each mode. Held notices follow the same rule. Work shows everything."), ...modeAlertRows(A)),
-      group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), rule("Charged to", "On the charger, e.g. 80 with a charge limit. 0 = off", "battery_charged", "%", 0, 100), rule("Suggest a stretch on battery", "Days parked at 95%+ on the charger: one quiet suggestion, then nothing until the charge dips below ~90% and climbs again. 0 = off", "battery_high_days", "days", 0, 60),
-        row("Charger too weak", "Rated below what the Mac draws for five minutes, so the battery drains while plugged in", onoff(A, "charger_short")),
+      group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), rule("Charged to", "On the charger, e.g. 80 with a charge limit. 0 = off", "battery_charged", "%", 0, 100), rule("Suggest a stretch on battery", "After this many days at 95% or more on the charger. 0 = off", "battery_high_days", "days", 0, 60),
+        row("Charger too weak", "When the battery drains for five minutes while plugged in", onoff(A, "charger_short")),
         row("Bluetooth battery low", "A connected accessory is low", onoff(A, "bluetooth_low")), rule("Bluetooth battery below", "Warns once per drop", "bluetooth_low_pct", "%", 5, 50)),
       group("Network", rule("Average ping above", "0 = off", "ping_ms", "ms", 0, 5000), rule("Packet loss above", "0 = off", "loss_pct", "%", 0, 100),
         row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive")),
@@ -3950,8 +3975,8 @@
 
     call("rules").then(drawRules);
     return group("Rules",
-      row("Allow commands", "Lets an opted-in rule run a shell command or Shortcut. Off by default; a blocked rule still notifies", onoff(S, "rules_allow_commands")),
-      ruleList, row("Templates", "Start from a tested rule, then edit or delete it like any other", wrapEl("pill", tplSel, addTpl)), newRule(),
+      row("Allow commands", "Lets a rule you allow run a shell command or Shortcut. Blocked rules still notify", onoff(S, "rules_allow_commands")),
+      ruleList, row("Templates", "Start from a ready-made rule", wrapEl("pill", tplSel, addTpl)), newRule(),
       row("Test", "Show what would fire against the latest sample — nothing is run", checkNow), rulesMsg,
       note("Metrics: CPU %, memory %, CPU temperature, free disk %, battery %, or the best target's ping in ms. A rule fires once per sustained stretch. Conditions narrow when it may fire: weekdays, a local time window, on battery or on the charger, the joined Wi-Fi network (an \"at the office\" rule), and an external display. Time and days use this Mac's local clock."));
   }
@@ -3963,10 +3988,10 @@
     if (!Array.isArray(S.webhooks)) S.webhooks = [];
     const list = el("div"), msg = el("div", "msg");
     const EVENTS = [["alert", "Alert"], ["rule", "Rule"], ["battery_low", "Battery low"], ["mode", "Mode"]];
-    // Mirrors webhook::valid_url exactly: http(s) with a host, at most 300 characters, ASCII
-    // graphic characters only (no spaces or non-ASCII), and none of the shell metacharacters. A
-    // URL the page accepted and the tray then dropped would vanish on the next settings reload.
-    const urlOk = (u) => u.length <= 300 && /^https?:\/\/[^\/\s]+/i.test(u) && /^[\x21-\x7e]+$/.test(u) && !/["'\\<>`{}|^$();&!*]/.test(u);
+    // Mirrors webhook::valid_url exactly: http(s) with a host, at most 2048 visible ASCII characters
+    // and none of " \ < > `. Teams and Power Automate addresses need the rest. A URL the page
+    // accepted and the tray then dropped would vanish on the next settings reload.
+    const urlOk = (u) => u.length <= 2048 && /^https?:\/\/[^\/]/i.test(u) && /^[\x21-\x7e]+$/.test(u) && !/["\\<>`]/.test(u);
 
     const draw = () => {
       list.replaceChildren(...S.webhooks.map((h, i) => {
@@ -3978,7 +4003,7 @@
             // Put the last good value back: leaving the bad text in S would let the next save
             // hand the tray a row it drops, losing the hook on the next reload.
             msg.className = "msg err";
-            msg.textContent = next ? "The URL must start with http:// or https://, be at most 300 ASCII characters, and cannot contain spaces or \" ' \\ < > ` { } | ^ $ ( ) ; & ! *" : "A webhook needs a URL.";
+            msg.textContent = next ? "The URL must start with http:// or https://, be at most 2048 characters, and cannot contain spaces, accents or \" \\ < > `" : "A webhook needs a URL.";
             url.value = h.url || "";
             return;
           }
@@ -4050,7 +4075,7 @@
     const hostsCtl = el("div", "field-col"); hostsCtl.append(hostsIn, hostsNote);
     return [
       group("Probing",
-        row("Hosts", "Up to four, comma separated: a host (ping), tcp:host:443 for hosts that drop ping, or an https:// address (HTTP HEAD, time to first byte, every 5 s at most).", hostsCtl),
+        row("Hosts", "Up to four, comma separated: a host, tcp:host:443 where ping is blocked, or an https:// address.", hostsCtl),
         row("Ping every", null, choose(SPEEDS, S, "ping_interval_s")),
         row("Slower probes on battery", "Half as often on battery and in Low Power Mode", onoff(S, "slow_probes_on_battery")),
         row("Warn above", "Marks the menu bar item as slow", amount(S, "ping_warn_ms", 10, 5000, "ms")),
@@ -4062,16 +4087,16 @@
         row("Burst every", "Active mode only", amount(S, "active_interval_s", 5, 600, "s")),
         row("Burst size", "Active mode only", amount(S, "active_burst", 2, 20, "probes")))),
       group("DNS and portals",
-        row("Custom resolver", "Your own DNS server (IPv4 or IPv6). Ranked with the others in the benchmark; Use fastest never applies it. Empty = none", text(() => S.dns_custom, (v) => (S.dns_custom = v.trim()), "192.168.1.1")),
-        row("Plan speed", "Your download and upload plan in Mbit/s. The speed test compares its result with the plan. 0 = not set", (() => { const w = el("span"); w.append(amount(S, "plan_down_mbps", 0, 100000, "down"), " ", amount(S, "plan_up_mbps", 0, 100000, "up")); return w; })()),
-        row("Name remote addresses", "Looks up names for the addresses an app connects to, through your first system DNS resolver, which then sees those addresses. Off by default", onoff(S, "ptr_lookups")),
+        row("Custom resolver", "Your own DNS server, ranked in the benchmark. Use fastest never applies it. Empty = none", text(() => S.dns_custom, (v) => (S.dns_custom = v.trim()), "192.168.1.1")),
+        row("Plan speed", "Download and upload in Mbit/s, to compare tests with. 0 = not set", (() => { const w = el("span"); w.append(amount(S, "plan_down_mbps", 0, 100000, "down"), " ", amount(S, "plan_up_mbps", 0, 100000, "up")); return w; })()),
+        row("Name remote addresses", "Asks your DNS server for the names, so it sees which addresses your apps use", onoff(S, "ptr_lookups")),
         row("Probe DNS resolvers", "Latency of your resolvers and 1.1.1.1 / 8.8.8.8 / 9.9.9.9", onoff(S, "dns_probe")),
         row("Detect captive portals", "Asks captive.apple.com once a minute", onoff(S, "captive_check")),
-        adv(row("Revert DNS on captive portals", "Switch to the default DNS while a portal is up, restore afterwards. Asks for your password each time.", onoff(S, "dns_auto_revert"))),
+        adv(row("Revert DNS on captive portals", "Restores your DNS afterwards. Asks for your password each time.", onoff(S, "dns_auto_revert"))),
         row("Show public IP", "Asks api.ipify.org every 10 minutes (off by default)", onoff(S, "public_ip")),
-        row("VPN exit location", "While a tunnel is up and the VPN stat or the dashboard is visible, asks ipinfo.io for the approximate city and country every 15 minutes", onoff(S, "vpn_geo")),
-        row("Data usage per app", "A nettop reading every 5 s while traffic flows, once a minute when idle (about 20 ms of CPU each). Connections that open and close in between count as Other", onoff(S, "net_apps")),
-        row("Per-app bandwidth history", "Keep 7 days of per-app bandwidth, one sample a minute while the network monitor runs. Nothing is stored until this is on", onoff(S, "net_apps_history"))),
+        row("VPN exit location", "Asks ipinfo.io for the city every 15 minutes, while a VPN is on and shown", onoff(S, "vpn_geo")),
+        row("Data usage per app", "Read every 5 s while traffic flows. Very short connections count as Other", onoff(S, "net_apps")),
+        row("Per-app bandwidth history", "Keeps 7 days, one sample a minute while the Network tab is open", onoff(S, "net_apps_history"))),
     ];
   }
 
@@ -4086,8 +4111,8 @@
     showNew.addEventListener("change", () => redrawLanes());
     const out = [group("Hiding",
       note("Experimental (macOS 27). A newly launched app's icon can blink, and Always hidden icons can flash on a reveal."),
-      row("Hide menu bar icons", "Pick the apps to hide under Layout below. Hidden apps come back on reveal; visible apps never hide.", onoff(H, "enabled")),
-      row("Keep other apps visible", "On: only the apps you put in Hidden or Always hidden disappear. Off: every app you have not put in Visible hides", showNew),
+      row("Hide menu bar icons", "Pick the apps under Layout below. Hidden ones come back on reveal.", onoff(H, "enabled")),
+      row("Keep other apps visible", "Off: every app that is not in Visible hides", showNew),
       row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
     // Hover, click-away and middle click need a global mouse monitor, which macOS only delivers with
@@ -4245,9 +4270,9 @@
     return [
       group("Sessions",
         row("Keep the display on", "Off lets the screen sleep while the Mac stays awake", onoff(A, "display")),
-        row("Also with the lid closed", "On by default for sessions you start. The first one asks for your password once (a small helper); declining switches this off. Normal sleep comes back when the session ends", lidToggle(false)),
+        row("Also with the lid closed", "For sessions you start. Asks for your password once, to install the power helper. Normal sleep returns when the session ends", lidToggle(false)),
         row("Default session length", "Used by the menu switch, topframe awake and the launch option", choose([[0, "Until stopped"], [30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [480, "8 h"]], A, "default_minutes", 0)),
-        num("Add time adds", "Minutes the Add time button and menu item add to a running timed session", "extend_minutes", 480, "min"),
+        num("Add time adds", "Minutes added to a running timed session", "extend_minutes", 480, "min"),
         row("When a timed session ends", null, choose([["none", "Do nothing"], ["display", "Sleep the display"], ["sleep", "Sleep the Mac"]], A, "end_action", "none")),
         row("Start a session when Top Frame starts", null, onoff(A, "start_at_launch")),
         row("Notify when a session starts or ends", null, onoff(A, "notify")),
@@ -4260,23 +4285,23 @@
         adv(num("Battery at or above", "0 = off", "battery_above", 100, "%")),
         adv(num("CPU at or above", "0 = off", "cpu_above", 100, "%")),
         row("While these apps run", "Process names, comma separated", list(() => A.apps, (v) => (A.apps = v), "Xcode, Zoom")),
-        row("On these Wi-Fi networks", "Network names, comma separated. macOS asks once to let Top Frame read the name (Location Services); your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
+        row("On these Wi-Fi networks", "Names, comma separated. macOS asks for Location Services once; your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
         row("While an external display is connected", null, onoff(A, "external_display")),
-        avRow("Full screen app", "While the frontmost app fills a screen, such as a presentation or a film. Screen sharing is not detected", "fullscreen"),
-        row("While a Bluetooth device is connected","Tick the devices. The session ends a minute after the last one drops; names stay on this Mac", btDevicePicker(A)),
+        avRow("Full screen app", "Such as a presentation or a film. Screen sharing is not detected", "fullscreen"),
+        row("While a Bluetooth device is connected","Ends a minute after the last one disconnects", btDevicePicker(A)),
         avRow("During calls", "While the camera or the microphone is in use", "calls"),
         avRow("While audio plays", "Music, videos, calls: anything playing sound", "audio"),
         row("While a Time Machine backup runs", "Keeps the Mac awake until the backup finishes", onoff(A, "backup")),
         row("On a schedule", "On the days and between the hours below; a window past midnight works", onoff(A, "schedule")),
         scheduleRow(A),
-        adv(num("While the network moves faster than", "A download or upload; held a minute after it slows, and the screen may sleep. 0 = off", "net_kbps", 1000000, "KB/s"))),
+        adv(num("While the network moves faster than", "Held for a minute after it slows. The screen may sleep. 0 = off", "net_kbps", 1000000, "KB/s"))),
       group("AI agents",
         note("Keeps the Mac awake while a coding agent in a terminal works (Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider…) and lets it sleep once it is done. Working means terminal output (the spinner) or 2% CPU or more from the agent and what it started; the screen may sleep meanwhile."),
         row("While an AI agent works", null, onoff(A, "agents")),
         row("Done after it is quiet for", null, choose([[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]], A, "agent_idle_min", 2)),
         row("When the agents are done", "Only when nothing else keeps the Mac awake", choose([["none", "Notify only"], ["display", "Sleep the display"], ["sleep", "Sleep the Mac"]], A, "agent_end_action", "none")),
-        row("Keep agents working with the lid closed", "Uses macOS clamshell mode; requires AC power, an external display and input devices. No administrator access; the assertion ends when the agents are done.", lidToggle(true)),
-        adv(row("Agent commands", "Process names, exact case (the Claude app is not the claude command)", list(() => A.agent_names, (v) => (A.agent_names = v), "claude, opencode, kilo")))),
+        row("Keep agents working with the lid closed", "Uses the power helper, which asks for your password once. Normal sleep returns when the agents are done.", lidToggle(true)),
+        adv(row("Agent commands", "Process names, upper and lower case matter", list(() => A.agent_names, (v) => (A.agent_names = v), "claude, opencode, kilo")))),
       adv(group("Shortcuts", note("⌥⌘A starts or stops a session · Menu bar: Keep awake for…, or add the Keep awake module (a cup you click) · Terminal: topframe awake 30 · URL: topframe://awake?minutes=30"))),
     ];
   }
@@ -4297,7 +4322,7 @@
       if (!ok(v)) return;
       if (hKey !== v.helper) {
         hKey = v.helper;
-        hMsg.textContent = v.helper ? "The power helper is installed, so arming needs no password. On by default: the lid action arms itself at every launch." : "The first time you arm, macOS asks for your password once, to install the power helper.";
+        hMsg.textContent = v.helper ? "The power helper is installed, so arming needs no password. Installing it does not arm the lid action." : "The first time you arm, macOS asks for your password once, to install the power helper.";
         helper.replaceChildren(v.helper ? btn("Remove helper", () => act("lid_helper_remove"), "danger") : btn("Install helper now", () => act("lid_helper_install")));
       }
       if (key !== lidKey(v)) { key = lidKey(v); ctl.replaceChildren(...lidButtons(v, act)); }
@@ -4310,7 +4335,7 @@
     const markPresets = () => presetBtns.forEach(([p, b]) => { const on = Object.keys(p).every((k) => L[k] === p[k]); b.textContent = on ? "Active" : "Use"; b.classList.toggle("primary", on); });
     const controls = () => { presetBtns = []; return [
       group("Action",
-        row("When the lid closes", "Hard modes skip apps' save prompts: unsaved work is lost.", choose(LID_ACTIONS, L, "action")),
+        row("When the lid closes", "Hard modes lose unsaved work: apps cannot ask to save it.", choose(LID_ACTIONS, L, "action")),
         row("Delay", "The lid must stay shut this long.", amount(L, "delay_s", 0, 60, "s")),
         row("Opening the lid cancels", "Off: the countdown keeps running. Cancel it from the menu or the Lid page.", onoff(L, "cancel_on_open")),
         ...(() => { const notifyRow = row("Notify when the countdown starts", null, onoff(L, "notify")), soundRow = row("…with a sound", null, onoff(L, "sound")); gateRows([soundRow])(!!L.notify); notifyRow.querySelector("input").addEventListener("change", (e) => gateRows([soundRow])(e.target.checked)); return [notifyRow, soundRow]; })(),
@@ -4318,7 +4343,7 @@
       group("Only when",
         row("Power source", null, choose([["any", "Always"], ["battery", "On battery only"], ["ac", "On the power adapter only"]], L, "when")),
         row("Ignore with an external display", "Closing the lid at a desk then keeps the Mac running", onoff(L, "ignore_external")),
-        row("Arm again every time Top Frame starts", "On by default: with the power helper installed, the lid action is armed at every launch without a password. Turn it off to keep it off after a restart.", onoff(L, "arm_at_launch"))),
+        row("Arm again every time Top Frame starts", "Off: you arm it yourself each time. Needs the power helper.", onoff(L, "arm_at_launch"))),
       adv(group("Hook script",
         note("Runs a script of yours right before the action, for example to save work or send a message. It runs as you, never as administrator, with no arguments; it gets TOPFRAME_LID_ACTION (and LIDKILL_MODE) and is stopped at the time limit. The action follows either way. It must belong to you and other users must not be able to change it. Not run in a dry run. Off unless you switch it on."),
         row("Run a script before the action", null, onoff(L, "hook_enabled")),
@@ -4398,7 +4423,7 @@
         row("Time", "Local time, in the format your Mac uses.", at),
         row("Action", "Through the same power helper as the lid action", choose(SCHEDULE_ACTIONS, C, "action")),
         row("Repeat", "\u201cOnce\u201d waits for the next time, then it switches itself off.", choose(SCHEDULE_REPEAT, C, "repeat")),
-        row("Specific days", "Ticked days only. Leave all unticked for the repeat above", (() => {
+        row("Specific days", "None ticked: the repeat above", (() => {
           const box = el("div", "mods"), set = new Set((C.repeat || "").split(",")), keys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
           const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
           keys.forEach((k, i) => box.append(checkLabel(names[i], set.has(k), (on) => {
@@ -4409,7 +4434,7 @@
           return box;
         })())),
       group("Warning",
-        row("Countdown before the action", "0-300 s. The screen counts down and the menu offers Cancel; the action still happens at the clock time", amount(C, "warn_s", 0, 300, "s")),
+        row("Countdown before the action", "0–300 s, with Cancel in the menu. The action still happens at the set time", amount(C, "warn_s", 0, 300, "s")),
         row("Notify when the countdown starts", null, onoff(C, "notify")),
         row("Dry run", "Log what would happen and notify, instead of doing it. Use it to test", onoff(C, "dry_run")),
         note("A time missed while the Mac is asleep or Top Frame is closed is logged and skipped, never run late. Power off and restart only: a schedule should not cut power to a disk without warning.")),
@@ -4600,18 +4625,18 @@
       group("Startup",
         row("Launch at login", autoKnown ? null : `Unknown: ${ctxData.auto.__error}`, login),
         adv(row("Show in the Dock", "Top Frame is a menu bar app and hides its Dock icon by default", onoff(S, "dock_icon"))),
-        row("Install updates automatically", "Checks every 6 hours and installs a new version while Top Frame is idle, then restarts it. Downloads are checked against the release's SHA-256 hash and its ad-hoc signature.", onoff(S, "update_check")),
+        row("Install updates automatically", "Checks every 6 hours, installs while Top Frame is idle, then restarts it. Checks each download's SHA-256 hash.", onoff(S, "update_check")),
         adv(row("Beta updates", "Also offer pre-releases.", onoff(S, "update_beta")))),
       group("Timer", row("Play a sound when the timer ends", "Also at each Pomodoro switch.", onoff(S, "timer_sound"))),
       group("Screenshots", row("Also copy screenshots to the clipboard", "Screenshots are always saved to Downloads and shown in Finder", onoff(S, "screenshot_clipboard"))),
-      group("Speed test", row("Run on a schedule", "Runs the speed test in the background and keeps each result for the Tools tab. Skipped on metered Wi-Fi and in power bank mode", (() => {
+      group("Speed test", row("Run on a schedule", "Results show in the Tools tab. Skipped on metered Wi-Fi and in power bank mode", (() => {
         const c = select([[0, "Off"], [1, "Every hour"], [2, "Every 2 hours"], [4, "Every 4 hours"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Once a day"]], () => S.speed_every_h ?? 0, (v) => (S.speed_every_h = v));
         c._settingPath = settingPath(S, "speed_every_h");
         return c;
       })())),
       group("Monitoring",
         row("Pause monitoring", "Stops sampling entirely", onoff(S, "paused")),
-        adv(row("Clocks", "Extra time zones, e.g. Europe/Berlin, Asia/Tokyo. The first one feeds the Clock module.", text(() => S.clocks.join(", "), (v) => (S.clocks = v.split(",")), "America/New_York, Asia/Tokyo")))),
+        adv(row("Clocks", "Time zones, e.g. Europe/Berlin. The first one is the Clock module", text(() => S.clocks.join(", "), (v) => (S.clocks = v.split(",")), "America/New_York, Asia/Tokyo")))),
       profilesGroup(),
       permissionsGroup(),
     );
@@ -4656,7 +4681,7 @@
     };
     call("profiles").then(draw);
     return group("Focus & energy profiles", pills, msg,
-      row("Follow the power adapter", "Performance on the adapter, Battery on battery. Only settings that need no password move by themselves", onoff(P, "auto")),
+      row("Follow the power adapter", "Performance on the adapter, Battery on battery. Never asks for a password", onoff(P, "auto")),
       note("Silent and Performance can pause Spotlight indexing and Time Machine backups, which asks for your password once. Battery only uses Low Power Mode, so automatic switching never interrupts you."));
   }
 
@@ -4756,9 +4781,9 @@
       group("Theme", galRow, note("Themes colour the dashboard and this window. The menu bar keeps macOS's own look; its colours come from the Status style and the system. Fifteen sit here; the rest are under More themes.")),
       group("Theme gallery", galleryHead, gallery),
       group("Look",
-        row("Theme during a Focus", "While a Focus is on, the whole window switches to this theme. No change leaves your theme alone", look([["", "No change"], ...THEMES.map((t) => [t.id, t.name])], "focus-theme", "")),
-        row("Appearance", "For System, Graphite and High Contrast; the other themes are light or dark by design. On a schedule flips between the two at the times below", look([["auto", "Follow the Mac"], ["light", "Light"], ["dark", "Dark"], ["schedule", "On a schedule"]], "appearance", "auto")),
-        row("Schedule", "Used when Appearance is On a schedule: dark from the first time until the second", (() => {
+        row("Theme during a Focus", "The window uses this theme while a Focus is on", look([["", "No change"], ...THEMES.map((t) => [t.id, t.name])], "focus-theme", "")),
+        row("Appearance", "For System, Graphite and High Contrast. Other themes are always light or always dark", look([["auto", "Follow the Mac"], ["light", "Light"], ["dark", "Dark"], ["schedule", "On a schedule"]], "appearance", "auto")),
+        row("Schedule", "Dark from the first time until the second", (() => {
           const mk = (k, d, label) => { const i = el("input"); i.type = "time"; i.value = pref(k, d); i.setAttribute("aria-label", label); i._prefKey = k; i._prefDefault = d; i.addEventListener("change", () => { if (!i.value) { i.value = pref(k, d); return; } setPref(k, i.value); applyTheme(); flash("Saved"); }); return i; };
           return wrapEl("pill", mk("schedule-dark", "20:00", "Dark from"), el("span", "mut small", "dark until"), mk("schedule-light", "07:00", "Light from"));
         })()),
@@ -4766,7 +4791,7 @@
         row("Text size", null, look([["90", "Smaller"], ["100", "Default"], ["110", "Larger"], ["125", "125%"], ["150", "150%"], ["200", "200%"]], "textsize", "100")),
         row("Density", "Compact fits more cards on screen", look([["", "Comfortable"], ["compact", "Compact"]], "density", "")),
                 row("Snow", "Flakes drifting down the window — compositor-only transform and opacity", (() => { const i = checkbox("sw", pref("snow", "") === "on"); i.addEventListener("change", () => { setPref("snow", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Snow on" : "Snow off"); }); return i; })()),
-        row("Christmas lights", "A string of twinkling bulbs across the top of the window. The String Lights theme is built for it", (() => { const i = checkbox("sw", pref("lights", "") === "on"); i.addEventListener("change", () => { setPref("lights", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Lights on" : "Lights off"); }); return i; })())),
+        row("Christmas lights", "Twinkling bulbs across the top of the window", (() => { const i = checkbox("sw", pref("lights", "") === "on"); i.addEventListener("change", () => { setPref("lights", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Lights on" : "Lights off"); }); return i; })())),
       adv(group("Custom theme", note("Any of the theme's colour variables, as JSON. They apply on top of the theme you picked."), cw)),
     ];
   }
@@ -4852,7 +4877,7 @@
     const mode = pbToggle();
     const kids = [
       row("Stop at this battery level", "0 = never. The Mac then sleeps normally again.", amount(PB, "min_battery", 0, 90, "%")),
-      row("CPU temperature limit", "Power bank mode stops when the CPU reaches this temperature, because a closed bag has no airflow to cool the Mac. 0 = never.", amount(PB, "max_temp_c", 0, 110, "°C", 50)),
+      row("CPU temperature limit", "Stops power bank mode at this heat: a closed bag has no airflow. 0 = never.", amount(PB, "max_temp_c", 0, 110, "°C", 50)),
       row("Let the screen sleep", "The Mac stays awake. The bag is dark anyway.", onoff(PB, "screen_off")),
       row("Quiet while charging", "No pings, icon scans or process scans. Reads only the battery and CPU.", onoff(PB, "slow_updates")),
       row("Low Power Mode while charging", "Needs the power helper. Turned back off when the mode stops.", onoff(PB, "low_power")),
@@ -4937,7 +4962,7 @@
     const adviceText = (l) => {
       if (!l || !l.supported) return "This pack spends real time at a high charge on the adapter. Unplug once it is full, and don't park it at 100%: if it will sit plugged in, let it fall to about 50-60% first. Top Frame cannot discharge the pack itself, so this is a habit, not a button.";
       if (l.limit >= 100) return "This Mac can hold a charge limit, and it is off: set 80% in the Charge limit card above. A limit is the simplest way to stop the pack sitting at full, and a stretch on battery helps too. Top Frame cannot discharge the pack itself.";
-      return `A charge limit is already set to ${l.limit}%: keep it there. That is the best lever for a pack that stays plugged in (80% suits most). Top Frame cannot discharge the pack itself, so the limit, plus the odd stretch on battery, is what helps.`;
+      return `A charge limit is already set to ${l.limit}%: keep it there. That is the best lever for a pack that stays plugged in (80% suits most). Top Frame cannot discharge the pack itself.`;
     };
     const drawAdvice = () => {
       const worth = (lastC && lastC.calendar_cycles >= 0.5) || (lastB && lastB.plugged && lastB.percent >= 95);
@@ -4984,7 +5009,7 @@
     byIn._settingPath = settingPath(S, "charge_full_by");
     byIn.addEventListener("change", () => { const [h, m] = byIn.value.split(":").map(Number); if (byIn.value && Number.isFinite(h)) { S.charge_full_by = h * 60 + (m || 0); save(); } });
     const smart = group("Smart charging",
-      row("Hold, then top up by a time", "Sits at the limit above and charges to 100% so the pack is full by the time you set; macOS drops back to the limit afterwards", onoff(S, "charge_smart")),
+      row("Hold, then top up by a time", "Holds the limit above, reaches 100% by the time you set, then goes back to the limit", onoff(S, "charge_smart")),
       row("Full by", "Local, 24-hour. The top-up starts about 45 minutes before this", byIn),
       row("Don't charge a hot pack", "Pauses the top-up above 35 \u00b0C and resumes once the pack cools", onoff(S, "charge_hot_pause")),
       row("Presets", null, smartPill),
@@ -5025,8 +5050,8 @@
     });
     const calibration = group("Calibration", calRows, calMsg,
       row("I calibrated today", "Log a full cycle by hand, dated today", calStamp),
-      row("Remind me every", "0 = off. For gauge accuracy only; modern Macs manage battery health themselves", amount(S.alerts, "battery_calibration_days", 0, 365, "days")),
-      row("Charge limit in the way?", "Calibrating needs one unimpeded charge to 100%; macOS puts the limit back after", calLift),
+      row("Remind me every", "0 = off. For gauge accuracy only, not battery health", amount(S.alerts, "battery_calibration_days", 0, 365, "days")),
+      row("Charge limit in the way?", "Calibrating needs one full charge. macOS puts the limit back after", calLift),
       row("Export the log", "Beside battery history, as JSON or CSV", calExports),
       el("div", "sub", "Optional: a full cycle — run down to the floor, then one uninterrupted charge to 100% — keeps the fuel gauge accurate. It does not change battery health."));
     async function loadCal() {
@@ -5112,7 +5137,7 @@
         measured ? ["At this rate", `≈${cyc(c.per_30d, 0)} net cycles saved per 30 days`] : null,
       ]).childNodes);
       saveNote.textContent = c
-        ? "Estimated from this Mac's own counters since " + c.since + ". The band is the spread the model supports, and the figure is net: sitting at a high charge costs calendar wear, so a negative saving is a real result, not a bug."
+        ? "Estimated from this Mac's counters since " + c.since + ". The band is the spread the model supports, and the figure is net: sitting at a high charge costs calendar wear, so a negative saving is a real result, not a bug."
         : "No history yet: these need a few hours of samples on this Mac.";
 
       acRows.replaceChildren(...kvEl([
@@ -5125,7 +5150,7 @@
         c ? ["Samples", `${Number(c.samples).toLocaleString()} (${c.reset_gaps} counter reset${c.reset_gaps === 1 ? "" : "s"})`] : null,
       ]).childNodes);
       acNote.textContent = c
-        ? "Measured while Top Frame was running, so time with the app closed is not counted; the daily average divides by the days that logged samples. Counters that reset are skipped rather than guessed."
+        ? "Measured while Top Frame was running, so time with the app closed is not counted. The average uses only days with samples."
         : "";
 
       const days = Number((S.alerts && S.alerts.battery_high_days) || 0);
@@ -5158,7 +5183,7 @@
       energyRows.replaceChildren(...(r.top && r.top.length
         ? r.top.map((e) => liRow(e.name, `${e.share_pct.toFixed(0)}% · ${e.pct.toFixed(1)}% of battery`))
         : [el("div", "sub", "Nothing used measurable CPU yet.")]));
-      energyNote.textContent = "Estimated from each app's CPU share, sampled every 10 s while the dashboard is open or the Mac is on battery. Real per-process energy counters need root, which Top Frame never asks for; GPU and disk work is not counted, so a game or video encoder can rank lower than it should."
+      energyNote.textContent = "Estimated from each app's CPU share, while the dashboard is open or the Mac is on battery. GPU and disk work is not counted, so a game or video encoder can rank too low."
         + (r.gpu_pct != null && r.gpu_pct >= 40 ? ` GPU was at ${Math.round(r.gpu_pct)}% — GPU work is not attributed to apps, so a GPU-heavy app may sit lower than it deserves.` : "");
     };
     const energyTimer = setInterval(async () => {
