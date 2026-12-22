@@ -1,5 +1,5 @@
 +++
-title = "Top Frame vs Bartender, iStat Menus, Stats and more"
+title = "Top Frame vs Bartender, iStat Menus and Stats"
 description = "Top Frame next to Bartender, Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente, feature by feature, including where Top Frame falls short."
 updated = 2026-12-22
 template = "page.html"
@@ -124,3 +124,5 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 If you need icon hiding that works on an older macOS today, or fan control, a dedicated app is the safer choice. For plain menu bar monitoring, network checks, keep-awake and a charge limit in one small app, Top Frame is free and open source.
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later. Longer reads: [a free Bartender alternative](@/bartender-alternative.md) and [a free iStat Menus and Stats alternative](@/istat-menus-alternative.md).
+
+For a short, sourced description of the app to quote, see the [press kit](@/press.md).

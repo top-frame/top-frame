@@ -1,5 +1,5 @@
 +++
-title = "Mac CPU temperature in the menu bar: free monitor"
+title = "Mac CPU temperature in the menu bar"
 description = "See your Mac's CPU, GPU and battery temperatures and fan speeds in the menu bar, and get a notification before it runs hot. Free and open source."
 updated = 2026-12-22
 template = "page.html"

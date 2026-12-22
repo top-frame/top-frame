@@ -86,3 +86,5 @@ If you use the helper, remove it first under **Power helper** in **Settings › 
 ## Ask for help
 
 Run `topframe doctor` ([how](@/cli.md)) and [open an issue](https://github.com/top-frame/top-frame/issues/new/choose) with what it prints, your Mac model and your macOS version. Questions fit in the [discussions](https://github.com/top-frame/top-frame/discussions). Please report security problems [privately](https://github.com/top-frame/top-frame/blob/main/SECURITY.md).
+
+Writing about Top Frame? The [press kit](@/press.md) has the facts, icon and screenshots.

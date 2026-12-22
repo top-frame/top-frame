@@ -1,5 +1,5 @@
 +++
-title = "Show CPU, memory and network in the Mac menu bar (free)"
+title = "CPU, memory and network in the Mac menu bar"
 description = "How to see CPU, memory, network speed, ping and temperature in your Mac's menu bar with Top Frame, a free open-source app, and find out what slows it down."
 updated = 2026-12-22
 template = "page.html"

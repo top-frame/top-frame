@@ -1,5 +1,5 @@
 +++
-title = "Keep your Mac awake: free app with timers and triggers"
+title = "Keep your Mac awake with timers and triggers"
 description = "Keep a Mac awake for a set time, until a clock time or while an app runs, even with the lid closed. Free and open source, an Amphetamine-style option."
 updated = 2026-12-22
 template = "page.html"

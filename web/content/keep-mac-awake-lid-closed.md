@@ -1,5 +1,5 @@
 +++
-title = "Keep a Mac awake with the lid closed, with or without a display"
+title = "Keep a Mac awake with the lid closed"
 description = "When a MacBook stays awake with its lid closed, when it does not, and how to keep it running on battery or without an external display. Free, with the risks."
 updated = 2026-12-22
 template = "page.html"

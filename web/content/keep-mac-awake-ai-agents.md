@@ -1,5 +1,5 @@
 +++
-title = "Keep your Mac awake while Claude Code or Codex works"
+title = "Keep your Mac awake while an AI agent works"
 description = "Top Frame keeps a Mac awake while an AI coding agent in your terminal is working, then lets it sleep and tells you when the agent is done. Free, open source."
 updated = 2026-12-22
 template = "page.html"

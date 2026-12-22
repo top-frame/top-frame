@@ -12,4 +12,4 @@ llms_blurb = "every Top Frame guide in one place"
 llms_order = 14
 +++
 
-Each guide covers one job Top Frame does in the menu bar: what it shows, where the setting lives, and what it does not do.
+Each guide covers one job Top Frame does in the menu bar: what it shows, where the setting lives, and what it does not do. New in 5.0: weather, meetings and reminders in the menu bar. See the [5.0 showcase](@/5.md) for the full list.
