@@ -1192,3 +1192,9 @@ input[type=date]:focus-visible, input[type=time]:focus-visible, input[type=passw
 .group > .msg:last-child:not(:empty) { padding-bottom: 8px; }
 .pill > .label:has(> .sw) { display: inline-flex; align-items: center; gap: 8px; }
 #p-tools .togs + .sub { margin-top: 10px; }
+/* The smallest settings window: long values wrap instead of running out of the box. */
+.content .list .li > span:last-child { flex: 0 1 auto; white-space: normal; overflow-wrap: anywhere; text-align: right; }
+.content .list .li > span:first-child { flex-shrink: 0; max-width: 60%; }
+.plugin-list > *, .plugin-actions { min-width: 0; }
+.plugin-actions, .plugin-head { flex-wrap: wrap; }
+.plugin-list .btn { white-space: nowrap; }
