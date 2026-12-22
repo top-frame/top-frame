@@ -80,8 +80,8 @@ Settings › General has the switch. With it off, use `brew upgrade --cask top-f
 
 ## Remove Top Frame {#remove}
 
-If you use the helper, remove it first in **Settings › Shut down**. Then quit Top Frame and either run `brew uninstall --cask top-frame`, or move the app to the Trash. Your settings are in `~/Library/Application Support/io.github.ollama123.barwatch`.
+If you use the helper, remove it first under **Power helper** in **Settings › General**. Then quit Top Frame and either run `brew uninstall --cask top-frame`, or move the app to the Trash. Your settings are in `~/Library/Application Support/io.github.ollama123.barwatch`.
 
 ## Ask for help
 
-Run `topframe doctor` and [open an issue](https://github.com/top-frame/top-frame/issues/new/choose) with what it prints, your Mac model and your macOS version. Questions fit in the [discussions](https://github.com/top-frame/top-frame/discussions). Please report security problems [privately](https://github.com/top-frame/top-frame/blob/main/SECURITY.md).
+Run `topframe doctor` ([how](@/cli.md)) and [open an issue](https://github.com/top-frame/top-frame/issues/new/choose) with what it prints, your Mac model and your macOS version. Questions fit in the [discussions](https://github.com/top-frame/top-frame/discussions). Please report security problems [privately](https://github.com/top-frame/top-frame/blob/main/SECURITY.md).

@@ -39,7 +39,7 @@ First what needs your attention, then four switches, then one grid of readings. 
 
 ## Battery
 
-- **Full by a time:** wait at the limit, then charge so that the battery is full when you leave.
+- **Full by a set time:** wait at the limit, then charge so that the battery is full when you leave.
 - **Hold at 80% while the battery is hot.**
 - What charged it, what drained it overnight, and how its health develops.
 

@@ -1,12 +1,12 @@
 {
   "name": "Top Frame",
   "short_name": "Top Frame",
-  "description": "Free, open-source menu bar app for Mac: hide menu bar icons, monitor CPU, RAM and battery, test your network.",
+  "description": "Free, open-source menu bar app for Mac: hide menu bar icons, see how your Mac and network are doing, keep it awake.",
   "start_url": "./",
   "scope": "./",
   "display": "browser",
-  "background_color": "#0b0d14",
-  "theme_color": "#c0d6ef",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }

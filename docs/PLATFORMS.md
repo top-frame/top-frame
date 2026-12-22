@@ -73,7 +73,7 @@ the UI says so.
 
 Note the difference between two kinds of "supported": `Capabilities` is per platform (macOS has
 sensors, Windows does not yet), while runtime checks inside a module are per machine (macOS 27 for
-icon hiding, macOS 26.4 on a laptop for the charge limit, a lid for the lid action). The dashboard
+icon hiding, macOS 26.4 on a laptop for the charge limit, a lid for shutting down when it closes). The dashboard
 shows both.
 
 ## How the Windows and Linux pieces work

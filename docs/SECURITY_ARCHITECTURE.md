@@ -40,12 +40,15 @@ window closes. It is not the source of truth for anything — it asks the tray.
   daemon: a malicious program already running as you can ask for monitoring data or trigger the same
   actions you could from the menu. It cannot, however, use the socket to gain root.
 - **Actions that need a password are not on the socket's fast path.** For example, a `topframe://`
-  link (which any web page can open) cannot arm the lid action or change the charge limit; those are
+  link (which any web page can open) cannot turn on *Shut down when the lid closes* or change the charge limit; those are
   refused and the menu or the command line are the only ways in. Disarming, skipping and cancelling
   are allowed because they only reduce risk.
 - The **command line** (`topframe …`) is a thin client that uses the same socket.
 
 ## The power helper
+
+Installing the helper switches nothing on. *Shut down when the lid closes* is off by default, and it turns on at
+launch only if you switch on *Turn on when Top Frame starts*.
 
 The helper is a small LaunchDaemon that runs as root. It is installed **only** after you enter your
 password for something that needs it: shutting down when the lid closes, power bank mode, Low Power Mode,
@@ -71,7 +74,7 @@ session ends, when Top Frame quits or crashes, and at every start of the helper.
 - **Installer files travel inside the administrator command.** The helper's files are written from
   inside the `osascript … with administrator privileges` command rather than copied from your temp
   folder while the dialog waits, so another process running as you cannot swap them mid-install.
-- **Removable.** Settings › Shut down can remove the helper; normal sleep comes back when nothing
+- **Removable.** Settings › General can remove the helper; normal sleep comes back when nothing
   needs it, when Top Frame quits, or if it crashes.
 - **It fails closed**: a missing or unloadable helper disables the feature and says so, rather than
   leaving the Mac unable to sleep.

@@ -22,7 +22,7 @@ Add **Wi-Fi** in **Settings › Menu bar**. The dashboard shows:
 
 - **Signal** in dBm with a plain word for it. Around -50 is very good, -67 is fine for calls, below -75 is weak.
 - **Noise, channel, band** (2.4, 5 or 6 GHz) and **link speed**.
-- **Networks nearby** and how crowded your channel is.
+- **Scan nearby networks** lists what else is on the air.
 
 The network's name appears only after you allow **Location Services**. macOS ties the two together. Top Frame never reads where you are.
 

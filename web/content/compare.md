@@ -33,8 +33,6 @@ What is said about other apps comes from their own pages, read on 22 December 20
 | **Amphetamine** | Timers, triggers and closed lid | you want triggers for USB devices, drives, VPN or IP address |
 | **AlDente** | macOS's own charge limit, 80 to 95% | you want any limit you like, discharging while plugged in, or have a macOS older than 26.4 |
 
-Legend for the tables: **yes**, **partly**, **no**.
-
 ## Hiding icons
 
 | | Top Frame |

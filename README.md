@@ -117,10 +117,11 @@ Everything else is off until you want it.
 
 ### Shut down and automate
 
-- Shut down or restart when the lid closes, or at a set time, with a countdown you can cancel.
+- Shut down or restart when the lid closes, or at a set time, with a countdown you can cancel. Both are off until you
+  turn them on.
 - **Modes** for gaming, work, meetings and saving battery change several things at once. [More about modes](docs/MODES.md)
 - Everything works from the [command line](https://top-frame.github.io/top-frame/cli/) and `topframe://` links, so it
-  fits Shortcuts and Raycast. A local [MCP](https://modelcontextprotocol.io) server lets AI tools read the status.
+  fits Shortcuts and Raycast. The `topframe` command [has to be set up once](https://top-frame.github.io/top-frame/cli/). A local [MCP](https://modelcontextprotocol.io) server lets AI tools read the status.
 - *5.0:* rules ("when the CPU stays above 90%, notify me"), webhooks, and 34 [plugins](docs/PLUGINS.md) such as Docker,
   GitHub, Pi-hole and stocks. Plugins run in a sandbox.
 

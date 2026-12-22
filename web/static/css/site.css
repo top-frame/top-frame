@@ -46,7 +46,10 @@ a:hover { color: var(--accent-hover); }
 .launch { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem 1.5rem; padding: .7rem 1.15rem; background: var(--panel); border-radius: var(--radius); }
 .wrap > .launch { margin-top: 1rem; }
 .left { display: inline-block; min-width: 9.5em; color: var(--soft); font-variant-numeric: tabular-nums; }
-.launch p[hidden] { display: none; }
+/* Both messages share one place, so the switch at midnight moves nothing. */
+.launch > div { display: grid; }
+.launch p { grid-area: 1 / 1; }
+.launch p[hidden] { display: block; visibility: hidden; }
 
 /* Home */
 .hero { display: grid; gap: clamp(2rem, 4vw, 4rem); padding-block: clamp(2.5rem, 6vw, 5rem) 1rem; align-items: center; }
@@ -86,7 +89,7 @@ section.wrap:not(.hero) { padding-block: clamp(2.5rem, 6vw, 4.5rem) 0; }
 .gets { display: grid; gap: 1.25rem; margin-block: 1.25rem; }
 .gets article { display: grid; gap: .85rem; align-content: start; padding: clamp(1.4rem, 3vw, 2rem); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
 .gets .button { margin-right: .9rem; }
-.gets p > a:not(.button) { margin-right: .9rem; }
+.gets .button ~ a { margin-right: .9rem; }
 @media (min-width: 60rem) { .gets { grid-template-columns: 2fr 1fr 1fr; } }
 @media (min-width: 40rem) and (max-width: 59.99rem) { .gets { grid-template-columns: 1fr 1fr; } .gets article:first-child { grid-column: 1 / -1; } }
 .split { display: grid; gap: 2.5rem; }
@@ -111,9 +114,9 @@ code, kbd { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 kbd { font-family: inherit; white-space: nowrap; }
 pre { overflow-x: auto; padding: 1rem 1.15rem; background: var(--code); border-radius: 12px; line-height: 1.55; font-size: .9375rem; }
 pre code { background: none; padding: 0; }
-.code { position: relative; min-width: 0; }
-.code pre { padding-right: 4.5rem; }
-.copy { position: absolute; right: .6rem; top: .6rem; min-width: 3.6rem; min-height: 1.9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: 500 .8125rem/1 inherit; font-family: inherit; cursor: pointer; }
+.code { display: flex; align-items: flex-start; min-width: 0; background: var(--code); border-radius: 12px; }
+.code pre { flex: 1; min-width: 0; }
+.copy { margin: .6rem .6rem 0 0; min-width: 4.4rem; min-height: 1.9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: 500 .8125rem/1 inherit; font-family: inherit; cursor: pointer; }
 .table { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .9688rem; }
 th, td { padding: .6rem .9rem .6rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }

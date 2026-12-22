@@ -39,7 +39,7 @@ From the Terminal, `topframe awake 90` does the same for 90 minutes.
 
 A closed Mac in a bag has no airflow. It can get hot and empty its battery.
 
-- Set **End on low battery** and **End when the CPU is hotter than** in Settings › Keep awake.
+- Set **Stop on low battery** and **Stop when the CPU is hotter than** in Settings › Keep awake.
 - For a bag, use **Power bank mode**. It turns the screen off, switches to Low Power Mode, and stops at a battery level and a temperature. It is made for charging a phone from the Mac.
 - On a desk, leave the lid open a little if the work is heavy.
 
@@ -50,5 +50,5 @@ A closed Mac in a bag has no airflow. It can get hot and empty its battery.
 ## If it still sleeps
 
 - Is the session running? The menu shows the time left.
-- Sessions that start by themselves, for example with an app, never ask for the password. Start one by hand once, or install the helper in **Settings › Shut down**.
+- Sessions that start by themselves, for example with an app, never ask for the password. Start one by hand once, or install the **Power helper** in **Settings › General**.
 - A limit may have ended it: the battery level or the temperature.

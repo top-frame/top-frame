@@ -28,7 +28,7 @@ It depends on the Mac and the work. A chip at 40 to 60 °C is relaxed. 80 to 100
 
 ## Get an alert
 
-In **Settings › Alerts**, switch on alerts and set **CPU temperature above** (95 °C to begin with). A second alert tells you when macOS starts to slow the Mac down.
+In **Settings › Alerts**, switch on alerts and choose **CPU is hot** (above 95 °C to begin with). **Slowed down by heat** tells you when macOS starts to slow the Mac down.
 
 **Cooldown** is a mode that measures less and pauses keep awake. It can switch on by itself when the Mac is hot, if you allow it in **Settings › Automation**.
 

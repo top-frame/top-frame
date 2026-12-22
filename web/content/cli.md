@@ -64,7 +64,7 @@ Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Ap
 
 ## Lid, schedule and charge limit
 
-- `topframe lid [on|off|min]`: arm *Shut down when the lid closes* for `<min>` minutes, or run `topframe lid skip`, `cancel`, `status`, `preview`, `report` or `test [seconds]`. Example: `$ topframe lid 60`.
+- `topframe lid [on|off|min]`: turn on *Shut down when the lid closes* for `<min>` minutes (it is off unless you turn it on), or run `topframe lid skip`, `cancel`, `status`, `preview`, `report` or `test [seconds]`. Example: `$ topframe lid 60`.
 - `topframe schedule [HH:MM|on|off|cancel|postpone [min]|skip|status]`: shut down or restart at a clock time, every day by default. Example: `$ topframe schedule 23:30 restart`. `topframe schedule status` reports the schedule.
 - `topframe charge [80-100|off|full]`: battery charge limit on macOS 26.4 and later. It stops charging at that level, switches the limit off, or charges to 100% once. Example: `$ topframe charge 80`. With no argument it prints the current limit.
 

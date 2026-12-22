@@ -28,7 +28,7 @@ A battery that sits at 100% all day wears faster. If your MacBook is usually plu
 
 ## Full when you leave
 
-With **Full by a time**, the Mac waits at the limit and starts charging about 90 minutes before the time you set. (5.0)
+With **Full by a set time**, the Mac waits at the limit and starts charging about 90 minutes before the time you set. (5.0)
 
 **Hold at 80% while the battery is hot** pauses charging above 35 °C, for example under load on a charger. (5.0)
 
