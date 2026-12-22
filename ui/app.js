@@ -720,7 +720,7 @@
     root.innerHTML = `<div class="app">
       <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="pinb" id="b-cmd" title="Search commands (⌘K)" aria-label="Search commands">${icon("search")}</button><button class="pinb" id="b-pin" title="Keep this window open (⌘P)" aria-label="Keep this window open" aria-pressed="false">${icon("pin")}</button></header>
       <nav class="seg" id="tabs" role="tablist" aria-label="Dashboard"><i class="thumb" aria-hidden="true"></i>${[["ov", "gauge", "Overview"], ["net", "globe", "Network"], ["proc", "list", "Processes"], ["tools", "sliders", "Tools"]].map((x, i) => tabBtn(...x, i)).join("")}</nav>
-      <main><div id="badnote" class="banner" role="status" hidden></div>${TABS.map((t) => `<section id="p-${t}" role="tabpanel" aria-labelledby="tab-${t}" class="pane"></section>`).join("")}</main>
+      <main><div id="badnote" class="banner" role="status" hidden></div>${TABS.map((t) => `<section id="p-${t}" role="tabpanel" aria-labelledby="tab-${t}" class="pane" tabindex="0"></section>`).join("")}</main>
       <footer class="ft"><button class="btn" id="b-set">${icon("gear")}<span>Settings</span></button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}<span>Quit</span></button></footer><div class="toast" id="toast" role="status" aria-live="polite"></div><div class="toast" id="toast-alert" role="alert"></div></div>`;
     $("#tabs").style.setProperty("--tabs", TABS.length);
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
@@ -909,7 +909,7 @@
     const mark = () => { $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); b.setAttribute("aria-selected", String(i === sel)); if (i === sel) b.scrollIntoView({ block: "nearest" }); }); aim(); };
     const focusLauncher = () => { if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected) previous.focus(); };
     const close = (shouldRestoreFocus = true) => {
-      box.classList.add("out"); q.blur(); // while it fades it must not take the next ⌘K
+      box.classList.add("out"); box.removeAttribute("aria-modal"); q.blur(); q.disabled = true; // while it fades it must not take or block the next keys
       setTimeout(() => {
         box.remove();
         if (shouldRestoreFocus) focusLauncher();
@@ -3349,7 +3349,7 @@
       installed = new Set((Array.isArray(list) ? list : []).map((p) => p.id));
       drawList();
     };
-    load();
+    if (!indexing) load();
     return group("Plugin store", search, rows, msg, note("Store plugins are checked by Top Frame and run in a sandbox. A plugin is a short script that runs and ends, so it uses no memory in between."));
   }
 
