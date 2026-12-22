@@ -7866,9 +7866,9 @@ pub fn run() {
                 // No tray host: the dashboard is the only way in, so it opens once (its note says why).
                 ui::open(&handle, "popover", None);
             }
-            // On by default: the lid action arms at launch whenever the power helper is installed
-            // (Settings › Shut down ▸ Arm again every time Top Frame starts turns it off). Without
-            // the helper there is nothing to arm with, so a leftover armed flag is dropped.
+            // Off by default: the lid action arms at launch only when `arm_at_launch` was switched on in
+            // Settings › Shut down and the power helper is installed. Otherwise a leftover armed flag
+            // from the last session is dropped.
             let auto = cfg.lid.arm_at_launch && tools::helper_installed();
             if auto {
                 match lid_arm(&handle, None) {

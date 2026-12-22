@@ -265,8 +265,8 @@ pub struct LidSettings {
     pub notify: bool,
     /// Log what would happen instead of doing it.
     pub dry_run: bool,
-    /// Arm when Top Frame starts (the default: armed at every launch once the power helper is
-    /// installed, so the lid action is always on until it is turned off here).
+    /// Arm when Top Frame starts, once the power helper is installed. Off by default: shutting down
+    /// when the lid closes is opt-in.
     pub arm_at_launch: bool,
     /// Armed (until stopped) when Top Frame last ran: it arms again at launch, without a password
     /// once the power helper is installed. Kept by Top Frame, not edited by the settings page.
@@ -298,7 +298,7 @@ impl Default for LidSettings {
             ignore_external: false,
             notify: false,
             dry_run: false,
-            arm_at_launch: true,
+            arm_at_launch: false,
             armed: false,
             hook_enabled: false,
             hook: String::new(),
@@ -1239,6 +1239,9 @@ impl Settings {
                     ..Default::default()
                 });
             }
+            // Betas 9 to 11 switched this on for everyone and saved it, so a saved `true` is no proof that
+            // anybody chose it. Shutting down when the lid closes is opt-in: off once, for every older file.
+            self.lid.arm_at_launch = false;
             // Of the energy profiles only the switch of Low Power Mode with the power source worked.
             self.low_power_on_battery |= std::mem::take(&mut self.profiles.auto);
         }
@@ -1688,12 +1691,14 @@ mod tests {
     }
 
     #[test]
-    fn the_lid_action_arms_at_launch_by_default() {
-        assert!(LidSettings::default().arm_at_launch, "armed at every launch once the helper is installed");
-        // A settings file written before the default changed gets it too: the key is simply absent.
-        let s: Settings = serde_json::from_str(r#"{"lid":{"action":"hard"}}"#).unwrap();
-        assert!(s.lid.arm_at_launch);
+    fn the_lid_action_is_off_until_it_is_switched_on() {
+        assert!(!LidSettings::default().arm_at_launch && !ScheduleSettings::default().enabled);
+        // Betas 9 to 11 saved `true` for everyone: off once, the other lid choices stay.
+        let s = loaded(r#"{"schema":2,"lid":{"action":"hard","arm_at_launch":true}}"#);
+        assert!(!s.lid.arm_at_launch);
         assert_eq!(s.lid.action, "hard");
+        // Switched on from here on, it stays on.
+        assert!(loaded(r#"{"schema":3,"lid":{"arm_at_launch":true}}"#).lid.arm_at_launch);
     }
 
     #[test]
