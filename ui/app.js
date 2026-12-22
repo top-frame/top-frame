@@ -60,18 +60,17 @@
   // Pinned command-palette commands (labels) and named Overview layout presets.
   const cmdPins = () => { try { const v = JSON.parse(localStorage.getItem("bw-cmd-pins") || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch (_) { return []; } };
   const setCmdPins = (list) => { try { localStorage.setItem("bw-cmd-pins", JSON.stringify([...new Set(list)].slice(0, 12))); } catch (_) { /* private mode */ } };
-  const LAYOUT_PREFS = ["view", "tiles", "cards", "tile-order", "card-order"];
+  const LAYOUT_PREFS = ["modules", "open-mods", "quick"];
   const readLayouts = () => { try { const v = JSON.parse(localStorage.getItem("bw-layout-presets") || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (_) { return {}; } };
   const writeLayouts = (all) => { try { localStorage.setItem("bw-layout-presets", JSON.stringify(all)); } catch (_) { /* private mode */ } };
-  const currentLayout = () => Object.fromEntries(LAYOUT_PREFS.map((k) => [k, pref(k, k === "view" ? "detailed" : k === "tiles" ? TILE_DEFAULT : "")]));
-  /** Puts a saved Overview arrangement back: which view, tiles, cards and both orders. */
+  const currentLayout = () => ({ modules: modulesShown().join(), "open-mods": pref("open-mods", ""), quick: quickShown() ? "on" : "off" });
+  /** Puts a saved Overview arrangement back. One saved before 5.0 names tiles and cards: it is read like the old settings. */
   function applyLayout(L) {
-    LAYOUT_PREFS.forEach((k) => setPref(k, L && L[k] != null ? String(L[k]) : k === "view" ? "detailed" : k === "tiles" ? TILE_DEFAULT : ""));
-    applyView();
-    const p = $("#p-ov"); if (p && p._reorderApply) p._reorderApply();
-    if (ov.tiles && ov.tiles._reorderApply) ov.tiles._reorderApply();
-    if (lastDash) { updateTiles(lastDash); updateOverview(lastDash); }
-    if (ov.customRebuild) ov.customRebuild();
+    const was = (k) => String((L && L[k]) || "");
+    setPref("modules", was("modules") || modulesBefore(was).join());
+    setPref("open-mods", was("open-mods"));
+    setPref("quick", was("quick") || (was("cards").split(",").includes("quick") ? "off" : "on"));
+    if (lastDash) updateOverview(lastDash);
   }
 
   // ------------------------------------------------------------ themes (Settings › Appearance)
@@ -231,7 +230,7 @@
   addEventListener("storage", (e) => {
     if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme|lights|snow|schedule-dark|schedule-light|focus-theme)$/.test(e.key)) applyTheme();
     if (!e.key || e.key === "bw-animation") applyMotion();
-    if (!e.key || /^bw-(view|cards|tiles|tile-order|tilesize|units|temp|sensors)$/.test(e.key)) { syncUnits(); sensorsOpen = pref("sensors", "grouped") === "all"; if (typeof lastDash !== "undefined" && lastDash) scheduleRender(lastDash); }
+    if (!e.key || /^bw-(modules|open-mods|quick|units|temp|sensors)$/.test(e.key)) { syncUnits(); sensorsOpen = pref("sensors", "grouped") === "all"; if (typeof lastDash !== "undefined" && lastDash) scheduleRender(lastDash); }
     if (!e.key || e.key === "bw-speed") onSpeedStorage();
   });
   /** "Alt+Cmd+Comma" → "⌥⌘,". */
@@ -268,7 +267,7 @@
   const rate = (b) => {
     let v = Math.max(0, b || 0) * (bits ? 8 : 1), i = 0; const base = bits ? 1000 : 1024;
     while (v >= 999.5 && i < 3) { v /= base; i++; }
-    return (i === 0 || v >= 9.95 ? v.toFixed(0) : v.toFixed(1)) + (bits ? ["b", "Kb", "Mb", "Gb"] : ["B", "K", "M", "G"])[i];
+    return (i === 0 || v >= 9.95 ? v.toFixed(0) : v.toFixed(1)) + " " + (bits ? ["b", "Kb", "Mb", "Gb"] : ["B", "KB", "MB", "GB"])[i];
   };
   // Successes hide after 1.3 s; errors go to the assertive #toast-alert region and stay six seconds. Hover or focus pauses the timer.
   /** Speaks a quiet confirmation (a card moved) through an off-screen polite region. */
@@ -325,14 +324,6 @@
   const set = (node, t) => { if (node && node.textContent !== t) node.textContent = t; };
   /** Writes an inline style / attribute / hidden flag only when it changed: no style invalidation on quiet ticks. */
   const css = (n, p, v) => { if (n["_" + p] !== v) { n["_" + p] = v; n.style[p] = v; } };
-  /** A meter (ring arc or bar fill) moved to `frac` (0–1) as CSS value `v`. A visible jump animates; the
-   *  tick-to-tick wobble under 3 % lands at once, so an idle dashboard is not repainting a transition
-   *  every second (that alone cost ~10 % of a core in WebKit). */
-  const meter = (n, p, frac, v) => {
-    if (n._f === frac) return;
-    const jump = n._f == null || Math.abs(frac - n._f) >= 0.03;
-    n._f = frac; css(n, "transition", jump ? "" : "none"); css(n, p, v);
-  };
   const attr = (n, k, v) => { if (n["_a" + k] !== v) { n["_a" + k] = v; n.setAttribute(k, v); } };
   const hide = (n, h) => { if (n.hidden !== h) n.hidden = h; };
   /** "<big><i>unit</i></big>" updated in place: a text node and an <i>, never rebuilt. */
@@ -402,91 +393,51 @@
     lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5v-3a4 4 0 0 1 8 0v3"/>',
     chart: '<path d="M3.5 20.5h17M5 16l4.5-4.5 3.5 3 6.5-7M15.5 7.5h4v4"/>',
     link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
-    code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>'
+    code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.4l2.8 2.8L16 9.6"/>',
+    alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.4M12 17v.1"/>',
+    cup: '<path d="M4.5 9.5h12V15a4.5 4.5 0 0 1-4.5 4.5H9A4.5 4.5 0 0 1 4.5 15z"/><path d="M16.5 11h1.8a2.4 2.4 0 0 1 0 4.8h-2M8 3.5v2.5M12.5 3.5v2.5"/>',
+    snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>'
   };
   const sprite = document.createElementNS(NS, "svg"); sprite.setAttribute("class", "icon-sprite"); sprite.setAttribute("aria-hidden", "true");
   sprite.innerHTML = `<defs>${Object.entries(ICON).map(([name, paths]) => `<symbol id="tf-icon-${name}" viewBox="0 0 24 24">${paths}</symbol>`).join("")}</defs>`; document.body.prepend(sprite);
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#tf-icon-${name}"></use></svg>`;
-  const badge = (name, a, b) => `<div class="ib" style="--a:var(${a});--b:var(${b})">${icon(name)}</div>`;
+  const badge = (name) => `<div class="ib">${icon(name)}</div>`;
 
   // ------------------------------------------------------------ small components
   let gid = 0;
-  function ringEl(a, b) {
-    const id = "rg" + ++gid, C = 2 * Math.PI * 38;
-    const e = tpl(`<div class="ring"><svg viewBox="0 0 92 92"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(${a})"/><stop offset="1" stop-color="var(${b})"/></linearGradient></defs><circle class="trk" cx="46" cy="46" r="38"/><circle class="prg" cx="46" cy="46" r="38" stroke="url(#${id})" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 46 46)"/></svg><div class="mid"><b data-r="v"></b><small data-r="s"></small></div></div>`);
-    const r = refs(e), prg = $(".prg", e);
-    e.set = (frac, big, unit, small) => {
-      const f = Math.min(1, Math.max(0, frac || 0)); meter(prg, "strokeDashoffset", f, C * (1 - f));
-      bigUnit(r.v, big, unit);
-      set(r.s, small || "");
-    };
-    return e;
-  }
-  /** Activity rings: CPU, memory, disk and battery (or GPU) as concentric rings, like Apple Watch. */
-  const RINGS = [
-    ["cpu", "CPU", "--cpu-a", "--cpu-b", (s) => s.cpu],
-    ["mem", "Memory", "--mem-a", "--mem-b", (s) => (100 * s.mem_used) / Math.max(1, s.mem_total)],
-    ["disk", "Disk", "--disk-a", "--disk-b", (s) => (100 * s.disk_used) / Math.max(1, s.disk_total)],
-    ["batt", "Battery", "--batt-a", "--batt-b", (s) => (s.battery ? s.battery.percent : s.gpu)],
-  ];
-
   // What the theme grid in Settings shows: fifteen. The other twenty-five built-in themes sit
   // behind "More themes" so the page stays a page; all forty keep their palette command.
   const FEATURED_THEMES = ["system", "graphite", "contrast", "midnight", "nord", "dracula", "solarized-light", "solarized-dark", "latte", "mocha", "tokyo-night", "gruvbox", "rose-pine", "monokai", "ocean"];
-  function ringsCard() {
-    const R = [52, 40, 28, 16], C = R.map((r) => 2 * Math.PI * r);
-    const defs = RINGS.map(([k, , a, b]) => `<linearGradient id="ar-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(${b})"/><stop offset="1" stop-color="var(${a})"/></linearGradient>`).join("");
-    const arcs = RINGS.map(([k, , a], i) => `<circle class="art" cx="60" cy="60" r="${R[i]}" style="stroke:var(${a})"/><circle class="arp" data-k="${k}" cx="60" cy="60" r="${R[i]}" style="--C:${C[i].toFixed(1)}" stroke="url(#ar-${k})" stroke-dasharray="${C[i].toFixed(1)}" stroke-dashoffset="${C[i].toFixed(1)}" transform="rotate(-90 60 60)"/>`).join("");
-    const rows = RINGS.map(([k, label, a]) => `<div class="arow" style="--c:var(${a})"><i></i><span data-l="${k}">${label}</span><b data-v="${k}">—</b></div>`).join("");
-    const c = nameCard(tpl(`<section class="card rings-card"><div class="ch">${badge("activity", "--ping-a", "--ping-b")}<div class="ct">At a glance</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
-      <div class="rings"><svg viewBox="0 0 120 120"><defs>${defs}</defs>${arcs}</svg><div class="alist">${rows}</div></div></section>`));
-    const r = refs(c);
-    const ct = $(".ct", c); ct.id = c._ctId = "card-t" + (++gid);
-    const arcEls = RINGS.map(([k]) => $(`.arp[data-k=${k}]`, c));
-    const valEls = RINGS.map(([k]) => $(`[data-v=${k}]`, c));
-    const battLbl = $("[data-l=batt]", c);
-    c.update = (d) => {
-      const s = d.snap, busy = [];
-      RINGS.forEach(([k, label, , , f], i) => {
-        const v = f(s), has = v != null, frac = has ? Math.min(1, Math.max(0, v / 100)) : 0;
-        meter(arcEls[i], "strokeDashoffset", frac, (C[i] * (1 - frac)).toFixed(1));
-        if (k === "batt") set(battLbl, s.battery ? "Battery" : "GPU");
-        set(valEls[i], has ? pct(v) : "—");
-        if (has && k !== "batt" && v >= 90) busy.push(label + " high");
-      });
-      if (s.battery && !s.battery.on_ac && !s.battery.charging && s.battery.percent <= (d.battery_low_pct ?? 20)) busy.push("Battery low");
-      if (memLevel(s.mem_pressure) === "bad") busy.push("Memory critical");
-      const t = d.paused ? ["Paused", "warn"] : busy.length ? [busy.join(" · "), "bad"] : memLevel(s.mem_pressure) === "warn" ? ["Memory tight", "warn"] : ["All good", ""];
-      set(r.verdict, t[0]); r.verdict.className = "chip " + t[1];
-    };
-    return c;
-  }
-  // ------------------------------------------------------------ 5.0: health check, quick actions, report
-  /** What needs attention, worst first: [{ lv: "bad" | "warn" | "info", t, s, go }] plus a 0–100 score.
-      `go` names an action the card maps to a button. Pure: reads only the dash it is given. */
+  // ------------------------------------------------------------ status, quick switches, report
+  const mean = (a) => a.reduce((n, v) => n + v, 0) / Math.max(1, a.length);
+  /** What needs attention, worst first: [{ lv: "bad" | "warn" | "info", t, s, go }]. `go` names an entry
+      of GO (a button). Pure: reads only the dash it is given. CPU and ping use the last few samples, so
+      a one-second spike never makes a row flicker in and out. */
   function healthCheck(d) {
     const s = d.snap || {}, out = [], add = (lv, t, sub, go) => out.push({ lv, t, s: sub || "", go: go || "" });
-    if (d.paused) add("warn", "Monitoring is paused", "The numbers below are frozen", "resume");
+    if (d.paused) add("warn", "Monitoring is paused", "The numbers below are not updating", "resume");
     const p = d.ping || {}, best = bestTarget(p.targets), state = (p.captive || {}).state;
-    if (state === "offline" || (best && best.last == null && best.samples > 0)) add("bad", "No internet connection", best ? `${best.host} does not answer` : "Every host is unreachable", "net");
-    else if (state === "portal") add("warn", "Network wants a sign-in", "A captive portal holds the connection", "net");
+    if (state === "offline" || (best && best.last == null && best.samples > 0)) add("bad", "No internet connection", best ? `${best.host} does not answer` : "No host answers", "net");
+    else if (state === "portal") add("warn", "This network wants you to sign in", "Open a web page to see its sign-in screen", "net");
     else if (best && best.last != null) {
-      const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10;
-      if (best.loss >= bad) add("bad", `Packet loss ${best.loss.toFixed(0)}%`, `To ${best.host}: calls and games will stutter`, "net");
-      else if (best.loss >= warn) add("warn", `Packet loss ${best.loss.toFixed(1)}%`, `To ${best.host}`, "net");
-      if (best.last > (d.ping_warn_ms || 200)) add("warn", `Slow network: ${ms(best.last)}`, `Round trip to ${best.host}`, "net");
+      const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10, recent = (best.hist || []).slice(-5).filter((v) => v != null), lag = recent.length ? mean(recent) : best.last;
+      if (best.loss >= bad) add("bad", `Losing ${best.loss.toFixed(0)}% of packets`, "Calls and games will stutter", "net");
+      else if (best.loss >= warn) add("warn", `Losing ${best.loss.toFixed(1)}% of packets`, `To ${best.host}`, "net");
+      if (lag > (d.ping_warn_ms || 200)) add("warn", `Slow connection: ${ms(lag)}`, `Reply time from ${best.host}`, "net");
     }
-    if (s.cpu >= 90) add("bad", `CPU at ${pct(s.cpu)}`, "Something is working hard", "proc");
-    else if (s.cpu >= 75) add("warn", `CPU busy at ${pct(s.cpu)}`, "See what is using it", "proc");
+    const cpu = s.cpu_hist && s.cpu_hist.length ? mean(s.cpu_hist.slice(-10)) : s.cpu;
+    if (cpu >= 90) add("bad", `CPU at ${pct(cpu)}`, "Something is working hard", "proc");
+    else if (cpu >= 75) add("warn", `CPU busy at ${pct(cpu)}`, "See what is using it", "proc");
     const ml = memLevel(s.mem_pressure);
-    if (ml) add(ml, ml === "bad" ? "Memory pressure critical" : "Memory is tight", `${gbn(s.mem_used || 0)} of ${gbn(s.mem_total || 0)} GB in use`, "proc");
-    if (s.swap_total && s.swap_used > 0.75 * s.swap_total) add("warn", `Swap at ${size(s.swap_used)}`, "macOS is paging to disk", "proc");
+    if (ml) add(ml, ml === "bad" ? "Out of memory" : "Memory is tight", `${gbn(s.mem_used || 0)} of ${gbn(s.mem_total || 0)} GB in use`, "proc");
+    if (s.swap_total && s.swap_used > 0.75 * s.swap_total) add("warn", `Swap at ${size(s.swap_used)}`, "macOS is moving memory to the disk", "proc");
     if (s.disk_total) {
       const free = s.disk_total - s.disk_used, fp = (100 * free) / s.disk_total;
-      if (fp < 5) add("bad", "Startup disk almost full", `${gbn(free)} GB free: updates and swap can fail`, "disk");
+      if (fp < 5) add("bad", "Startup disk almost full", `${gbn(free)} GB free: updates can fail`, "disk");
       else if (fp < 10) add("warn", "Startup disk filling up", `${gbn(free)} GB free (${fp.toFixed(0)}%)`, "disk");
     }
-    if (s.thermal >= 2) add(s.thermal >= 3 ? "bad" : "warn", `Thermal state: ${THERMAL[s.thermal]}`, "macOS is slowing the Mac to cool it", "temp");
+    if (s.thermal >= 2) add(s.thermal >= 3 ? "bad" : "warn", "The Mac is hot", "macOS is slowing it down to cool it", "temp");
     else if (s.cpu_temp >= 95) add("bad", `CPU at ${tmp(s.cpu_temp)}`, "Running very hot", "temp");
     else if (s.cpu_temp >= 85) add("warn", `CPU at ${tmp(s.cpu_temp)}`, "Running warm", "temp");
     const b = s.battery;
@@ -496,15 +447,13 @@
       if (b.health != null && b.health < 80) add("warn", `Battery health ${b.health.toFixed(0)}%`, "Below 80%: Apple recommends service", "battery");
     }
     (s.bluetooth || []).filter((x) => x.percent != null && x.percent <= 15).forEach((x) => add("warn", `${x.name} at ${x.percent}%`, "Charge it soon", "bt"));
-    if (s.uptime > 14 * 86400) add("info", `Up ${uptime(s.uptime)}`, "A restart clears memory leaks and pending updates", "");
+    if (s.uptime > 14 * 86400) add("info", `Running for ${Math.floor(s.uptime / 86400)} days`, "A restart frees memory and finishes updates");
     const day = Math.floor(Date.now() / 1000) - 86400, drops = (d.outages || []).filter((o) => o.start >= day).length;
-    if (drops) add("info", `${drops} connection drop${drops === 1 ? "" : "s"} today`, "See the outage log", "net");
+    if (drops) add("info", `${drops} connection drop${drops === 1 ? "" : "s"} in the last day`, "Times and lengths are on the Network tab", "net");
     const rank = { bad: 0, warn: 1, info: 2 };
-    out.sort((a, z) => rank[a.lv] - rank[z.lv]);
-    const score = Math.max(0, 100 - out.reduce((n, f) => n + (f.lv === "bad" ? 25 : f.lv === "warn" ? 9 : 2), 0));
-    return { score, items: out };
+    return out.sort((a, z) => rank[a.lv] - rank[z.lv]);
   }
-  /** Highest value per metric since the dashboard opened (cleared when the window is reopened). */
+  /** Highest value per metric since the dashboard opened (cleared when the window is reopened); used by the report. */
   const peaks = { since: Date.now(), cpu: 0, mem: 0, down: 0, up: 0, temp: 0 };
   function trackPeaks(s) {
     peaks.cpu = Math.max(peaks.cpu, s.cpu || 0);
@@ -512,72 +461,73 @@
     peaks.down = Math.max(peaks.down, s.net_down || 0); peaks.up = Math.max(peaks.up, s.net_up || 0);
     if (s.cpu_temp != null) peaks.temp = Math.max(peaks.temp, s.cpu_temp);
   }
-  const HEALTH_VERDICT = (n) => (n >= 90 ? "Healthy" : n >= 70 ? "Needs a look" : n >= 40 ? "Struggling" : "In trouble");
   /** The whole state as Markdown, for a chat, an issue or a note. */
   function reportText(d) {
-    const s = d.snap || {}, h = healthCheck(d), now = new Date();
-    const mark = { bad: "🔴", warn: "🟠", info: "🔵" };
-    const rows = TILES.map(([, label, f]) => { try { const v = f(s, d); return v ? `| ${label} | ${v[0]} | ${v[1] || ""} |` : null; } catch (_) { return null; } }).filter(Boolean);
+    const s = d.snap || {}, items = healthCheck(d), now = new Date(), word = { bad: "Problem", warn: "Warning", info: "Note" };
+    const rows = MODULES.map((m) => { try { const v = m.face(s, d); return v ? [m.name, v[0], v[1]] : null; } catch (_) { return null; } }).filter(Boolean);
+    if (s.load) rows.push(["Load", s.load.map((v) => v.toFixed(2)).join(" / "), "1, 5 and 15 minutes"]);
+    if (s.swap_total) rows.push(["Swap", size(s.swap_used), `of ${size(s.swap_total)}`]);
     return [
       `# ${s.host || "Mac"} — Top Frame report`, "",
       `${[s.os, s.uptime ? "up " + uptime(s.uptime) : "", now.toLocaleString()].filter(Boolean).join(" · ")}`, "",
-      `## Health: ${h.score}/100 (${HEALTH_VERDICT(h.score)})`, "",
-      ...(h.items.length ? h.items.map((f) => `- ${mark[f.lv]} **${f.t}**${f.s ? " — " + f.s : ""}`) : ["- ✅ Nothing needs attention"]), "",
-      "## Now", "", "| Metric | Value | Detail |", "| --- | --- | --- |", ...rows, "",
+      "## Status", "",
+      ...(items.length ? items.map((f) => `- ${word[f.lv]}: **${f.t}**${f.s ? " — " + f.s : ""}`) : ["- Nothing needs attention"]), "",
+      "## Now", "", "| Metric | Value | Detail |", "| --- | --- | --- |", ...rows.map((r) => `| ${r.map((x) => x || "").join(" | ")} |`), "",
       `## Peaks since ${new Date(peaks.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`, "",
       `CPU ${pct(peaks.cpu)} · Memory ${pct(peaks.mem)} · ↓ ${rate(peaks.down)}/s · ↑ ${rate(peaks.up)}/s${peaks.temp ? " · " + tmp(peaks.temp) : ""}`, "",
     ].join("\n");
   }
-  const copyReport = async () => toast(lastDash && (await copyText(reportText(lastDash))) ? "Report copied as Markdown" : "Could not copy");
-  function healthCard() {
-    const c = nameCard(tpl(`<section class="card health-card" style="--a:var(--ok);--b:var(--ping-b)"><div class="ch">${badge("heart", "--ping-a", "--ping-b")}<div class="ct">Health check</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
-      <div class="health"><div class="hscore" data-r="score"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="trk" cx="32" cy="32" r="27"/><circle class="prg" data-r="arc" cx="32" cy="32" r="27"/></svg><b data-r="n">—</b></div><div class="hlist" data-r="list"></div></div>
-      <div class="hfoot"><span class="sub grow" data-r="peaks">—</span><button class="link" data-r="copy">Copy report</button></div></section>`));
-    const r = refs(c), C = 2 * Math.PI * 27;
-    r.arc.style.strokeDasharray = C.toFixed(1);
-    r.copy.addEventListener("click", copyReport);
-    r.copy.title = "Copy health, numbers and peaks as Markdown (⌘⇧R)";
-    const GO = {
-      proc: ["Processes", () => selectTab("proc")], net: ["Network", () => selectTab("net")], resume: ["Resume", () => $("#b-pause").click()],
-      disk: ["Disk", () => focusModule("disk")], temp: ["Sensors", () => focusModule("temp")], batt: ["Battery", () => focusModule("batt")],
-      battery: ["Settings", () => call("open_settings", { section: "battery" })], bt: ["Devices", () => focusModule("bt")],
-    };
+  const copyReport = async () => toast(lastDash && (await copyText(reportText(lastDash))) ? "Report copied" : "Could not copy");
+  /** Where a status row's button leads. */
+  const GO = {
+    proc: ["Processes", () => selectTab("proc")], net: ["Network", () => selectTab("net")], resume: ["Resume", () => $("#b-pause").click()],
+    disk: ["Disk", () => focusModule("disk")], temp: ["Temperature", () => focusModule("temp")], batt: ["Battery", () => focusModule("batt")],
+    battery: ["Battery settings", () => call("open_settings", { section: "battery" })], bt: ["Bluetooth", () => focusModule("bt")],
+  };
+  /** The first line of the Overview: "Everything looks fine", or what does not and where to go. */
+  function statusCard() {
+    const c = el("section", "card now"); c.setAttribute("aria-label", "Status");
     c.update = (d) => {
-      const h = healthCheck(d), lv = h.score >= 90 ? "" : h.score >= 60 ? "warn" : "bad";
-      meter(r.arc, "strokeDashoffset", h.score / 100, (C * (1 - h.score / 100)).toFixed(1));
-      c.style.setProperty("--hc", `var(--${lv || "ok"})`);
-      set(r.n, String(h.score));
-      set(r.verdict, HEALTH_VERDICT(h.score)); r.verdict.className = "chip " + lv;
-      attr(r.score, "aria-label", `Health score ${h.score} of 100`);
-      swap(r.list, JSON.stringify(h.items), () => (h.items.length ? h.items.slice(0, 5) : [{ lv: "ok", t: "Everything looks healthy", s: "CPU, memory, disk, network and power are fine", go: "" }]).map((f) => {
-        const row = tpl(`<div class="hrow"><i class="hdot"></i><div class="grow"><b></b><small></small></div></div>`); row.classList.add(f.lv);
-        $("b", row).textContent = f.t; $("small", row).textContent = f.s;
-        if (GO[f.go]) row.append(btn(GO[f.go][0], GO[f.go][1], "mini"));
+      const items = healthCheck(d), quiet = items.every((f) => f.lv === "info");
+      const rows = [...(quiet ? [{ lv: "ok", t: "Everything looks fine", s: "CPU, memory, disk, network and power are normal" }] : []), ...items].slice(0, quiet ? 3 : 4);
+      // Rows are rebuilt only when a problem comes or goes; a changing number updates in place, so a button keeps its focus.
+      swap(c, rows.map((f) => f.lv + f.t.replace(/[\d.]+/g, "")).join("|"), () => rows.map((f) => {
+        const row = tpl(`<div class="nrow">${icon(f.lv === "ok" ? "check" : f.lv === "info" ? "info" : "alert")}<div class="grow"><b></b><small></small></div></div>`); row.classList.add(f.lv);
+        if (GO[f.go]) row.append(btn(...GO[f.go], "mini"));
         return row;
       }));
-      set(r.peaks, `Peaks since open · CPU ${pct(peaks.cpu)} · Mem ${pct(peaks.mem)} · ↓ ${rate(peaks.down)}/s${peaks.temp ? " · " + tmp(peaks.temp) : ""}`);
+      rows.forEach((f, i) => { const r = c.children[i]; set($("b", r), f.t); set($("small", r), f.s); });
     };
     return c;
   }
-  /** One-tap actions that otherwise live in menus, Tools or the palette. Each button shows its state. */
-  function quickCard() {
-    const c = nameCard(tpl(`<section class="card quick-card"><div class="ch">${badge("bolt", "--disk-a", "--disk-b")}<div class="ct">Quick actions</div><div class="grow"></div><button class="link" data-r="more" title="All commands (⌘K)">More</button></div><div class="qgrid" data-r="grid"></div></section>`));
-    const r = refs(c), did = (t) => (x) => toast(x && x.__error ? x.__error : t, !!(x && x.__error));
-    r.more.addEventListener("click", (e) => palette(e.currentTarget));
+  const num = (v) => typeof v === "number" && Number.isFinite(v);
+  /** Past speed tests, newest first. Old or hand-edited history must never break a tab (#70, #92): only well-formed rows count. */
+  const speedHistory = () => { try { const rows = JSON.parse(localStorage.getItem("bw-speed") || "[]"); return Array.isArray(rows) ? rows.filter((x) => x && num(x.t) && num(x.d) && (x.u == null || num(x.u))) : []; } catch (_) { return []; } };
+  /** Runs the speed test on the Network tab. */
+  const runSpeed = () => { selectTab("net"); tools.speedRun?.(); };
+  /** Four switches with their state: what people reach for most. */
+  function quickBar() {
+    const did = (t) => (x) => toast(x && x.__error ? x.__error : t, !!(x && x.__error)), setup = (d) => d.hide_on === false;
+    // id, icon, name, state(d), on(d), action(d), needs macOS
     const Q = [
-      ["awake", "power", "--temp-b", (d) => (d.awake ? "Awake" : "Keep awake"), (d) => !!d.awake, async (d) => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
-      ["timer", "clock", "--temp-a", (d) => (d.timer ? mmss(d.timer[0]) : "Focus 25 min"), (d) => !!d.timer, async (d) => did(d.timer ? "Timer stopped" : "Focus timer started")(await (d.timer ? call("timer_stop") : call("timer_start", { secs: 1500 })))],
-      ["hide", "eyeoff", "--gpu-b", (d) => (d.hide === "hidden" ? "Icons hidden" : "Hide icons"), (d) => d.hide === "hidden", async (d) => did(d.hide === "hidden" ? "Icons shown" : "Icons hidden")(await call("hide_mode", { mode: d.hide === "hidden" ? "all" : "hidden" })), true],
-      ["speed", "activity", "--ping-a", () => "Speed test", () => false, () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
+      ["awake", "cup", "Keep awake", (d) => (d.awake ? (d.awake_left != null ? hm(Math.max(1, Math.round(d.awake_left / 60))) + " left" : "On") : "Off"), (d) => !!d.awake, async (d) => did(d.awake ? "The Mac can sleep again" : "Keeping the Mac awake")(await call("awake_set", { on: !d.awake }))],
+      ["hide", "eyeoff", "Hide icons", (d) => (setup(d) ? "Set up" : d.hide === "hidden" ? "Hidden" : "Shown"), (d) => !setup(d) && d.hide === "hidden",
+        async (d) => (setup(d) ? call("open_settings", { section: "hide" }) : did(d.hide === "hidden" ? "Icons shown" : "Icons hidden")(await call("hide_mode", { mode: d.hide === "hidden" ? "all" : "hidden" }))), true],
+      ["timer", "clock", "Timer", (d) => (d.timer ? mmss(d.timer[0]) : "25 min"), (d) => !!d.timer, async (d) => did(d.timer ? "Timer stopped" : "25 minute timer started")(await (d.timer ? call("timer_stop") : call("timer_start", { secs: 1500 })))],
+      ["speed", "gauge", "Speed test", () => { const h = speedHistory()[0]; return h ? `↓ ${Math.round(h.d)} Mbps` : "Run"; }, () => false, runSpeed],
     ];
-    const btns = Q.map(([id, ico, col, , , act, mac]) => {
-      const b = tpl(`<button class="qbtn" aria-pressed="false"><span class="ib" style="--a:var(${col})">${icon(ico)}</span><span class="ql"></span></button>`);
-      b.dataset.q = id; if (mac) b.dataset.mac = "1";
-      b.addEventListener("click", async () => { if (!lastDash || b.disabled) return; b.disabled = true; try { await act(lastDash); } finally { b.disabled = false; } });
-      return b;
+    const c = el("section", "quick"); c.setAttribute("aria-label", "Quick switches");
+    Q.forEach(([id, ico, name, , , act, mac]) => {
+      const b = tpl(`<button class="qbtn">${icon(ico)}<span></span><small></small></button>`);
+      b.dataset.q = id; if (mac) b.dataset.mac = "1"; $("span", b).textContent = name;
+      b.addEventListener("click", async () => { if (!lastDash || b.disabled) return; b.disabled = true; try { await act(lastDash); } finally { b.disabled = false; b.focus(); } });
+      c.append(b);
     });
-    r.grid.append(...btns);
-    c.update = (d) => Q.forEach(([, , , label, on], i) => { set($(".ql", btns[i]), label(d)); const v = on(d); btns[i].classList.toggle("on", v); attr(btns[i], "aria-pressed", String(v)); });
+    c.update = (d) => Q.forEach(([id, , , state, on], i) => {
+      const b = c.children[i], v = on(d); set(b.lastChild, state(d)); b.classList.toggle("on", v);
+      if (id !== "speed") attr(b, "aria-pressed", String(v));
+      if (id === "awake") attr(b, "title", d.awake && d.awake_why ? d.awake_why : "Stops the Mac from going to sleep");
+    });
     return c;
   }
   // WebKit gives a card flowed into columns an empty extra fragment at the box's top-left, so the
@@ -592,22 +542,21 @@
   const xCache = new Map();
   /** The x coordinates of an n-sample sparkline as strings, formatted once per length. */
   const xStrings = (n, W) => { if (!xCache.has(n)) xCache.set(n, Array.from({ length: n }, (_, i) => (W - (n - 1 - i) * (W / (HIST - 1))).toFixed(1))); return xCache.get(n); };
-  function sparkEl(color) {
+  /** A sparkline that can be scrubbed with the pointer or the arrow keys. `face`: the small one on a closed
+   *  module, which only decorates the number next to it, so it takes no focus and no pointer. */
+  function sparkEl(color, face) {
     const id = "sg" + ++gid;
-    const w = el("div", "sparkwrap"); w.style.setProperty("--c", color);
+    const w = el("div", "sparkwrap" + (face ? " face" : "")); if (color) w.style.setProperty("--c", color);
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("class", "spark"); svg.setAttribute("viewBox", "0 0 180 40"); svg.setAttribute("preserveAspectRatio", "none");
-    svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".34"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path class="area" fill="url(#${id})"/><path class="line"/><path class="marks"/>`;
+    svg.innerHTML = `<path class="area"/><path class="line"/><path class="marks"/>`;
     const dot = el("i", "dot"), tip = el("span", "spark-tip");
     // The keyboard hint lives on a hidden node that aria-describedby points at: a generic div would drop a name.
     const hint = el("span", "", "Use Left and Right to inspect samples, Home and End for the ends, Page Up and Page Down to jump ten."); hint.id = id + "-hint"; hint.hidden = true;
-    w.append(svg, dot, tip, hint);
+    w.append(svg); if (face) w.setAttribute("aria-hidden", "true"); else w.append(dot, tip, hint);
     const area = $(".area", svg), line = $(".line", svg), marks = $(".marks", svg);
     const ys = new Map(); let ytop = 0; // y strings by value: the window slides one sample a tick, so most values repeat
     let current = [], currentStamps = [], currentUnit = "", cursor = 0, currentMax, currentSmall;
-    w.tabIndex = 0;
-    w.setAttribute("role", "group"); w.setAttribute("aria-label", "History chart"); w.setAttribute("aria-describedby", id + "-hint");
-    tip.setAttribute("aria-live", "polite");
     const showSample = (i) => {
       if (!current.length) return;
       cursor = Math.max(0, Math.min(i, current.length - 1));
@@ -619,6 +568,10 @@
       tip.style.transform = `translateX(${pos > .8 ? "-100%" : "0"})`;
       w.classList.add("scrubbing");
     };
+    if (!face) {
+    w.tabIndex = 0;
+    w.setAttribute("role", "group"); w.setAttribute("aria-label", "History chart"); w.setAttribute("aria-describedby", id + "-hint");
+    tip.setAttribute("aria-live", "polite");
     w.addEventListener("pointermove", (e) => {
       const r = boxOf(w), x = (e.clientX - r.left) / Math.max(1, r.width);
       showSample(Math.round((x - 1) * (HIST - 1) + current.length - 1));
@@ -633,6 +586,7 @@
         showSample(jump === -Infinity ? 0 : jump === Infinity ? current.length - 1 : cursor + jump);
       }
     });
+    }
     w.set = (vals, max, small, stamps, unit) => {
       const same = currentMax === max && currentSmall === small && current.length === vals.length && vals.every((v, i) => v === current[i]);
       current = vals; currentMax = max; currentSmall = small;
@@ -650,6 +604,7 @@
       flush(n);
       attr(line, "d", l); attr(area, "d", a);
       attr(marks, "d", m);
+      if (face) return;
       if (last >= 0) { css(dot, "left", (100 * (W - (n - 1 - last) * (W / (HIST - 1)))) / W + "%"); css(dot, "top", (100 * yn(vals[last])) / H + "%"); }
       hide(dot, last < 0);
     };
@@ -671,79 +626,102 @@
   const diagBtn = (msg) => btn("Copy diagnostics", async () => { const r = await call("diagnostics"); msg.textContent = !ok(r) ? errText(r) : (await copyText(r)) ? "Copied" : "Could not copy"; });
   /** Names a card from its title, and makes the title a heading so heading navigation reaches each card. */
   const nameCard = (c) => { const t = $(".ct", c); t.id = "ct" + ++gid; t.setAttribute("role", "heading"); t.setAttribute("aria-level", "3"); c.setAttribute("role", "group"); c.setAttribute("aria-labelledby", t.id); return c; };
-  const card = (title, ico, a, b, right) => {
-    const c = tpl(`<section class="card" style="--a:var(${a});--b:var(${b});--c:var(${a})"><div class="ch">${badge(ico, a, b)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
-    const ct = $(".ct", c); ct.textContent = title; ct.id = c._ctId = "card-t" + (++gid); ct.setAttribute("role", "heading"); ct.setAttribute("aria-level", "3"); c.setAttribute("role", "group"); c.setAttribute("aria-labelledby", ct.id); const r = refs(c); if (right != null) r.cv.textContent = right; c.cv = r.cv;
-    // Cards that only exist on macOS: hidden on a portable build (see `.portable [data-mac]`).
-    if (["Charge limit", "Lid action", "Mac", "Now playing", "Starts at login"].includes(title)) c.dataset.mac = "1";
+  const card = (title, ico, right) => {
+    const c = nameCard(tpl(`<section class="card"><div class="ch">${badge(ico)}<div class="ct"></div><div class="grow"></div><div class="cv"></div></div></section>`));
+    $(".ct", c).textContent = title; c.cv = $(".cv", c); if (right != null) c.cv.textContent = right;
     return c;
   };
-  /** A card that starts hidden with one empty div as its body (filled by swap()). */
-  const bodyCard = (...a) => { const c = card(...a); c.hidden = true; c.body = el("div"); c.append(c.body); return c; };
-  const bar = (frac, a, b) => { const x = el("div", "bar"), i = el("i"); i.style.width = Math.min(100, Math.max(0, frac * 100)) + "%"; if (a) i.style.setProperty("--a", `var(${a})`); if (b) i.style.setProperty("--b", `var(${b})`); x.append(i); return x; };
+  const bar = (frac) => { const x = el("div", "bar"), i = el("i"); i.style.width = Math.min(100, Math.max(0, frac * 100)) + "%"; x.append(i); return x; };
 
-  // ------------------------------------------------------------ simple view tiles (dashboard + settings)
+  // ------------------------------------------------------------ Overview modules (dashboard + Customize)
   const lvl = (v, warn = 70, bad = 90) => (v >= bad ? "bad" : v >= warn ? "warn" : "");
-  // macOS memory pressure (0 unknown, 1 normal, 2 rising, 3 critical): one mapping for the tile, the chip and the verdict.
+  // macOS memory pressure (0 unknown, 1 normal, 2 rising, 3 critical): one mapping for the module and the status.
   const memLevel = (p) => (p >= 3 ? "bad" : p === 2 ? "warn" : "");
-  /** The first interface's first address, or null: the header and the Copy IP command both read it. */
   // The interface that carries the default route (net_extra's `iface`), else the first one with an address.
   let defaultIface = "";
   const primaryIface = (snap, def) => { const ifs = (snap && snap.ifaces) || []; return ifs.find((x) => x.name === def && x.ips && x.ips[0]) || ifs.find((x) => x.ips && x.ips[0]) || null; };
   const primaryIp = (snap, def) => { const i = primaryIface(snap, def); return (i && i.ips[0]) || null; };
   const wifiBars = (rssi) => rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : rssi >= -85 ? 1 : 0;
+  const WIFI_WORD = [["Poor", "bad"], ["Weak", "bad"], ["Fair", "warn"], ["Good", ""], ["Excellent", ""]];
+  // Associated, even when macOS withholds the signal number as 0: the SSID or BSSID says so (Astra F21).
+  const wifiJoined = (w) => !!w && w.on && (w.rssi !== 0 || !!(w.ssid || w.bssid));
   // Battery estimates are usually under an hour: "47m", not "0h 47m".
   const hm = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
   /** The healthiest ping target (lowest loss, then latency), like the menu bar and `topframe status`; the first one when none answers. */
   const bestTarget = (ts) => (ts || []).filter((t) => t.last != null).sort((a, b) => a.loss - b.loss || a.last - b.last)[0] || (ts || [])[0] || null;
-  // [id, label, (snapshot, dash) => [value, detail, "" | "warn" | "bad"] or null when there is no data]
-  const TILES = [
-    ["cpu", "CPU", (s) => [pct(s.cpu), `${pct(s.cpu_user)} user · ${pct(s.cpu_system)} system`, lvl(s.cpu)]],
-    ["mem", "Memory", (s) => [pct((100 * s.mem_used) / Math.max(1, s.mem_total)), `${gbn(s.mem_used)} of ${gbn(s.mem_total)} GB`, memLevel(s.mem_pressure)]],
-    ["gpu", "GPU", (s) => (s.gpu == null ? null : [pct(s.gpu), s.gpu_temp != null ? tmp(s.gpu_temp) : s.gpu_name || "Graphics", lvl(s.gpu)])],
-    ["disk", "Disk", (s) => { const p = (100 * s.disk_used) / Math.max(1, s.disk_total); return [pct(p), `${gbn(Math.max(0, s.disk_total - s.disk_used))} GB free`, lvl(p, 85, 95)]; }],
-    ["batt", "Battery", (s, d) => { const b = s.battery; if (!b) return null; const lowBattery = !b.on_ac && !b.charging, threshold = d.battery_low_pct ?? d.alerts?.battery_low ?? 20, low = lowBattery && b.percent <= Math.max(5, Math.floor(threshold / 2)) ? "bad" : lowBattery && b.percent <= threshold ? "warn" : ""; const status = b.full ? "Charged" : b.charging ? (b.minutes != null ? hm(b.minutes) + " to full" : "Charging") : b.plugged && !b.on_ac ? "On battery (plugged)" : b.plugged ? "Plugged in" : b.minutes != null ? hm(b.minutes) + " left" : "On battery"; return [pct(b.percent), status, low]; }],
-    ["ping", "Ping", (s, d) => { const t = bestTarget(d.ping && d.ping.targets); if (!t) return null; const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; return [ms(t.last), `${t.host} · ${t.loss.toFixed(t.loss > 0 && t.loss < 1 ? 1 : 0)}% loss`, t.last == null && t.samples ? "bad" : t.loss >= bad ? "bad" : t.loss >= warn || t.last > (d.ping_warn_ms || 200) ? "warn" : ""]; }],
-    ["down", "Download", (s) => [rate(s.net_down) + "/s", "Today " + size(s.today_down), ""]],
-    ["up", "Upload", (s) => [rate(s.net_up) + "/s", "Today " + size(s.today_up), ""]],
-    ["temp", "CPU temp", (s) => (s.cpu_temp == null ? null : [tmp(s.cpu_temp), "", lvl(s.cpu_temp, 85, 95)])],
-    ["wifi", "Wi-Fi", (s) => { const w = s.wifi; if (!w || !w.on || !w.rssi) return null; const n = wifiBars(w.rssi); return [w.rssi + " dBm", w.ssid || bandText(w.band), n <= 1 ? "bad" : n === 2 ? "warn" : ""]; }],
-    ["power", "Power", (s) => (s.sensors && s.sensors.system_w != null ? [s.sensors.system_w.toFixed(0) + " W", "Whole Mac", ""] : null)],
-    ["fan", "Fans", (s) => { const f = s.sensors && s.sensors.fans; if (!f || !f.length) return null; const r = Math.max(...f.map((x) => x.rpm)); return [r > 0 ? r.toFixed(0) + " rpm" : "Off", f.length > 1 ? f.length + " fans" : "", ""]; }],
-    ["load", "Load", (s) => [s.load[0].toFixed(2), "1-minute average", ""]],
-    ["uptime", "Uptime", (s) => (s.uptime ? [uptime(s.uptime), "Since the last restart", ""] : null)],
-    ["swap", "Swap", (s) => (s.swap_total ? [size(s.swap_used), `of ${size(s.swap_total)}`, s.swap_used > 0.75 * s.swap_total ? "warn" : ""] : null)],
-    ["thermal", "Thermal", (s) => (s.thermal == null ? null : [THERMAL[s.thermal] || "—", s.low_power ? "Low Power Mode" : "macOS thermal state", s.thermal >= 3 ? "bad" : s.thermal === 2 ? "warn" : ""])],
-    ["diskio", "Disk I/O", (s) => (s.disk_read == null ? null : [rate(s.disk_read + s.disk_write) + "/s", `R ${rate(s.disk_read)}/s · W ${rate(s.disk_write)}/s`, ""])],
-    ["vpn", "VPN", (s, d) => [s.vpn ? "On" : "Off", s.vpn ? `${s.vpn[0]} · ${s.vpn[1]}` + (d.vpn_geo ? ` · ${d.vpn_geo}` : "") : "No tunnel", ""]],
+  const lossText = (t) => `${t.loss.toFixed(t.loss > 0 && t.loss < 1 ? 1 : 0)}% loss`;
+  /** What the battery is doing, in the same words everywhere. */
+  const battText = (b) => b.full ? "Charged" : b.charging ? (b.minutes != null ? hm(b.minutes) + " to full" : "Charging")
+    : b.plugged && !b.on_ac ? "Plugged in, not charging" : b.plugged ? "Plugged in" : b.minutes != null ? hm(b.minutes) + " left" : "On battery";
+  const btList = (s) => { const b = btRt.data || s.btbatt; return b ? (b.on && b.available !== false ? b.devices || [] : []) : (s.bluetooth || []).map((x) => ({ ...x, connected: true })); };
+  const BAR_ONLY = ["Off", "Add it under Settings › Menu bar", ""];
+  /** One list for the Overview, Customize, the palette and the report. A module is a tile (name, reading,
+   *  detail, sometimes a small chart) that opens in place.
+   *    face(snapshot, dash)  [reading, detail, "" | "warn" | "bad"], or null when this Mac has nothing to show
+   *    chart                 [history key, maximum]; 0 scales to the data
+   *    body(host)            builds the opened part once and returns its update(snapshot, dash) */
+  const MODULES = [
+    { id: "cpu", name: "CPU", icon: "cpu", body: cpuBody, chart: ["cpu_hist", 100], face: (s) => [pct(s.cpu), `${pct(s.cpu_user)} apps · ${pct(s.cpu_system)} system`, lvl(s.cpu, 85, 95)] },
+    { id: "mem", name: "Memory", icon: "mem", body: memBody, chart: ["mem_hist", 100], face: (s) => [pct((100 * s.mem_used) / Math.max(1, s.mem_total)), `${gbn(s.mem_used)} of ${gbn(s.mem_total)} GB`, memLevel(s.mem_pressure)] },
+    { id: "net", name: "Network", icon: "net", body: netBody, chart: ["down_hist", 0], face: (s) => ["↓ " + rate(s.net_down) + "/s", `↑ ${rate(s.net_up)}/s · ${size((s.today_down || 0) + (s.today_up || 0))} today`, ""] },
+    { id: "ping", name: "Ping", icon: "activity", body: pingBody, face: (s, d) => { const t = bestTarget(d.ping && d.ping.targets); if (!t) return null; const off = t.last == null && t.samples > 0; return [off ? "Offline" : ms(t.last), `${t.host} · ${lossText(t)}`, off || t.loss >= (d.loss_bad_pct ?? 10) ? "bad" : t.loss >= (d.loss_warn_pct ?? 3) || t.last > (d.ping_warn_ms || 200) ? "warn" : ""]; } },
+    { id: "disk", name: "Disk", icon: "disk", body: diskBody, face: (s) => { const p = (100 * s.disk_used) / Math.max(1, s.disk_total); return [`${gbn(Math.max(0, s.disk_total - s.disk_used))} GB free`, `${pct(p)} of ${gbn(s.disk_total)} GB used`, lvl(p, 90, 95)]; } },
+    { id: "batt", name: "Battery", icon: "batt", body: battBody, face: (s, d) => { const b = s.battery; if (!b) return null; const low = d.battery_low_pct ?? 20; return [pct(b.percent), battText(b), b.on_ac || b.charging || b.percent > low ? "" : b.percent <= Math.max(5, low / 2) ? "bad" : "warn"]; } },
+    { id: "temp", name: "Temperature", icon: "temp", body: tempBody, face: (s) => (s.cpu_temp == null && !(s.temps || []).length ? null : [s.cpu_temp != null ? tmp(s.cpu_temp) : THERMAL[s.thermal || 0], s.thermal >= 2 ? "The Mac is slowed down" : s.cpu_temp != null ? "CPU" : "", s.thermal >= 3 ? "bad" : s.thermal === 2 ? "warn" : lvl(s.cpu_temp || 0, 85, 95)]) },
+    { id: "wifi", name: "Wi-Fi", icon: "wifi", body: wifiBody, face: (s) => { const w = s.wifi; if (!w) return null; if (!wifiJoined(w)) return [w.on ? "Not connected" : "Off", "", ""]; const [word, lv] = w.rssi ? WIFI_WORD[wifiBars(w.rssi)] : ["Connected", ""]; return [word, [w.ssid, bandText(w.band), w.rssi ? w.rssi + " dBm" : ""].filter(Boolean).join(" · "), lv]; } },
+    { id: "gpu", name: "GPU", icon: "gpu", body: gpuBody, chart: ["gpu_hist", 100], face: (s) => (s.gpu == null ? null : [pct(s.gpu), [s.gpu_name, s.gpu_temp != null ? tmp(s.gpu_temp) : ""].filter(Boolean).join(" · "), ""]) },
+    { id: "power", name: "Power and fans", icon: "fan", body: powerBody, face: (s) => { const x = s.sensors; if (!x) return null; const f = x.fans || [], r = Math.max(0, ...f.map((y) => y.rpm)); if (x.system_w == null && !f.length) return null; const fans = f.length ? (r > 0 ? `Fans ${r.toFixed(0)} rpm` : "Fans off") : ""; return x.system_w != null ? [x.system_w.toFixed(0) + " W", fans, ""] : [fans, "", ""]; } },
+    { id: "vpn", name: "VPN", icon: "shield", body: vpnBody, face: (s, d) => { const on = s.vpn || d.vpn_detail?.session; return [on ? "On" : "Off", on ? d.vpn_geo || d.vpn_detail?.session?.name || s.vpn?.[1] || "" : "No VPN connected", ""]; } },
+    { id: "bt", name: "Bluetooth", icon: "bt", body: btBody, face: (s) => { freshBt(); const l = btList(s).filter((x) => x.connected), low = l.filter((x) => x.percent != null).sort((a, b) => a.percent - b.percent)[0]; return [l.length ? `${l.length} connected` : "None", low ? `${low.name} ${low.percent}%` : "No connected devices", low && low.percent <= 15 ? "warn" : ""]; } },
+    { id: "audio", name: "Sound output", icon: "music", body: audioBody, face: (s) => { const a = audioNow(s); if (!a) { freshAudio(); return ["—", audioRt.msg || "No sound output", ""]; } return [a.muted ? "Muted" : a.volume != null ? Math.round(a.volume) + "%" : "—", a.name || "", ""]; } },
+    { id: "clock", name: "World clocks", icon: "globe", body: clockBody, face: (s, d) => { const z = (d.clocks || [])[0]; return z ? [clockTime(z) || "?", cityOf(z), ""] : ["—", "Add a city in Settings › General", ""]; } },
+    { id: "weather", name: "Weather", icon: "sun", body: weatherBody, face: (s, d) => (d.weather ? [wxTemp(d.weather.temp_c), [d.weather.condition, d.weather.place].filter(Boolean).join(" · "), ""] : d.weather_error ? ["—", d.weather_error, ""] : BAR_ONLY) },
+    { id: "timemachine", name: "Time Machine", icon: "archive", body: tmBody, face: (s, d) => { const t = d.timemachine; if (!t) return BAR_ONLY; if (t.off) return ["Off", "No backup disk set up", ""]; if (t.running) return [t.percent != null ? t.percent + "%" : "Running", "Backing up", ""]; return [t.last ? agoText(t.last) : "—", t.last ? "Last backup" : "No backup yet", tmStale(d) ? "warn" : ""]; } },
+    { id: "countdown", name: "Countdowns", icon: "clock", body: countdownBody, face: () => { const l = countdowns(), up = l.find((r) => r.days >= 0) || l[0]; return up ? [cdText(up.days), up.label, ""] : ["—", "Add a date in Settings › Menu bar", ""]; } },
+    { id: "personal", name: "Calendar and Focus", icon: "bell", body: personalBody, face: (s, d) => {
+      const { meeting: m, reminders: r, focus: f } = d.personal || {}, now = Math.floor(Date.now() / 1000);
+      if (m && m.enabled) return m.next ? [m.next.start <= now ? "Now" : "In " + hm(Math.max(1, Math.round((m.next.start - now) / 60))), clean(m.next.title), ""] : ["Free", m.message || "No more events today", ""];
+      if (r && r.enabled) return [`${(r.overdue || 0) + (r.due_today || 0)} due`, r.message || "Reminders", ""];
+      return f && f.enabled ? [f.state === "active" ? clean(f.name || "On") : "Off", "Focus", ""] : BAR_ONLY;
+    } },
   ];
-  // VPN rides with the network numbers: the state, the tunnel and the exit location when one is known.
-  const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up,vpn";
-  // Cards of the detailed view, by menu bar module id (the first word of data-m).
-  /** Cards hidden until you pick them in Customize: a first look shows only what most people check. */
-  const CARDS_OFF = "rings,timeline,gpu,temp,power,bt,audio,clock,vpn,weather,timemachine,countdown,personal,battin,wifi";
-  const CARDS = [["health", "Health check"], ["quick", "Quick actions"], ["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["audio", "Audio output"], ["clock", "Clocks"], ["vpn", "VPN"], ["weather", "Weather"], ["timemachine", "Time Machine"], ["countdown", "Countdowns"], ["personal", "Calendar & Focus"], ["battin", "Battery insights"]];
+  const MODULE = Object.fromEntries(MODULES.map((m) => [m.id, m]));
+  const MODULES_DEFAULT = "cpu,mem,net,ping,disk,batt,temp,wifi";
+  /** Menu bar items and the tiles of earlier versions whose readings live in another module. */
+  const MODULE_OF = { down: "net", up: "net", load: "cpu", uptime: "cpu", swap: "mem", thermal: "temp", fan: "power", diskio: "disk", btbatt: "bt", battin: "batt", meeting: "personal", reminders: "personal", focus: "personal", date: "clock" };
+  const moduleList = (text) => [...new Set(text.split(",").map((id) => MODULE_OF[id] || id))].filter((id) => MODULE[id]);
+  /** Up to 5.0 the Overview had two views, each with its own list and order (Simple: tiles, Detailed: cards).
+   *  The one the user had changed becomes the module list; an untouched one gets the new default. */
+  function modulesBefore(get) {
+    const by = (key) => { const o = get(key).split(","); return (a, b) => (o.indexOf(a) + 1 || 99) - (o.indexOf(b) + 1 || 99); };
+    if (get("view") === "simple") return moduleList((get("tiles") || "cpu,mem,gpu,disk,batt,ping,down,up,vpn").split(",").sort(by("tile-order")).join());
+    if (!get("cards") && !get("card-order")) return moduleList(MODULES_DEFAULT);
+    const off = (get("cards") || "gpu,temp,power,bt,audio,clock,vpn,weather,timemachine,countdown,personal,battin,wifi").split(",");
+    return moduleList("cpu,mem,net,wifi,disk,batt,gpu,temp,power,bt,audio,clock,vpn,weather,timemachine,countdown,personal,battin".split(",").filter((id) => !off.includes(id)).sort(by("card-order")).join());
+  }
+  const modulesShown = () => { const own = pref("modules", ""); return own ? moduleList(own) : modulesBefore((k) => pref(k, "")); };
+  const quickShown = () => pref("quick", pref("cards", "").split(",").includes("quick") ? "off" : "on") === "on";
+  console.assert((() => {
+    const was = (o) => modulesBefore((k) => o[k] || "").join();
+    return was({}) === MODULES_DEFAULT && was({ view: "simple", tiles: "up,uptime,mem,down", "tile-order": "mem,up,uptime,down" }) === "mem,net,cpu" && was({ cards: "gpu,mem", "card-order": "disk,cpu" }).startsWith("disk,cpu,net,wifi");
+  })(), "modulesBefore");
 
   // ------------------------------------------------------------ popover
-  let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = pref("sensors", "grouped") === "all", procsMoreBuilt = false, focusWasOn = false;
-  const tools = {}, ov = {};
+  let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = pref("sensors", "grouped") === "all", focusWasOn = false;
+  const tools = { rows: {} }, ov = {};
   const TABS = ["ov", "net", "proc", "tools"];
-  const volEls = new Map();
 
   const brandLogo = `<picture class="brand-logo"><source media="(prefers-color-scheme: dark)" srcset="logo-dark.png"><img src="logo.png" alt=""></picture>`;
 
   function buildPopover() {
     document.body.classList.remove("solid");
     document.documentElement.dataset.m = window.__MATERIAL || ""; // native backdrop: glass | frosted | solid
+    const tabBtn = (t, ico, name, i) => `<button id="tab-${t}" role="tab" data-t="${t}" aria-controls="p-${t}" aria-selected="${!i}" tabindex="${i ? -1 : 0}">${icon(ico)}<span>${name}</span><kbd aria-hidden="true">⌘${i + 1}</kbd></button>`;
     root.innerHTML = `<div class="app">
-      <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="status off" id="status" title="Network details (2)"><i></i><span id="status-txt">…</span></button><button class="pinb" id="b-pin" title="Keep the dashboard open (⌘P)" aria-label="Keep the dashboard open" aria-pressed="false">${icon("pin")}</button><button class="pinb" id="b-cmd" title="Commands (⌘K)" aria-label="Commands">${icon("search")}</button></header>
-      <nav class="seg" id="tabs" role="tablist" aria-label="Dashboard"><i class="thumb" aria-hidden="true"></i>
-        <button id="tab-ov" role="tab" data-t="ov" class="on" aria-controls="p-ov" aria-selected="true" tabindex="0">${icon("gauge")}Overview<kbd aria-hidden="true">⌘1</kbd></button>
-        <button id="tab-net" role="tab" data-t="net" aria-controls="p-net" aria-selected="false" tabindex="-1">${icon("globe")}Network<kbd aria-hidden="true">⌘2</kbd></button>
-        <button id="tab-proc" role="tab" data-t="proc" aria-controls="p-proc" aria-selected="false" tabindex="-1">${icon("list")}Processes<kbd aria-hidden="true">⌘3</kbd></button>
-        <button id="tab-tools" role="tab" data-t="tools" aria-controls="p-tools" aria-selected="false" tabindex="-1">${icon("sliders")}Tools<kbd aria-hidden="true">⌘4</kbd></button></nav>
-      <main><div id="badnote" class="msg err" hidden></div><section id="p-ov" role="tabpanel" aria-labelledby="tab-ov" class="pane on"></section><section id="p-net" role="tabpanel" aria-labelledby="tab-net" class="pane"></section><section id="p-proc" role="tabpanel" aria-labelledby="tab-proc" class="pane"></section><section id="p-tools" role="tabpanel" aria-labelledby="tab-tools" class="pane"></section></main>
-      <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast" role="status" aria-live="polite"></div><div class="toast" id="toast-alert" role="alert"></div></div>`;
+      <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="pinb" id="b-cmd" title="Search commands (⌘K)" aria-label="Search commands">${icon("search")}</button><button class="pinb" id="b-pin" title="Keep this window open (⌘P)" aria-label="Keep this window open" aria-pressed="false">${icon("pin")}</button></header>
+      <nav class="seg" id="tabs" role="tablist" aria-label="Dashboard"><i class="thumb" aria-hidden="true"></i>${[["ov", "gauge", "Overview"], ["net", "globe", "Network"], ["proc", "list", "Processes"], ["tools", "sliders", "Tools"]].map((x, i) => tabBtn(...x, i)).join("")}</nav>
+      <main><div id="badnote" class="banner" role="status" hidden></div>${TABS.map((t) => `<section id="p-${t}" role="tabpanel" aria-labelledby="tab-${t}" class="pane"></section>`).join("")}</main>
+      <footer class="ft"><button class="btn" id="b-set">${icon("gear")}<span>Settings</span></button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}<span>Quit</span></button></footer><div class="toast" id="toast" role="status" aria-live="polite"></div><div class="toast" id="toast-alert" role="alert"></div></div>`;
     $("#tabs").style.setProperty("--tabs", TABS.length);
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
     // Drag across the tab bar: the lens follows the pointer and settles on the tab under it when you
@@ -763,6 +741,7 @@
       };
       bar.addEventListener("pointerdown", (e) => {
         if ((e.button != null && e.button !== 0) || (e.pointerType === "mouse" && e.button !== 0)) return;
+        if (!thumb.offsetWidth) return; // a wide window shows the tabs as a sidebar
         id = e.pointerId; x0 = e.clientX; moved = false;
       });
       bar.addEventListener("pointermove", (e) => {
@@ -786,7 +765,6 @@
       bar.addEventListener("pointercancel", (e) => done(e, true));
     }
     $("#b-set").addEventListener("click", () => call("open_settings"));
-    $("#status").addEventListener("click", () => selectTab("net"));
     // Pinned: stays open when you click elsewhere (it still closes with Esc or ⌘W).
     const pin = (on) => { const b = $("#b-pin"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); try { window.__TAURI__.core.invoke("set_pinned", { on }).catch(() => {}); } catch (_) { /* mock */ } };
     $("#b-pin").addEventListener("click", () => pin(!$("#b-pin").classList.contains("on")));
@@ -795,7 +773,7 @@
     $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (!ok(s)) return toast(errText(s), true); const r = await call("settings_set", { settings: { ...s, paused: !s.paused } }); if (!ok(r)) toast(errText(r)); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w")) closeWindow();
-      // An open dialog or sheet owns the keys; hidden sheets stay in the DOM (the Overview pop-out), so only visible ones count.
+      // An open dialog or sheet owns the keys; only visible ones count.
       if ([...document.querySelectorAll('[aria-modal="true"]')].some((m) => m.getClientRects().length > 0)) return;
       if ((e.metaKey && e.key >= "1" && e.key <= "4") || (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-4]$/.test(e.key) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || ""))) { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
       if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "r") { e.preventDefault(); copyReport(); }
@@ -810,7 +788,7 @@
       if (e.metaKey && e.key === ",") { e.preventDefault(); call("open_settings"); }
       if (e.metaKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("#b-pin").click(); }
       if (e.metaKey && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); }
-      if (e.metaKey && e.key.toLowerCase() === "f" && tab === "ov") { e.preventDefault(); openFinder(); }
+      if (e.metaKey && e.key.toLowerCase() === "f") { e.preventDefault(); if (tab === "proc") tools.procQ?.focus(); else palette(); }
       if (e.key === "?" && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "")) { e.preventDefault(); cheats(); }
       // Roving tab stop: arrows, Home and End move focus (and selection) between the tabs.
       const onTab = document.activeElement && document.activeElement.closest("#tabs button[data-t]");
@@ -821,60 +799,53 @@
         selectTab(TABS[i]); $(`#tabs button[data-t=${TABS[i]}]`).focus();
       }
     });
-    buildOverview(); buildNetwork(); buildTools(); buildMode(); buildAgentAudit();
+    buildOverview(); buildNetwork(); buildProcs(); buildTools();
     selectTab(window.__TAB && TABS.includes(window.__TAB) ? window.__TAB : "ov", true);
   }
 
   // ------------------------------------------------------------ command palette (⌘K)
-  /** [icon, colour, label, hint, action]: everything the dashboard can do, one search away. */
+  /** [icon, label, hint, action, keywords]: everything the dashboard can do, one search away. */
   const COMMANDS = (keys = {}) => {
     const kb = (id) => (keys[id] ? accelText(keys[id]) : "");
     const d = lastDash || {}, did = (t) => (r) => toast(r && r.__error ? r.__error : t); // unit commands answer null on success
-    const sec = (id, label, ico, c) => [ico, c, "Settings › " + label, "", () => call("open_settings", { section: id })];
+    const sec = (id, label, ico, kw) => [ico, "Settings › " + label, "", () => call("open_settings", { section: id }), kw];
+    const onOff = (key, name, kw) => { const on = pref(key, "") === "on"; return ["gift", `${name}: ${on ? "on" : "off"}`, "", () => { setPref(key, on ? "" : "on"); applyTheme(); toast(`${name} ${on ? "off" : "on"}`); }, kw]; };
+    const festive = pref("lights", "") === "on" && pref("snow", "") === "on";
     return [
-      ["gauge", "--cpu-a", "Overview", "⌘1", () => selectTab("ov"), "cpu memory battery bluetooth sensors fans gpu disk"],
-      ["search", "--misc-a", "Find a card…", "⌘F", () => { selectTab("ov"); setTimeout(() => openFinder(), 220); }, "find card tile more stats pop out overview"],
-      ["gear", "--misc-a", "Settings", "⌘,", () => call("open_settings"), "preferences options"],
-      ["globe", "--net-a", "Network", "⌘2", () => selectTab("net")],
-      ["list", "--mem-a", "Processes", "⌘3", () => selectTab("proc")],
-      ["sliders", "--disk-a", "Tools", "⌘4", () => selectTab("tools")],
-      sec("dvr", "System history", "activity", "--net-a"),
-      sec("plugins", "Plugins", "plug", "--misc-a"),
-      [d.paused ? "play" : "pause", "--misc-a", d.paused ? "Resume monitoring" : "Pause monitoring", kb("pause"), () => $("#b-pause").click()],
-      ["power", "--temp-b", d.awake ? "Stop keeping awake" : "Keep the Mac awake", kb("awake"), async () => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
-      ["clock", "--temp-a", "Timer: 5 minutes", "", async () => did("Timer started")(await call("timer_start", { secs: 300 }))],
-      ["clock", "--temp-a", "Timer: 25 minutes (focus)", "", async () => did("Timer started")(await call("timer_start", { secs: 1500 }))],
-      ...(d.timer ? [["clock", "--temp-a", "Stop the timer", "", async () => did("Timer stopped")(await call("timer_stop"))]] : []),
-      ["eyeoff", "--gpu-b", "Hide menu bar icons", kb("toggle"), async () => did("Icons hidden")(await call("hide_mode", { mode: "hidden" }))],
-      ["eyeoff", "--gpu-b", "Reveal hidden icons", "", async () => did("Icons revealed")(await call("hide_mode", { mode: "revealed" }))],
-      ["eyeoff", "--gpu-b", "Show every icon", kb("reveal_all"), async () => did("All icons shown")(await call("hide_mode", { mode: "all" }))],
-      ["activity", "--ping-a", "Run a speed test", "", () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
-      ["globe", "--net-b", "Flush the DNS cache", "", async () => did("DNS cache flushed")(await call("dns_flush"))],
-      ["globe", "--net-b", "Copy IP address", "", async () => { const nx = await call("net_extra"); const ip = primaryIp(d.snap, ok(nx) ? nx.iface : ""); toast(ip && (await copyText(ip)) ? `Copied ${ip}` : "No network address", !ip); }, "ip address local lan copy"],
-      ["heart", "--ping-a", "Copy health report (Markdown)", "⌘⇧R", copyReport, "report markdown summary share issue bug"],
-      ["heart", "--ping-a", "Health check", "", () => { selectTab("ov"); focusModule("health"); }, "doctor diagnose slow problems score"],
-      ["archive", "--misc-a", "Copy stats as text", "", async () => toast(lastDash && (await copyText(tileText(lastDash))) ? "Copied" : "Could not copy")],
-      ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor")],
-      ["pin", "--wifi-a", "Pin the dashboard open", "⌘P", () => $("#b-pin").click()],
-      ["gauge", "--cpu-b", pref("view", "detailed") === "simple" ? "Show detailed cards" : "Show simple numbers", "", () => { setPref("view", pref("view", "detailed") === "simple" ? "detailed" : "simple"); selectTab("ov"); }],
-      ["clock", "--temp-a", d.pomodoro ? "Stop the Pomodoro" : "Pomodoro: 25 min focus, 5 min break", "", async () => did(d.pomodoro ? "Pomodoro stopped" : "Pomodoro started")(await (d.pomodoro ? call("timer_stop") : call("pomodoro_start", { work: 25, rest: 5, rounds: 4 }))), "focus tomato work"],
-      ...MAC_ACTIONS.map(([id, label, kw]) => ["wrench", "--misc-b", label, "", () => runMac(id, label), kw]),
-      ["music", "--gpu-a", "Play or pause music", "", () => mediaCmd("playpause"), "spotify song track"],
-      ["music", "--gpu-a", "Next track", "", () => mediaCmd("next"), "spotify music song skip"],
-      ["music", "--gpu-a", "Previous track", "", () => mediaCmd("previous"), "spotify music song back"],
-      ["archive", "--misc-a", "Export data usage (CSV)", "", async () => { const r = await exportUsage(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download history spreadsheet"],
-      ["archive", "--misc-a", "Export a snapshot (JSON)", "", async () => { const r = await exportSnapshot(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download"],
-      ["keyboard", "--misc-a", "Keyboard shortcuts", "?", () => cheats(), "help keys hotkeys cheat sheet"],
-      ...(THEMES.map((t) => ["palette", "--gpu-b", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); if (t.id === "string-lights") setPref("lights", "on"); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"])),
-        ["gift", "--temp-a", pref("lights", "") === "on" ? "Christmas lights: on" : "Christmas lights: off", "", () => { const on = pref("lights", "") !== "on"; setPref("lights", on ? "on" : ""); applyTheme(); toast(on ? "Christmas lights on" : "Christmas lights off"); }, "twinkle festive holiday xmas string lights"],
-        ["snow", "--temp-a", pref("snow", "") === "on" ? "Snow: on" : "Snow: off", "", () => { const on = pref("snow", "") !== "on"; setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Snow on" : "Snow off"); }, "snowfall flakes winter festive holiday xmas"],
-        ["gift", "--temp-a", pref("lights", "") === "on" && pref("snow", "") === "on" ? "Festive mode: off" : "Festive mode: on — snow and Christmas lights", "", () => { const on = !(pref("lights", "") === "on" && pref("snow", "") === "on"); setPref("lights", on ? "on" : ""); setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Festive mode on — snow and Christmas lights" : "Festive mode off"); }, "christmas xmas festive holiday snow lights winter"],
-      ["info", "--misc-a", "Show the welcome guide", "", () => call("open_welcome"), "welcome guide intro setup first run help"],
-      sec("appearance", "Appearance", "palette", "--gpu-b"), sec("keys", "Shortcuts", "keyboard", "--misc-a"),
-      sec("general", "General", "sliders", "--misc-a"), sec("dashboard", "Dashboard", "gauge", "--net-a"), sec("menubar", "Menu bar", "menubar", "--cpu-a"),
-      sec("awake", "Keep awake", "power", "--temp-b"), sec("battery", "Battery", "batt", "--batt-a"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),
-      sec("ping", "Network", "activity", "--ping-a"), sec("lid", "Lid action", "laptop", "--gpu-a"), sec("about", "About", "info", "--misc-a"),
-      ["power", "--temp-a", "Quit Top Frame", "", () => call("quit")],
+      ["gauge", "Overview", "⌘1", () => selectTab("ov"), "home status"],
+      ["globe", "Network", "⌘2", () => selectTab("net"), "ping dns data usage internet"],
+      ["list", "Processes", "⌘3", () => selectTab("proc"), "apps quit kill task manager"],
+      ["sliders", "Tools", "⌘4", () => selectTab("tools"), "clipboard scratchpad timer"],
+      ["gear", "Settings", "⌘,", () => call("open_settings"), "preferences options"],
+      ["cup", d.awake ? "Let the Mac sleep again" : "Keep the Mac awake", kb("awake"), async () => did(d.awake ? "The Mac can sleep again" : "Keeping the Mac awake")(await call("awake_set", { on: !d.awake })), "keep awake caffeine sleep"],
+      ["eyeoff", "Hide menu bar icons", kb("toggle"), async () => did("Icons hidden")(await call("hide_mode", { mode: "hidden" }))],
+      ["eye", "Show the hidden icons", "", async () => did("Hidden icons shown")(await call("hide_mode", { mode: "revealed" })), "reveal"],
+      ["eye", "Show every icon", kb("reveal_all"), async () => did("Every icon shown")(await call("hide_mode", { mode: "all" })), "always hidden reveal"],
+      ["gauge", "Run a speed test", "", runSpeed, "internet bandwidth"],
+      ["clock", "Timer: 5 minutes", "", async () => did("Timer started")(await call("timer_start", { secs: 300 }))],
+      ["clock", "Timer: 25 minutes", "", async () => did("Timer started")(await call("timer_start", { secs: 1500 })), "focus"],
+      ...(d.timer ? [["clock", "Stop the timer", "", async () => did("Timer stopped")(await call("timer_stop"))]] : []),
+      ["clock", d.pomodoro ? "Stop the Pomodoro" : "Pomodoro: 25 min focus, 5 min break", "", async () => did(d.pomodoro ? "Pomodoro stopped" : "Pomodoro started")(await (d.pomodoro ? call("timer_stop") : call("pomodoro_start", { work: 25, rest: 5, rounds: 4 }))), "focus tomato work"],
+      [d.paused ? "play" : "pause", d.paused ? "Resume monitoring" : "Pause monitoring", kb("pause"), () => $("#b-pause").click()],
+      ...MODULES.map((m) => [m.icon, "Overview › " + m.name, "", () => focusModule(m.id), "module details " + Object.keys(MODULE_OF).filter((k) => MODULE_OF[k] === m.id).join(" ")]),
+      ["globe", "Flush the DNS cache", "", async () => did("DNS cache flushed")(await call("dns_flush"))],
+      ["globe", "Copy IP address", "", async () => { const nx = await call("net_extra"); const ip = primaryIp(d.snap, ok(nx) ? nx.iface : ""); toast(ip && (await copyText(ip)) ? `Copied ${ip}` : "No network address", !ip); }, "ip address local lan copy"],
+      ["heart", "Copy a status report", "⌘⇧R", copyReport, "markdown summary share issue bug health stats"],
+      ["list", "Open Activity Monitor", "", () => call("open_activity_monitor")],
+      ["pin", "Keep this window open", "⌘P", () => $("#b-pin").click(), "pin dashboard"],
+      ...MAC_ACTIONS.map(([id, label, kw]) => ["wrench", label, "", () => runMac(id, label), kw]),
+      ["music", "Play or pause music", "", () => mediaCmd("playpause"), "spotify song track"],
+      ["music", "Next track", "", () => mediaCmd("next"), "spotify music song skip"],
+      ["music", "Previous track", "", () => mediaCmd("previous"), "spotify music song back"],
+      ["archive", "Export data usage (CSV)", "", async () => { const r = await exportUsage(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download history spreadsheet"],
+      ["archive", "Export a snapshot (JSON)", "", async () => { const r = await exportSnapshot(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download"],
+      ["keyboard", "Keyboard shortcuts", "?", () => cheats(), "help keys hotkeys cheat sheet"],
+      ["info", "Show the welcome guide", "", () => call("open_welcome"), "intro setup first run help"],
+      ...SECTIONS.map(([id, label, ico, , kw]) => sec(id, label, ico, kw)),
+      ...THEMES.map((t) => ["palette", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); if (t.id === "string-lights") setPref("lights", "on"); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"]),
+      onOff("lights", "Christmas lights", "twinkle festive holiday xmas string lights"), onOff("snow", "Snow", "snowfall flakes winter festive holiday xmas"),
+      ["gift", `Festive mode: ${festive ? "on" : "off"}`, "", () => { setPref("lights", festive ? "" : "on"); setPref("snow", festive ? "" : "on"); applyTheme(); toast(festive ? "Festive mode off" : "Festive mode on: snow and Christmas lights"); }, "christmas xmas festive holiday snow lights winter"],
+      ["power", "Quit Top Frame", "", () => call("quit")],
     ];
   };
   /** Letters of `q` in order inside `t`; earlier, tighter matches score higher. -1: no match. */
@@ -895,17 +866,17 @@
     const [s, defs] = await Promise.all([call("settings_get"), call("hotkeys_default")]);
     if ($(".cmdk", app)) return;
     const keys = {}; if (ok(defs)) defs.forEach((h) => (keys[h.id] = ok(s) && s.hotkeys && h.id in s.hotkeys ? s.hotkeys[h.id] : h.default));
-    const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" id="cmdk-list" role="listbox" aria-label="Matching commands"></div><div id="cmdk-count" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div></div></div>`);
+    const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" id="cmdk-list" role="listbox" aria-label="Matching commands"></div><div id="cmdk-count" role="status" aria-live="polite" class="sr"></div></div></div>`);
     // Most used first; a search also matches keywords and aliases, and use breaks ties.
     const freq = cmdFreq(); const portable = document.documentElement.classList.contains("portable");
-    let all = COMMANDS(keys).filter((c) => !portable || !MAC_ACTIONS.some(([, label]) => label === c[2]) && !/^(Hide menu bar|Reveal hidden|Show every icon|Settings › Lid action)/.test(c[2])).map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
+    let all = COMMANDS(keys).filter((c) => !portable || !MAC_ACTIONS.some(([, label]) => label === c[1]) && !/^(Hide menu bar|Show the hidden|Show every icon|Settings › (Hide icons|Shut down))/.test(c[1])).map((c, i) => [c, i]).sort((a, b) => (freq[b[0][1]] || 0) - (freq[a[0][1]] || 0) || a[1] - b[1]).map(([c]) => c);
     const q = $("input", box), list = $(".cmdk-l", box);
     let shown = all, sel = 0;
     const score = (t, c) => {
-      const hay = c[2] + " " + (c[5] || ""), alt = ALIAS[t];
+      const hay = c[1] + " " + (c[4] || ""), alt = ALIAS[t];
       // A known alias first, then the label, then keywords; null: no match.
-      const s = [[fuzzy(t, c[2]), 0], [fuzzy(t, hay), 30], [alt ? fuzzy(alt, hay) : -1, -100]].filter(([v]) => v >= 0).map(([v, n]) => v + n);
-      return s.length ? Math.min(...s) - Math.min(6, freq[c[2]] || 0) : null;
+      const s = [[fuzzy(t, c[1]), 0], [fuzzy(t, hay), 30], [alt ? fuzzy(alt, hay) : -1, -100]].filter(([v]) => v >= 0).map(([v, n]) => v + n);
+      return s.length ? Math.min(...s) - Math.min(6, freq[c[1]] || 0) : null;
     };
     // A typed number or clock time (12, 18:30) offers a timer of that length first; values the parser rejects add nothing.
     const count = $("#cmdk-count", box); let countT;
@@ -913,16 +884,16 @@
       const t = q.value.trim().toLowerCase(), pins = cmdPins(), m = t ? minutesFrom(t) : null;
       // Pinned commands come first with an empty query, and get a small boost in a search.
       shown = t
-        ? all.map((c) => [score(t, c), c]).filter(([s]) => s !== null).map(([s, c]) => [s - (pins.includes(c[2]) ? 8 : 0), c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c)
-        : [...all.filter((c) => pins.includes(c[2])), ...all.filter((c) => !pins.includes(c[2]))];
-      if (m != null) shown = [["clock", "--temp-a", `Timer: ${m} minutes`, "", async () => { const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); }], ...shown];
+        ? all.map((c) => [score(t, c), c]).filter(([s]) => s !== null).map(([s, c]) => [s - (pins.includes(c[1]) ? 8 : 0), c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c)
+        : [...all.filter((c) => pins.includes(c[1])), ...all.filter((c) => !pins.includes(c[1]))];
+      if (m != null) shown = [["clock", `Timer: ${m} minutes`, "", async () => { const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); }], ...shown];
       // Spoken after typing pauses, so each keystroke does not announce.
       clearTimeout(countT); countT = setTimeout(() => { count.textContent = shown.length ? `${shown.length} command${shown.length === 1 ? "" : "s"}` : "No matching commands"; }, 300);
       sel = Math.min(sel, Math.max(0, shown.length - 1));
       // Toggling a pin reorders the list (or changes a search score): keep the highlight on the command.
-      if (keep) { const k = shown.findIndex((c) => c[2] === keep); if (k >= 0) sel = k; }
-      list.replaceChildren(...(shown.length ? shown.map(([ico, c, label, hint], i) => {
-        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="cmdk-o${i}" aria-selected="${i === sel}"><span class="ib" style="--a:var(${c})">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${hint}</kbd>` : ""}</button>`);
+      if (keep) { const k = shown.findIndex((c) => c[1] === keep); if (k >= 0) sel = k; }
+      list.replaceChildren(...(shown.length ? shown.map(([ico, label, hint], i) => {
+        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="cmdk-o${i}" aria-selected="${i === sel}"><span class="ib">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${hint}</kbd>` : ""}</button>`);
         $(".grow", b).textContent = label; b.addEventListener("click", () => run(i)); b.addEventListener("pointermove", () => { if (sel !== i) { sel = i; mark(); } });
         const pinned = pins.includes(label), pin = el("button", "cmdk-pin", pinned ? "★" : "☆");
         pin.type = "button"; pin.tabIndex = -1; pin.setAttribute("aria-label", (pinned ? "Unpin " : "Pin ") + label); pin.title = pinned ? "Unpin this command" : "Pin this command to the top";
@@ -943,7 +914,7 @@
         if (shouldRestoreFocus) focusLauncher();
       }, 160);
     };
-    const run = (i) => { const c = shown[i]; if (!c) return; close(false); focusLauncher(); cmdUsed(c[2]); c[4](); };
+    const run = (i) => { const c = shown[i]; if (!c) return; close(false); focusLauncher(); cmdUsed(c[1]); c[3](); };
     q.addEventListener("input", () => { sel = 0; draw(); });
     q.addEventListener("keydown", (e) => {
       if (e.key === "Tab") { e.preventDefault(); q.focus(); }
@@ -962,11 +933,11 @@
       const apps = [...ids].filter((id) => id !== "com.apple.systemuiserver").map((id) => {
         const folder = names.get(id), sec = SECTION_OF(cfg.hide, id);
         const title = known.get(id) || id.split(".").pop();
-        return ["menubar", "--cpu-a", title, folder ? "Folder" : SECTION_NAME[sec],
+        return ["menubar", title, folder ? "Folder" : SECTION_NAME[sec],
           async () => { const r = await call("launch_app", { id }); if (!ok(r)) toast(errText(r, "open the app"), true); },
           id + " menu bar app " + (folder || SECTION_NAME[sec])];
       });
-      const groups = folders.map((folder) => ["menubar", "--cpu-a", folder.name, "Folder",
+      const groups = folders.map((folder) => ["menubar", folder.name, "Folder",
         async () => { const r = await call("folder", { action: "open " + folder.name }); if (!ok(r)) toast(errText(r, "open the folder"), true); },
         "menu bar folder " + folder.apps.map((id) => known.get(id) || id).join(" ")]);
       all = [...all, ...groups, ...apps];
@@ -975,7 +946,7 @@
   }
 
   /** Shortcuts for the ? cheat sheet and Settings › Shortcuts: one table, so the two lists cannot drift. [keys, label, scope?]. */
-  const SHORTCUTS = [["⌘1 – ⌘4", "Dashboard tabs"], ["⌘K", "Command palette"], ["⌘P", "Keep the dashboard open"], ["⌘⇧C", "Copy the snapshot as JSON"], ["⌘⇧R", "Copy the health report as Markdown"], ["⌘,", "Settings"], ["?", "This list"],
+  const SHORTCUTS = [["⌘1 – ⌘4", "Dashboard tabs"], ["⌘K", "Search commands"], ["⌘P", "Keep the dashboard open"], ["⌘⇧R", "Copy a status report"], ["⌘⇧C", "Copy the readings as JSON"], ["⌘,", "Settings"], ["?", "This list"],
     ["esc  ⌘W", "Close"], ["/", "Filter processes", "Processes tab"], ["j  k", "Move through lists", "Processes and Network tabs"], ["⌘F", "Search settings", "Settings window"]];
   console.assert(new Set(SHORTCUTS.map(([k]) => k)).size === SHORTCUTS.length, "duplicate shortcut keys");
   /** The keyboard shortcut cheat sheet (? in the dashboard). */
@@ -1013,7 +984,7 @@
     if (t === "dvr" || t === "plugins") { call("open_settings", { section: t }); return; } // moved into Settings
     const from = TABS.indexOf(tab);
     tab = t;
-    if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); loadMode(); loadAgentAudit(); tools.refreshNotes?.(); }
+    if (t === "tools") openToolsTab();
     const i = TABS.indexOf(t);
     $$("#tabs button").forEach((b) => { const on = b.dataset.t === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
     const thumb = $("#tabs .thumb");
@@ -1030,1143 +1001,407 @@
     if (lastDash) render(lastDash);
   }
 
-  // ---- Overview (built once, updated in place so rings and bars animate)
+  // ---- Overview: the status, four switches, and one grid of modules
+  let peek = ""; // a module opened from the menu bar or the palette: shown and open until closed, never saved
+  const openMods = () => new Set(pref("open-mods", "").split(",").filter(Boolean));
+  const setModules = (list) => { setPref("modules", list.join() || ","); if (lastDash) updateOverview(lastDash); };
   function buildOverview() {
-    const p = $("#p-ov");
-
-    ov.cpu = tpl(`<section class="card" style="--a:var(--cpu-a);--b:var(--cpu-b);--c:var(--cpu-a)"><div class="ch">${badge("cpu", "--cpu-a", "--cpu-b")}<div class="ct">CPU</div><div class="grow"></div><div class="cv mut" data-r="cores">—</div></div>
-      <div class="hero"><div data-r="ring"></div><div><div class="sub" data-r="split">—</div><div data-r="sw"></div>
-        <div class="stats3"><div><small>Load</small><b data-r="load">—</b></div><div><small>Temp</small><b data-r="temp">—</b></div><div><small>Uptime</small><b data-r="up">—</b></div></div></div></div>
-      <div class="coreswrap" data-r="coreswrap"></div></section>`);
-    ov.cpu.r = refs(ov.cpu); ov.cpu.ring = ringEl("--cpu-a", "--cpu-b"); ov.cpu.r.ring.replaceWith(ov.cpu.ring);
-    ov.cpu.spark = sparkEl("var(--cpu-a)"); ov.cpu.r.sw.replaceWith(ov.cpu.spark);
-
-    ov.mem = tpl(`<section class="card" style="--a:var(--mem-a);--b:var(--mem-b);--c:var(--mem-a)"><div class="ch">${badge("mem", "--mem-a", "--mem-b")}<div class="ct">Memory</div><div class="grow"></div><div class="cv mut" data-r="tot">—</div></div>
-      <div class="hero"><div data-r="ring"></div><div><div class="sub" data-r="line">—</div><div class="stack" data-r="stack"></div><div class="legend" data-r="legend"></div></div></div>
-      <div class="row small" style="margin-top:9px"><span class="mut" data-r="swap">—</span><span data-r="chip"></span></div><div data-r="sw" style="margin-top:6px"></div></section>`);
-    ov.mem.r = refs(ov.mem); ov.mem.ring = ringEl("--mem-a", "--mem-b"); ov.mem.r.ring.replaceWith(ov.mem.ring);
-    ov.mem.spark = sparkEl("var(--mem-a)"); ov.mem.r.sw.replaceWith(ov.mem.spark);
-
-    ov.net = tpl(`<section class="card" style="--a:var(--net-a);--b:var(--net-b);--c:var(--net-a)"><div class="ch">${badge("net", "--net-a", "--net-b")}<div class="ct">Network</div><div class="grow"></div><div class="cv mut small" data-r="if">—</div></div>
-      <div class="pair"><div><div class="lbl">↓ Download</div><div class="big" data-r="down">—</div><div data-r="sd"></div></div><div style="--c:var(--up-a)"><div class="lbl">↑ Upload</div><div class="big" data-r="up">—</div><div data-r="su"></div></div></div>
-      <div data-r="kv"></div></section>`);
-    ov.net.r = refs(ov.net); ov.net.sd = sparkEl("var(--net-a)"); ov.net.su = sparkEl("var(--up-a)");
-    ov.net.r.sd.replaceWith(ov.net.sd); ov.net.r.su.replaceWith(ov.net.su);
-
-    // VPN rides next to the network card: the state, the tunnel and the exit location.
-    ov.vpn = bodyCard("VPN", "globe", "--ping-a", "--misc-b", "");
-    ov.vpn.dataset.m = "vpn"; ov.vpn.dataset.orderId = "vpn"; ov.vpn.tabIndex = 0; ov.vpn.setAttribute("aria-labelledby", ov.vpn._ctId);
-    { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", ov.vpn)?.append(grip); }
-
-    ov.wifi = card("Wi-Fi", "wifi", "--wifi-a", "--wifi-b", ""); ov.wifi.hidden = true;
-    {
-      const w = ov.wifi, sw = checkbox("sw sm"); sw.title = "Turn Wi-Fi on or off"; sw.setAttribute("aria-label", "Wi-Fi");
-      sw.addEventListener("change", async () => {
-        const on = sw.checked; sw.disabled = true; const r = await call("wifi_power", { on }); sw.disabled = false;
-        if (r != null && !ok(r)) { sw.checked = !on; toast(errText(r), true); } else toast(on ? "Wi-Fi on" : "Wi-Fi off");
-      });
-      w.cv.replaceWith(sw); w.sw = sw;
-      w.body = tpl(`<div><div class="wf"><span class="signal lg" data-r="sig"><i></i><i></i><i></i><i></i></span><div class="wfn"><b data-r="name"></b><small data-r="meta"></small></div><span data-r="q"></span></div><div data-r="kv"></div></div>`);
-      w.r = refs(w.body); w.append(w.body);
-      // Wi-Fi off for a while; it comes back on by itself (the backend keeps the timer).
-      const wOff = el("div", "pill"), wLeft = el("div", "sub"); let wTick = null;
-      const offFor = (m) => async () => {
-        const r = await call("wifi_power", { on: false, minutes: m });
-        if (!done(r)) { toast(errText(r)); return; }
-        sw.checked = false; clearInterval(wTick);
-        const until = Date.now() + m * 60000;
-        const show = () => { const s = Math.max(0, Math.round((until - Date.now()) / 1000)); wLeft.textContent = s ? `Back on in ${Math.ceil(s / 60)} min` : "Switching back on…"; if (!s) clearInterval(wTick); };
-        wTick = setInterval(show, 1000); show(); toast(`Wi-Fi off for ${m} min`);
-      };
-      sw.addEventListener("change", () => { if (sw.checked) { clearInterval(wTick); wLeft.textContent = ""; } });
-      wOff.append(el("span", "sub", "Off for"), btn("30 min", offFor(30), "mini"), btn("1 h", offFor(60), "mini"), wLeft);
-      w.append(wOff, scanPanel());
-    }
-    ov.disk = card("Disk", "disk", "--disk-a", "--disk-b", ""); ov.disk.vols = el("div"); ov.disk.extra = el("div"); ov.disk.append(ov.disk.vols, ov.disk.extra);
-    ov.batt = bodyCard("Battery", "batt", "--batt-a", "--batt-b", "");
-    ov.gpu = card("GPU", "gpu", "--gpu-a", "--gpu-b", ""); ov.gpu.hidden = true; ov.gpu.spark = sparkEl("var(--gpu-a)"); ov.gpu.extra = el("div"); ov.gpu.append(ov.gpu.spark, ov.gpu.extra);
-    ov.sens = bodyCard("Sensors", "temp", "--temp-a", "--temp-b", "");
-    ov.pwr = bodyCard("Power & fans", "power", "--batt-a", "--temp-a", "");
-    ov.bt = bodyCard("Bluetooth", "bt", "--net-b", "--cpu-b", "");
-    ov.audio = bodyCard("Audio output", "music", "--gpu-a", "--misc-b", ""); ov.audio.hidden = true;
-    ov.clk = bodyCard("Clocks", "clock", "--misc-a", "--misc-b", "");
-    // Personal glanceables (F3/F4/F5): the next meeting, reminders and Focus. Opt-in bar modules;
-    // when macOS has not granted access the card says which pane to open instead of guessing a value.
-    ov.personal = bodyCard("Calendar & Focus", "clock", "--misc-a", "--temp-a", "");
-    ov.personal.dataset.m = "personal meeting reminders focus"; ov.personal.dataset.orderId = "personal"; ov.personal.tabIndex = 0; ov.personal.setAttribute("aria-labelledby", ov.personal._ctId);
-    { const grip = el("span", "drag-grip"); $(".ch", ov.personal)?.append(grip); }
-    ov.personal.draw = (p) => {
-      const rows = [], m = p && p.meeting, r = p && p.reminders, f = p && p.focus, now = (m && m.now) || Math.floor(Date.now() / 1000);
-      if (m && m.enabled) rows.push(["Next meeting", m.next ? `${clean(m.next.title)} · ${m.next.start <= now ? "now" : "in " + hm(Math.round((m.next.start - now) / 60))}` : m.message || "No more events today"]);
-      if (r && r.enabled) rows.push(["Reminders", r.access === "granted" ? `${r.overdue || 0} overdue · ${r.due_today || 0} due today` : r.message || "Reminders are unavailable"]);
-      if (f && f.enabled) rows.push(["Focus", f.state === "active" ? clean(f.name || "On") + (f.until ? " · until " + new Date(f.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "") : f.message || "No Focus mode is on"]);
-      // macOS answers not_granted until it has asked once. The button fires the real permission prompt.
-      const asks = [];
-      if (m && m.enabled && (m.access === "not_granted" || m.access === "denied")) asks.push(["events", "Allow Calendars access"]);
-      if (r && r.enabled && (r.access === "not_granted" || r.access === "denied")) asks.push(["reminders", "Allow Reminders access"]);
-      hide(ov.personal, !rows.length);
-      swap(ov.personal.body, JSON.stringify(rows) + asks.join(), () => [
-        listEl(rows),
-        ...(asks.length ? [wrapEl("pill", ...asks.map(([kind, label]) => btn(label, async () => { const t = await call("personal_request", { kind }); toast(t === "asked" ? "Answer the macOS prompt" : errText(t)); }, "mini")))] : []),
-      ]);
-    };
-    // Weather (F1, with air quality), Time Machine (F2) and Countdowns (F12): opt-in bar modules that
-    // get a card here, shown only while there is something to say.
-    const glanceCard = (title, ico, a, b, m, draw) => {
-      const c = bodyCard(title, ico, a, b, ""); c.dataset.m = m; c.dataset.orderId = m; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId);
-      { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); }
-      c.draw = draw; return c;
-    };
-    ov.weather = glanceCard("Weather", "globe", "--net-a", "--misc-b", "weather", drawWeatherCard);
-    ov.tm = glanceCard("Time Machine", "archive", "--misc-a", "--misc-b", "timemachine", drawTmCard);
-    ov.countdown = glanceCard("Countdowns", "clock", "--temp-a", "--misc-b", "countdown", drawCountdownCard);
-    // Battery insights (F15-F19): the charger flow, charge-rate graph, sleep/wake, overnight drain
-    // and the aging forecast, in one RPC. Fetched at most every 15 s and only while the card is on.
-    ov.battin = glanceCard("Battery insights", "bolt", "--batt-a", "--misc-a", "battin", drawBattInsightsCard);
-    ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
-    ov.health = healthCard(); ov.quick = quickCard();
-    [["health", ov.health], ["quick", ov.quick]].forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k; c.tabIndex = 0; const g = el("span", "drag-grip"); g.title = "Drag to reorder"; g.setAttribute("aria-hidden", "true"); $(".ch", c).append(g); });
-    // Menu bar module ids, so a click on a menu bar item can open its card.
-    Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, audio: ov.audio, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId); const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
-    ov.rings.dataset.orderId = "rings"; ov.rings.tabIndex = 0; ov.rings.setAttribute("aria-labelledby", ov.rings._ctId); const ringsGrip = el("span", "drag-grip"); ringsGrip.title = "Drag to reorder"; $(".ch", ov.rings).append(ringsGrip);
-    // Timeline replay (#288): scrub back over the recorded gauges. The slider is the whole window;
-    // dragging it re-reads the sample at that moment. Nothing is recorded or shown until the
-    // "Timeline replay" setting is on.
-    ov.timeline = (() => {
-      const cardEl = card("Timeline", "clock", "--misc-a", "--misc-b", "");
-      cardEl.dataset.m = "timeline"; cardEl.dataset.orderId = "timeline"; cardEl.tabIndex = 0; cardEl.setAttribute("aria-labelledby", cardEl._ctId);
-      { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", cardEl)?.append(grip); }
-      const range = el("input"); range.type = "range"; range.min = "0"; range.max = "100"; range.value = "100";
-      range.setAttribute("aria-label", "Scrub through recorded history");
-      const when = el("div", "sub", "—");
-      const readout = el("div");
-      let lastAt = 0, lastData = null;
-      range.addEventListener("input", paint);          // the slider re-reads the cached samples, no poll
-      cardEl.append(range, when, readout);
-      cardEl.draw = drawTimeline;
-      return cardEl;
-
-      // The scrub readout: the sample nearest the slider position, in the same units the cards use.
-      function paint() {
-        if (!lastData) return;
-        if (!lastData.samples.length) { when.textContent = "No samples recorded in this window yet."; readout.replaceChildren(); return; }
-        const s = lastData.samples[Math.round((lastData.samples.length - 1) * (Number(range.value) / 100))];
-        when.textContent = new Date(s.ts * 1000).toLocaleString() + (s.marks?.length ? " · " + s.marks.join(", ") : "");
-        readout.replaceChildren(kvEl([
-          ["CPU", pct(s.cpu)],
-          ["Memory", gb(s.mem)],
-          ...(s.gpu != null ? [["GPU", pct(s.gpu)]] : []),
-          ...(s.temp != null ? [["Temp", tmp(s.temp)]] : []),
-          ["Down", rate(s.down)],
-          ["Up", rate(s.up)],
-          ...(s.battery != null ? [["Battery", pct(s.battery)]] : []),
-        ]));
-      }
-
-      async function drawTimeline(force) {
-        const at = Date.now();
-        if (!force && at - lastAt < 5000) return;      // a poll every 5 s is plenty for six hours of samples
-        lastAt = at;
-        const to = Math.floor(at / 1000), from = to - 6 * 3600;
-        const r = await call("timeline", { from, to });
-        if (!ok(r)) { say(when, r); readout.replaceChildren(); return; }
-        lastData = r;
-        if (!r.enabled) { when.textContent = "Off — turn on Timeline replay in Dashboard settings."; readout.replaceChildren(); return; }
-        paint();
-      }
-    })();
-    // Simple (just the numbers) or Detailed (cards with graphs); Customize picks the tiles and cards.
-    ov.view = el("div", "viewbar");
-    const vbtn = (v, label) => { const b = el("button", "", label); b.dataset.v = v; b.addEventListener("click", () => { setPref("view", v); if (lastDash) render(lastDash); }); return b; };
-    ov.vseg = wrapEl("vseg", vbtn("simple", "Simple"), vbtn("detailed", "Detailed"));
-    // Customize opens the panel right below the bar: cards, tiles, reset, and how dragging works.
-    const cust = el("button", "link", "Customize"); cust.type = "button"; cust.setAttribute("aria-expanded", "false"); cust.setAttribute("aria-controls", "ov-custom");
-    // Copy the numbers as one line, e.g. for a chat or a bug report.
-    const copy = el("button", "link", "Copy"); copy.title = "Copy these numbers as text";
-    copy.addEventListener("click", async () => { if (!lastDash) return; toast((await copyText(tileText(lastDash))) ? "Copied" : "Could not copy"); });
-    ov.view.append(ov.vseg, el("span", "grow"), cust);
-    ov.tiles = el("section", "tiles");
-    ov.plugins = overviewPluginsCard();
-    p.append(ov.view, ov.customPanel = (() => {
-      const box = el("section", "ov-custom"); box.id = "ov-custom"; box.hidden = true;
-      const head = el("div", "rowhead"), title = el("b", "", "Customize Overview");
-      title.id = "ov-custom-title"; box.setAttribute("aria-labelledby", "ov-custom-title");
-      const done = el("button", "link", "Done"); done.type = "button"; done.addEventListener("click", () => ov.toggleCustom(false));
-      head.append(title, el("span", "grow"), done);
-      // A chip row bound to a comma list pref; `hiddenList` is true for "cards", where the pref
-      // names the hidden cards rather than the shown ones.
-      const rowOf = (label, prefKey, def, items, hiddenList) => {
-        const chips = el("div", "mods"), cur = () => pref(prefKey, def).split(",").filter(Boolean);
-        const sync = () => { const list = cur(); [...chips.children].forEach((lab, i) => { const cb = lab.querySelector("input"); if (cb) cb.checked = list.includes(items[i][0]) !== hiddenList; }); };
-        items.forEach(([id, name]) => chips.append(checkLabel(name, cur().includes(id) !== hiddenList, (on) => {
-          const list = cur().filter((x) => x !== id);
-          if (on !== hiddenList) list.push(id);
-          setPref(prefKey, list.join(",") || ",");
-          // Apply at once: the cards/tiles change on screen without waiting for the next tick.
-          applyView(); if (lastDash) { if (prefKey === "tiles") updateTiles(lastDash); updateOverview(lastDash); }
-          sync();
-        })));
-        return wrapEl("div", null, el("div", "t", label), chips);
-      };
-      const tilesRow = rowOf("Numbers (Simple view)", "tiles", TILE_DEFAULT, TILES, false);
-      const cardsRow = rowOf("Cards (Detailed view)", "cards", CARDS_OFF, CARDS, true);
-      const hint = el("div", "hint", "To arrange: drag a card by its header or grip, and drag tiles left, right, up or down. With a grip or a tile focused, the arrow keys move it too. The order is saved on this Mac.");
-      const reset = btn("Reset layout", () => {
-        setPref("card-order", ""); setPref("tile-order", "");
-        if (p._reorderApply) p._reorderApply();
-        if (ov.tiles._reorderApply) ov.tiles._reorderApply();
-        if (lastDash) { updateTiles(lastDash); }
-        toast("Layout reset");
-      }, "mini");
-      // Layout presets: name the current arrangement (view, tiles, cards and both orders) and bring it back.
-      const presetBox = el("div", "ov-presets"), pIn = el("input"), pChips = el("div", "pill");
-      pIn.type = "text"; pIn.placeholder = "Preset name (Travel, Desk…)"; pIn.maxLength = 24; pIn.setAttribute("aria-label", "Layout preset name");
-      const drawPresets = () => {
-        const all = readLayouts(), names = Object.keys(all);
-        pChips.replaceChildren(...(names.length ? names.map((nm) => {
-          const del = btn("×", () => { const cur = readLayouts(); delete cur[nm]; writeLayouts(cur); drawPresets(); toast(`Layout “${nm}” removed`); }, "mini danger");
-          del.setAttribute("aria-label", "Remove preset " + nm);
-          const w = el("span", "ov-preset");
-          w.append(btn(nm, () => { applyLayout(all[nm]); toast(`Layout “${nm}” applied`); }, "mini"), del);
-          return w;
-        }) : [el("span", "mut small", "No presets yet — arrange the Overview, name it and save.")]));
-      };
-      const savePreset = btn("Save layout", () => {
-        const nm = pIn.value.trim(); if (!nm) { toast("Name the layout first"); pIn.focus(); return; }
-        const all = readLayouts(); all[nm] = currentLayout(); writeLayouts(all); pIn.value = ""; drawPresets(); toast(`Layout “${nm}” saved`);
-      }, "mini");
-      drawPresets();
-      presetBox.append(el("div", "t", "Layout presets"), wrapEl("pill", pIn, savePreset), pChips);
-      box.append(head, tilesRow, cardsRow, hint, wrapEl("pill", reset, btn("Open Dashboard settings", () => call("open_settings", { section: "dashboard" }), "link")), presetBox);
-      return box;
-    })(), ov.health, ov.tiles, ov.quick, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.battin, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.personal, ov.plugins);
-    {
-      // Open/close the Customize panel; its chips are rebuilt from the stored list when it opens,
-      // so a change made in Settings while it was closed shows up ticked.
-      const panel = ov.customPanel, chips = () => panel.querySelectorAll(".mods");
-      const rebuild = () => {
-        const defs = [[TILE_DEFAULT, "tiles", false], [CARDS_OFF, "cards", true]], items = [TILES, CARDS];
-        chips().forEach((box, n) => {
-          const list = pref(defs[n][1], defs[n][0]).split(",").filter(Boolean);
-          [...box.children].forEach((lab, i) => { const cb = lab.querySelector("input"); if (cb) cb.checked = list.includes(items[n][i][0]) !== defs[n][2]; });
-        });
-      };
-      ov.customRebuild = rebuild;
-      ov.toggleCustom = (open) => {
-        panel.hidden = open == null ? !panel.hidden : !open;
-        const shown = !panel.hidden;
-        cust.setAttribute("aria-expanded", String(shown));
-        if (shown) rebuild();
-      };
-      cust.addEventListener("click", () => ov.toggleCustom());
-    }
-    // More-stats pop-out: a tile click or a double-click on a card header opens it over the
-    // Overview with an animation. Escape, the backdrop or Close puts it away.
-    {
-      const pop = el("div", "ov-pop"); pop.hidden = true;
-      const panel = el("div", "ov-pop-p");
-      panel.setAttribute("role", "dialog"); panel.setAttribute("aria-modal", "true"); panel.setAttribute("aria-labelledby", "ov-pop-t");
-      const head = el("div", "rowhead"), hTitle = el("b", "", "");
-      hTitle.id = "ov-pop-t";
-      const closeBtn = el("button", "link", "Close"); closeBtn.type = "button"; closeBtn.setAttribute("aria-label", "Close details");
-      head.append(hTitle, el("span", "grow"), closeBtn);
-      const bigEl = el("div", "ov-pop-big"), subEl = el("div", "sub"), bodyEl = el("div");
-      panel.append(head, bigEl, subEl, bodyEl); pop.append(panel); $(".app").append(pop);
-      let prevFocus = null;
-      const close = (restore = true) => {
-        if (pop.hidden) return;
-        pop.hidden = true; pop.classList.remove("in");
-        if (restore && prevFocus && prevFocus.isConnected) { try { prevFocus.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
-      };
-      const open = (key) => {
-        if (!key) return;
-        const st = popStats(key);
-        prevFocus = document.activeElement;
-        hTitle.textContent = st.title; bigEl.textContent = st.big; subEl.textContent = st.sub;
-        const parts = [];
-        if (st.rows.length) parts.push(kvEl(st.rows));
-        if (st.extra.length) parts.push(el("div", "sub", "Details"), listEl(st.extra.slice(0, 12)));
-        if (!parts.length) parts.push(el("div", "sub", "No further readings for this module right now."));
-        bodyEl.replaceChildren(...parts);
-        pop.hidden = false; pop.classList.remove("in"); void pop.offsetWidth; pop.classList.add("in");
-        panel.scrollTop = 0; closeBtn.focus({ preventScroll: true });
-      };
-      ov.popOut = open; ov.popClose = close; ov.popIsOpen = () => !pop.hidden;
-      closeBtn.addEventListener("click", () => close());
-      pop.addEventListener("pointerdown", (e) => { if (e.target === pop) close(); });
-      pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } });
-      // Tab stays inside the dialog while it is open.
-      pop.addEventListener("keydown", (e) => {
-        if (e.key !== "Tab") return;
-        const f = $$("button, a[href], input, select, [tabindex='0']", panel).filter((n) => !n.disabled && n.offsetParent !== null);
-        if (!f.length) return; const i = f.indexOf(document.activeElement);
-        e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
-      });
-      // Double-click a card's header (not a button in it, and not at the end of a drag).
-      p.addEventListener("dblclick", (e) => {
-        if (e.target.closest("button, a, input, select, [role=button]")) return;
-        const card = e.target.closest(".card[data-order-id]"); if (!card || !e.target.closest(".ch")) return;
-        e.preventDefault(); open((card.dataset.orderId || card.dataset.m || "").split(" ")[0]);
-      });
-    }
-    setupDragOrder(p, ".card[data-order-id]", "card-order");
+    const p = $("#p-ov"), head = tpl(`<div class="ovhead"><h2>Right now</h2><button class="link" type="button" aria-expanded="false" aria-controls="ov-custom">Customize</button></div>`);
+    ov.status = statusCard(); ov.quick = quickBar(); ov.grid = el("section", "grid"); ov.grid.setAttribute("aria-label", "Modules"); ov.mods = {};
+    ov.custom = customizePanel($("button", head)); ov.plugins = overviewPluginsCard();
+    p.append(ov.status, ov.quick, head, ov.custom, ov.grid, ov.plugins);
+    dragToReorder(ov.grid);
   }
-
-  /** More stats for one Overview module. A tile click or a double-click on a card header opens the
-   *  pop-out with this: every figure the dashboard has for that module, in one place. */
-  function popStats(key) {
-    const d = lastDash || {}, s = d.snap || {}, T = s.temps || [], X = s.sensors || {}, rows = [], extra = [];
-    const fixed = (v, n) => (v == null || !isFinite(v) ? "—" : Number(v).toFixed(n == null ? 1 : n));
-    const joined = (a, f) => (a || []).map(f).join(" · ") || "—";
-    let title = "Details", big = "—", sub = "";
-    const set = (t, b, sb) => { title = t; big = b == null ? "—" : String(b); sub = sb || ""; };
-    const kv = (n) => rows.push([n[0], n[1]]);
-    switch (key) {
-      case "cpu": case "load": {
-        set("CPU", pct(s.cpu), `Load ${joined(s.load, (x) => Number(x).toFixed(2))}`);
-        kv(["User", pct(s.cpu_user)]); kv(["System", pct(s.cpu_system)]); kv(["Idle", pct(s.cpu_idle)]);
-        kv(["Load 1 / 5 / 15 min", joined(s.load, (x) => Number(x).toFixed(2))]);
-        kv(["Cores", s.cores ? `${s.cores.length}${s.pcores != null ? ` (${s.pcores} performance, ${s.ecores} efficiency)` : ""}` : "—"]);
-        kv(["CPU temperature", s.cpu_temp != null ? tmp(s.cpu_temp) : "—"]); kv(["Uptime", s.uptime ? uptime(s.uptime) : "—"]);
-        break;
-      }
-      case "rings": {
-        set("At a glance", pct(s.cpu), "CPU, memory, disk and battery");
-        RINGS.forEach(([k, label, , , f]) => { const v = f(s); kv([k === "batt" && !s.battery ? "GPU" : label, v == null ? "—" : pct(v)]); });
-        break;
-      }
-      case "mem": {
-        set("Memory", pct((100 * (s.mem_used || 0)) / Math.max(1, s.mem_total || 1)), `${gbn(s.mem_used || 0)} of ${gbn(s.mem_total || 0)} GB used`);
-        kv(["Used", gbn(s.mem_used || 0) + " GB"]); kv(["App memory", gbn(s.mem_app || 0) + " GB"]); kv(["Wired", gbn(s.mem_wired || 0) + " GB"]);
-        kv(["Compressed", gbn(s.mem_compressed || 0) + " GB"]); kv(["Cached files", gbn(s.mem_cached || 0) + " GB"]); kv(["Free", gbn(s.mem_free || 0) + " GB"]);
-        kv(["Swap", `${size(s.swap_used || 0)} of ${size(s.swap_total || 0)}`]); kv(["Pressure", ["—", "Normal", "Rising", "Critical"][s.mem_pressure || 0] || "—"]);
-        break;
-      }
-      case "gpu": {
-        set(s.gpu_name || "GPU", s.gpu == null ? "—" : pct(s.gpu), s.gpu == null ? "No GPU readings on this Mac" : "Current utilisation");
-        kv(["GPU", s.gpu_name || "—"]); kv(["Temperature", s.gpu_temp != null ? tmp(s.gpu_temp) : "not reported"]);
-        kv(["Peak in view", s.gpu_hist && s.gpu_hist.length ? pct(Math.max(...s.gpu_hist)) : "—"]);
-        kv(["Average in view", s.gpu_hist && s.gpu_hist.length ? pct(s.gpu_hist.reduce((a, b) => a + b, 0) / s.gpu_hist.length) : "—"]);
-        break;
-      }
-      case "disk": case "diskio": {
-        const used = (100 * (s.disk_used || 0)) / Math.max(1, s.disk_total || 1);
-        set("Disk", pct(used), `${gbn(Math.max(0, (s.disk_total || 0) - (s.disk_used || 0)))} GB free`);
-        kv(["Used", gbn(s.disk_used || 0) + " GB"]); kv(["Free", gbn(Math.max(0, (s.disk_total || 0) - (s.disk_used || 0))) + " GB"]); kv(["Total", gbn(s.disk_total || 0) + " GB"]);
-        kv(["Read now", rate(s.disk_read || 0) + "/s"]); kv(["Write now", rate(s.disk_write || 0) + "/s"]);
-        (s.disks || []).forEach((v) => extra.push([v.name || v.mount || "Volume", `${pct((100 * (v.used || 0)) / Math.max(1, v.total || 1))} · ${gbn(Math.max(0, (v.total || 0) - (v.used || 0)))} GB free`]));
-        break;
-      }
-      case "batt": case "power": {
-        const b = s.battery;
-        if (key === "power") {
-          set("Power & fans", X.system_w != null ? Math.round(X.system_w) + " W" : "—", "Whole Mac");
-          (X.fans || []).forEach((f, i) => kv([`Fan ${(X.fans || []).length > 1 ? i + 1 : ""}`.trim(), f.rpm > 0 ? `${Math.round(f.rpm)} rpm` : `off (${Math.round(f.min)}–${Math.round(f.max)} rpm)`]));
-          (X.cpu_mhz || []).forEach(([n, v]) => kv([n, v >= 1000 ? (v / 1000).toFixed(2) + " GHz" : Math.round(v) + " MHz"]));
-          if (X.gpu_mhz != null) kv(["GPU clock", X.gpu_mhz >= 1000 ? (X.gpu_mhz / 1000).toFixed(2) + " GHz" : Math.round(X.gpu_mhz) + " MHz"]);
-          (X.power || []).forEach(([n, v]) => kv([n, fixed(v, 1) + " W"])); (X.voltage || []).forEach(([n, v]) => kv([n + " voltage", fixed(v, 2) + " V"])); (X.current || []).forEach(([n, v]) => kv([n + " current", fixed(v, 2) + " A"]));
-          if (!rows.length) kv(["Sensors", "No power or fan sensors reported"]);
-          break;
-        }
-        if (!b) { set("Battery", "—", "No battery on this Mac"); break; }
-        const st = b.charging ? "Charging" : b.full ? "Fully charged" : b.on_ac ? "On adapter" : "On battery";
-        set("Battery", pct(b.percent), st);
-        kv(["State", st]); if (b.health != null) kv(["Health", fixed(b.health, 1) + " %"]); if (b.cycles != null) kv(["Cycles", String(b.cycles)]);
-        if (b.temp_c != null) kv(["Temperature", tmp(b.temp_c)]); if (b.adapter_watts != null) kv(["Adapter", b.adapter_watts + " W"]);
-        if (b.watts != null) kv([b.charging ? "Into the pack" : "Out of the pack", fixed(b.watts, 1) + " W"]);
-        if (b.minutes != null && !b.full) kv([b.charging ? "Time to full" : "Time left", mmss(b.minutes * 60)]);
-        kv(["Low Power Mode", s.low_power ? "On" : "Off"]);
-        break;
-      }
-      case "ping": {
-        const ts = (d.ping && d.ping.targets) || [], t = bestTarget(ts);
-        set("Ping", t ? ms(t.last) : "—", t ? `${t.host} · ${fixed(t.loss, t.loss < 1 && t.loss > 0 ? 1 : 0)}% loss` : "No ping targets answered");
-        ts.forEach((x) => extra.push([x.host || "target", x.last == null ? `no reply · ${fixed(x.loss, 0)}% loss` : `${ms(x.last)} · avg ${ms(x.avg)} · min ${ms(x.min)} · max ${ms(x.max)} · jitter ${ms(x.jitter)} · loss ${fixed(x.loss, 1)}%`]));
-        break;
-      }
-      case "net": {
-        set("Network", `↓ ${rate(s.net_down || 0)}/s`, `↑ ${rate(s.net_up || 0)}/s · Today ↓ ${size(s.today_down || 0)} · ↑ ${size(s.today_up || 0)}`);
-        kv(["Download now", rate(s.net_down || 0) + "/s"]); kv(["Upload now", rate(s.net_up || 0) + "/s"]);
-        kv(["Today", `↓ ${size(s.today_down || 0)} · ↑ ${size(s.today_up || 0)}`]); kv(["This session", `↓ ${size(s.session_down || 0)} · ↑ ${size(s.session_up || 0)}`]);
-        (s.apps_today || []).forEach((a) => extra.push([String(a[0]), `↓ ${size(a[1] || 0)} · ↑ ${size(a[2] || 0)}`]));
-        break;
-      }
-      case "down": case "up": {
-        const isDown = key === "down";
-        set(isDown ? "Download" : "Upload", rate(isDown ? s.net_down || 0 : s.net_up || 0) + "/s", `Today ${size(isDown ? s.today_down || 0 : s.today_up || 0)}`);
-        kv(["Now", rate(isDown ? s.net_down || 0 : s.net_up || 0) + "/s"]); kv(["Today", size(isDown ? s.today_down || 0 : s.today_up || 0)]); kv(["This session", size(isDown ? s.session_down || 0 : s.session_up || 0)]);
-        kv(["Today download", size(s.today_down || 0)]); kv(["Today upload", size(s.today_up || 0)]);
-        (s.apps_today || []).forEach((a) => extra.push([String(a[0]), `↓ ${size(a[1] || 0)} · ↑ ${size(a[2] || 0)}`]));
-        break;
-      }
-      case "fan": {
-        const fans = X.fans || [];
-        if (!fans.length) { set("Fans", "—", "No fan sensors reported"); break; }
-        const rpm = Math.max(...fans.map((f) => f.rpm || 0));
-        set("Fans", rpm > 0 ? Math.round(rpm) + " rpm" : "Off", fans.length > 1 ? fans.length + " fans" : "1 fan");
-        fans.forEach((f, i) => kv([`Fan ${fans.length > 1 ? i + 1 : ""}`.trim(), f.rpm > 0 ? `${Math.round(f.rpm)} rpm` : `off (${Math.round(f.min)}–${Math.round(f.max)} rpm)`]));
-        break;
-      }
-      case "temp": case "thermal": {
-        set("Temperature", s.cpu_temp != null ? tmp(s.cpu_temp) : "—", `Thermal state: ${THERMAL[s.thermal || 0] || "?"}${s.low_power ? " · Low Power Mode" : ""}`);
-        kv(["CPU temperature", s.cpu_temp != null ? tmp(s.cpu_temp) : "—"]); kv(["Thermal state", THERMAL[s.thermal || 0] || "?"]); kv(["Low Power Mode", s.low_power ? "On" : "Off"]);
-        kv(["Sensors", String(T.length)]); T.slice(0, 8).forEach((x) => kv([x.label || "Sensor", tmp(x.c)]));
-        break;
-      }
-      case "wifi": {
-        const w = s.wifi;
-        if (!w || !w.on) { set("Wi-Fi", "Off", "Wi-Fi is switched off"); break; }
-        set("Wi-Fi", w.rssi ? w.rssi + " dBm" : "—", w.ssid || (w.name_access === "ask" ? "Name needs Location access" : "Not on Wi-Fi"));
-        kv(["Network", w.ssid || "not shared"]); kv(["Signal", w.rssi ? `${w.rssi} dBm (${wifiBars(w.rssi)} of 4 bars)` : "—"]); kv(["Noise", w.noise ? w.noise + " dBm" : "—"]);
-        kv(["Link rate", w.tx_rate ? w.tx_rate + " Mbit/s" : "—"]); kv(["Channel", w.channel ? `${w.channel} (${bandText(w.band)})` : "—"]); kv(["PHY", w.phy || "—"]);
-        (d.wifi_roam || []).slice(0, 5).forEach((r) => extra.push(["Roam", `${r.ssid || r.to || "?"} · ${r.ts ? agoText(r.ts) : ""}`.trim()]));
-        break;
-      }
-      case "swap": {
-        const p2 = (100 * (s.swap_used || 0)) / Math.max(1, s.swap_total || 1);
-        set("Swap", size(s.swap_used || 0), `of ${size(s.swap_total || 0)} (${pct(p2)})`);
-        kv(["Used", size(s.swap_used || 0)]); kv(["Total", size(s.swap_total || 0)]); kv(["Free", size(Math.max(0, (s.swap_total || 0) - (s.swap_used || 0)))]); kv(["Memory pressure", ["—", "Normal", "Rising", "Critical"][s.mem_pressure || 0] || "—"]);
-        break;
-      }
-      case "uptime": {
-        set("Uptime", s.uptime ? uptime(s.uptime) : "—", `${s.host || "This Mac"} · ${s.os || ""}`.trim());
-        kv(["Host", s.host || "—"]); kv(["System", s.os || "—"]); kv(["Uptime", s.uptime ? uptime(s.uptime) : "—"]);
-        kv(["Cores", s.cores ? String(s.cores.length) : "—"]); kv(["Memory", gbn(s.mem_total || 0) + " GB"]); kv(["Load", joined(s.load, (x) => Number(x).toFixed(2))]);
-        break;
-      }
-      case "vpn": {
-        const vd = d.vpn_detail || {}, sn = vd.session || null, on = !!(sn || s.vpn);
-        set("VPN", on ? "On" : "Off", on ? `${sn ? sn.name : (s.vpn && s.vpn[0]) || "Tunnel"}${d.vpn_geo ? " · " + d.vpn_geo : ""}` : (d.vpn_error || "No VPN tunnel is carrying traffic"));
-        kv(["Interface", (s.vpn && s.vpn[0]) || (sn && sn.interface) || "—"]); kv(["Address", (s.vpn && s.vpn[1]) || d.vpn_ip || "—"]); kv(["Exit location", d.vpn_geo || "—"]);
-        kv(["MTU", d.vpn_mtu != null ? String(d.vpn_mtu) : "—"]); kv(["Connected for", d.vpn_up_s != null ? dur(d.vpn_up_s) : "—"]);
-        (vd.services || []).forEach((sv) => extra.push([sv.name, sv.connected ? "connected" : "disconnected"]));
-        break;
-      }
-      case "weather": {
-        const w = d.weather;
-        if (!w) { set("Weather", "—", d.weather_error || "Set a location in Settings › Menu bar"); break; }
-        set("Weather", wxTemp(w.temp_c), `${w.place || "Weather"} · ${w.condition || ""}`);
-        kv(["Feels like", w.apparent_c != null ? wxTemp(w.apparent_c) : "—"]); kv(["High / low", w.high_c != null && w.low_c != null ? `${wxTemp(w.high_c)} / ${wxTemp(w.low_c)}` : "—"]);
-        kv(["Precipitation", fixed(w.precip_mm, 1) + " mm"]); kv(["Updated", w.fetched ? agoText(w.fetched) : "—"]);
-        if (d.air) kv(["Air quality", `${d.air.aqi} · ${d.air.band || ""}`]);
-        (w.hourly || []).slice(0, 6).forEach((h) => extra.push([(h.time || "").slice(11, 16) || "next", `${wxTemp(h.temp_c)} · ${h.condition || ""}`]));
-        break;
-      }
-      case "timemachine": {
-        const tm = d.timemachine;
-        if (!tm) { set("Time Machine", "—", "No reading"); break; }
-        set("Time Machine", tm.off ? "Off" : tm.running ? (tm.percent != null ? tm.percent + "%" : "Running") : tm.last ? agoText(tm.last).replace(" ago", "") : "—", tm.running ? (tm.phase || "Backing up") : tm.off ? "No destinations configured" : "Last backup");
-        kv(["Running", tm.running ? "Yes — " + (tm.phase || "working") : "No"]); kv(["Last backup", tm.last ? agoText(tm.last) : "unknown"]); kv(["Destinations", String((tm.destinations || []).length)]);
-        (tm.destinations || []).forEach((x) => extra.push([x.name || "Backup", [x.kind, x.mount].filter(Boolean).join(" · ")]));
-        if (tm.error) kv(["Note", tm.error]);
-        break;
-      }
-      case "countdown": {
-        const rowsC = cdCache.rows || [];
-        set("Countdowns", rowsC.length ? String(rowsC.length) : "—", rowsC.length ? "Saved in Settings › Menu bar" : "No countdowns yet");
-        rowsC.forEach((r) => extra.push([r.label || "—", r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"} · ${r.date}` : r.days === 0 ? `today · ${r.date}` : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]));
-        break;
-      }
-      case "battin": {
-        const r = battInData;
-        if (!r) { set("Battery insights", "—", "Reading the battery…"); break; }
-        const ch = r.charger || {}, sl = r.sleep || {}, ovn = r.overnight || {}, fc = r.forecast || {};
-        set("Battery insights", ch.pack_watts != null ? fixed(Math.abs(ch.pack_watts), 1) + " W" : "—", ({ charging: "Charging", full: "Fully charged", "on-adapter": "On adapter", "on-battery": "On battery" })[ch.state] || "—");
-        kv(["Adapter", ch.rated_watts != null ? ch.rated_watts + " W" : "—"]); kv(["System draw", ch.system_in_watts != null ? fixed(ch.system_in_watts, 1) + " W" : "—"]);
-        if (sl.available) kv(["Last 24 h", `${sl.sleeps_24h} sleep${sl.sleeps_24h === 1 ? "" : "s"} · ${sl.darkwakes_24h} dark wake${sl.darkwakes_24h === 1 ? "" : "s"} · asleep ${dur(sl.asleep_24h_s || 0)}`]);
-        if (ovn.available) kv(["Overnight drain", `${fixed(ovn.drop_pct, 1)}% over ${fixed(ovn.hours, 1)} h`]);
-        if (fc.available && fc.health_now != null) kv(["Health / forecast", `${fixed(fc.health_now, 1)}%${fc.months_to_eol != null ? ` · ${Math.round(fc.months_to_eol)} months to ${fc.eol_pct}%` : ""}`]);
-        break;
-      }
-      case "bt": case "audio": {
-        const bt = btRt.data || s.btbatt, au = audioRt.data || s.audio;
-        if (key === "bt") {
-          set("Bluetooth", bt && bt.available !== false ? String((bt.devices || []).filter((x) => x.connected).length) + " connected" : "—", "Bluetooth batteries");
-          ((bt && bt.devices) || []).forEach((x) => extra.push([x.name || "Device", x.percent != null ? x.percent + "%" + (x.connected ? "" : " · not connected") : "no battery reading" + (x.connected ? "" : " · not connected")]));
-        } else {
-          set("Audio output", au && au.volume != null ? au.volume + "%" : "—", au && au.name ? au.name + (au.muted ? " · muted" : "") : "No output device");
-          if (au) { kv(["Device", au.name || "—"]); kv(["Volume", au.volume != null ? au.volume + "%" : "—"]); kv(["Muted", au.muted ? "Yes" : "No"]); (au.devices || []).forEach((dn) => extra.push(["Output", dn === au.name ? dn + " (current)" : dn])); }
-        }
-        break;
-      }
-      case "clock": {
-        const cs = d.clocks || [];
-        set("Clocks", cs.length ? (clockTime(cs[0]) || "—") : "—", cs.length ? "World clocks on the bar" : "No clocks picked");
-        cs.forEach((z) => extra.push([z.split("/").pop().replace(/_/g, " "), clockTime(z) || "?"]));
-        break;
-      }
-      case "personal": {
-        const p2 = d.personal || {};
-        set("Calendar & Focus", p2.focus && p2.focus.state === "active" ? p2.focus.name || "Focus on" : (p2.meeting && p2.meeting.next ? clean(p2.meeting.next.title) : "—"), "Next meeting, reminders and Focus");
-        if (p2.meeting && p2.meeting.enabled) kv(["Next meeting", p2.meeting.next ? `${clean(p2.meeting.next.title)}` : (p2.meeting.message || "none today")]);
-        if (p2.reminders && p2.reminders.enabled) kv(["Reminders", `${p2.reminders.overdue || 0} overdue · ${p2.reminders.due_today || 0} due today`]);
-        if (p2.focus && p2.focus.enabled) kv(["Focus", p2.focus.state === "active" ? clean(p2.focus.name || "On") : (p2.focus.message || "Off")]);
-        break;
-      }
-      case "timeline": {
-        set("Timeline", "Replay", "Scrub the recorded history on the Timeline card");
-        kv(["How to use", "Drag the slider on the card to step through the recorded readings"]); break;
-      }
-      default: {
-        const cr = CARDS.find(([id]) => id === key), tr = TILES.find(([id]) => id === key);
-        set((cr && cr[1]) || (tr && tr[1]) || "Details", "—", "More figures are on the card in Settings › Dashboard");
-      }
-    }
-    return { title, big, sub, rows: rows.filter(Boolean), extra: extra.filter(Boolean) };
+  function moduleEl(m) {
+    const c = tpl(`<section class="card mod"><button class="mod-h" type="button" aria-expanded="false">${icon(m.icon)}<span class="ct"></span><i class="chev" aria-hidden="true"></i><span class="mv">—</span><small></small></button></section>`), h = c.firstChild;
+    c.dataset.m = m.id; $(".ct", h).textContent = m.name; h.title = "Click for details. Drag to move";
+    c.mv = $(".mv", h); c.sub = $("small", h);
+    if (m.chart) { c.spark = sparkEl("", true); h.append(c.spark); }
+    h.addEventListener("click", () => {
+      if (c.moved) return; // the click that ends a drag
+      const open = openMods(), on = !c.classList.contains("open");
+      if (on) open.add(m.id); else { open.delete(m.id); if (peek === m.id) peek = ""; }
+      setPref("open-mods", [...open].join()); updateOverview(lastDash);
+    });
+    return c;
   }
-
-  /** Find a card (⌘F on the Overview, or from the palette): type a few letters, press Enter, and
-   *  its more-stats pop-out opens. Every card and tile is listed once, under its module key. */
-  function openFinder() {
-    const app = $(".app"); if (!app || $(".cmdk-find", app) || $(".cmdk", app)) return;
-    const seen = new Set(), items = [];
-    CARDS.forEach(([id, label]) => { if (!seen.has(id)) { seen.add(id); items.push([id, label]); } });
-    TILES.forEach(([id, label]) => { const key = TILE_CARD[id] || id; if (!seen.has(key)) { seen.add(key); items.push([key, label]); } });
-    const box = tpl(`<div class="cmdk cmdk-find" role="dialog" aria-modal="true" aria-label="Find a card"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="find-list" aria-autocomplete="list" placeholder="Find a card… (type a name, Enter opens more stats)"></div><div class="cmdk-l" id="find-list" role="listbox"></div></div></div>`);
-    const q = $("input", box), list = $(".cmdk-l", box), previous = document.activeElement;
-    let shown = items, sel = 0;
+  function updateOverview(d) {
+    if (!d || !d.snap) return;
+    syncPluginSurfaces();
+    ov.status.update(d);
+    hide(ov.quick, !quickShown()); if (!ov.quick.hidden) ov.quick.update(d);
+    const s = d.snap, chosen = pref("modules", ""), want = modulesShown(), open = openMods(), rows = [];
+    if (peek && !want.includes(peek)) want.unshift(peek);
+    for (const id of want) {
+      const face = MODULE[id].face(s, d);
+      // Nothing to show on this Mac (no battery, no Wi-Fi): left out, unless the user picked it.
+      if (face || (chosen && id !== "batt")) rows.push([id, face || ["—", "Not available on this Mac", ""]]);
+    }
+    // While a module is being dragged its place belongs to the pointer, not to the saved order.
+    if (!ov.grid.classList.contains("reordering")) swap(ov.grid, rows.map(([id]) => id).join() || "none", () => (rows.length ? rows.map(([id]) => ov.mods[id] || (ov.mods[id] = moduleEl(MODULE[id]))) : [el("div", "empty", "Nothing picked. Customize chooses what shows here.")]));
+    for (const [id, [big, small, lv]] of rows) {
+      const c = ov.mods[id], m = MODULE[id], on = open.has(id) || peek === id;
+      const unit = /^(.*\d) (.+)$/.exec(big); // "706 GB free": the number large, its unit smaller
+      if (unit) bigUnit(c.mv, unit[1] + " ", unit[2]); else set(c.mv, big);
+      set(c.sub, small || ""); attr(c, "class", `card mod${lv ? " " + lv : ""}${on ? " open" : ""}`);
+      attr(c.firstChild, "aria-expanded", String(on));
+      if (c.spark && !on) c.spark.set(s[m.chart[0]] || [], m.chart[1], true);
+      if (c.spark) hide(c.spark, on);
+      if (on && !c.body) { c.body = el("div", "mod-b"); c.update = m.body(c.body); c.append(c.body); }
+      if (c.body) hide(c.body, !on);
+      if (on) c.update(s, d);
+    }
+  }
+  function customizePanel(opener) {
+    const box = el("section", "card ov-custom"), chips = el("div", "mods"); box.id = "ov-custom"; box.hidden = true; box.setAttribute("aria-label", "Customize the Overview");
     const draw = () => {
-      const t = q.value.trim().toLowerCase();
-      shown = t ? items.map(([id, label]) => [fuzzy(t, label + " " + id), [id, label]]).filter(([sc]) => sc >= 0).sort((a, b) => a[0] - b[0]).map(([, it]) => it) : items;
-      sel = Math.min(sel, Math.max(0, shown.length - 1));
-      list.replaceChildren(...(shown.length ? shown.map(([id, label], i) => {
-        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="find-o${i}" aria-selected="${i === sel}"><span class="ib" style="--a:var(--accent)">${icon("gauge")}</span><span class="grow"></span></button>`);
-        $(".grow", b).textContent = label; b.addEventListener("click", () => { close(); ov.popOut(id); }); b.addEventListener("pointermove", () => { if (sel !== i) { sel = i; draw(); } });
-        return b;
-      }) : [el("div", "empty", "No matching card")]));
-      if (shown[sel]) q.setAttribute("aria-activedescendant", "find-o" + sel); else q.removeAttribute("aria-activedescendant");
+      const shown = modulesShown();
+      chips.replaceChildren(...MODULES.map((m) => checkLabel(m.name, shown.includes(m.id), (on) => setModules(on ? [...modulesShown(), m.id] : modulesShown().filter((x) => x !== m.id)))),
+        checkLabel("Quick switches", quickShown(), (on) => { setPref("quick", on ? "on" : "off"); updateOverview(lastDash); }));
+      const all = readLayouts(), names = Object.keys(all);
+      saved.replaceChildren(...names.map((nm) => {
+        const del = btn("×", () => { const cur = readLayouts(); delete cur[nm]; writeLayouts(cur); draw(); toast(`Layout “${nm}” removed`); }, "mini danger"); del.setAttribute("aria-label", "Remove layout " + nm);
+        return wrapEl("ov-preset", btn(nm, () => { applyLayout(all[nm]); draw(); toast(`Layout “${nm}” applied`); }, "mini"), del);
+      }));
     };
-    const close = (restore = true) => { box.remove(); if (restore && previous && previous.focus && previous.isConnected) previous.focus(); };
-    q.addEventListener("input", () => { sel = 0; draw(); });
-    q.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "f")) { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (["ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % Math.max(1, shown.length); draw(); }
-      else if (e.key === "Enter") { e.preventDefault(); const it = shown[sel]; if (it) { close(); ov.popOut(it[0]); } }
-      else if (e.key === "Tab") { e.preventDefault(); q.focus(); }
-    });
-    box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
-    draw(); app.append(box); q.focus();
+    const name = el("input"), saved = el("div", "pill"); name.type = "text"; name.maxLength = 24; name.placeholder = "Name, for example Travel"; name.setAttribute("aria-label", "Layout name");
+    const save = () => {
+      const nm = name.value.trim(); if (!nm) { toast("Name the layout first"); name.focus(); return; }
+      const all = readLayouts(); all[nm] = currentLayout(); writeLayouts(all); name.value = ""; draw(); toast(`Layout “${nm}” saved`);
+    };
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
+    const more = el("details", "ov-presets"); more.append(tpl(`<summary class="link">Saved layouts</summary>`), wrapEl("pill", name, btn("Save layout", save, "mini")), saved);
+    box.append(chips, el("div", "hint", "Drag modules to arrange them, or focus one and press ⌥ with an arrow key."),
+      wrapEl("pill", btn("Reset", () => { ["modules", "open-mods", "quick", "view", "tiles", "cards", "tile-order", "card-order"].forEach((k) => setPref(k, "")); peek = ""; draw(); updateOverview(lastDash); toast("Overview reset"); }, "mini")), more);
+    const show = (on) => { box.hidden = !on; opener.textContent = on ? "Done" : "Customize"; opener.setAttribute("aria-expanded", String(on)); if (on) draw(); };
+    opener.addEventListener("click", () => show(box.hidden));
+    return box;
   }
 
-  // Weather (F1 + air quality), Time Machine (F2) and the countdown list (F12).
-  // The display unit comes from the `weather.unit` setting (`tickOnce` reads it with the clocks).
-  let weatherUnit = "C", weatherRefreshMin = 15;
-  const wxTemp = (c, d = 0) => ((weatherUnit === "F" ? (c * 9) / 5 + 32 : c).toFixed(d) + "°" + weatherUnit);
-  function drawWeatherCard(d) {
-    const w = d.weather, air = d.air, err = d.weather_error, aerr = d.air_error;
-    hide(ov.weather, !(w || err));
-    if (!(w || err)) return;
-    const now = Math.floor(Date.now() / 1000);
-    // Stale: older than three refresh intervals, never flagged under 30 minutes.
-    const stale = !!w && !!w.fetched && now - w.fetched > Math.max(3 * (weatherRefreshMin || 15) * 60, 1800);
-    set(ov.weather.cv, w ? wxTemp(w.temp_c) : "—");
-    swap(ov.weather.body, JSON.stringify([w, air, err, aerr, weatherUnit]) + "|" + Math.floor(now / 60), () => {
-      if (!w) return [el("div", "sub", !err || err === "set a location" ? "Set a location in Settings › Menu bar." : err)];
-      const out = [];
-      out.push(el("div", "sub", `${w.place || "Weather"}${stale ? " · stale" : ""}${w.fetched ? " · updated " + agoText(w.fetched) : ""}`));
-      const rows = [["Now", `${wxTemp(w.temp_c)} · ${w.condition || ""}`.trim()]];
-      if (w.apparent_c != null) rows.push(["Feels like", wxTemp(w.apparent_c)]);
-      if (w.high_c != null && w.low_c != null) rows.push(["Today", `${wxTemp(w.high_c)} / ${wxTemp(w.low_c)}`]);
-      if (w.precip_mm) rows.push(["Precipitation", `${Number(w.precip_mm).toFixed(1)} mm`]);
-      out.push(kvEl(rows));
-      if (w.hourly && w.hourly.length) out.push(listEl(w.hourly.slice(0, 12).map((h) => [`${(h.time || "").slice(11, 16)} · ${wxTemp(h.temp_c)}`, h.condition || ""])));
-      if (air) {
-        out.push(el("div", "sub", "Air quality"));
-        out.push(kvEl([["US AQI", `${air.aqi}${air.band ? " · " + air.band : ""}`], air.pm2_5 != null ? ["PM2.5", Number(air.pm2_5).toFixed(1) + " µg/m³"] : null, air.pm10 != null ? ["PM10", Number(air.pm10).toFixed(1) + " µg/m³"] : null]));
-        out.push(el("div", "mut small", "U.S. EPA Air Quality Index."));
-      } else if (aerr) out.push(el("div", "sub", "Air quality: " + aerr));
-      if (err) out.push(el("div", "sub", "Last weather update failed: " + err + " — showing the last reading."));
-      return out;
-    });
-  }
-  function drawTmCard(d) {
-    const tm = d.timemachine, staleH = d.timemachine_stale_hours ?? 24;
-    hide(ov.tm, !tm);
-    if (!tm) return;
-    const now = Math.floor(Date.now() / 1000);
-    set(ov.tm.cv, tm.off ? "Off" : tm.running ? (tm.percent != null ? tm.percent + "%" : "Running") : tm.last ? agoText(tm.last).replace(" ago", "") : "—");
-    swap(ov.tm.body, JSON.stringify([tm, staleH]) + "|" + Math.floor(now / 60), () => {
-      const out = [];
-      if (tm.off) return [el("div", "sub", "Time Machine off — no backup destinations are configured.")];
-      const rows = [];
-      if (tm.running) rows.push(["Backup", (tm.phase || "Running") + (tm.percent != null ? ` — ${tm.percent}%` : "")]);
-      rows.push(["Last backup", tm.last ? `${agoText(tm.last)} · ${new Date(tm.last * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "last backup unknown"]);
-      out.push(kvEl(rows));
-      if (!tm.running && tm.last && staleH > 0 && now - tm.last > staleH * 3600) out.push(el("div", "msg err", `No backup for more than ${staleH} h.`));
-      if ((tm.destinations || []).length) {
-        out.push(el("div", "sub", "Destinations"));
-        out.push(listEl(tm.destinations.map((x) => [x.name || "Backup", [x.kind, x.mount].filter(Boolean).join(" · ")])));
-      }
-      if (tm.error) out.push(el("div", "msg err", tm.error));
-      return out;
-    });
-  }
-  const cdCache = { at: 0, rows: null };
-  function drawCountdownCard() {
-    // countdown_list once every 30 s: the list only changes in the settings window.
-    if (!cdCache.rows || Date.now() - cdCache.at > 30000) {
-      cdCache.at = Date.now();
-      call("countdown_list").then((r) => {
-        if (!ok(r) || !Array.isArray(r)) return;
-        const had = (cdCache.rows || []).length;
-        cdCache.rows = r;
-        if (r.length !== had) { hide(ov.countdown, !r.length); if (r.length) drawCountdownCard(); }
-      });
-    }
-    const rows = cdCache.rows || [];
-    hide(ov.countdown, !rows.length);
-    if (!rows.length) return;
-    const up = rows.find((r) => r.days >= 0);
-    set(ov.countdown.cv, up ? (up.days === 0 ? "today" : up.days + "d") : "");
-    swap(ov.countdown.body, JSON.stringify(rows), () => [listEl(rows.map((r) => [`${r.label} — ${r.date}`, r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"}` : r.days === 0 ? "today" : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]))]);
-  }
-
-  // F6 Bluetooth batteries + F7 Audio output: the card reads the fresh RPC on a short throttle and
-  // falls back to the sampler's copy; a missing reading is said in words, never shown as 0%.
-  let btRt = { at: 0, data: null }, audioRt = { at: 0, data: null, msg: "" };
-  const freshBt = async () => {
-    if (Date.now() - btRt.at < 15000) return;
-    btRt.at = Date.now();
-    const r = await call("bt_batteries");
-    if (ok(r) && r) { btRt.data = r; if (lastDash) drawBtCard(lastDash); }
-  };
-  const freshAudio = async () => {
-    if (Date.now() - audioRt.at < 5000) return;
-    audioRt.at = Date.now();
-    const r = await call("audio_output");
-    if (ok(r) && r) { audioRt.data = r.available === false ? { available: false, name: null, volume: null, muted: false, devices: [] } : r; audioRt.msg = ""; }
-    else if (!ok(r)) audioRt.msg = errText(r);
-    if (lastDash) drawAudioCard(lastDash);
-  };
-  function drawBtCard(d) {
-    const b = btRt.data || d.snap.btbatt;
-    if (!b) { // no btbatt module: keep the old list from snap.bluetooth, when present
-      const list = d.snap.bluetooth || [];
-      hide(ov.bt, !list.length);
-      if (list.length) { const rows = list.map((x) => [x.name, x.percent + "%"]); swap(ov.bt.body, rows.join(), () => [listEl(rows)]); }
-      return;
-    }
-    freshBt();
-    hide(ov.bt, false);
-    const rows = b.available === false ? [["Bluetooth", "Could not read Bluetooth devices"]]
-      : !b.on ? [["Bluetooth", "Bluetooth is off"]]
-      : !(b.devices || []).length ? [["Bluetooth", "No Bluetooth devices paired"]]
-      : (b.devices || []).slice().sort((x, y) => (y.connected ? 1 : 0) - (x.connected ? 1 : 0)).map((x) => [x.name, (x.percent == null ? "no battery" : x.percent + "%") + (x.connected ? "" : " · not connected")]);
-    set(ov.bt.cv, rows.length === 1 && rows[0][0] === "Bluetooth" ? "" : String(rows.length));
-    swap(ov.bt.body, JSON.stringify(b), () => [listEl(rows)]);
-  }
-  function drawAudioCard(d) {
-    // A fresh snapshot may show an output again after a temporary "unavailable" cache entry; prefer
-    // it over the stale cached object, and let the availability check retry (Astra F10).
-    const a = d.snap.audio && d.snap.audio.available !== false ? d.snap.audio : (audioRt.data || d.snap.audio);
-    hide(ov.audio, !a || a.available === false);
-    if (!a || a.available === false) {
-      if (audioRt.data && audioRt.data.available === false && Date.now() - audioRt.at >= 5000) audioRt.at = 0;
-      freshAudio();
-      return;
-    }
-    freshAudio();
-    set(ov.audio.cv, a.muted ? "Muted" : a.volume != null ? Math.round(a.volume) + "%" : "—");
-    swap(ov.audio.body, JSON.stringify([a, audioRt.msg]), () => {
-      const out = [kvEl([["Output", a.name || "No audio output device"], ["Volume", a.volume == null ? "no volume control" : Math.round(a.volume) + "%"]])];
-      out.push(wrapEl("pill", btn(a.muted ? "Unmute" : "Mute", async (b) => { b.disabled = true; const r = await call("audio_set_mute", { muted: !a.muted }); b.disabled = false; if (ok(r)) { audioRt.at = 0; freshAudio(); } else { audioRt.msg = errText(r); drawAudioCard(lastDash); } }, "mini")));
-      const devs = a.devices || [];
-      if (devs.length) {
-        out.push(el("div", "sub", "Output devices"));
-        const l = el("div", "list");
-        devs.forEach((name) => {
-          const li = el("div", "li"); li.append(el("span", "", name), name === a.name ? chip("current") : btn("Use", async (b) => { b.disabled = true; const r = await call("audio_set_output", { name }); b.disabled = false; if (ok(r)) { audioRt.at = 0; audioRt.msg = ""; freshAudio(); } else { audioRt.msg = errText(r); drawAudioCard(lastDash); } }, "mini"));
-          l.append(li);
-        });
-        out.push(l);
-      }
-      if (audioRt.msg) out.push(wrapEl("pill", el("div", "msg err", audioRt.msg), btn("Open Sound Settings", () => call("open_sound_settings"), "mini")));
-      return out;
-    });
-  }
-
-  /** Drag-and-drop (and arrow-key) reordering for one container of cards or tiles.
-   *  Pointer events rather than HTML5 drag: they behave the same inside WKWebView, work in two
-   *  dimensions (tiles sit in a wrapping grid, so left/right matters as much as up/down) and move
-   *  the item live while dragging. A press only becomes a drag after 6 px of travel, so a click on
-   *  a tile still clicks. Cards drag by their header (.ch) or grip; tiles by anywhere on the tile. */
-  function setupDragOrder(container, selector, key) {
-    const children = () => $$(selector, container);
-    const ids = () => children().map((n) => n.dataset.orderId);
-    // The order the page was built with, so an empty pref or a reset can put it back.
-    if (!container.dataset.orderDefault) container.dataset.orderDefault = ids().join(",");
-    // The new order is already on screen: update swap()'s key too, or the next tick rebuilds every node.
-    const saveOrder = () => { const list = ids().join(","); setPref(key, list); if (container.dataset.k != null) container.dataset.k = list; };
-    const applySaved = () => {
-      const byId = (id) => children().find((x) => x.dataset.orderId === id);
-      const order = pref(key, "").split(",").filter(Boolean), def = container.dataset.orderDefault.split(",").filter(Boolean), seen = new Set();
-      for (const id of [...order, ...def]) {
-        if (seen.has(id)) continue;
-        const n = byId(id);
-        if (n) { container.append(n); seen.add(id); }
-      }
-      for (const n of children()) if (!seen.has(n.dataset.orderId)) container.append(n);
-    };
-    const labelOf = (n) => {
-      const ct = $(".ct", n);
-      if (ct && ct.textContent.trim()) return ct.textContent.trim();
-      const small = n.querySelector("small");
-      return ((small && small.textContent) || n.dataset.orderId || "item").trim();
-    };
-    children().forEach((n) => {
-      if (n.dataset.orderReady) return;
-      n.dataset.orderReady = "1";
-      n.draggable = false; n.removeAttribute("draggable"); // pointer events drag; native drag would only fight them
-      // One visible grip per item. A card's grip is a real button for the keyboard (the tile is
-      // already a focusable button, so its grip stays decorative inside it).
-      let grip = $(".drag-grip", n);
-      if (!grip) { grip = el("span", "drag-grip"); ($(".ch", n) || n).append(grip); }
-      if (!n.classList.contains("tile") && !grip.dataset.gripReady) {
-        grip.dataset.gripReady = "1";
-        grip.tabIndex = 0; grip.setAttribute("role", "button"); grip.removeAttribute("aria-hidden");
-        grip.setAttribute("aria-label", "Move " + labelOf(n) + " — use the arrow keys");
-      }
-      grip.title = "Drag to move, or focus and use the arrow keys";
-    });
-    if (container.dataset.dragOrderReady) { container._reorderApply = applySaved; applySaved(); return; }
-    container.dataset.dragOrderReady = "1";
+  /** Reordering the module grid with the pointer (6 px of travel, so a click still opens a module) or
+   *  with ⌥ and the arrow keys. Pointer events, not HTML5 drag: they behave the same inside WKWebView. */
+  function dragToReorder(box) {
+    const items = () => $$(".mod", box), nameOf = (n) => MODULE[n.dataset.m].name;
+    // Modules that are chosen but have nothing to show on this Mac keep their place at the end.
+    const saveOrder = () => { const ids = items().map((n) => n.dataset.m); box.dataset.k = ids.join(); setModules([...ids, ...modulesShown().filter((id) => !ids.includes(id))].filter((id) => id !== peek || modulesShown().includes(id))); };
     let drag = null;
-    const canStart = (n, t) => {
-      if (n.classList.contains("tile")) return true;
-      if (t.closest(".drag-grip")) return true; // the grip is role=button for the keyboard, but drags too
-      if (t.closest("button, a, input, select, textarea, [role=button]")) return false;
-      return !!t.closest(".drag-grip, .ch");
-    };
-    container.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      const n = e.target.closest(selector); if (!n || !container.contains(n)) return;
-      if (!canStart(n, e.target)) return;
-      drag = { n, id: e.pointerId, x: e.clientX, y: e.clientY, active: false, base: null };
-    });
-    // While dragging, the pointer is matched against the rects captured when the drag started, not
-    // the live ones: moving the item changes the layout under the pointer, and live rects made the
-    // drop jump one place further on every reflow (dragging a tile right landed it two across).
-    const place = (e) => {
-      const n = drag.n, base = drag.base;
-      // The card under the pointer wins; otherwise the nearest centre (tall cards in columns made
-      // "nearest centre" pick a neighbour while the pointer sat inside another card).
-      let best = base.find((g) => g.n !== n && e.clientX >= g.r.left && e.clientX <= g.r.right && e.clientY >= g.r.top && e.clientY <= g.r.bottom) || null, bestD = best ? -1 : Infinity;
-      for (const g of base) {
-        if (g.n === n || bestD < 0) continue;
-        const cx = g.r.left + g.r.width / 2, cy = g.r.top + g.r.height / 2;
-        const d = (cx - e.clientX) ** 2 + (cy - e.clientY) ** 2;
-        if (d < bestD) { bestD = d; best = g; }
-      }
-      if (!best) return;
-      const r = best.r;
-      // Is this a multi-column layout (two cards side by side, or the tile grid)? Then order
-      // left/right; a single column of cards is ordered up/down. Decided from the layout, not by
-      // counting row-mates around the target (which counted the target itself and made every
-      // single-column drag horizontal — Astra F16).
-      const sideways = drag.grid;
-      // In a multi-column box the order runs down each column, so up/down decides; across the
-      // middle third of a card the right half means "after", like the grid.
-      const cy = r.top + r.height / 2, third = r.height / 6;
-      const after = drag.multicol ? (Math.abs(e.clientY - cy) < third ? e.clientX > r.left + r.width / 2 : e.clientY > cy)
-        : sideways ? e.clientX > r.left + r.width / 2 : e.clientY > cy;
-      const next = after ? best.n.nextSibling : best.n;
-      if (next !== n) container.insertBefore(n, next);
-    };
+    box.addEventListener("pointerdown", (e) => { const n = e.button === 0 && e.target.closest(".mod-h")?.parentElement; if (n) drag = { n, id: e.pointerId, x: e.clientX, y: e.clientY, base: null }; });
     addEventListener("pointermove", (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      if (!drag.active) {
+      if (!drag.base) {
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
-        drag.active = true; drag.base = children().map((x) => ({ n: x, r: boxOf(x) }));
-        drag.multicol = getComputedStyle(container).columnWidth !== "auto";
-        drag.grid = drag.base.some((a) => drag.base.some((b) => a.n !== b.n && a.r.top < b.r.bottom - 8 && b.r.top < a.r.bottom - 8));
-        drag.n.classList.add("dragging"); container.classList.add("reordering");
-        document.body.classList.add("reordering");
+        // Matched against where things were when the drag began: live positions would move under the pointer.
+        drag.base = items().map((n) => ({ n, r: n.getBoundingClientRect() }));
+        drag.n.classList.add("dragging"); box.classList.add("reordering");
         try { drag.n.setPointerCapture(e.pointerId); } catch (_) { /* the window listeners still see it */ }
       }
       e.preventDefault();
-      place(e);
+      const far = (g) => ((g.r.left + g.r.width / 2 - e.clientX) ** 2 + (g.r.top + g.r.height / 2 - e.clientY) ** 2), over = (g) => e.clientX >= g.r.left && e.clientX <= g.r.right && e.clientY >= g.r.top && e.clientY <= g.r.bottom;
+      const g = drag.base.find(over) || drag.base.reduce((a, b) => (far(b) < far(a) ? b : a));
+      if (g.n === drag.n) return;
+      // A tile that shares its row is passed sideways, a full-width one up or down.
+      const side = drag.base.some((x) => x !== g && x.r.top < g.r.bottom - 8 && g.r.top < x.r.bottom - 8), after = side ? e.clientX > g.r.left + g.r.width / 2 : e.clientY > g.r.top + g.r.height / 2;
+      const next = after ? g.n.nextSibling : g.n; if (next !== drag.n) box.insertBefore(drag.n, next);
     }, { passive: false });
-    const finish = (e) => {
+    const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      const was = drag.active, n = drag.n;
-      drag = null;
-      n.classList.remove("dragging"); container.classList.remove("reordering"); document.body.classList.remove("reordering");
-      try { n.releasePointerCapture(e.pointerId); } catch (_) { /* not captured */ }
-      if (was) saveOrder();
+      const { n, base } = drag; drag = null; if (!base) return;
+      n.classList.remove("dragging"); box.classList.remove("reordering"); n.moved = true; setTimeout(() => (n.moved = false)); saveOrder();
     };
-    addEventListener("pointerup", finish);
-    addEventListener("pointercancel", finish);
-    container.addEventListener("keydown", (e) => {
-      const n = e.target.closest(selector); if (!n) return;
-      if (!n.classList.contains("tile") && !e.target.closest(".drag-grip")) return;
-      const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]; if (!step) return;
-      const a = children(), i = a.indexOf(n), dest = i + step, title = n.querySelector(".ct")?.textContent || "Card";
-      if (dest < 0 || dest >= a.length) { announce(`${title} is already at the ${step < 0 ? "start" : "end"}`); return; }
-      e.preventDefault(); container.insertBefore(n, step > 0 ? a[dest].nextSibling : a[dest]); saveOrder(); n.focus();
-      announce(`${title} moved to position ${dest + 1} of ${a.length}`);
-    });
-    container._reorderApply = applySaved;
-    applySaved();
-  }
-
-  /** Applies the view preference; true for the simple view. Read every tick: the settings window may change it. */
-  function applyView() {
-    const simple = pref("view", "detailed") === "simple", off = pref("cards", CARDS_OFF);
-    const p = $("#p-ov"), key = (simple ? "s" : "d") + off;
-    if (p.dataset.view !== key) {
-      p.dataset.view = key;
-      p.classList.toggle("simple", simple);
-      $$("button", ov.vseg).forEach((b) => { const on = (b.dataset.v === "simple") === simple; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
-      const hidden = off.split(",");
-      $$("#p-ov > .card").forEach((c) => { if (c.dataset.m) c.classList.toggle("off", hidden.includes(c.dataset.m.split(" ")[0])); });
-    }
-    return simple;
-  }
-
-  const tileRows = (d) => { const want = pref("tiles", TILE_DEFAULT).split(","), order = pref("tile-order", "").split(","); return TILES.filter(([id]) => want.includes(id)).map(([id, label, f]) => [id, label, f(d.snap, d)]).filter((r) => r[2]).sort((a, b) => { const ai = order.indexOf(a[0]), bi = order.indexOf(b[0]); return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi); }); };
-  const tileText = (d) => tileRows(d).map(([, label, [big]]) => `${label} ${big}`).join(" · ");
-  // A tile opens the card (or tab) with the details.
-  const TILE_CARD = { down: "net", up: "net", load: "cpu", uptime: "cpu", fan: "power", swap: "mem", thermal: "temp", diskio: "disk" };
-  function openTile(id) {
-    if (id === "ping" || id === "vpn") { selectTab("net"); return; }
-    setPref("view", "detailed");
-    if (lastDash) render(lastDash);
-    focusModule(TILE_CARD[id] || id);
-  }
-
-  function updateTiles(d) {
-    const rows = tileRows(d), before = ov.tiles.dataset.k;
-    ov.tiles.classList.toggle("compact", pref("tilesize", "") === "compact");
-    swap(ov.tiles, rows.map((r) => r[0]).join() || "-", () => rows.length
-      ? rows.map(([id, label]) => {
-        const t = tpl(`<button class="tile" type="button"><small></small><b></b><span></span><i class="drag-grip" aria-hidden="true"></i></button>`); t.dataset.id = id; t.dataset.orderId = id; t.tabIndex = 0; t.firstChild.textContent = label; t.title = "Click for more stats · drag to reorder"; t.addEventListener("click", () => ov.popOut(id)); return t;
-      })
-      : [el("div", "sub", "No tiles picked. Use Customize to choose them.")]);
-    // Only after a rebuild: re-ordering every tick moved focus away and could put a new tile first.
-    if (ov.tiles.dataset.k !== before && ov.tiles.firstElementChild?.classList.contains("tile")) setupDragOrder(ov.tiles, ".tile[data-order-id]", "tile-order");
-    rows.forEach(([id, , [big, small, lv]]) => {
-      const t = ov.tiles.querySelector(`.tile[data-id="${id}"]`); if (!t) return; set(t.children[1], big); set(t.children[2], small || "");
-      t.classList.toggle("warn", lv === "warn"); t.classList.toggle("bad", lv === "bad"); // keeps .flash/.dragging
+    addEventListener("pointerup", end); addEventListener("pointercancel", end);
+    box.addEventListener("keydown", (e) => {
+      const n = e.altKey && e.target.closest(".mod-h")?.parentElement, step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]; if (!n || !step) return;
+      e.preventDefault();
+      const a = items(), i = a.indexOf(n) + step;
+      if (i < 0 || i >= a.length) { announce(`${nameOf(n)} is already ${step < 0 ? "first" : "last"}`); return; }
+      box.insertBefore(n, step > 0 ? a[i].nextSibling : a[i]); saveOrder(); n.firstChild.focus(); announce(`${nameOf(n)} moved to position ${i + 1} of ${a.length}`);
     });
   }
 
-  /** Opened from a menu bar item: show that module's tab and card, with a short highlight. */
+  /** Opened from a menu bar item, a status row or the palette: show that module open, with a short highlight. */
   function focusModule(m) {
     if (!/^[a-z]+$/.test(m)) return;
     if (m === "search") {
       selectTab("tools", true);
       call("search_take").then((q) => { if (ok(q) && q && tools.hideFind) { tools.hideFind.value = q; tools.hideFind.dispatchEvent(new Event("input")); } });
-      setTimeout(() => { if (tools.hideFind) { tools.hideFind.scrollIntoView({ block: "center" }); tools.hideFind.focus(); tools.hideFind.select(); } }, 60);
+      setTimeout(() => { if (tools.hideFind) { tools.hideFind.closest("details")?.setAttribute("open", ""); tools.hideFind.scrollIntoView({ block: "center" }); tools.hideFind.focus(); tools.hideFind.select(); } }, 60);
       return;
     }
-    const dest = { ping: "net", timer: "tools" }[m];
-    if (dest) { selectTab(dest, true); return; }
-    const alias = { btbatt: "bt" }[m] || m; // the bar item ids whose Overview card has a shorter id
-    if (tab !== "ov") selectTab("ov", true);
-    if (pref("view", "detailed") === "simple") {
-      const t = $(`#p-ov .tile[data-id=${alias === "net" ? "down" : alias}]`);
-      if (t) { t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1300); }
-      return;
-    }
-    const c = $(`#p-ov [data-m~=${alias}]`);
-    if (!c || c.hidden) return;
-    c.scrollIntoView({ block: "start" });
+    if (["timer", "awake", "privacy"].includes(m)) { selectTab(m === "privacy" ? "ov" : "tools", true); if (m !== "privacy") openTool(m); return; }
+    const id = MODULE_OF[m] || m; if (!MODULE[id]) return;
+    peek = id; selectTab("ov", true); // renders, so the module exists and is open
+    const c = ov.mods[id]; if (!c || !c.isConnected) return;
+    c.scrollIntoView({ block: "nearest" }); c.firstChild.focus({ preventScroll: true });
     c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 1300);
   }
 
-  const SENSOR_GROUPS = [
-    ["CPU cores", (l) => l.includes("tdie") || l.includes("cpu"), "avg"],
-    ["Power management", (l) => l.includes("tdev") || l.includes("tcal"), "max"],
-    ["SSD", (l) => l.includes("nand"), "max"],
-    ["Battery", (l) => l.includes("battery"), "max"],
-    ["GPU", (l) => l.includes("gpu"), "avg"],
-  ];
+  // ---- what each module shows when it is open
+  const goBtn = (label, t) => wrapEl("pill", btn(label, () => selectTab(t), "mini"));
+  const setBtn = (label, section) => wrapEl("pill", btn(label, () => call("open_settings", { section }), "mini"));
+  function cpuBody(host) {
+    const spark = sparkEl(), cores = el("div", "coreswrap"), stats = tpl(`<div class="stats3"><div><small>Load</small><b></b></div><div><small>Temperature</small><b></b></div><div><small>Running for</small><b></b></div></div>`), [load, temp, up] = $$("b", stats);
+    host.append(spark, stats, cores, goBtn("See what is using it", "proc"));
+    let bars = [], shape = "";
+    return (s) => {
+      spark.set(s.cpu_hist, 100, false, s.cpu_hist_times, "pct");
+      set(load, s.load[0].toFixed(2)); attr(load.parentElement, "title", "Average number of busy tasks over 1, 5 and 15 minutes: " + s.load.map((v) => v.toFixed(2)).join(" / "));
+      set(temp, s.cpu_temp != null ? tmp(s.cpu_temp) : "—"); attr(temp.parentElement, "title", s.cpu_temp == null ? "macOS reports no CPU temperature on this Mac" : "");
+      set(up, s.uptime ? uptime(s.uptime) : "—");
+      if (!s.cores.length) return;
+      const split2 = s.ecores && s.pcores && s.ecores + s.pcores === s.cores.length, groups = split2 ? [["Efficiency", s.cores.slice(0, s.ecores)], ["Performance", s.cores.slice(s.ecores)]] : [["Cores", s.cores]], key = groups.map((g) => g[1].length).join();
+      if (shape !== key) {
+        shape = key;
+        cores.replaceChildren(...groups.map(([, cs]) => { const g = el("div", "coregroup"); g.style.flex = cs.length + " 1 0"; g.append(el("small"), wrapEl("cores", ...cs.map(() => el("i")))); return g; }));
+        bars = $$(".cores i", cores);
+      }
+      bars.forEach((i, k) => { const h = Math.max(2, (s.cores[k] / 100) * 28).toFixed(0) + "px"; if (i._h !== h) { i._h = h; i.style.setProperty("--h", h); } });
+      groups.forEach(([name, cs], k) => set(cores.children[k].firstChild, `${cs.length} ${name.toLowerCase()} · ${pct(mean(cs))}`));
+    };
+  }
+  const ramParts = [["Apps", "mem_app", "--s1"], ["System", "mem_wired", "--s2"], ["Compressed", "mem_compressed", "--s3"], ["Cached files", "mem_cached", "--s4"]];
+  function memBody(host) {
+    const spark = sparkEl(), line = el("div", "sub"), stack = el("div", "stack"), legend = el("div", "legend"), swapLine = el("div", "sub");
+    const vals = ramParts.map(([name, , col]) => { const seg = el("i"), sp = el("span"), dot = el("i"), v = el("b"); seg.style.background = dot.style.background = `var(${col})`; sp.append(dot, name + " ", v); stack.append(seg); legend.append(sp); return [seg, v]; });
+    host.append(spark, line, wrapEl("", stack, legend), swapLine, goBtn("See what is using it", "proc"));
+    return (s) => {
+      spark.set(s.mem_hist, 100, false, s.mem_hist_times, "pct");
+      set(line, [["", "Pressure is normal", "Pressure is rising", "Pressure is critical"][s.mem_pressure], `${gb(s.mem_free + s.mem_cached)} available`].filter(Boolean).join(" · "));
+      vals.forEach(([seg, v], k) => { const b = s[ramParts[k][1]] || 0; css(seg, "width", ((100 * b) / Math.max(1, s.mem_total)).toFixed(1) + "%"); set(v, gb(b)); });
+      const pg = s.paging || {}, moving = [["compressed", pg.compress], ["decompressed", pg.decompress], ["read from swap", pg.swap_in], ["written to swap", pg.swap_out]].filter(([, v]) => v >= 1).map(([n, v]) => `${Math.round(v)} ${n}/s`);
+      set(swapLine, [s.swap_total ? `Swap ${gb(s.swap_used)} of ${gb(s.swap_total)}` : "No swap in use", ...moving].join(" · "));
+    };
+  }
+  /** When each interface last carried traffic, so the module can list those seen in the last minute. */
+  const ifaceSeen = new Map();
+  function netBody(host) {
+    const two = tpl(`<div class="pair"><div><div class="lbl">↓ Download</div><div class="big">—</div></div><div><div class="lbl">↑ Upload</div><div class="big">—</div></div></div>`), [down, up] = $$(".big", two), sd = sparkEl(), su = sparkEl("var(--up-a)"), rows = el("div");
+    down.after(sd); up.after(su); host.append(two, rows, goBtn("Open Network", "net"));
+    return (s) => {
+      for (const [n, b] of [[down, s.net_down], [up, s.net_up]]) { const [v, u] = rate(b).split(" "); bigUnit(n, v + " ", u + "/s"); }
+      sd.set(s.down_hist, 0, true, s.down_hist_times, "rate"); su.set(s.up_hist, 0, true, s.up_hist_times, "rate");
+      const now = Date.now(), lanes = (s.iface_rates || []).filter(([name, d, u]) => { if (d + u > 0) ifaceSeen.set(name, now); return now - (ifaceSeen.get(name) || 0) < 60000; }).map(([name, d, u]) => [name, `↓ ${rate(d)}/s   ↑ ${rate(u)}/s`]);
+      const i = primaryIface(s, defaultIface), list = [["This Mac", i ? `${primaryIp(s, defaultIface)} (${i.name})` : "No address"], ["Today", `↓ ${size(s.today_down)}   ↑ ${size(s.today_up)}`], ["Since Top Frame started", `↓ ${size(s.session_down)}   ↑ ${size(s.session_up)}`], ...lanes];
+      swap(rows, list.join(), () => [kvEl(list)]);
+    };
+  }
+  function pingBody(host) {
+    const list = el("div"); host.append(list, goBtn("Open Network", "net"));
+    return (s, d) => { const rows = ((d.ping || {}).targets || []).map((t) => [t.host, `${t.last == null ? "No reply" : ms(t.last)} · ${lossText(t)}`]); swap(list, rows.join(), () => [listEl(rows)]); };
+  }
+  /** Largest folders on a volume: one walk, started by its button, stopped by the same button. Never on the sampling tick. */
+  async function findFolders(vol, box, scanBtn) {
+    if (scanBtn.dataset.busy) { call("folders_cancel"); return; }
+    const label = (t) => (scanBtn.querySelector("span").textContent = t);
+    scanBtn.dataset.busy = "1"; label("Stop looking"); box.replaceChildren(el("div", "sub", "Looking…"));
+    const r = await call("folders_scan", { path: vol.mount });
+    delete scanBtn.dataset.busy; label("Find large folders");
+    if (!ok(r)) { box.replaceChildren(note(errText(r), true)); return; }
+    const notes = [r.cancelled && "Stopped early.", r.unreadable && `${r.unreadable} folders could not be read.`].filter(Boolean);
+    box.replaceChildren(...(r.folders.length ? r.folders.map((f) => { const row = el("div", "li"), name = el("span", "", f.path); name.title = f.path; row.append(name, wrapEl("pill", el("span", "sub", size(f.bytes)), btn("Show", () => call("reveal_path", { path: f.path }), "mini"))); return row; }) : [el("div", "sub", "No folders found.")]), ...notes.map((n) => el("div", "sub", n)));
+  }
+  function diskBody(host) {
+    const vols = el("div"), extra = el("div"), els = new Map(); host.append(vols, extra);
+    return (s) => {
+      const list = s.disks.length ? s.disks : [{ name: "Startup disk", used: s.disk_used, total: s.disk_total }];
+      swap(vols, list.map((v) => v.mount).join("|") || "-", () => {
+        els.clear();
+        return list.map((v) => {
+          const w = tpl(`<div class="vol"><div class="top"><span></span><span class="mut"></span></div><div class="bar"><i></i></div></div>`); $("span", w).textContent = v.name;
+          if (v.mount) { const found = el("div", "list"); w.append(btn("Find large folders", (b) => findFolders(v, found, b), "mini"), found); }
+          els.set(v.mount, [$(".mut", w), $(".bar i", w)]); return w;
+        });
+      });
+      list.forEach((v) => { const [t, fill] = els.get(v.mount); set(t, `${size(Math.max(0, v.total - v.used))} free of ${size(v.total)}`); css(fill, "width", ((100 * v.used) / Math.max(1, v.total)).toFixed(1) + "%"); });
+      const io = [["Reading", rate(s.disk_read) + "/s"], ["Writing", rate(s.disk_write) + "/s"], smart ? ["Drive health (SMART)", smart] : null];
+      // All physical disks, shown only when they read differently from the startup volume above.
+      if (s.disk_read_all != null && (rate(s.disk_read_all) !== rate(s.disk_read) || rate(s.disk_write_all) !== rate(s.disk_write))) io.splice(2, 0, ["All disks", `Reading ${rate(s.disk_read_all)}/s · Writing ${rate(s.disk_write_all)}/s`]);
+      swap(extra, io.join(), () => [kvEl(io)]);
+    };
+  }
+  /** The charge, what the Mac is doing with it and the last day. Health, cycles and the charge limit are in Settings › Battery. */
+  function battBody(host) {
+    const fill = el("i"), track = wrapEl("bar", fill), rows = el("div"), more = el("div"); host.append(track, rows, more, setBtn("Battery settings and health", "battery"));
+    let at = 0, seen = "";
+    const load = () => { if (Date.now() - at < 15000) return; at = Date.now(); call("battery_insights").then((r) => { if (ok(r) && seen !== (seen = JSON.stringify(r))) more.replaceChildren(...battDay(r)); }); };
+    return (s) => {
+      const b = s.battery; if (!b) return;
+      load(); css(fill, "width", b.percent + "%");
+      const t = s.temps.find((x) => x.label.toLowerCase().includes("battery")), c = t ? t.c : b.temp_c, x = s.sensors || {};
+      const list = [["Status", battText(b)], b.watts != null && (b.charging || b.watts > 0.05) ? [b.charging ? "Charging with" : "Using", b.watts.toFixed(1) + " W"] : null, b.adapter_watts ? ["Power adapter", b.adapter_watts + " W"] : null, x.system_w != null ? ["Whole Mac", x.system_w.toFixed(1) + " W"] : null, c != null ? ["Temperature", tmp(c)] : null];
+      swap(rows, list.join(), () => [kvEl(list)]);
+    };
+  }
+  /** Charging speed, sleep and overnight loss, from the one battery_insights call. A part without data is left out. */
+  function battDay(r) {
+    const cg = r.charge_graph || {}, sl = r.sleep || {}, night = r.overnight || {}, fc = r.forecast || {}, num = (v, n = 1) => Number(v || 0).toFixed(n), rows = [];
+    if (cg.available && cg.rate_pct_per_h != null) rows.push(["Charging speed", `${num(cg.rate_pct_per_h)}% per hour`]);
+    if (sl.available) rows.push(["Slept in the last day", `${dur(sl.asleep_24h_s || 0)} · woke ${sl.sleeps_24h} time${sl.sleeps_24h === 1 ? "" : "s"}`], sl.top_wake_reason ? ["Woken most by", sl.top_wake_reason] : null);
+    if (night.available) rows.push(["Lost overnight", `${num(night.drop_pct)}% in ${num(night.hours)} h`], night.top_drainer ? ["Busiest app overnight", night.top_drainer] : null);
+    if (fc.available && fc.months_to_eol != null) rows.push([`Health reaches ${fc.eol_pct}%`, `in about ${Math.round(fc.months_to_eol)} months`]);
+    return [...(r.charger && r.charger.note ? [note(r.charger.note, true)] : []), ...(rows.length ? [kvEl(rows)] : [])];
+  }
+  function gpuBody(host) {
+    const spark = sparkEl(), rows = el("div"); host.append(spark, rows);
+    return (s) => {
+      spark.set(s.gpu_hist || [], 100, false, s.gpu_hist_times, "pct");
+      const x = s.sensors || {}, list = [s.gpu_temp != null ? ["Temperature", tmp(s.gpu_temp)] : null, x.gpu_mhz != null ? ["Clock", mhz(x.gpu_mhz)] : null, ...((s.gpus || []).length > 1 ? s.gpus.map((g, i) => [g.name || `GPU ${i + 1}`, g.usage == null ? "—" : pct(g.usage)]) : [])];
+      swap(rows, list.join(), () => [kvEl(list)]);
+    };
+  }
+  const SENSOR_GROUPS = [["CPU", (l) => l.includes("tdie") || l.includes("cpu"), "avg"], ["Power management", (l) => l.includes("tdev") || l.includes("tcal"), "max"], ["SSD", (l) => l.includes("nand"), "max"], ["Battery", (l) => l.includes("battery"), "max"], ["GPU", (l) => l.includes("gpu"), "avg"]];
   function sensorRows(temps) {
-    const lower = temps.map((t) => [t, t.label.toLowerCase()]);
     const used = new Set(), rows = [];
     SENSOR_GROUPS.forEach(([name, test, how]) => {
-      const m = [];
-      for (const [t, l] of lower) if (test(l)) { m.push(t); used.add(t); }
-      if (m.length) { const v = how === "avg" ? m.reduce((a, t) => a + t.c, 0) / m.length : Math.max(...m.map((t) => t.c)); rows.push([name, tmp(v)]); }
+      const m = temps.filter((t) => test(t.label.toLowerCase())); m.forEach((t) => used.add(t));
+      if (m.length) rows.push([name, tmp(how === "avg" ? mean(m.map((t) => t.c)) : Math.max(...m.map((t) => t.c)))]);
     });
-    temps.filter((t) => !used.has(t)).forEach((t) => rows.push([t.label, tmp(t.c)]));
-    return rows;
+    return [...rows, ...temps.filter((t) => !used.has(t)).map((t) => [t.label, tmp(t.c)])];
   }
-
+  function tempBody(host) {
+    const line = el("div", "sub"), list = el("div"), t = el("button", "link"); t.type = "button"; host.append(line, list, t);
+    t.addEventListener("click", () => { sensorsOpen = !sensorsOpen; setPref("sensors", sensorsOpen ? "all" : "grouped"); updateOverview(lastDash); });
+    return (s) => {
+      set(line, (["macOS runs at full speed", "macOS runs at full speed", "macOS is slowing the Mac down to cool it", "macOS is slowing the Mac down a lot to cool it"][s.thermal || 0]) + (s.low_power ? " · Low Power Mode is on" : ""));
+      const rows = sensorsOpen ? s.temps.map((x) => [x.label, tmp(x.c)]) : sensorRows(s.temps);
+      swap(list, rows.join(), () => [listEl(rows)]);
+      hide(t, s.temps.length < 2); set(t, sensorsOpen ? "Group the sensors" : `Show all ${s.temps.length} sensors`);
+    };
+  }
+  const mhz = (v) => (v >= 1000 ? (v / 1000).toFixed(2) + " GHz" : v.toFixed(0) + " MHz");
+  function powerBody(host) {
+    return (s) => {
+      const x = s.sensors || {}, w = (v) => (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)) + " W", fans = x.fans || []; // a payload may omit any list
+      const rows = [
+        x.system_w != null ? ["Whole Mac", w(x.system_w)] : null,
+        ...fans.map((f, i) => [`Fan ${fans.length > 1 ? i + 1 : ""}`.trim(), f.rpm > 0 ? `${f.rpm.toFixed(0)} rpm` : `Off (runs at ${f.min.toFixed(0)}–${f.max.toFixed(0)} rpm)`]),
+        ...(x.power || []).filter(([n]) => n !== "System total" || x.system_w == null).map(([n, v]) => [n, w(v)]), ...(x.cpu_mhz || []).map(([n, v]) => [n, mhz(v)]), x.gpu_mhz != null ? ["GPU clock", mhz(x.gpu_mhz)] : null,
+        ...(x.voltage || []).map(([n, v]) => [n + " voltage", v.toFixed(2) + " V"]), ...(x.current || []).map(([n, v]) => [n + " current", v.toFixed(2) + " A"]),
+      ].filter(Boolean);
+      swap(host, rows.join(), () => [kvEl(rows)]);
+    };
+  }
   const tzFmt = new Map(); // one Intl formatter per zone: building one per clock per tick was the slowest part of the Overview
   const clockTime = (z) => {
     if (!tzFmt.has(z)) { try { tzFmt.set(z, new Intl.DateTimeFormat([], { timeZone: z, hour: "2-digit", minute: "2-digit" })); } catch { tzFmt.set(z, null); } }
     const f = tzFmt.get(z); return f && f.format(new Date());
   };
-  const ramParts = [["App", "mem_app", "--s1"], ["Wired", "mem_wired", "--s2"], ["Compressed", "mem_compressed", "--s3"], ["Cached", "mem_cached", "--s4"], ["Free", "mem_free", "--track"]];
-
-  function updateCpu(s) {
-    const c = ov.cpu, cr = c.r;
-    // The ring and the User/System/Idle line come from the same tick sample, so they always add up.
-    const split = s.cpu_user + s.cpu_system + s.cpu_idle > 0, u = Math.round(s.cpu_user), sy = Math.round(s.cpu_system);
-    const busy = split ? Math.min(100, u + sy) : Math.round(s.cpu);
-    c.ring.set(busy / 100, String(busy), "%", "CPU");
-    set(cr.split, split ? `User ${u}% · System ${sy}% · Idle ${100 - busy}%` : "");
-    c.spark.set(s.cpu_hist, 100, false, s.cpu_hist_times, "pct");
-    const load = "Load average 1 / 5 / 15 min: " + s.load.map((v) => v.toFixed(2)).join(" / ");
-    set(cr.load, s.load[0].toFixed(2)); if (cr.load.parentElement.title !== load) cr.load.parentElement.title = load;
-    set(cr.temp, s.cpu_temp != null ? tmp(s.cpu_temp) : "—"); set(cr.up, s.uptime ? uptime(s.uptime) : "—");
-    set(cr.cores, s.cores.length ? `${s.cores.length} cores` : "");
-    if (!s.cores.length) return;
-    const groups = s.ecores && s.pcores && s.ecores + s.pcores === s.cores.length ? [["Efficiency", s.cores.slice(0, s.ecores), "e"], ["Performance", s.cores.slice(s.ecores), "p"]] : [["Cores", s.cores, "e"]];
-    if (cr.coreswrap.children.length !== groups.length || +cr.coreswrap.dataset.n !== s.cores.length) {
-      cr.coreswrap.dataset.n = s.cores.length;
-      cr.coreswrap.replaceChildren(...groups.map(([name, cs, k]) => { const g = el("div", "coregroup"); g.style.flex = cs.length + " 1 auto"; g.append(el("small", "", `${name} · ${cs.length}`)); const cores = el("div", "cores " + k); cs.forEach(() => cores.append(el("i"))); g.append(cores); return g; }));
-      cr.coreEls = $$(".cores i", cr.coreswrap);
-    }
-    cr.coreEls.forEach((i, k) => { const h = Math.max(2, (s.cores[k] / 100) * 28).toFixed(1) + "px"; if (i._h !== h) { i._h = h; i.style.setProperty("--h", h); } });
-    $$(".coregroup small", cr.coreswrap).forEach((sm, k) => { const [name, cs] = groups[k]; set(sm, `${name} · ${cs.length} · avg ${pct(cs.reduce((a, b) => a + b, 0) / Math.max(1, cs.length))}`); });
+  const cityOf = (z) => z.split("/").pop().replace(/_/g, " ");
+  function clockBody(host) {
+    return (s, d) => { const rows = (d.clocks || []).map((z) => [cityOf(z), clockTime(z) || "Unknown time zone"]); swap(host, rows.join() || "none", () => [rows.length ? listEl(rows) : el("div", "sub", "No cities yet."), setBtn(rows.length ? "Change cities" : "Add cities", "general")]); };
   }
 
-  function updateMem(s) {
-    const m = ov.mem, mr = m.r, mp = (100 * s.mem_used) / Math.max(1, s.mem_total);
-    m.ring.set(mp / 100, String(Math.round(mp)), "%", "Used");
-    set(mr.tot, `${gbn(s.mem_used)} of ${gbn(s.mem_total)} GB`);
-    set(mr.line, `${gb(s.mem_free + s.mem_cached)} available`);
-    if (!mr.stackEls) {
-      mr.stackEls = ramParts.map(([, , col]) => { const i = el("i"); i.style.background = `var(${col})`; mr.stack.append(i); return i; });
-      mr.legendVals = ramParts.slice(0, 4).map(([n, , col]) => {
-        const sp = el("span"), dot = el("i"), v = el("b"); dot.style.background = `var(${col})`; v.style.cssText = "font-weight:600;color:var(--fg)";
-        sp.append(dot, v, document.createTextNode(n)); mr.legend.append(sp); return v;
+  // Weather, Time Machine, countdowns and Calendar/Focus are read only while their menu bar item is on.
+  const barOnly = (what) => [el("div", "sub", `${what} is read only while its menu bar item is on.`), setBtn("Menu bar settings", "menubar")];
+  let weatherUnit = "C", weatherRefreshMin = 15; // from the settings, re-read with the clocks (tickOnce)
+  const wxTemp = (c, d = 0) => ((weatherUnit === "F" ? (c * 9) / 5 + 32 : c).toFixed(d) + " °" + weatherUnit);
+  function weatherBody(host) {
+    return (s, d) => {
+      const w = d.weather, air = d.air, err = d.weather_error, now = Math.floor(Date.now() / 1000);
+      // Old: past three refresh intervals, never flagged under 30 minutes.
+      const old = !!w && !!w.fetched && now - w.fetched > Math.max(3 * (weatherRefreshMin || 15) * 60, 1800);
+      swap(host, JSON.stringify([w, air, err, d.air_error, weatherUnit]) + Math.floor(now / 60), () => {
+        if (!w) return err ? [el("div", "sub", err === "set a location" ? "Choose a place in Settings › Menu bar." : err), setBtn("Menu bar settings", "menubar")] : barOnly("The weather");
+        const rows = [["Feels like", w.apparent_c != null ? wxTemp(w.apparent_c) : "—"], w.high_c != null && w.low_c != null ? ["High and low", `${wxTemp(w.high_c)} / ${wxTemp(w.low_c)}`] : null, w.precip_mm ? ["Rain", `${Number(w.precip_mm).toFixed(1)} mm`] : null,
+          air ? ["Air quality (US index)", `${air.aqi}${air.band ? " · " + air.band : ""}`] : d.air_error ? ["Air quality", d.air_error] : null, air && air.pm2_5 != null ? ["Fine particles (PM2.5)", Number(air.pm2_5).toFixed(1) + " µg/m³"] : null];
+        return [el("div", "sub", `${w.place || "Weather"}${w.fetched ? " · updated " + agoText(w.fetched) : ""}${old ? " · out of date" : ""}`), kvEl(rows), ...((w.hourly || []).length ? [listEl(w.hourly.slice(0, 12).map((h) => [(h.time || "").slice(11, 16), `${wxTemp(h.temp_c)} · ${h.condition || ""}`]))] : []), ...(err ? [note("The last update failed: " + err, true)] : [])];
       });
-    }
-    mr.stackEls.forEach((i, k) => { const f = s[ramParts[k][1]] / Math.max(1, s.mem_total); meter(i, "width", f, 100 * f + "%"); });
-    mr.legendVals.forEach((v, k) => set(v, gb(s[ramParts[k][1]]) + " "));
-    const pg = s.paging || {}, moving = [["compressed", pg.compress], ["decompressed", pg.decompress], ["swapped in", pg.swap_in], ["swapped out", pg.swap_out]].filter(([, v]) => v >= 1).map(([n, v]) => `${Math.round(v)} ${n}/s`);
-    set(mr.swap, (s.swap_total ? `Swap ${gb(s.swap_used)} of ${gb(s.swap_total)}` : "No swap in use") + (moving.length ? ` · ${moving.join(", ")}` : ""));
-    const pr = ["", "Pressure normal", "Pressure rising", "Pressure critical"][s.mem_pressure];
-    swap(mr.chip, pr || "", () => (pr ? [chip(pr, memLevel(s.mem_pressure))] : []));
-    m.spark.set(s.mem_hist, 100, true, s.mem_hist_times, "pct");
+    };
+  }
+  const tmStale = (d) => { const t = d.timemachine, h = d.timemachine_stale_hours ?? 24; return !!t && !t.off && !t.running && !!t.last && h > 0 && Date.now() / 1000 - t.last > h * 3600; };
+  function tmBody(host) {
+    return (s, d) => {
+      const tm = d.timemachine;
+      swap(host, JSON.stringify(tm || null) + Math.floor(Date.now() / 60000), () => {
+        if (!tm) return barOnly("Time Machine");
+        if (tm.off) return [el("div", "sub", "No backup disk is set up in System Settings › General › Time Machine.")];
+        const rows = [tm.running ? ["Now", (tm.phase || "Backing up") + (tm.percent != null ? ` · ${tm.percent}%` : "")] : null, ["Last backup", tm.last ? new Date(tm.last * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "Unknown"], ...(tm.destinations || []).map((x) => [x.name || "Backup disk", [x.kind, x.mount].filter(Boolean).join(" · ")])];
+        return [kvEl(rows), ...(tmStale(d) ? [note(`No backup for more than ${d.timemachine_stale_hours ?? 24} hours.`, true)] : []), ...(tm.error ? [note(tm.error, true)] : [])];
+      });
+    };
+  }
+  const cdCache = { at: 0, rows: [] };
+  /** The countdown list, read at most every 30 s: it only changes in the settings window. */
+  function countdowns() {
+    if (Date.now() - cdCache.at > 30000) { cdCache.at = Date.now(); call("countdown_list").then((r) => { if (ok(r) && Array.isArray(r)) cdCache.rows = r; }); }
+    return cdCache.rows;
+  }
+  const cdText = (n) => (n === 0 ? "Today" : `${Math.abs(n)} day${Math.abs(n) === 1 ? "" : "s"}${n < 0 ? " ago" : ""}`);
+  function countdownBody(host) {
+    return () => { const rows = countdowns(); swap(host, JSON.stringify(rows), () => [rows.length ? listEl(rows.map((r) => [`${r.label} · ${r.date}`, cdText(r.days)])) : el("div", "sub", "No dates yet."), setBtn("Change dates", "menubar")]); };
+  }
+  /** The next meeting, reminders and Focus. When macOS has not granted access the module offers the prompt instead of guessing. */
+  function personalBody(host) {
+    return (s, d) => {
+      const { meeting: m, reminders: r, focus: f } = d.personal || {}, rows = [], asks = [], now = (m && m.now) || Math.floor(Date.now() / 1000), at = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      if (m && m.enabled) rows.push(["Next meeting", m.next ? `${clean(m.next.title)} · ${m.next.start <= now ? "now" : at(m.next.start)}` : m.message || "No more events today"]);
+      if (r && r.enabled) rows.push(["Reminders", r.access === "granted" ? `${r.overdue || 0} overdue · ${r.due_today || 0} due today` : r.message || "Not available"]);
+      if (f && f.enabled) rows.push(["Focus", f.state === "active" ? clean(f.name || "On") + (f.until ? " until " + at(f.until) : "") : f.message || "Off"]);
+      const no = (x) => x && x.enabled && (x.access === "not_granted" || x.access === "denied");
+      if (no(m)) asks.push(["events", "Allow access to Calendars"]); if (no(r)) asks.push(["reminders", "Allow access to Reminders"]);
+      swap(host, JSON.stringify(rows) + asks, () => (rows.length ? [listEl(rows), ...(asks.length ? [wrapEl("pill", ...asks.map(([kind, label]) => btn(label, async () => { const t = await call("personal_request", { kind }); toast(t === "asked" ? "Answer the macOS prompt" : errText(t)); }, "mini")))] : [])] : barOnly("The calendar")));
+    };
   }
 
-  /** When each interface last carried traffic, so the Network card can list those seen in the last minute. */
-  const ifaceSeen = new Map();
-  function updateNet(s) {
-    const n = ov.net, nr = n.r;
-    set(nr["if"], s.ifaces.length ? `${(primaryIface(s, defaultIface) || s.ifaces[0]).name} · ${primaryIp(s, defaultIface) || "no address"}` : "offline");
-    for (const [k, b] of [["down", s.net_down], ["up", s.net_up]]) { const [, v, u] = rate(b).match(/^([\d.]+)(.*)$/); bigUnit(nr[k], v, u + "/s"); }
-    n.sd.set(s.down_hist, 0, true, s.down_hist_times, "rate"); n.su.set(s.up_hist, 0, true, s.up_hist_times, "rate");
-    const now = Date.now(), lanes = (s.iface_rates || []).filter(([name, d, u]) => { if (d + u > 0) ifaceSeen.set(name, now); return now - (ifaceSeen.get(name) || 0) < 60000; }).map(([name, d, u]) => [name, `↓ ${rate(d)}/s   ↑ ${rate(u)}/s`]);
-    const usage = [["Today", `↓ ${size(s.today_down)}   ↑ ${size(s.today_up)}`], ["Since app launch", `↓ ${size(s.session_down)}   ↑ ${size(s.session_up)}`], ...lanes];
-    swap(nr.kv, usage.join(), () => [kvEl(usage)]);
+  // Bluetooth batteries and the sound output: read on a short throttle while their module shows, with the
+  // sampler's copy as the fallback. A missing reading is said in words, never shown as 0%.
+  let btRt = { at: 0, data: null }, audioRt = { at: 0, data: null, msg: "" };
+  const freshBt = async () => { if (Date.now() - btRt.at < 15000) return; btRt.at = Date.now(); const r = await call("bt_batteries"); if (ok(r)) btRt.data = r; };
+  const freshAudio = async (now) => {
+    if (!now && Date.now() - audioRt.at < 5000) return;
+    audioRt.at = Date.now(); const r = await call("audio_output");
+    if (ok(r)) { audioRt.data = r; audioRt.msg = ""; } else audioRt.msg = errText(r);
+    if (now && lastDash) updateOverview(lastDash);
+  };
+  // After a change made here the fresh copy is the newer one; otherwise the snapshot is.
+  const audioNow = (s) => { const snap = s.audio && s.audio.available !== false ? s.audio : null, own = audioRt.data && audioRt.data.available !== false ? audioRt.data : null; return Date.now() - audioRt.at < 3000 ? own || snap : snap || own; };
+  function btBody(host) {
+    return (s) => {
+      freshBt();
+      const b = btRt.data || s.btbatt, list = btList(s).slice().sort((x, y) => (y.connected ? 1 : 0) - (x.connected ? 1 : 0)), empty = b && b.available === false ? "Bluetooth could not be read." : b && !b.on ? "Bluetooth is off." : "No Bluetooth devices are paired.";
+      const rows = list.map((x) => [x.name, (x.percent == null ? "No battery reading" : x.percent + "%") + (x.connected ? "" : " · not connected")]);
+      swap(host, rows.join() || empty, () => [rows.length ? listEl(rows) : el("div", "sub", empty)]);
+    };
   }
-
-  /** Largest folders on a volume: one walk, started by its button, stopped by the same button. Never on the sampling tick. */
-  async function findFolders(vol, box, scanBtn) {
-    if (scanBtn.dataset.busy) { call("folders_cancel"); return; }
-    scanBtn.dataset.busy = "1"; scanBtn.querySelector("span").textContent = "Cancel scan"; set(box, "Scanning…");
-    const r = await call("folders_scan", { path: vol.mount });
-    delete scanBtn.dataset.busy; scanBtn.querySelector("span").textContent = "Find large folders";
-    if (!ok(r)) { set(box, errText(r)); return; }
-    const notes = [r.cancelled && "Stopped early.", r.unreadable && `${r.unreadable} folders could not be read.`].filter(Boolean);
-    box.replaceChildren(...(r.folders.length ? r.folders.map((f) => { const row = el("div", "li"); row.append(el("span", "", `${size(f.bytes)}  ${f.path}`), btn("Show in Finder", () => call("reveal_path", { path: f.path }))); return row; }) : [el("div", "sub", "No folders found.")]), ...notes.map((n) => el("div", "sub", n)));
+  function audioBody(host) {
+    const act = async (b, cmd, args) => { b.disabled = true; const r = await call(cmd, args); b.disabled = false; if (done(r)) freshAudio(true); else { audioRt.msg = errText(r); updateOverview(lastDash); } };
+    return (s) => {
+      freshAudio(); const a = audioNow(s);
+      swap(host, JSON.stringify([a, audioRt.msg]), () => {
+        const fix = audioRt.msg ? [note(audioRt.msg, true), wrapEl("pill", btn("Open Sound settings", () => call("open_sound_settings"), "mini"))] : [];
+        if (!a) return [el("div", "sub", "No sound output."), ...fix];
+        const list = el("div", "list");
+        (a.devices || []).forEach((name) => { const li = el("div", "li"); li.append(el("span", "", name), name === a.name ? el("span", "", "In use") : btn("Use", (b) => act(b, "audio_set_output", { name }), "mini")); list.append(li); });
+        return [list, wrapEl("pill", btn(a.muted ? "Unmute" : "Mute", (b) => act(b, "audio_set_mute", { muted: !a.muted }), "mini")), ...fix];
+      });
+    };
   }
-  function updateDisk(s) {
-    const disk = ov.disk, vols = s.disks.length ? s.disks : [{ name: "Startup disk", used: s.disk_used, total: s.disk_total }];
-    set(disk.cv, pct((100 * s.disk_used) / Math.max(1, s.disk_total)));
-    const sig = vols.map((v) => v.mount).join("|");
-    if (disk.sig !== sig) { disk.sig = sig; volEls.clear(); disk.vols.replaceChildren(...vols.map((v) => { const w = el("div", "vol"), top = el("div", "top"), b = bar(0, "--disk-a", "--disk-b"); top.append(el("span", "", v.name), el("span", "mut small", "")); w.append(top, b); if (v.mount) { const found = el("div", "sub"), scan = btn("Find large folders", () => findFolders(v, found, scan), ""); w.append(scan, found); } volEls.set(v.mount, { top: top.lastChild, fill: $("i", b) }); return w; })); }
-    vols.forEach((v) => { const r = volEls.get(v.mount); if (r) { set(r.top, `${size(v.used)} of ${size(v.total)}`); const f = v.used / Math.max(1, v.total); meter(r.fill, "width", f, 100 * f + "%"); } });
-    const io = [["Read", rate(s.disk_read) + "/s"], ["Write", rate(s.disk_write) + "/s"], smart ? ["Health (SMART)", smart] : null];
-    // All physical disks, shown only when they read differently from the startup volume above.
-    if (s.disk_read_all != null && (rate(s.disk_read_all) !== rate(s.disk_read) || rate(s.disk_write_all) !== rate(s.disk_write))) io.splice(2, 0, ["All disks", `R ${rate(s.disk_read_all)}/s · W ${rate(s.disk_write_all)}/s`]);
-    swap(disk.extra, io.join(), () => [kvEl(io)]);
-  }
-
-  /** The Overview card is a glance, not the battery page: the charge, what the Mac is doing with it,
-   *  and the temperature. Health, cycles and what charging gently saved live in Settings → Battery,
-   *  where the numbers and the model behind them are. */
-  function updateBatt(b, temps) {
-    const bt = temps.find((t) => t.label.toLowerCase().includes("battery"));
-    set(ov.batt.cv, pct(b.percent));
-    const rows = [
-      ["Status", b.full ? "Fully charged" : b.charging ? "Charging" : b.plugged && !b.on_ac ? "On battery (plugged)" : b.plugged ? "Plugged in" : "On battery"],
-      b.minutes != null ? [b.charging ? "Time to full" : "Time left", hm(b.minutes)] : null,
-      b.watts != null && (b.charging || b.watts > 0.05) ? [b.charging ? "Charging power" : "Power draw", b.watts.toFixed(1) + " W"] : null,
-      bt ? ["Temperature", tmp(bt.c)] : b.temp_c != null ? ["Temperature", tmp(b.temp_c, 1)] : null,
-    ];
-    swap(ov.batt.body, Math.round(b.percent) + rows.join(), () => [
-      bar(b.percent / 100, "--batt-a", "--mem-b"),
-      kvEl(rows),
-      (() => { const d = el("div", "sub", "Health, cycles and what charging gently saved are in "); d.append(btn("Settings → Battery", () => call("open_settings", { section: "battery" }), "link"), "."); return d; })(),
-    ]);
-  }
-
-  // Battery insights (F15-F19). One `battery_insights` call per 15 s while the card is visible;
-  // the reply is drawn once per change (swap keys on the whole JSON).
-  let battInAt = 0, battInData = null, battInBusy = false;
-  function loadBattInsights(force) {
-    if (battInBusy || (!force && Date.now() - battInAt < 15000)) return;
-    battInAt = Date.now(); battInBusy = true;
-    call("battery_insights").then((r) => { battInBusy = false; if (ok(r)) battInData = r; drawBattInsightsCard(); });
-  }
-  function drawBattInsightsCard() {
-    const c = ov.battin, r = battInData;
-    loadBattInsights(false);
-    if (!r) { set(c.cv, "—"); swap(c.body, "loading", () => [el("div", "sub", "Reading the battery…")]); return; }
-    const ch = r.charger || {}, cg = r.charge_graph || {}, sl = r.sleep || {}, ovn = r.overnight || {}, fc = r.forecast || {};
-    const stNames = { charging: "Charging", full: "Fully charged", "on-adapter": "On adapter", "on-battery": "On battery", unknown: "Unknown" };
-    const w = (v) => (v == null ? null : Number(v).toFixed(1) + " W");
-    set(c.cv, stNames[ch.state] || "—");
-    swap(c.body, JSON.stringify(r), () => {
-      const out = [];
-      const chRows = [["State", stNames[ch.state] || "—"]];
-      if (ch.rated_watts != null) chRows.push(["Adapter", ch.rated_watts + " W"]);
-      if (ch.pack_watts != null) chRows.push([ch.state === "charging" ? "Into the pack" : "Out of the pack", w(ch.pack_watts)]);
-      if (ch.system_in_watts != null) chRows.push(["System draw", w(ch.system_in_watts)]);
-      out.push(kvEl(chRows));
-      if (ch.note) out.push(el("div", "msg err", ch.note));
-      out.push(el("div", "sub", "Charge over the last " + Math.round((cg.minutes || 0) / 60) + " h"));
-      if (cg.available && cg.rate_pct_per_h != null) {
-        out.push(kvEl([["Rising at", Number(cg.rate_pct_per_h).toFixed(1) + " %/h"], cg.watts_avg != null ? ["Average power", w(cg.watts_avg)] : null]));
-      } else out.push(el("div", "sub", cg.reason || "No charge graph yet."));
-      out.push(el("div", "sub", "Sleep & wake"));
-      if (sl.available) {
-        const sRows = [["Last 24 h", `${sl.sleeps_24h} sleep${sl.sleeps_24h === 1 ? "" : "s"} · ${sl.darkwakes_24h} dark wake${sl.darkwakes_24h === 1 ? "" : "s"} · asleep ${dur(sl.asleep_24h_s || 0)}`]];
-        if (sl.last_sleep) sRows.push(["Last sleep", (sl.last_sleep.reason || "?") + " · " + agoText(sl.last_sleep.ts)]);
-        if (sl.last_wake) sRows.push(["Last wake", (sl.last_wake.reason || "?") + " · " + agoText(sl.last_wake.ts)]);
-        if (sl.top_wake_reason) sRows.push(["Noisiest waker", sl.top_wake_reason]);
-        out.push(kvEl(sRows));
-      } else out.push(el("div", "sub", sl.reason || "Sleep diagnostics are off."));
-      out.push(el("div", "sub", "Overnight drain"));
-      if (ovn.available) {
-        out.push(kvEl([["Loss", `${Number(ovn.drop_pct || 0).toFixed(1)}% over ${Number(ovn.hours || 0).toFixed(1)} h (${Number(ovn.rate_pct_per_h || 0).toFixed(2)} %/h)`], ovn.top_drainer ? ["Busiest app", ovn.top_drainer] : null]));
-        out.push(el("div", "mut small", ovn.kind === "night" ? "From the last completed 23:00–07:00 night." : "From the longest gap-free recorded stretch that lost charge."));
-      } else out.push(el("div", "sub", ovn.reason || "No overnight drain recorded."));
-      out.push(el("div", "sub", "Aging forecast"));
-      if (fc.available) {
-        const fRows = [];
-        if (fc.health_now != null) fRows.push(["Health now", Number(fc.health_now).toFixed(1) + "%" + (fc.cycles_now != null ? ` · ${fc.cycles_now} cycles` : "")]);
-        if (fc.health_per_30d != null) fRows.push(["Trend", Number(fc.health_per_30d).toFixed(2) + "% per 30 days"]);
-        if (fc.months_to_eol != null) fRows.push(["Reaches " + fc.eol_pct + "%", `about ${Math.round(fc.months_to_eol)} months${fc.eol_at ? " · " + fc.eol_at : ""}`]);
-        out.push(kvEl(fRows));
-      } else out.push(el("div", "sub", fc.reason || "No aging forecast yet."));
-      return out;
-    });
-  }
-
-  function updatePower(x) {
-    const w = (v) => (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)) + " W", mhz = (v) => (v >= 1000 ? (v / 1000).toFixed(2) + " GHz" : v.toFixed(0) + " MHz");
-    set(ov.pwr.cv, x.system_w != null ? x.system_w.toFixed(0) + " W" : "");
-    // A payload may omit any list: a missing one means no rows, not a thrown error that stops the Overview.
-    const fans = x.fans || [], cpuMhz = x.cpu_mhz || [], power = x.power || [], voltage = x.voltage || [], current = x.current || [];
-    const rows = [
-      ...fans.map((f, i) => [`Fan ${fans.length > 1 ? i + 1 : ""}`.trim(), f.rpm > 0 ? `${f.rpm.toFixed(0)} rpm` : `off (${f.min.toFixed(0)}–${f.max.toFixed(0)} rpm)`]),
-      ...cpuMhz.map(([n, v]) => [n, mhz(v)]),
-      x.gpu_mhz != null ? ["GPU clock", mhz(x.gpu_mhz)] : null,
-      ...power.map(([n, v]) => [n, w(v)]),
-      ...voltage.map(([n, v]) => [n + " voltage", v.toFixed(2) + " V"]),
-      ...current.map(([n, v]) => [n + " current", v.toFixed(2) + " A"]),
-    ];
-    swap(ov.pwr.body, rows.join(), () => [kvEl(rows)]);
-  }
-
-  /** One card per module; a card unticked in Customize (class "off") is not updated at all. */
-  /** The VPN card: on or off, the tunnel behind the default route, and the exit location. */
   /** Days for a long connection, hours and minutes under it. */
   const durLong = (s) => (s >= 86_400 ? `${Math.floor(s / 86_400)}d ${Math.floor((s % 86_400) / 3600)}h` : dur(s));
-  function updateVpnCard(d) {
-    const s = d.snap, v = s.vpn, place = d.vpn_geo, ip = d.vpn_ip, mtu = d.vpn_mtu, up = d.vpn_up_s;
-    const vd = d.vpn_detail || {}, services = vd.services || [], session = vd.session || null, bytes = vd.bytes || null;
-    if (!ov.vpn.msg) ov.vpn.msg = el("div", "msg");
-    ov.vpn.hidden = false;
-    set($(".cv", ov.vpn), session || v ? "On" : "Off");
-    // F8: the confirmed session (only when macOS itself says Connected), bytes on the tunnel, and
-    // one connect/disconnect row per configured service. A refusal from `vpn_set` shows in `msg`.
-    const key = JSON.stringify([v, place, ip, mtu, up == null ? null : Math.floor(up / 60), services, session, bytes]);
-    swap(ov.vpn.body, key, () => {
-      const rows = [["Status", session || v ? "Connected" : "Not connected"]];
-      if (session) {
-        rows.push(["Session", session.name || "VPN"]);
-        if (session.interface) rows.push(["Interface", session.interface]);
-        if (session.since) rows.push(["Up since", new Date(session.since * 1000).toLocaleString([], { hour: "2-digit", minute: "2-digit", month: "short", day: "numeric" })]);
-      }
-      if (v) {
-        rows.push(["Interface", v[0]], ["Tunnel address", v[1]]);
-        if (place) rows.push(["Exit location", place]);
-        if (ip) rows.push(["Public IP", ip]);
-        if (mtu) rows.push(["MTU", `${mtu} bytes`]);
-        if (up != null) rows.push(["Connected for", durLong(up)]);
-      }
-      if (bytes) rows.push(["Tunnel traffic", `↓ ${size(bytes[0])} · ↑ ${size(bytes[1])}`]);
-      const out = [listEl(rows)];
-      if (services.length) {
-        out.push(el("div", "sub", "VPN services"));
-        const svList = el("div", "list");
+  /** On or off, the tunnel behind the default route, where it comes out, and a switch per VPN set up in macOS. */
+  function vpnBody(host) {
+    const main = el("div", "mod-v"), msg = el("div", "msg"); host.append(main, msg);
+    return (s, d) => {
+      const v = s.vpn, { services = [], session = null, bytes = null } = d.vpn_detail || {}, up = d.vpn_up_s;
+      swap(main, JSON.stringify([v, d.vpn_geo, d.vpn_ip, d.vpn_mtu, up == null ? null : Math.floor(up / 60), services, session, bytes]), () => {
+        const rows = [
+          ["Status", session || v ? "Connected" + (session && session.name ? ` to ${session.name}` : "") : "Not connected"], d.vpn_geo ? ["Location", d.vpn_geo] : null, d.vpn_ip ? ["Public address", d.vpn_ip] : null,
+          up != null ? ["Connected for", durLong(up)] : session && session.since ? ["Connected since", new Date(session.since * 1000).toLocaleString([], { hour: "2-digit", minute: "2-digit", month: "short", day: "numeric" })] : null,
+          v ? ["Tunnel", `${v[1]} (${v[0]})`] : null, v && d.vpn_mtu ? ["Largest packet (MTU)", `${d.vpn_mtu} bytes`] : null, bytes ? ["Traffic", `↓ ${size(bytes[0])}   ↑ ${size(bytes[1])}`] : null,
+        ];
+        const list = el("div", "list");
         services.forEach((sv) => {
           const li = el("div", "li"), on = sv.connected && (!session || session.name === sv.name);
-          li.append(el("span", "", sv.name + (sv.enabled === false ? " (off)" : "")), btn(on ? "Disconnect" : "Connect", async (b) => {
-            b.disabled = true; ov.vpn.msg.className = "msg";
-            const r = await call("vpn_set", { name: sv.name, connect: !on }); b.disabled = false;
-            if (done(r)) { ov.vpn.msg.textContent = ""; toast(on ? `Disconnect requested: ${sv.name}` : `Connect requested: ${sv.name}`); } else { ov.vpn.msg.className = "msg err"; ov.vpn.msg.textContent = errText(r); }
-          }, "mini"));
-          svList.append(li);
+          li.append(el("span", "", sv.name + (sv.enabled === false ? " (off)" : "")), btn(on ? "Disconnect" : "Connect", async (b) => { b.disabled = true; const r = await call("vpn_set", { name: sv.name, connect: !on }); b.disabled = false; say(msg, r, ""); if (done(r)) toast(on ? `Disconnecting ${sv.name}` : `Connecting ${sv.name}`); }, "mini"));
+          list.append(li);
         });
-        out.push(svList);
-      }
-      out.push(ov.vpn.msg);
-      if (session && !place) out.push(el("div", "sub", "The exit location follows the public IP; the lookup runs every 15 minutes while a tunnel is up."));
-      if (!v && !session) out.push(el("div", "sub", "A VPN shows here while its tunnel carries the default route."));
-      return out;
-    });
-  }
-
-  function updateOverview(d) {
-    const simple = applyView(), on0 = (c) => !c.classList.contains("off");
-    if (on0(ov.health)) ov.health.update(d);
-    if (on0(ov.quick)) ov.quick.update(d);
-    if (simple) { syncPluginSurfaces(); updateTiles(d); return; } // the simple view skips all the graphs
-    syncPluginSurfaces();
-    const s = d.snap, on = (c) => !c.classList.contains("off");
-    if (on(ov.rings)) ov.rings.update(d);
-    if (on(ov.cpu)) updateCpu(s);
-    if (on(ov.mem)) updateMem(s);
-    if (on(ov.net)) updateNet(s);
-    if (on(ov.vpn)) updateVpnCard(d);
-    if (on(ov.wifi)) { hide(ov.wifi, !s.wifi); if (s.wifi) updateWifi(s.wifi, d.wifi_roam); }
-    if (on(ov.weather)) ov.weather.draw(d);
-    if (on(ov.tm)) ov.tm.draw(d);
-    if (on(ov.countdown)) drawCountdownCard();
-    if (on(ov.disk)) updateDisk(s);
-    if (on(ov.batt)) { hide(ov.batt, !s.battery); if (s.battery) updateBatt(s.battery, s.temps); }
-    if (on(ov.battin)) drawBattInsightsCard();
-    if (on(ov.gpu)) {
-      hide(ov.gpu, s.gpu == null);
-      if (s.gpu != null) { set($(".ct", ov.gpu), s.gpu_name || "GPU"); set(ov.gpu.cv, pct(s.gpu)); ov.gpu.spark.set(s.gpu_hist, 100, false, s.gpu_hist_times, "pct"); const gpuRows = [...(s.gpu_temp != null ? [["Temperature", tmp(s.gpu_temp)]] : []), ...((s.gpus || []).length > 1 ? s.gpus.map((g, i) => [g.name || `GPU ${i + 1}`, g.usage == null ? "—" : pct(g.usage)]) : [])];
-        swap(ov.gpu.extra, JSON.stringify(gpuRows), () => (gpuRows.length ? [kvEl(gpuRows)] : [])); }
-    }
-    if (on(ov.sens)) {
-      hide(ov.sens, !s.temps.length);
-      if (s.temps.length) {
-        const rows = [["Thermal state", THERMAL[s.thermal || 0] || "?"], ...(s.cpu_temp_max ? [["Hottest sensor", `${s.cpu_temp_max.label} · ${tmp(s.cpu_temp_max.c)}`]] : []), ...(s.low_power ? [["Low Power Mode", "On"]] : []), ...(sensorsOpen ? s.temps.map((x) => [x.label, tmp(x.c)]) : sensorRows(s.temps))];
-        swap(ov.sens.body, sensorsOpen + rows.join(), () => {
-          const t = el("button", "link", sensorsOpen ? "Group sensors" : `Show all ${s.temps.length}`); t.addEventListener("click", () => { sensorsOpen = !sensorsOpen; setPref("sensors", sensorsOpen ? "all" : "grouped"); updateOverview(lastDash); });
-          return [listEl(rows), t];
-        });
-      }
-    }
-    const x = s.sensors, has = x && (x.fans?.length || x.power?.length || x.cpu_mhz?.length || x.voltage?.length || x.current?.length || x.gpu_mhz != null || x.system_w != null);
-    if (on(ov.pwr)) { hide(ov.pwr, !has); if (has) updatePower(x); }
-    if (on(ov.bt)) drawBtCard(d);
-    if (on(ov.audio)) drawAudioCard(d);
-    if (on(ov.clk)) {
-      hide(ov.clk, !(d.clocks && d.clocks.length));
-      if (d.clocks && d.clocks.length) { const rows = d.clocks.map((z) => { const t = clockTime(z); return t == null ? [z, "?"] : [z.split("/").pop().replace(/_/g, " "), t]; }); swap(ov.clk.body, rows.join(), () => [listEl(rows)]); }
-    }
-    if (on(ov.timeline)) ov.timeline.draw();
-    if (on(ov.personal)) ov.personal.draw(d.personal);
+        return [kvEl(rows), list, ...(v || session || services.length ? [] : [el("div", "sub", "A VPN shows here while it is connected.")])];
+      });
+    };
   }
 
   /** macOS shares the Wi-Fi name only with apps allowed to use Location Services. */
-  const nameWhy = () => { const n = el("span", "sub", "macOS shares the Wi-Fi name only with apps allowed under Location Services. Top Frame never reads your location."); n.id = "wifi-why"; n.style.display = "block"; return n; };
   const nameBtn = (access) => {
-    const b = el("button", "link inline", access === "ask" ? "Show name" : "Allow in Settings");
-    b.setAttribute("aria-describedby", "wifi-why");
+    const b = el("button", "link", access === "ask" ? "Show name" : "Allow in Settings");
     b.title = "macOS only shares the Wi-Fi name with apps allowed to use Location Services. Top Frame never reads your location.";
     b.addEventListener("click", async () => {
       const r = await call("wifi_name_access");
@@ -2201,50 +1436,66 @@
     box.append(row, msg, list, crowd);
     return box;
   }
-  /** "not reported" when macOS withholds a Wi-Fi value (F9): RSSI 0, channel 0, band 0, empty phy. */
-  const orNot = (v, raw) => (raw == null || raw === "" || raw === 0 ? "not reported" : v);
+  /** "Not reported" when macOS withholds a Wi-Fi value: signal 0, channel 0, band 0, no standard. */
+  const orNot = (v, raw) => (raw == null || raw === "" || raw === 0 ? "Not reported" : v);
   const agoText = (ts) => {
     const s = Math.max(0, Math.floor(Date.now() / 1000) - (ts || 0));
-    return s < 90 ? dur(s) + " ago" : s < 5400 ? Math.floor(s / 60) + " min ago" : s < 172800 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago";
+    return s < 90 ? "just now" : s < 5400 ? Math.floor(s / 60) + " min ago" : s < 172800 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " days ago";
   };
-  function updateWifi(w, roam) {
-    // macOS withholds the signal number as 0 while still joined: association is shown by the SSID /
-    // BSSID, so an RSSI of 0 alone must not turn the card into "Not connected" (Astra F21).
-    const r = ov.wifi.r, conn = w.on && (w.rssi !== 0 || !!(w.ssid || w.bssid));
-    if (!ov.wifi.sw.disabled) ov.wifi.sw.checked = w.on;
-    const bars = !conn ? 0 : wifiBars(w.rssi);
-    [...r.sig.children].forEach((b, i) => b.classList.toggle("on", i < bars));
-    r.sig.classList.toggle("off", !conn);
-    const q = !conn ? null : w.rssi === 0 ? ["Signal not reported", ""] : bars >= 4 ? ["Excellent", ""] : bars === 3 ? ["Good", ""] : bars === 2 ? ["Fair", "warn"] : bars === 1 ? ["Weak", "bad"] : ["Poor", "bad"];
-    const qk = q ? q[0] : "";
-    swap(r.q, qk, () => (q ? [chip(q[0], q[1])] : []));
-    swap(r.name, !w.on ? "off" : !conn ? "idle" : w.ssid ? "n:" + w.ssid : "a:" + w.name_access, () => (
-      !w.on ? ["Wi-Fi is off"] : !conn ? ["Not connected"] : w.ssid ? [w.ssid] : w.name_access === "allowed" ? ["Connected"] : w.name_access === "restricted" ? [el("span", "mut", "Name hidden by a profile on this Mac")] : [el("span", "mut", "Name hidden "), nameBtn(w.name_access)]));
-    set(r.meta, conn ? `${w.rssi} dBm${w.snr ? ` · SNR ${w.snr} dB` : ""} · ${w.band ? bandText(w.band) + " · " : ""}${w.channel ? "channel " + w.channel : "channel not reported"}` : w.on ? "Pick a network in Control Center" : "Switch it on to connect");
-    // F9: the full detail (BSSID, PHY mode, band, link speed, noise) with "not reported" for anything macOS hides.
-    const rows = conn ? [
-      ["BSSID", w.bssid || "not reported"],
-      ["PHY mode", w.phy || "not reported"],
-      ["Channel", orNot(String(w.channel), w.channel)],
-      ["Band", w.band ? bandText(w.band) : "not reported"],
-      ["Link speed", orNot(w.tx_rate ? w.tx_rate.toFixed(0) + " Mbit/s" : "", w.tx_rate)],
-      ["Signal", orNot(w.rssi + " dBm", w.rssi)],
-      ["Noise", orNot(w.noise + " dBm", w.noise)],
-      ["Signal-to-noise", w.noise && w.rssi ? `${w.rssi - w.noise} dB` : "not reported"],
-    ] : [];
-    const log = roam || [], key = JSON.stringify([rows, log]) + "|" + Math.floor(Date.now() / 60000);
-    swap(r.kv, key, () => {
-      const out = [];
-      if (rows.length) out.push(kvEl(rows));
-      if (log.length) {
-        out.push(el("div", "sub", "Roaming log"));
-        out.push(listEl(log.map((e) => {
-          const what = e.event === "joined" ? "joined" : e.event === "roamed" ? "new access point" : "network changed";
-          return [`${e.ssid || e.bssid || "Network"} · ${what}`, agoText(e.ts)];
-        })));
-      } else if (conn) out.push(el("div", "sub", "No Wi-Fi changes recorded yet."));
-      return out;
-    });
+  function wifiBody(host) {
+    const top = tpl(`<div class="wf"><span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="wfn"><b></b><small></small></div></div>`), sig = $(".signal", top), name = $("b", top), meta = $("small", top), sw = checkbox("sw"), rows = el("div"), left = el("span", "sub");
+    sw.title = "Turn Wi-Fi on or off"; sw.setAttribute("aria-label", "Wi-Fi"); top.append(sw);
+    let timer = null;
+    const setOn = async (on, minutes) => {
+      sw.disabled = true; const r = await call("wifi_power", minutes ? { on, minutes } : { on }); sw.disabled = false;
+      if (!done(r)) { sw.checked = !on; toast(errText(r), true); return; }
+      sw.checked = on; clearInterval(timer); left.textContent = ""; toast(minutes ? `Wi-Fi off for ${minutes} min` : on ? "Wi-Fi on" : "Wi-Fi off");
+      if (!minutes) return;
+      const until = Date.now() + minutes * 60000, show = () => { const m = Math.ceil((until - Date.now()) / 60000); left.textContent = m > 0 ? `Back on in ${m} min` : ""; if (m <= 0) clearInterval(timer); };
+      timer = setInterval(show, 20000); show(); // the menu bar app keeps the real timer
+    };
+    sw.addEventListener("change", () => setOn(sw.checked));
+    host.append(top, rows, wrapEl("pill", el("span", "sub", "Turn off for"), btn("30 min", () => setOn(false, 30), "mini"), btn("1 hour", () => setOn(false, 60), "mini"), left), scanPanel());
+    return (s, d) => {
+      const w = s.wifi; if (!w) return;
+      const on = wifiJoined(w), bars = on ? wifiBars(w.rssi) : 0, log = d.wifi_roam || [];
+      if (!sw.disabled) sw.checked = w.on;
+      [...sig.children].forEach((b, i) => b.classList.toggle("on", i < bars)); sig.classList.toggle("off", !on);
+      swap(name, !w.on ? "off" : !on ? "idle" : w.ssid ? "n:" + w.ssid : "a:" + w.name_access, () => (
+        !w.on ? ["Wi-Fi is off"] : !on ? ["Not connected"] : w.ssid ? [w.ssid] : w.name_access === "allowed" ? ["Connected"] : w.name_access === "restricted" ? ["Name hidden by a profile on this Mac"] : ["Name hidden ", nameBtn(w.name_access)]));
+      set(meta, !w.on ? "Switch it on to connect" : !on ? "Pick a network in Control Center" : w.rssi ? `${WIFI_WORD[bars][0]} signal, ${w.rssi} dBm` : "Signal not reported");
+      const list = on ? [["Channel", w.channel ? `${w.channel} (${bandText(w.band)})` : "Not reported"], ["Link speed", orNot(w.tx_rate ? w.tx_rate.toFixed(0) + " Mbit/s" : "", w.tx_rate)], ["Signal over noise", w.noise && w.rssi ? `${w.rssi - w.noise} dB` : "Not reported"], ["Standard", orNot(w.phy, w.phy)], ["Access point", orNot(w.bssid, w.bssid)]] : [];
+      swap(rows, JSON.stringify([list, log]) + Math.floor(Date.now() / 60000), () => [...(list.length ? [kvEl(list)] : []),
+        ...(log.length ? [el("div", "tool-subhead", "Recent changes"), listEl(log.map((e) => [`${e.ssid || e.bssid || "Network"} · ${e.event === "joined" ? "joined" : e.event === "roamed" ? "moved to another access point" : "network changed"}`, agoText(e.ts)]))] : [])]);
+    };
+  }
+
+  // ---- a tool: its name and current state in one row, its controls behind a click (Network and Tools tabs)
+  const openTools = () => new Set(pref("open-tools", "").split(",").filter(Boolean));
+  /** `what` is the line under the name until `c.state(text)` replaces it; `load` runs each time the tool opens. */
+  function tool(id, name, ico, what, load) {
+    const c = tpl(`<details class="card tool"><summary>${badge(ico)}<div class="grow"><span class="ct"></span><small></small></div><i class="chev" aria-hidden="true"></i></summary><div class="tool-b"></div></details>`);
+    c.dataset.tool = id; c.body = $(".tool-b", c); c.setAttribute("aria-label", name);
+    $(".ct", c).textContent = name; c.state = (t) => set($("small", c), t || what); c.state();
+    c.open = openTools().has(id);
+    c.addEventListener("toggle", () => { const o = openTools(); if (c.open) o.add(id); else o.delete(id); setPref("open-tools", [...o].join()); if (c.open) load?.(); });
+    tools.rows[id] = c;
+    return c;
+  }
+  /** Opens a tool on the tab that is showing and scrolls to it. */
+  function openTool(id) {
+    const c = tools.rows[id]; if (!c) return;
+    c.open = true; c.scrollIntoView({ block: "nearest" }); $("summary", c).focus({ preventScroll: true });
+    c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 1300);
+  }
+  const field = (type, label, ph, value = "") => { const i = el("input"); i.type = type; i.setAttribute("aria-label", label); i.placeholder = ph || ""; i.value = value; return i; };
+  const onEnter = (input, f) => input.addEventListener("keydown", (e) => { if (e.key === "Enter") f(); });
+  /** One choice out of a few, as a segmented control. */
+  function segmented(label, opts, value, pick) {
+    const w = el("div", "vseg"); w.setAttribute("role", "group"); w.setAttribute("aria-label", label);
+    const mark = (v) => $$("button", w).forEach((b) => { const on = b.value === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+    opts.forEach(([v, text]) => { const b = el("button", "", text); b.type = "button"; b.value = v; b.addEventListener("click", () => { mark(v); pick(v); }); w.append(b); });
+    mark(value); w.mark = mark; return w;
   }
 
   // ---- Network tab
@@ -2258,705 +1509,532 @@
     const q = score >= 85 ? ["Excellent", ""] : score >= 70 ? ["Good", ""] : score >= 50 ? ["Fair", "warn"] : ["Poor", "bad"];
     return t.loss >= warn && !q[1] ? ["Fair", "warn"] : q;
   }
+  const net = {};
   function buildNetwork() {
-    const p = $("#p-net");
-    p.append(el("div", "", ""), tpl(`<section class="card" id="dns-card" style="--a:var(--net-a);--b:var(--net-b)"><div class="ch">${badge("globe", "--net-a", "--net-b")}<div class="ct">DNS</div><div class="grow"></div><div class="cv mut small" id="dns-svc"></div></div>
-      <div class="sub" id="dns-cur">Using the system default</div>
-      <div class="pill"><select id="dns-sel" aria-label="DNS resolver"></select><button class="btn primary" id="dns-go">Apply</button></div>
-      <div class="pill"><input type="text" id="dns-custom" placeholder="Custom: 1.1.1.1, 9.9.9.9"><button class="btn" id="dns-go2">Use</button></div>
-      <div class="msg" id="dns-msg">Changing DNS asks for your administrator password.</div></section>`));
-    p.firstChild.style.display = "contents"; p.firstChild.id = "net-live";
-    // Data usage: today live, earlier days from the saved daily totals.
-    const du = card("Data usage", "activity", "--net-a", "--net-b", "");
-    tools.usage = { cv: du.cv, bars: el("div", "ubars"), kv: el("div"), key: "", apps: el("div", "list"), akey: "" };
-    const range = select([["1", "Today"], ["7", "7 days"], ["30", "30 days"]], () => pref("usage-range", "1"), (v) => { setPref("usage-range", v); tools.usage.akey = ""; if (lastDash) drawUsage(lastDash.snap); });
-    range.setAttribute("aria-label", "Data usage time range");
-    const head = el("div", "pill"); range.style.flex = "none"; range.style.width = "auto"; head.append(el("div", "sub grow", "Apps"), range); tools.usage.range = range;
-    du.append(tools.usage.bars, tools.usage.kv, head, tools.usage.apps); p.append(du);
-    // Live per-app bandwidth (#290): the tray keeps a rolling nettop window, so a poll is a rate,
-    // not a cumulative total. Sortable: tap a header to rank by total, download, upload or name.
-    // This only measures; blocking an app needs the Network Extension from #262, so there is no
-    // Block button here.
-    const na = card("Network by app", "activity", "--net-a", "--net-b", "");
-    const naMsg = el("div", "sub", "Measuring…"), naList = el("div", "list"), naHead = el("div", "pill");
-    let naSort = "bps", naLast = null;
-    const naCols = { bps: "Total", rx_bps: "Download", tx_bps: "Upload", name: "App" };
-    const naBtns = Object.entries(naCols).map(([k, label]) =>
-      btn(label, () => { naSort = k; naBtns.forEach((b, j) => b.classList.toggle("primary", Object.keys(naCols)[j] === k)); drawByApp(); }, "mini"));
-    naHead.append(...naBtns);
-    function drawByApp() {
-      const r = naLast; if (!r) return;
-      set(na.cv, r.top ? clean(r.top.name) : "");
-      set(naMsg, [r.span_s ? `Over the last ${r.span_s.toFixed(0)} s.` : "Warming up — a rate needs a second reading.", r.monitor_only ? "Monitor only: Top Frame measures per-app traffic but cannot block an app's network." : ""].filter(Boolean).join(" "));
-      const rows = (r.apps || []).slice().sort((a, b) => (naSort === "name" ? a.name.localeCompare(b.name) : b[naSort] - a[naSort]));
-      naList.replaceChildren(...(rows.length
-        ? rows.slice(0, 12).map((x, i) => liRow(`${i === 0 ? "▲ " : ""}${clean(x.name)}`, `↓ ${rate(x.rx_bps)}/s · ↑ ${rate(x.tx_bps)}/s`))
-        : [liRow(r.span_s ? "Nothing is using the network" : "Measuring…", "")]));
-    }
-    const naTimer = setInterval(async () => {
-      if (!na.isConnected) return clearInterval(naTimer);
-      if (tab !== "net" || window.__hidden) return;
-      const r = await call("net_mon");
-      if (ok(r)) { naLast = r; drawByApp(); } else say(naMsg, r);
-      drawHist();
-    }, 2000);
-    na.append(naHead, naMsg, naList);
-    p.append(na);
-    // App bandwidth history (#F32): per-app bytes over the last 7 days, sampled once a minute while
-    // the live monitor above is reporting. Off by default: nothing is written, and nothing is read.
-    const ah = card("App bandwidth history", "archive", "--net-a", "--misc-b", "");
-    const ahMsg = el("div", "sub", "Reading…"), ahKv = el("div"), ahBars = el("div", "ubars"), ahList = el("div", "list"), ahHead = el("div", "pill");
-    let ahHours = 24, ahAt = 0, ahGen = 0;
-    const ahSel = select([["1", "1 hour"], ["6", "6 hours"], ["24", "24 hours"], ["168", "7 days"]], () => String(ahHours), (v) => { ahHours = Number(v); ahAt = 0; ahGen += 1; drawHist(); });
-    ahSel.setAttribute("aria-label", "Bandwidth history period");
-    ahSel.style.flex = "none"; ahSel.style.width = "auto";
-    ahHead.append(ahSel, el("span", "mut small", "The last 7 days are kept. Older samples are deleted automatically."));
-    async function drawHist() {
-      if (Date.now() - ahAt < 30000) return;   // a 30 s poll is plenty for a per-minute series
-      ahAt = Date.now();
-      const gen = ahGen;
-      const r = await call("net_apps_history", { hours: ahHours });
-      if (gen !== ahGen) return; // a newer period was picked while this reply was in flight
-      if (!ok(r)) { say(ahMsg, r); return; }
-      const apps = r.apps || [], buckets = r.buckets || [], empty = !r.enabled || !apps.length;
-      ahMsg.className = "sub";
-      set(ahMsg, !r.enabled ? "No history yet. Per-app bandwidth history is off; turn it on in Settings › Network, then open the Network tab to start recording." : empty ? "Nothing recorded in this period yet — it records while this tab is open." : "");
-      set(ah.cv, r.enabled ? `${size(r.received)} ↓ · ${size(r.sent)} ↑` : "Off");
-      ahKv.replaceChildren(...(empty ? [] : [kvEl([["Download", size(r.received)], ["Upload", size(r.sent)], ["Period", ahHours === 168 ? "7 days" : `${ahHours} hour${ahHours === 1 ? "" : "s"}`]])]));
-      ahBars.hidden = !buckets.length;
-      ahBars.style.gridTemplateColumns = `repeat(${Math.max(1, buckets.length)}, 1fr)`;
-      const max = Math.max(1, ...buckets.map((x) => x.received + x.sent));
-      ahBars.replaceChildren(...buckets.map((x) => {
-        const col = el("div", "ub"), bar = el("i");
-        bar.style.height = Math.max(3, (100 * (x.received + x.sent)) / max) + "%";
-        col.title = `${new Date(x.ts * 1000).toLocaleString()} · ↓ ${size(x.received)} ↑ ${size(x.sent)}`;
-        col.append(bar); return col;
-      }));
-      ahList.replaceChildren(...apps.slice(0, 8).map((a) => liRow(clean(a.name), `↓ ${size(a.received)} · ↑ ${size(a.sent)}`)));
-    }
-    ah.append(ahHead, ahMsg, ahKv, ahBars, ahList, el("div", "mut small", "One sample a minute, taken only while the network monitor is reporting. A minute with no traffic is left out, and anything past the top 8 apps that minute is grouped as other. An app nettop could not name is grouped as unknown."));
-    p.append(ah);
-    drawHist();
-    call("net_mon").then((r) => { if (ok(r)) { naLast = r; drawByApp(); } });
-    naBtns[0].classList.add("primary");
-    $("#dns-go").addEventListener("click", () => applyDns("dns_set", { preset: $("#dns-sel").value }));
-    $("#dns-go2").addEventListener("click", () => applyDns("dns_set_custom", { servers: $("#dns-custom").value }));
+    const p = $("#p-net"), more = el("section", "tsec"); more.setAttribute("aria-label", "More network tools");
+    net.note = el("div", "wide"); net.ping = card("Ping", "activity"); net.hosts = el("div"); net.ping.append(net.hosts); net.ping.cv.append(btn("Change hosts", () => call("open_settings", { section: "ping" }), "link"));
+    more.append(dnsTool(), dropsTool(), addressTool(), socketsTool(), serverTool(), wakeTool());
+    p.append(net.note, net.ping, speedCard(), usageCard(), more);
   }
-  let usageDays = [], appDays = [], usageAt = 0, onSpeedStorage = () => {};
-  /** Top apps for the chosen range, plus what no app was seen for (short connections). */
-  function drawApps(s) {
-    const u = tools.usage, n = Number(u.range.value), tot = new Map();
-    const add = (list) => (list || []).forEach(([a, dn, up]) => { const t = tot.get(a) || [0, 0]; tot.set(a, [t[0] + dn, t[1] + up]); });
-    if (n > 1) appDays.slice(-(n - 1)).forEach(([, list]) => add(list));
-    add(s.apps_today);
-    const rows = [...tot].sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]).slice(0, 8).map(([a, [dn, up]]) => [a, `↓ ${size(dn)} ↑ ${size(up)}`]);
-    const [ad, au] = s.apps_total || [0, 0], other = s.today_down + s.today_up - ad - au;
-    if (n === 1 && rows.length && other > (s.today_down + s.today_up) * 0.02) rows.push(["Other (short connections)", size(other)]);
-    const key = n + JSON.stringify(rows); if (u.akey === key) return; u.akey = key;
-    u.apps.replaceChildren(...(rows.length ? rows.map(([a, b]) => liRow(a, b)) : [liRow(lastDash && lastDash.snap && (s.apps_total || [0, 0])[0] === 0 ? "Counting… (Settings › Network turns it on or off)" : "No traffic yet", "")]));
-  }
-  function drawUsage(s) {
-    const u = tools.usage; if (!u) return;
-    if (Date.now() - usageAt > 60000) { usageAt = Date.now(); call("usage_history").then((h) => { if (ok(h)) { usageDays = Array.isArray(h) ? h : h.days || []; appDays = h.app_days || []; u.key = ""; u.akey = ""; } }); }
-    drawApps(s);
-    // One bar per day of the chosen range; a day with no saved total is an empty bar, not a missing one.
-    const n = Math.max(1, Number(u.range.value) || 1), saved = new Map(usageDays.map((x) => [x[0], x]));
-    const week = Array.from({ length: n }, (_, i) => (i === n - 1 ? ["today", s.today_down, s.today_up] : saved.get(isoDay(n - 1 - i)) || [isoDay(n - 1 - i), 0, 0]));
-    const sum = (list) => list.reduce((a, [, dn, up]) => a + dn + up, 0);
-    const key = n + week.map((x) => x[1] + x[2]).join();
-    set(u.cv, size(s.today_down + s.today_up) + " today");
-    if (key === u.key) return; u.key = key;
-    const max = Math.max(1, ...week.map(([, dn, up]) => dn + up));
-    u.bars.replaceChildren(...week.map(([day, dn, up]) => {
-      const col = el("div", "ub"), bar = el("i"), lbl = day === "today" ? "Today" : new Date(day + "T12:00").toLocaleDateString(undefined, { weekday: "short" });
-      bar.style.height = Math.max(3, (100 * (dn + up)) / max) + "%"; col.title = `${lbl}: ↓ ${size(dn)} ↑ ${size(up)}`;
-      col.append(bar, el("span", "", lbl)); return col;
-    }));
-    // "Last 1 days" is not a range; with only today, the row above already says it.
-    const rows = [["Today", `↓ ${size(s.today_down)} ↑ ${size(s.today_up)}`]];
-    if (week.length > 1) rows.push([`Last ${week.length} days`, size(sum(week))]);
-    if (usageDays.length > week.length) rows.push([`Last ${usageDays.length} days`, size(sum(usageDays))]);
-    u.kv.replaceChildren(kvEl(rows));
-  }
-  // Cards of the Network tab live across ticks: only what changed is touched, so nothing flickers.
-  const netCards = new Map(), netParts = {};
-  let netHosts = "";
-  /** The node for `name`, rebuilt only when `key` changes. */
-  const keyed = (name, key, build) => { const k = netParts[name]; if (k && k.key === key) return k.node; const node = build(); netParts[name] = { key, node }; return node; };
-  function hostCard(t, i) {
-    let c = netCards.get(i);
-    if (!c) {
-      c = card(hostLabel(t.host), "activity", i ? "--net-a" : "--ping-a", i ? "--net-b" : "--ping-b", ""); c.classList.add("hostc"); c.tabIndex = -1;
-      c.q = el("span"); $(".ct", c).after(c.q);
-      c.sp = sparkEl(i ? "var(--net-a)" : "var(--ping-a)"); c.kv = el("div"); c.append(c.sp, c.kv);
-      netCards.set(i, c);
-    }
-    set(c.cv, t.last == null ? (t.samples ? "lost" : "…") : ms(t.last));
-    c.cv.title = t.last == null && t.fail ? t.fail : "";
-    const q = quality(t), qk = q ? q.join() : "";
-    swap(c.q, qk, () => (q ? [chip(q[0], q[1])] : []));
-    c.sp.set(t.hist, 0, false, t.hist_times, "ms");
-    const any = t.loss < 100, m = (v) => ms(any ? v : null);
-    const kv = [["Average", m(t.avg)], ["Min / Max", `${m(t.min)} / ${m(t.max)}`], ["Jitter", m(t.jitter)], ["Packet loss", t.loss.toFixed(1) + "%"], t.via_tcp ? ["Measured by", "TCP 443 (ICMP blocked, e.g. by a VPN)"] : null];
-    swap(c.kv, kv.filter(Boolean).map((x) => x[1]).join(), () => [kvEl(kv)]);
+  // The rows live across ticks: only what changed is touched, so nothing flickers.
+  function hostRow(t) {
+    const c = tpl(`<div class="hostc" tabindex="-1"><div class="top"><b></b><span class="q"></span><span class="hv"></span></div></div>`);
+    $("b", c).textContent = hostLabel(t.host); c.sp = sparkEl(); c.line = el("div", "sub"); c.append(c.sp, c.line);
+    c.update = (t) => {
+      const q = quality(t), any = t.loss < 100, v = $(".hv", c);
+      set(v, t.last == null ? (t.samples ? "No reply" : "…") : ms(t.last)); attr(v, "title", t.last == null && t.fail ? t.fail : "");
+      swap($(".q", c), q ? q.join() : "", () => (q ? [chip(q[0], q[1])] : []));
+      c.sp.set(t.hist, 0, false, t.hist_times, "ms");
+      set(c.line, [any ? `Average ${ms(t.avg)}, from ${ms(t.min)} to ${ms(t.max)}` : "", any ? `varies by ${ms(t.jitter)}` : "", lossText(t), t.via_tcp ? "measured over TCP 443, because ping is blocked" : ""].filter(Boolean).join(" · "));
+    };
     return c;
   }
-  let netExtra = null, netExtraAt = 0;
   // Public resolvers Top Frame can switch to in one click (same names as `topframe dns <preset>`).
   const RESOLVER_NAME = { "1.1.1.1": "Cloudflare", "1.0.0.1": "Cloudflare", "8.8.8.8": "Google", "8.8.4.4": "Google", "9.9.9.9": "Quad9", "149.112.112.112": "Quad9" };
   const hostLabel = (h) => (RESOLVER_NAME[h] ? `${RESOLVER_NAME[h]} (${h})` : h);
   const DNS_PRESET_OF = { "1.1.1.1": "cloudflare", "1.0.0.1": "cloudflare", "8.8.8.8": "google", "8.8.4.4": "google", "9.9.9.9": "quad9", "149.112.112.112": "quad9", "94.140.14.14": "adguard", "94.140.15.15": "adguard" };
+  const PRESET_NAME = { default: "Automatic (from the router)", cloudflare: "Cloudflare", google: "Google", quad9: "Quad9", adguard: "AdGuard" };
+  let netExtra = null, netExtraAt = 0;
+  function renderNet(d) {
+    const p = d.ping || { targets: [], dns: [], captive: {} }, st = (p.captive || {}).state;
+    swap(net.note, st + (p.captive.url || ""), () => {
+      if (st !== "portal" && st !== "offline") return [];
+      const b = el("div", "banner" + (st === "offline" ? " bad" : "")); b.append(el("b", "", st === "offline" ? "No internet connection" : "This network wants you to sign in"));
+      if (st === "portal" && p.captive.url) b.append(btn("Open the sign-in page", () => call("open_url", { url: p.captive.url }), "primary"));
+      return [b];
+    }); hide(net.note, !net.note.firstChild);
+    swap(net.hosts, p.targets.map((t) => t.host).join() || "none", () => (p.targets.length ? p.targets.map(hostRow) : [tpl('<div class="empty"><b>No hosts to measure</b>Add up to four in Settings › Network.</div>')]));
+    p.targets.forEach((t, i) => net.hosts.children[i].update(t));
+    drawUsage(d.snap);
+    if (Date.now() - netExtraAt > 15000) { netExtraAt = Date.now(); call("net_extra").then((x) => { if (ok(x)) { netExtra = x; defaultIface = x.iface || ""; if (tab === "net" && lastDash) renderNet(lastDash); } }); }
+    drawDrops(d); drawAddresses(d.snap, p);
+    if (tools.rows.dns.open) swap(net.dnsList, JSON.stringify(p.dns || []), () => ((p.dns || []).length ? [el("div", "tool-subhead", "Answer time"), dnsLatencyList(p.dns)] : []));
+  }
+
+  // Speed test: the last result, a run button, and past results behind a click.
+  let onSpeedStorage = () => {};
+  function speedCard() {
+    const c = card("Speed test", "gauge"), two = tpl(`<div class="pair"><div><div class="lbl">↓ Download</div><div class="big">—</div></div><div><div class="lbl">↑ Upload</div><div class="big">—</div></div></div>`), [down, up] = $$(".big", two);
+    const out = el("div", "msg"), more = el("div"), past = el("details", "more"), bars = el("div", "ubars"), list = el("div"), row = el("div", "pill"), clock = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const big = (n, v) => bigUnit(n, num(v) ? v.toFixed(0) + " " : "— ", num(v) ? "Mbit/s" : "");
+    const drawPast = async () => {
+      const h = speedHistory(), last = h[0]; past.hidden = !h.length;
+      if (last) { big(down, last.d); big(up, last.u); set(c.cv, agoText(last.t / 1000)); } else set(c.cv, "");
+      list.replaceChildren(listEl(h.map((x) => [clock(x.t), `↓ ${x.d.toFixed(0)} · ↑ ${num(x.u) ? x.u.toFixed(0) : "—"} Mbit/s`])), btn("Clear past results", async () => {
+        if (!(await window.TopFrameDialogs.confirm("Delete every saved speed test result? This cannot be undone.", { title: "Clear past results?", confirmLabel: "Clear", danger: true }))) return;
+        try { localStorage.removeItem("bw-speed"); } catch (_) { /* private mode */ } drawPast();
+      }, "link"));
+      // The backend keeps a week of manual and scheduled results: one bar each, tallest = fastest.
+      const r = await call("speed_log"), rows = ok(r) && Array.isArray(r) ? r.filter((x) => x && num(x.t) && num(x.down)) : [], top = Math.max(1, ...rows.map((x) => x.down));
+      bars.hidden = rows.length < 2;
+      bars.replaceChildren(...rows.map((x) => { const b = wrapEl("ub", el("i")); b.firstChild.style.height = Math.max(3, (100 * x.down) / top) + "%"; b.title = `${clock(x.t * 1000)}: ↓ ${x.down.toFixed(0)} Mbit/s`; return b; }));
+    };
+    const saveSpeed = (r) => { if (!num(r.down_mbps)) return; try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: num(r.up_mbps) ? r.up_mbps : null, g: r.grade || null }, ...speedHistory()].slice(0, 8))); } catch (_) { /* private mode */ } };
+    const lat = (v) => (v == null ? "—" : ms(v));
+    // networkQuality reports no phases while it runs, so the line shows elapsed time only (#64).
+    const test = async (force) => {
+      if (run.disabled) return;
+      run.disabled = true; cancel.hidden = false; out.className = "msg"; more.replaceChildren(); const t0 = Date.now(), show = () => (out.textContent = `Measuring download, then upload… ${Math.round((Date.now() - t0) / 1000)} s`); show();
+      const tk = setInterval(show, 500), r = await call("speed_test", force ? { force: true } : null); clearInterval(tk); run.disabled = false; cancel.hidden = true;
+      say(out, r, ok(r) && (r.verdict || "Done"));
+      if (!ok(r)) { if (/metered/i.test(errText(r))) out.append(" ", btn("Run anyway", () => test(true), "mini")); return; }
+      saveSpeed(r); drawPast();
+      more.replaceChildren(kvEl([["Delay when idle", lat(r.rtt_ms)], ["Delay while downloading", lat(r.down_lat_ms)], ["Delay while uploading", lat(r.up_lat_ms)], r.grade ? ["Bufferbloat grade", r.grade] : null,
+        r.wifi_link ? ["Wi-Fi link", `${r.wifi_link.toFixed(0)} Mbit/s · ${r.wifi_rssi} dBm · ${bandText(r.wifi_band)}`] : null, num(r.data_mb) ? ["Data used", r.data_mb.toFixed(0) + " MB"] : null]));
+    };
+    const run = btn("Run speed test", () => test(false), "primary"), cancel = btn("Cancel", async () => failToast(await call("speed_test_cancel"))); cancel.hidden = true;
+    out.textContent = "Takes 30 to 60 seconds. A fast line can use more than 1 GB of data.";
+    row.append(run, cancel); past.append(tpl(`<summary><i class="chev" aria-hidden="true"></i>Past results</summary>`), bars, list);
+    c.append(two, row, out, more, past); tools.speedRun = () => test(false);
+    onSpeedStorage = drawPast; drawPast();
+    return c;
+  }
+
+  // Data usage: the same apps and totals over a range you pick, "Now" being the live rates.
+  const usage = { days: [], appDays: [], hours: null, at: 0, live: null, liveAt: 0 };
+  const usageRange = () => (["now", "1", "7", "30"].includes(pref("usage-range", "1")) ? pref("usage-range", "1") : "1");
+  function usageCard() {
+    const c = card("Data usage", "net"); usage.cv = c.cv; usage.bars = el("div", "ubars"); usage.kv = el("div"); usage.apps = el("div"); usage.msg = el("div", "msg");
+    c.append(segmented("Data usage range", [["now", "Now"], ["1", "Today"], ["7", "7 days"], ["30", "30 days"]], usageRange(), (v) => { setPref("usage-range", v); usage.liveAt = 0; if (lastDash) drawUsage(lastDash.snap); }), usage.bars, usage.kv, usage.apps, usage.msg);
+    return c;
+  }
+  async function readUsage() {
+    usage.at = Date.now();
+    const [h, a] = await Promise.all([call("usage_history"), call("net_apps_history", { hours: 24 })]);
+    if (ok(h)) { usage.days = Array.isArray(h) ? h : h.days || []; usage.appDays = h.app_days || []; }
+    if (ok(a)) usage.hours = a;
+    if (tab === "net" && lastDash) drawUsage(lastDash.snap);
+  }
+  /** The live monitor: every 2 s while "Now" is chosen. The saved history only grows while it reports, so with that switched on it is also asked once in 30 s. */
+  async function readLive(every) {
+    if (Date.now() - usage.liveAt < every) return;
+    usage.liveAt = Date.now(); const r = await call("net_mon"); usage.live = r;
+    if (tab === "net" && lastDash && usageRange() === "now") drawUsage(lastDash.snap);
+  }
+  function drawUsage(s) {
+    const range = usageRange(), days = Number(range) || 0, bar = (v, max, label, title) => { const b = wrapEl("ub", el("i"), label != null ? el("span", "", label) : null); b.firstChild.style.height = Math.max(2, (100 * v) / Math.max(1, max)) + "%"; b.title = title; return b; };
+    if (Date.now() - usage.at > 60000) readUsage();
+    if (!days) readLive(1900); else if (usage.hours && usage.hours.enabled) readLive(30000);
+    let bars = [], kv = [], apps = [], msg = "";
+    if (!days) {
+      const r = usage.live; kv = [["Download", rate(s.net_down) + "/s"], ["Upload", rate(s.net_up) + "/s"]];
+      if (!r || (ok(r) && !r.span_s)) msg = "Measuring…"; else if (!ok(r)) msg = errText(r);
+      else { apps = (r.apps || []).filter((x) => x.bps > 0).slice(0, 8).map((x) => [clean(x.name), `↓ ${rate(x.rx_bps)}/s   ↑ ${rate(x.tx_bps)}/s`]); if (!apps.length) msg = "No app is using the network."; }
+    } else {
+      const saved = new Map(usage.days.map((x) => [x[0], x])), list = Array.from({ length: days }, (_, i) => (i === days - 1 ? ["today", s.today_down, s.today_up] : saved.get(isoDay(days - 1 - i)) || [isoDay(days - 1 - i), 0, 0]));
+      const sum = list.reduce(([a, b], [, dn, up]) => [a + dn, b + up], [0, 0]), tot = new Map(), add = (l) => (l || []).forEach(([a, dn, up]) => { const t = tot.get(a) || [0, 0]; tot.set(a, [t[0] + dn, t[1] + up]); });
+      kv = [["Download", size(sum[0])], ["Upload", size(sum[1])]];
+      if (days > 1) { const max = Math.max(...list.map((x) => x[1] + x[2])); bars = list.map(([day, dn, up]) => { const at = day === "today" ? new Date() : new Date(day + "T12:00"); return bar(dn + up, max, days > 7 ? null : day === "today" ? "Today" : at.toLocaleDateString(undefined, { weekday: "short" }), `${at.toLocaleDateString()}: ↓ ${size(dn)} ↑ ${size(up)}`); }); }
+      else if (usage.hours && usage.hours.enabled && (usage.hours.buckets || []).length) { const b = usage.hours.buckets, max = Math.max(...b.map((x) => x.sent + x.received)); bars = b.map((x) => bar(x.sent + x.received, max, null, `${new Date(x.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ↓ ${size(x.received)} ↑ ${size(x.sent)}`)); }
+      if (days > 1) usage.appDays.slice(-(days - 1)).forEach(([, l]) => add(l)); add(s.apps_today);
+      const rows = [...tot].sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]); apps = rows.slice(0, 8).map(([a, [dn, up]]) => [clean(a), `↓ ${size(dn)}   ↑ ${size(up)}`]);
+      // Connections too short for the per-app count still belong to the total.
+      const other = sum[0] + sum[1] - rows.reduce((n, [, [dn, up]]) => n + dn + up, 0); if (rows.length && days === 1 && other > (sum[0] + sum[1]) * 0.02) apps.push(["Other, short connections", size(other)]);
+      if (!rows.length) msg = "No app has used the network yet, or counting by app is off in Settings › Network.";
+    }
+    set(usage.cv, size(s.today_down + s.today_up) + " today");
+    swap(usage.bars, range + bars.map((b) => b.title).join(), () => bars); hide(usage.bars, !bars.length); usage.bars.style.gap = bars.length > 12 ? "2px" : "";
+    swap(usage.kv, kv.join(), () => [kvEl(kv)]); swap(usage.apps, apps.join(), () => (apps.length ? [listEl(apps)] : [])); set(usage.msg, msg);
+  }
+
   function dnsLatencyList(rows) {
     const l = el("div", "list"), best = rows.filter((r) => r.ms != null).reduce((a, r) => (!a || r.ms < a.ms ? r : a), null);
     rows.forEach((r) => {
-      const li = liRow(hostLabel(r.server) + (r.system ? "  (system)" : "") + (r === best && rows.length > 1 ? " · fastest" : ""), r.ms == null ? "no reply" : ms(r.ms)), preset = !r.system && DNS_PRESET_OF[r.server];
-      // The tag says which resolver was asked: the Mac's own setting, or a public one queried directly.
-      if (r.system) li.title = "The DNS server your Mac uses by default";
+      const li = liRow(hostLabel(r.server) + (r.system ? " · in use" : "") + (r === best && rows.length > 1 ? " · fastest" : ""), r.ms == null ? "No reply" : ms(r.ms)), preset = !r.system && DNS_PRESET_OF[r.server];
       if (preset && r.ms != null) {
-        const b = btn("Use", async () => { b.disabled = true; const x = await call("dns_set", { preset }); b.disabled = false; toast(done(x) ? `DNS: ${preset}` : errText(x), !done(x)); if (done(x)) loadDns(); }, "mini qb");
-        b.title = `Use ${preset} for this network (asks for your password)`; b.setAttribute("aria-label", `Use ${r.server} as DNS`);
-        li.insertBefore(b, li.lastChild);
+        const b = btn("Use", async () => { b.disabled = true; const x = await call("dns_set", { preset }); b.disabled = false; toast(done(x) ? `DNS: ${PRESET_NAME[preset]}` : errText(x), !done(x)); if (done(x)) loadDns(); }, "mini");
+        b.title = `Use ${PRESET_NAME[preset]} for this network (asks for your password)`; b.setAttribute("aria-label", `Use ${PRESET_NAME[preset]} as DNS`);
+        li.append(b);
       }
       l.append(li);
     });
     return l;
   }
-  function renderNet(d) {
-    drawUsage(d.snap);
-    const p = d.ping, out = [], st = p.captive.state;
-    if (st === "portal") {
-      out.push(keyed("banner", st + p.captive.url, () => {
-        const b = el("div", "banner"); b.append(el("b", "", "Captive portal: sign in to use this network"));
-        if (p.captive.url) { const url = p.captive.url; b.append(btn("Open login", () => call("open_url", { url }), "primary")); }
-        return b;
-      }));
-    } else if (st === "offline") out.push(keyed("banner", st, () => { const b = el("div", "banner bad"); b.append(el("b", "", "No connection")); return b; }));
-    const hosts = p.targets.map((t) => t.host).join();
-    if (hosts !== netHosts) { netHosts = hosts; netCards.clear(); }
-    p.targets.forEach((t, i) => out.push(hostCard(t, i)));
-    if (!p.targets.length) out.push(keyed("empty", "", () => { const n = tpl('<div class="empty"><b>No hosts are set</b>Add up to four under Hosts in Settings › Network to see their ping, loss and latency here.</div>'); n.append(btn("Open Hosts in Settings", () => call("open_settings", { section: "ping" }), "mini")); return n; }));
-    if (p.dns.length) {
-      out.push(keyed("dns", JSON.stringify(p.dns), () => { const c = card("DNS latency", "globe", "--net-a", "--net-b"); c.append(dnsLatencyList(p.dns)); return c; }));
-    }
-    if (d.net_up) {
-      // Reliability: share of time up (from the outage log), then the last outages.
-      const upTxt = (v) => (v >= 99.995 ? "100" : v.toFixed(v >= 99 ? 2 : 1)) + "%", up = d.net_up.map(upTxt);
-      out.push(keyed("out", JSON.stringify([d.outages, up]), () => {
-        const c = card("Reliability", "bell", "--bad", "--disk-b", up[0]);
-        c.append(kvEl([["Up, last 24 hours", up[0]], ["Up, last 7 days", up[1]]]));
-        c.append(btn("Export outages (CSV)", async () => { const r = await call("outages_export"); toast(ok(r) ? "Saved to Downloads" : errText(r)); }));
-        const o = d.outages || [];
-        c.append(o.length ? wrapEl("", el("div", "sub", "Recent outages"), listEl(o.map((x) => [new Date(x.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), x.end ? (x.end === x.start ? "unknown length" : dur(x.end - x.start)) : "ongoing"]))) : el("div", "sub", "No outages logged. Top Frame notes one when every host stops answering."));
-        return c;
-      }));
-    }
-    if (Date.now() - netExtraAt > 15000) { netExtraAt = Date.now(); call("net_extra").then((x) => { if (ok(x)) { netExtra = x; defaultIface = x.iface || ""; if (tab === "net" && lastDash) renderNet(lastDash); } }); }
-    const nx = netExtra;
-    if (nx && (nx.gateway || nx.vpn)) {
-      out.push(keyed("route", JSON.stringify([nx.gateway, nx.vpn]), () => {
-        const c = card("Router and VPN", "globe", "--ping-a", "--misc-b", nx.vpn ? "VPN on" : "");
-        c.append(kvEl([nx.gateway ? ["Router", nx.gateway] : null, ["VPN", nx.vpn ? `${nx.vpn[0]} · ${nx.vpn[1]}` : "Off"]]));
-        return c;
-      }));
-    }
-    const ifs = d.snap.ifaces;
-    if (ifs.length || p.public_ip) {
-      out.push(keyed("addr", JSON.stringify([ifs, p.public_ip]), () => {
-        const c = card("Addresses", "net", "--misc-a", "--misc-b"), rows = ifs.map((i) => [i.name, i.ips.join(", ")]);
-        if (p.public_ip) rows.unshift(["Public", p.public_ip]);
-        const l = listEl(rows);
-        $$(".li", l).forEach((r) => { r.classList.add("copy"); r.title = "Click to copy"; r.tabIndex = 0; r.setAttribute("role", "button"); r.addEventListener("click", async () => toast((await copyText(r.lastChild.textContent)) ? "Copied" : "Could not copy")); r.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.click(); } }); });
-        c.append(l); return c;
-      }));
-    }
-    const live = $("#net-live"), kids = live.children;
-    if (out.length !== kids.length || out.some((n, i) => kids[i] !== n)) live.replaceChildren(...out);
+  /** Which DNS server the Mac asks, how fast each answers, and switching to another one. */
+  function dnsTool() {
+    const c = tool("dns", "DNS", "globe", "Which server looks up addresses", () => loadDns()), sel = el("select"), own = field("text", "Custom DNS servers", "1.1.1.1, 9.9.9.9"), msg = el("div", "msg"), out = el("div"), use = btn("Use this DNS", () => (sel.value === "custom" ? apply("dns_set_custom", { servers: own.value }) : apply("dns_set", { preset: sel.value })), "primary");
+    sel.setAttribute("aria-label", "DNS server"); own.hidden = true; sel.addEventListener("change", () => { own.hidden = sel.value !== "custom"; if (!own.hidden) own.focus(); });
+    net.dnsList = el("div");
+    const all = () => $$(".btn", c.body), busy = async (text, f) => { all().forEach((b) => (b.disabled = true)); msg.className = "msg"; msg.textContent = text; const r = await f(); all().forEach((b) => (b.disabled = false)); return r; };
+    const apply = async (cmd, args) => { const r = await busy("Waiting for your password…", () => call(cmd, args)); say(msg, done(r) ? r : { __error: errText(r) }, typeof r === "string" ? r : "DNS changed"); if (done(r)) loadDns(true); };
+    net.loadDns = async (quiet) => {
+      const info = await call("dns_info");
+      if (!ok(info)) { say(msg, info); msg.append(" ", btn("Retry", () => loadDns(), "mini")); use.disabled = true; return; }
+      use.disabled = !info.presets.length; if (!quiet) { msg.className = "msg"; msg.textContent = "Changing DNS asks for your administrator password."; }
+      c.state([info.active ? PRESET_NAME[info.active] || info.active : "", info.servers.join(", ") || "Automatic", info.service].filter(Boolean).join(" · "));
+      const was = sel.value; sel.replaceChildren(...[...info.presets, "custom"].map((x) => { const o = el("option", "", x === "custom" ? "Custom…" : PRESET_NAME[x] || x); o.value = x; return o; })); sel.value = was || info.active || info.presets[0];
+    };
+    const flush = btn("Flush DNS cache", async () => say(msg, await busy("Waiting for your password…", () => call("dns_flush")), "DNS cache flushed")); flush.title = "Fixes sites that still load from an old address";
+    const rank = btn("Find the fastest", async () => {
+      const rows = await busy("Asking each server a few times…", () => call("dns_benchmark", { host: "example.com" })); if (!ok(rows)) { say(msg, rows); return; }
+      const sorted = [...(Array.isArray(rows) ? rows : [])].sort((a, b) => (a.median_ms ?? Infinity) - (b.median_ms ?? Infinity));
+      out.replaceChildren(listEl(sorted.map((x, i) => [`${x.resolver || x.key || x.server}${i === 0 ? " · fastest" : ""}`, x.samples ? `${ms(x.median_ms)} typical` : "No answer"])));
+      const best = sorted[0]; if (best && best.key && !["default", "custom"].includes(best.key) && best.median_ms != null) out.append(btn("Use the fastest", () => apply("dns_set", { preset: best.key }), "mini"));
+      say(msg, rows, sorted.length ? `Compared ${sorted.length} servers` : "No server answered");
+    });
+    c.body.append(wrapEl("pill", sel, own, use), msg, net.dnsList, wrapEl("pill", rank, flush), out);
+    return c;
   }
-  async function loadDns() {
-    const info = await call("dns_info"), msg = $("#dns-msg");
-    if (!ok(info)) {
-      // Say so, let the next visit retry, and keep Apply off: there is no preset to apply.
-      netInit = false; say(msg, info); msg.append(" ", btn("Retry", () => loadDns()));
-      $("#dns-go").disabled = true; return;
-    }
-    msg.className = "msg"; msg.textContent = "Changing DNS asks for your administrator password.";
-    $("#dns-go").disabled = !info.presets.length;
-    set($("#dns-svc"), info.service ? `${info.service} · ${info.interface}` : "no active service");
-    set($("#dns-cur"), info.active ? `Using ${info.active} (active) · ${info.servers.join(", ")}` : info.servers.length ? "Using " + info.servers.join(", ") : "Using the system default");
-    $("#dns-sel").replaceChildren(...info.presets.map((x) => { const o = el("option", "", (x === "default" ? "System default" : x) + (x === info.active ? " (active)" : "")); o.value = x; return o; }));
+  const loadDns = (quiet) => net.loadDns(quiet);
+  /** Connection drops: how much of the time the line was up, and when it was not. */
+  function dropsTool() {
+    const c = tool("drops", "Connection drops", "bell", "When the connection was lost"); net.dropsKv = el("div");
+    c.body.append(net.dropsKv, wrapEl("pill", btn("Export (CSV)", async () => { const r = await call("outages_export"); toast(ok(r) ? "Saved to Downloads" : errText(r), !ok(r)); }, "mini")));
+    return c;
   }
-  async function applyDns(cmd, args) {
-    const msg = $("#dns-msg"), btns = $$("#dns-card .btn");
-    btns.forEach((b) => (b.disabled = true)); msg.className = "msg"; msg.textContent = "Waiting for authorization…";
-    const r = await call(cmd, args);
-    btns.forEach((b) => (b.disabled = false));
-    say(msg, ok(r) && typeof r === "string" ? r : { __error: errText(r) }, r); if (ok(r) && typeof r === "string") loadDns();
+  function drawDrops(d) {
+    const upTxt = (v) => (v >= 99.995 ? "100" : v.toFixed(v >= 99 ? 2 : 1)) + "%", up = (d.net_up || []).map(upTxt), o = d.outages || [], day = Math.floor(Date.now() / 1000) - 86400, n = o.filter((x) => x.start >= day).length;
+    tools.rows.drops.state(up.length ? `Up ${up[0]} of the last day${n ? ` · ${n} drop${n === 1 ? "" : "s"}` : ""}` : "");
+    swap(net.dropsKv, JSON.stringify([o, up]), () => [
+      ...(up.length ? [kvEl([["Up in the last 24 hours", up[0]], ["Up in the last 7 days", up[1]]])] : []),
+      o.length ? listEl(o.map((x) => [new Date(x.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), x.end ? (x.end === x.start ? "Length unknown" : dur(x.end - x.start)) : "Still down"])) : el("div", "sub", "No drops recorded. One is noted when every host stops answering."),
+    ]);
+  }
+  function addressTool() { const c = tool("addresses", "Addresses", "link", "This Mac, the router and the VPN"); net.addr = el("div"); c.body.append(net.addr); return c; }
+  function drawAddresses(s, p) {
+    const nx = netExtra || {}, rows = [["Public address", p.public_ip], ...(s.ifaces || []).flatMap((i) => i.ips.map((ip) => [`This Mac (${i.name})`, ip])), ["Router", nx.gateway], ["VPN tunnel", nx.vpn && nx.vpn[1]]].filter((r) => r[1]);
+    tools.rows.addresses.state(primaryIp(s, defaultIface));
+    swap(net.addr, rows.join(), () => [el("div", "sub", "Click one to copy it."), wrapEl("list", ...rows.map(([k, v]) => {
+      const b = el("button", "li copy"); b.type = "button"; b.append(el("span", "", k), el("span", "", v)); b.title = "Copy " + v; b.addEventListener("click", async () => toast((await copyText(v)) ? "Copied " + v : "Could not copy")); return b;
+    }))]);
+  }
+  function socketsTool() {
+    const out = el("div"), msg = el("div", "msg");
+    const load = async () => {
+      msg.className = "msg"; msg.textContent = "Reading…"; const r = await call("net_connections"), rows = ok(r) && Array.isArray(r) ? r.slice(0, 100) : []; say(msg, r, rows.length ? "" : "No active connections");
+      const list = listEl(rows.map((x) => [`${x.process} (${x.pid})`, x.remote])); [...list.children].forEach((li, i) => { const x = rows[i]; li.title = `${x.protocol} ${x.local} to ${x.remote}${x.state ? ", " + x.state.toLowerCase() : ""}`; li.dataset.ip = x.remote.replace(/:\d+$/, "").replace(/^\[(.*)\]$/, "$1"); });
+      out.replaceChildren(list);
+      // Names come after the raw addresses (empty unless the lookup setting is on).
+      const ips = [...new Set([...list.children].map((li) => li.dataset.ip).filter(Boolean))], names = ips.length ? await call("net_names", { ips }) : null;
+      if (ok(names)) [...list.children].forEach((li) => { if (names[li.dataset.ip]) set(li.lastChild, names[li.dataset.ip]); });
+    };
+    const c = tool("sockets", "Active connections", "list", "Which app talks to which server", load); c.body.append(out, msg, wrapEl("pill", btn("Refresh", load, "mini")));
+    return c;
+  }
+  /** One host, four questions: is a port open, what is its address, how does traffic get there, is its certificate valid. */
+  function serverTool() {
+    const c = tool("server", "Check a server", "search", "Port, address, route and certificate"), host = field("text", "Host", "example.com", pref("nt-host", "example.com")), port = field("number", "Port", "443"), msg = el("div", "msg"), out = el("div"), validPort = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : null; };
+    host.addEventListener("change", () => setPref("nt-host", host.value.trim()));
+    // The port is remembered like the host; anything that is not a port number falls back to 443.
+    port.min = 1; port.max = 65535; port.value = validPort(pref("nt-port", "")) ?? 443; port.style.width = "76px"; port.addEventListener("change", () => { const p = validPort(port.value); if (p != null) setPref("nt-port", String(p)); });
+    const busy = (label, text, f) => btn(label, async (b) => { b.disabled = true; msg.className = "msg"; msg.textContent = text; out.replaceChildren(); try { await f(host.value.trim()); } finally { b.disabled = false; } }), hops = (h) => out.replaceChildren(listEl(h.map((x) => [`${x.n}  ${x.ip || "No reply"}`, x.ms == null ? "" : ms(x.ms)])));
+    const stop = btn("Stop", () => call("traceroute_cancel").then(failToast)); stop.hidden = true;
+    const certs = el("select"), cert = btn("Check certificate", async (b) => { b.disabled = true; msg.className = "msg"; msg.textContent = "Checking…"; const r = await call("tls_expiry", { target: certs.value }); b.disabled = false; say(msg, r, ok(r) ? `${r.host} is valid until ${new Date(r.expires_unix * 1000).toLocaleDateString()}, ${r.days_remaining} days from now${r.issuer ? ". Issued by " + r.issuer : ""}${r.name_match === false ? ". Warning: it does not cover this host name" : ""}` : ""); }), certRow = wrapEl("pill", certs, cert);
+    certs.setAttribute("aria-label", "HTTPS host"); certRow.hidden = true;
+    call("settings_get").then((s) => { const l = ok(s) && Array.isArray(s.ping_hosts) ? s.ping_hosts.filter((x) => /^https:\/\//i.test(x)) : []; certRow.hidden = !l.length; certs.replaceChildren(...l.map((x) => { const o = el("option", "", x.replace(/^https:\/\/|\/$/gi, "")); o.value = x; return o; })); });
+    const row = wrapEl("pill",
+      busy("Check port", "Connecting…", async (h) => { const n = Number(port.value), r = await call("port_check", { host: h, port: n }); say(msg, r, ok(r) ? `Port ${n} is open. It answered in ${ms(r)}.` : ""); }),
+      busy("Look up address", "Looking up…", async (h) => { const r = await call("dns_lookup", { host: h }); say(msg, r, ok(r) ? `${r.ips.length} address${r.ips.length === 1 ? "" : "es"} in ${ms(r.ms)}` : ""); if (ok(r)) out.replaceChildren(listEl(r.ips.map((ip) => [ip, ""]))); }),
+      busy("Trace route", "Tracing, up to 45 seconds…", async (h) => {
+        // Hops are read while the run goes on (the backend keeps them as each line arrives).
+        stop.hidden = false; const poll = setInterval(async () => { const x = await call("traceroute_hops"); if (ok(x) && Array.isArray(x)) hops(x); }, 400);
+        const r = await call("traceroute", { host: h }); clearInterval(poll); stop.hidden = true; say(msg, r, ok(r) ? `${r.length} hops` : ""); if (ok(r)) hops(r);
+      }), stop);
+    c.body.append(wrapEl("pill", host, port), row, certRow, msg, out);
+    return c;
+  }
+  function wakeTool() {
+    const c = tool("wake", "Wake a computer", "power", "Wakes a sleeping computer on this network"), mac = field("text", "MAC address to wake", "aa:bb:cc:dd:ee:ff", pref("wol", "")), msg = el("div", "msg", "Needs Wake-on-LAN switched on at the other computer.");
+    const go = async () => { const r = await call("wake_on_lan", { mac: mac.value.trim() }); if (ok(r)) setPref("wol", mac.value.trim()); say(msg, r, ok(r) ? r : ""); };
+    onEnter(mac, go); c.body.append(wrapEl("pill", mac, btn("Wake", go)), msg);
+    return c;
   }
 
-  // ---- Processes tab
-  // Activity Monitor style: Quit asks twice so a stray click never ends a process.
+  // ---- Processes tab: one list, sorted by what you want to know
+  // Quit asks twice, so a stray click never ends an app.
   let armed = null;
-  const procCards = {};
   const quitBtn = (r) => {
     const live = () => armed && armed.pid === r.pid && armed.until > Date.now();
     const b = btn("Quit", async () => {
       if (live()) { armed = null; const x = await call("proc_quit", { pid: r.pid }); toast(ok(x) ? `Asked ${clean(r.name)} to quit` : errText(x), !ok(x)); return; }
-      armed = { pid: r.pid, until: Date.now() + 3500 }; b.sync(); toast(`Press Quit again to quit ${clean(r.name)}`);
+      armed = { pid: r.pid, until: Date.now() + 3500 }; b.sync(); toast(`Press again to quit ${clean(r.name)}`);
     }, "mini danger qb");
-    b.setAttribute("aria-label", `Quit ${clean(r.name)}`);
     // The name stays on the button: a screen reader hears which process the armed Quit will end.
-    b.sync = () => { const on = !!live(); set($("span", b), on ? "Sure?" : "Quit"); b.setAttribute("aria-label", on ? `Confirm quit of ${clean(r.name)}` : `Quit ${clean(r.name)}`); b.classList.toggle("armed", on); }; // a stale "Sure?" falls back after 3.5 s
-    b.sync();
-    return b;
+    b.sync = () => { const on = !!live(); set($("span", b), on ? "Sure?" : "Quit"); attr(b, "aria-label", on ? `Confirm quit of ${clean(r.name)}` : `Quit ${clean(r.name)}`); b.classList.toggle("armed", on); }; // a stale "Sure?" falls back after 3.5 s
+    b.sync(); return b;
   };
-  const signalBtn = (r, signal, label, danger = false) => btn(label, async () => {
-    if (signal === "kill" && !(await window.TopFrameDialogs.confirm(`Force-kill ${clean(r.name)} (pid ${r.pid})? Unsaved work may be lost.`, { title: "Force-kill process?", confirmLabel: "Force-kill", danger: true }))) return;
-    // A dashboard pause comes back on by itself after 5 minutes (or when Top Frame quits).
+  const signalBtn = (r, signal, label, said, danger) => btn(label, async () => {
+    if (signal === "kill" && !(await window.TopFrameDialogs.confirm(`Force ${clean(r.name)} to quit? Unsaved work in it is lost.`, { title: "Force quit?", confirmLabel: "Force quit", danger: true }))) return;
+    // A pause from here ends by itself after 5 minutes (or when Top Frame quits).
     const x = await call("proc_signal", { pid: r.pid, signal, ...(signal === "stop" ? { resume_after: 300 } : {}) });
-    toast(ok(x) ? (signal === "stop" ? `${clean(r.name)} paused for 5 min` : `${clean(r.name)}: ${label.toLowerCase()}`) : errText(x), !ok(x)); pollProcs();
+    toast(ok(x) ? `${clean(r.name)}: ${said}` : errText(x), !ok(x)); pollProcs();
   }, `mini${danger ? " danger" : ""}`);
-  const reniceControl = (r) => {
-    const w = el("span", "proc-nice"), n = el("input"); n.type = "number"; n.min = 0; n.max = 20; n.step = 1; n.value = 10;
-    n.title = "Lower this process's priority: 0 normal, 20 lowest. Raising priority needs an administrator, so it is not offered."; n.setAttribute("aria-label", `Priority for ${r.name}`);
-    const b = btn("Set priority", async () => {
-      const v = Number(n.value);
-      if (n.value.trim() === "" || !Number.isInteger(v) || v < 0 || v > 20) { toast("Enter a priority from 0 to 20 (higher is lower priority)"); return; }
-      const x = await call("proc_renice", { pid: r.pid, nice: v }); toast(done(x) ? `${clean(r.name)} priority ${v}` : errText(x), !done(x));
-    }, "mini"); w.append(n, b); return w;
-  };
-
-  let procSnapshot = null, procRequest = null;
+  const PROC_SORT = [["cpu", "CPU"], ["mem", "Memory"], ["disk", "Disk"], ["net", "Network"], ["energy", "Energy"]];
+  const PROC_VALUE = { cpu: (r) => r.cpu.toFixed(1) + "%", mem: (r) => size(r.mem), disk: (r) => rate(r.io) + "/s", net: (r) => rate(r.bps) + "/s", energy: (r) => r.power.toFixed(1) };
+  const PROC_NOTE = { net: "Measured over a second or two, then again every 10 seconds.", energy: "Activity Monitor's Energy Impact: the higher, the faster it drains the battery." };
+  const PROC_EMPTY = { disk: "No app is using the disk right now.", net: "No app is using the network right now.", energy: "No app used measurable power." };
+  const procs = { sort: "cpu", data: {}, at: 0, busy: null, rows: new Map() };
+  function buildProcs() {
+    const c = card("What is using this Mac", "list"), find = field("search", "Filter by name", "Filter by name"); find.className = "find proc-find";
+    find.addEventListener("input", () => { clearTimeout(find.t); find.t = setTimeout(drawProcs, 150); });
+    procs.paused = el("div", "list"); procs.paused.id = "proc-paused"; procs.list = el("div", "list"); procs.list.id = "proc-live"; procs.msg = el("div", "msg"); tools.procQ = find;
+    const s = pref("proc-sort", "cpu"); procs.sort = PROC_VALUE[s] ? s : "cpu";
+    c.append(segmented("Sort by", PROC_SORT, procs.sort, (v) => { procs.sort = v; setPref("proc-sort", v); procs.at = 0; drawProcs(); pollProcs(); }), procs.list, procs.msg);
+    $("#p-proc").append(find, procs.paused, c, wrapEl("pill", btn("Open Activity Monitor", () => call("open_activity_monitor"), "mini")));
+  }
   async function pollProcs() {
-    if (window.__hidden || procRequest) return; // do not accumulate expensive overlapping samples
-    procRequest = call("procs");
+    const slow = { net: "top_net", energy: "top_energy" }[procs.sort]; // these take about two seconds to measure
+    if (window.__hidden || procs.busy || (slow && Date.now() - procs.at < 10000)) return; // expensive samples never overlap
+    const sort = procs.sort; procs.at = Date.now(); procs.busy = call(slow || "procs");
     try {
-      const p = await procRequest;
-      if (!ok(p)) return;
-      procSnapshot = p;
-      if (!window.__hidden && tab === "proc") { renderProcs(p); renderPaused(await call("proc_resumes")); }
-    } finally { procRequest = null; }
+      const r = await procs.busy;
+      if (slow) procs.data[sort] = r; else if (ok(r)) Object.assign(procs.data, r, { disk: (r.disk || []).filter((x) => x.io > 0), error: r.error });
+      if (!window.__hidden && tab === "proc") { drawProcs(); drawPaused(await call("proc_resumes")); }
+    } finally { procs.busy = null; }
+    if (procs.sort !== sort) { procs.at = 0; pollProcs(); } // another list was picked meanwhile
   }
-
-  // Processes paused from here, with the time left before each one resumes.
-  function renderPaused(list) {
+  // Apps paused from here, with the time left before each one goes on.
+  function drawPaused(list) {
     if (!Array.isArray(list)) return;
-    let box = $("#proc-paused");
-    if (!box) { box = el("div", "list"); box.id = "proc-paused"; $("#p-proc").prepend(box); }
-    box.replaceChildren(...list.map((p) => {
-      const li = liRow(`Paused · pid ${p.pid}`, `resumes in ${Math.floor(p.secs / 60)}:${String(p.secs % 60).padStart(2, "0")}`);
-      li.append(btn("Resume", async () => { const x = await call("proc_signal", { pid: p.pid, signal: "cont" }); toast(ok(x) ? "Resumed" : errText(x)); pollProcs(); }, "mini"));
-      return li;
+    procs.paused.replaceChildren(...list.map((p) => {
+      const li = liRow(`Paused: ${clean(p.name || "process " + p.pid)}`, `resumes in ${mmss(p.secs)}`);
+      li.append(btn("Resume", async () => { const x = await call("proc_signal", { pid: p.pid, signal: "cont" }); toast(ok(x) ? "Resumed" : errText(x), !ok(x)); pollProcs(); }, "mini")); return li;
     }));
   }
-
-  function renderProcs(p) {
-    const host = $("#p-proc");
-    if (p.error) { if (!tools.procErr) { tools.procErr = el("div", "msg err"); host.prepend(tools.procErr); } set(tools.procErr, p.error); }
-    else if (tools.procErr) { tools.procErr.remove(); tools.procErr = null; }
-    // Cards are rebuilt only when their set of processes changes; otherwise values are updated in place, so a
-    // click on Quit is never lost to a rebuild between mouse down and up, and hover state survives.
-    const mk = (title, ico, a, b, rows, f, empty = "Nothing to show") => {
-      const key = rows.map((r) => r.pid + clean(r.name)).join("|");
-      let c = procCards[title];
-      if (c && c.key === key) { rows.forEach((r, i) => { set(c.vals[i], f(r)); c.qbs[i].sync(); }); return c; }
-      // A new ranking rebuilds the rows only: the card and its header stay, so the header icon does not
-      // replay its entrance animation (and the card is not re-inserted) on every reshuffle.
-      if (c) while (c.lastElementChild !== c.firstElementChild) c.lastElementChild.remove(); else c = procCards[title] = card(title, ico, a, b);
-      c.key = key; c.vals = []; c.qbs = [];
-      if (!rows.length) { c.append(el("div", "sub", empty)); return c; }
-      const l = el("div", "list");
-      rows.forEach((r) => { const li = liRow(clean(r.name), f(r)), q = quitBtn(r); li.title = "pid " + r.pid; li.tabIndex = 0; li.classList.add("proc-row"); c.vals.push(li.children[1]); c.qbs.push(q); const more = btn("", () => { const open = li.classList.toggle("open"); more.setAttribute("aria-expanded", open); }, "mini qb more", "more"); more.setAttribute("aria-label", `More actions for ${clean(r.name)}`); more.setAttribute("aria-expanded", "false"); more.title = "Pause, resume, terminate or deprioritize";
-        li.insertBefore(wrapEl("qbs", q, more), li.lastChild); li.append(wrapEl("pill proc-actions", signalBtn(r, "stop", "Pause"), signalBtn(r, "cont", "Resume"), signalBtn(r, "term", "TERM", true), signalBtn(r, "kill", "KILL", true), reniceControl(r))); l.append(li); });
-      c.append(l); return c;
-    };
-    let live = $("#proc-live");
-    if (!live) {
-      live = el("div"); live.id = "proc-live"; live.style.display = "contents"; host.prepend(live);
-      const f = el("input"); f.type = "search"; f.className = "find proc-find"; f.placeholder = "Filter by name"; f.setAttribute("aria-label", "Filter processes by name");
-      f.addEventListener("input", () => { clearTimeout(f.t); f.t = setTimeout(() => { if (procSnapshot) renderProcs(procSnapshot); }, 150); });
-      tools.procQ = f; host.prepend(f);
-    }
-    const q = tools.procQ.value.trim().toLowerCase(), only = (rows) => (q ? rows.filter((r) => clean(r.name).toLowerCase().includes(q)) : rows);
-    const cards = [
-      mk("Top CPU", "cpu", "--cpu-a", "--cpu-b", only(p.cpu), (r) => r.cpu.toFixed(1) + "%"),
-      mk("Top memory", "mem", "--mem-a", "--mem-b", only(p.mem), (r) => size(r.mem)),
-      mk("Top disk activity", "disk", "--disk-a", "--disk-b", only(p.disk.filter((r) => r.io > 0)), (r) => rate(r.io) + "/s", "No active disk I/O right now."),
-    ];
-    if (cards.some((c, i) => live.children[i] !== c) || live.children.length !== cards.length) live.replaceChildren(...cards);
-    if (!procsMoreBuilt) {
-      procsMoreBuilt = true;
-      const c = card("Network and energy", "activity", "--net-a", "--cpu-b"); c.append(el("div", "sub", "These need a short measurement (about 2 seconds)."));
-      const out = el("div", "list"), row = el("div", "pill");
-      // A failed probe shows its error; the empty-state line is for a probe that worked and found nothing.
-      const probe = (label, cmd, empty, rowOf) => btn(label, async (b) => {
-        b.disabled = true; out.replaceChildren(liRow("Measuring for about 2 seconds…", "")); const r = await call(cmd); b.disabled = false;
-        out.replaceChildren(...(!ok(r) ? [el("div", "msg err", errText(r))] : r.length ? r.map(rowOf) : [liRow(empty, "")]));
-      });
-      row.append(
-        probe("Top network", "top_net", "Nothing is using the network", (x) => liRow(clean(x.name), rate(x.bps) + "/s")),
-        probe("Top energy", "top_energy", "Nothing drew measurable power in the 2-second sample", (x) => liRow(clean(x.name), `${x.power.toFixed(1)} Energy Impact`)),
-      );
-      c.append(row, out, el("div", "sub", "Energy Impact is Activity Monitor's score for how much power an app uses. Higher values drain the battery faster.")); host.append(c);
-      const am = el("div", "pill"); am.style.margin = "4px 2px 0";
-      am.append(btn("Open Activity Monitor", () => call("open_activity_monitor"), "", "activity"));
-      host.append(am);
-    }
+  function procRow(r) {
+    const li = liRow(clean(r.name), ""), name = clean(r.name); li.title = "Process " + r.pid; li.tabIndex = 0; li.classList.add("proc-row"); li.valueEl = li.lastChild;
+    const q = quitBtn(r), more = btn("", () => { const open = li.classList.toggle("open"); more.setAttribute("aria-expanded", String(open)); if (open && !li.acts) li.append((li.acts = wrapEl("proc-actions", signalBtn(r, "stop", "Pause for 5 min", "paused for 5 minutes"), signalBtn(r, "cont", "Resume", "resumed"), signalBtn(r, "kill", "Force quit", "forced to quit", true), niceControl(r)))); }, "mini qb more", "more");
+    more.setAttribute("aria-label", `More actions for ${name}`); more.setAttribute("aria-expanded", "false"); more.title = "Pause, resume, force quit or lower the priority";
+    li.insertBefore(wrapEl("qbs", q, more), li.lastChild); li.sync = q.sync;
+    return li;
+  }
+  /** Background priority on or off. Raising it above normal needs an administrator, so it is not offered. */
+  const niceControl = (r) => btn("Lower priority", async () => { const x = await call("proc_renice", { pid: r.pid, nice: 10 }); toast(done(x) ? `${clean(r.name)} now gives way to other apps` : errText(x), !done(x)); }, "mini");
+  function drawProcs() {
+    const sort = procs.sort, data = procs.data[sort], q = tools.procQ.value.trim().toLowerCase(), failed = data && data.__error, rows = Array.isArray(data) ? data.filter((r) => !q || clean(r.name).toLowerCase().includes(q)) : [];
+    // Rows are kept per process and only moved, so a click on Quit is never lost to a rebuild and an open row stays open.
+    const nodes = rows.map((r) => { const k = r.pid + clean(r.name); let li = procs.rows.get(k); if (!li) procs.rows.set(k, (li = procRow(r))); set(li.valueEl, PROC_VALUE[sort](r)); li.sync(); return li; });
+    if (nodes.length !== procs.list.children.length || nodes.some((n, i) => procs.list.children[i] !== n)) { const f = document.activeElement; procs.list.replaceChildren(...nodes); if (f && f !== document.activeElement && f.isConnected) f.focus({ preventScroll: true }); }
+    if (procs.rows.size > 60) for (const [k, li] of procs.rows) if (!li.isConnected) procs.rows.delete(k);
+    const text = failed || (sort !== "net" && sort !== "energy" && procs.data.error) || (!data ? "Measuring…" : !rows.length ? (q ? "No process with that name in this list." : PROC_EMPTY[sort] || "Nothing to show") : PROC_NOTE[sort] || "");
+    procs.msg.className = failed || procs.data.error ? "msg err" : "msg"; set(procs.msg, text);
   }
 
-  // ---- Tools tab (built once)
+  // ---- Tools tab: one row per tool with its state, controls when opened (built once)
   function buildTools() {
-    const p = $("#p-tools");
-    // Cards are cheap to add and hard to find. Five labelled clusters beat a 16-card column.
-    const sec = (title, one) => { const s = el("section", "tsec" + (one ? " one" : "")); s.append(el("h2", "", title)); p.append(s); return s; };
-    tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents"), plugins: sec("Plugins") };
-    const speed = card("Speed test", "gauge", "--net-a", "--cpu-b"), sRow = el("div", "pill"), sRes = el("div");
-    const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and reports throughput and latency under load. About 30–60 s; fast lines use 1 GB or more.");
-    const lat = (v) => (v == null ? "—" : ms(v));
-    const mbps = (v) => (Number.isFinite(v) ? `${v.toFixed(0)} Mbit/s` : "—");
-    const showSpeed = (r) => {
-      const g = r.grade;
-      sRes.replaceChildren(...(g ? [chip("Bufferbloat " + g, /^[CDF]/.test(g) ? "bad" : g === "B" ? "warn" : "")] : []), kvEl([
-        ["Download", mbps(r.down_mbps)], ["Upload", mbps(r.up_mbps)],
-        ["Latency idle", lat(r.rtt_ms)], ["While downloading", lat(r.down_lat_ms)], ["While uploading", lat(r.up_lat_ms)],
-        r.wifi_link ? ["Wi-Fi link", `${r.wifi_link.toFixed(0)} Mbit/s · ${r.wifi_rssi} dBm · ${bandText(r.wifi_band)}`] : null,
-        ["Connection", `${r.kind || "unknown"}${r.iface ? " (" + r.iface + ")" : ""} · ${Number.isFinite(r.data_mb) ? r.data_mb.toFixed(0) + " MB used" : "data used unknown"}`]]));
-    };
-    // networkQuality reports no phases while it runs, so the line shows elapsed time only (#64).
-    const runSpeed = async (b, force) => {
-      b.disabled = true; cancel.hidden = false; sOut.className = "msg"; sRes.replaceChildren(); const t0 = Date.now();
-      const tk = setInterval(() => (sOut.textContent = `Measuring… ${Math.round((Date.now() - t0) / 1000)} s`), 500);
-      const r = await call("speed_test", force ? { force: true } : null); clearInterval(tk); b.disabled = false; cancel.hidden = true;
-      say(sOut, r, ok(r) && (r.verdict || "Done"));
-      if (!ok(r) && /metered/i.test(errText(r))) sOut.append(" ", btn("Run anyway", () => runSpeed(b, true), "mini"));
-      if (ok(r)) { showSpeed(r); saveSpeed(r); drawSpeed(); drawWeek(); }
-    };
-    const run = btn("Run speed test", (b) => runSpeed(b, false), "primary", "play");
-    const cancel = btn("Cancel", async () => { const r = await call("speed_test_cancel"); if (!done(r)) toast(errText(r), true); }, "danger"); cancel.hidden = true;
-    sRow.append(run, cancel);
-    const speedHist = el("div", "list");
-    const num = (v) => typeof v === "number" && Number.isFinite(v);
-    // Old or hand-edited history must never break the Tools tab (#70, #92): keep only well-formed rows.
-    const histGet = () => { try { const rows = JSON.parse(localStorage.getItem("bw-speed") || "[]"); return Array.isArray(rows) ? rows.filter((x) => x && num(x.t) && num(x.d) && (x.u == null || num(x.u))) : []; } catch (_) { return []; } };
-    const saveSpeed = (r) => { if (!num(r.down_mbps)) return; try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: num(r.up_mbps) ? r.up_mbps : null, g: r.grade || null }, ...histGet()].slice(0, 8))); } catch (_) { /* private mode */ } };
-    let speedAll = false;
-    const drawSpeed = () => {
-      const all = histGet(), h = speedAll ? all : all.slice(0, 5);
-      speedHist.replaceChildren(...(all.length ? [el("div", "sub", "Recent results")] : []), ...h.map((x) => liRow(new Date(x.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), `↓ ${x.d.toFixed(0)} · ↑ ${num(x.u) ? x.u.toFixed(0) : "—"} Mbit/s${x.g ? " · " + x.g : ""}`)),
-        ...(all.length > 5 ? [btn(speedAll ? "Show fewer" : `Show all ${all.length}`, () => { speedAll = !speedAll; drawSpeed(); }, "link")] : []),
-        ...(all.length ? [btn("Clear history", async () => { if (!(await window.TopFrameDialogs.confirm("Delete every saved speed test result? This cannot be undone.", { title: "Clear speed history?", confirmLabel: "Clear", danger: true }))) return; try { localStorage.removeItem("bw-speed"); } catch (_) { /* private mode */ } drawSpeed(); }, "link")] : []));
-    };
-    onSpeedStorage = drawSpeed;
-    drawSpeed();
-    // The last 7 days of results (manual and scheduled), one bar each, tallest = fastest download.
-    const week = el("div"), weekMsg = el("div", "sub");
-    week.style.cssText = "display:flex;align-items:flex-end;gap:3px;height:64px;margin-top:8px";
-    const drawWeek = async () => {
-      const r = await call("speed_log");
-      const rows = ok(r) && Array.isArray(r) ? r.filter((x) => x && num(x.t) && num(x.down)) : [];
-      const top = Math.max(1, ...rows.map((x) => x.down));
-      week.replaceChildren(...rows.map((x) => {
-        const b = el("div");
-        b.title = `${new Date(x.t * 1000).toLocaleString()}: ↓ ${x.down.toFixed(0)} Mbit/s`;
-        b.style.cssText = `flex:1;min-width:4px;border-radius:2px;background:var(--net-a);height:${Math.max(2, (x.down / top) * 100)}%`;
-        return b;
-      }));
-      weekMsg.textContent = rows.length ? `Last 7 days: ${rows.length} result${rows.length === 1 ? "" : "s"}.` : "Last 7 days: no results yet. Run a test, or schedule one in Settings.";
-    };
-    drawWeek();
-    speed.append(sRow, sOut, sRes, speedHist, week, weekMsg);
-
-    // Charge limit (AlDente): macOS's own limit, so it holds while the Mac sleeps or Top Frame is closed.
-    const chg = card("Charge limit", "batt", "--batt-a", "--batt-b", ""), cRow = el("div", "pill"), cMsg = el("div", "msg");
-    const chgNote = "Stops charging at the level you pick. macOS holds it even while the Mac sleeps or Top Frame is closed. 80% suits a Mac that stays plugged in.";
-    const drawCharge = (r) => {
-      cMsg.className = "msg";
-      if (!ok(r)) { say(cMsg, r); return; }
-      if (!r.supported) { cMsg.textContent = "This Mac has no charge limit (a Mac laptop with macOS 26.4 or later has one)."; cRow.replaceChildren(); set(chg.cv, ""); return; }
-      set(chg.cv, r.limit >= 100 ? "Off" : r.limit + "%"); cMsg.textContent = chgNote;
-      const pick = (l) => btn(l >= 100 ? "Off" : l + "%", async (x) => { x.disabled = true; const q = await call("charge_set", { limit: l }); drawCharge(ok(q) ? q : r); if (!ok(q)) say(cMsg, q); }, l === r.limit ? "primary" : "");
-      cRow.replaceChildren(...r.limits.map(pick), ...(r.limit < 100 ? [btn("Charge to 100% once", async (x) => { x.disabled = true; const q = await call("charge_full"); x.disabled = false; if (ok(q)) toast("Charging to 100% this time"); else say(cMsg, q); })] : []));
-    };
-    cMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawCharge);
-    chg.append(cRow, cMsg);
-
-    const power = card("Power", "power", "--misc-a", "--misc-b"), pRow = el("div", "pill");
-    pRow.append(btn("Sleep display", () => call("power_action", { action: "display" }).then(failToast)), btn("Sleep Mac", async () => { if (!(await window.TopFrameDialogs.confirm("Sleep the Mac now? Downloads, calls and any running job stop until you wake it.", { title: "Sleep the Mac?", confirmLabel: "Sleep", danger: true }))) return; failToast(await call("power_action", { action: "sleep" })); }), btn("Lock screen", () => call("power_action", { action: "lock" }).then(failToast)));
-    const lpRow = el("div", "pill");
-    lpRow.append(el("span", "sub", "Low Power Mode for"), ...[[30, "30 min"], [60, "1 h"], [120, "2 h"]].map(([m, label]) => btn(label, async () => { const r = await call("low_power_timer", { minutes: m }); toast(done(r) ? `Low Power Mode for ${label}` : errText(r)); }, "mini")), btn("Cancel timer", async () => { const r = await call("low_power_timer", {}); toast(done(r) ? "Low Power timer cancelled" : errText(r)); }, "mini"));
-    power.append(pRow, lpRow);
-
-    const tr = card("Traceroute", "globe", "--ping-a", "--ping-b"), trIn = el("input"), trOut = el("div", "list"), trMsg = el("div", "msg"), trRow = el("div", "pill");
-    trIn.type = "text"; trIn.placeholder = "example.com"; trIn.value = "1.1.1.1";
-    const trCancel = btn("Cancel", () => call("traceroute_cancel").then(failToast), "danger");
-    trRow.append(trIn, trCancel, btn("Trace", async (b) => {
-      b.disabled = true; trMsg.className = "msg"; trMsg.textContent = "Tracing (up to 45 s)…"; trOut.replaceChildren();
-      // Hops are read while the run goes on (the backend keeps them as each line arrives).
-      const poll = setInterval(async () => { const h = await call("traceroute_hops"); if (ok(h) && Array.isArray(h)) trOut.replaceChildren(...h.map((x) => liRow(`${x.n}  ${x.ip || "*"}`, x.ms == null ? "" : ms(x.ms)))); }, 400);
-      const r = await call("traceroute", { host: trIn.value }); clearInterval(poll); b.disabled = false;
-      say(trMsg, r, "");
-      if (ok(r)) trOut.replaceChildren(...r.map((h) => liRow(`${h.n}  ${h.ip || "*"}`, h.ms == null ? "" : ms(h.ms))));
-    }));
-    tr.append(trRow, trMsg, trOut);
-
-    const nRow = el("div", "pill"), nMsg = el("div", "msg");
-    nRow.append(btn("Flush DNS cache", async (b) => { b.disabled = true; nMsg.className = "msg"; nMsg.textContent = "Waiting for authorization…"; const r = await call("dns_flush"); b.disabled = false; say(nMsg, r, "DNS cache flushed"); }), el("span", "sub", "Fixes sites that still load from an old address"));
-    $("#dns-card").append(nRow, nMsg);
-
-    const awake = card("Keep awake", "power", "--disk-a", "--disk-b", ""), aRow = el("div", "pill");
-    tools.awakeCv = awake.cv; tools.awakeInfo = el("div", "sub"); tools.awakeAgents = el("div", "list");
-    [[25, "25 min"], [50, "50 min"], [90, "90 min"], [120, "2 h"], [240, "4 h"], [0, "Until stopped"]].forEach(([m, l]) => aRow.append(btn(l, async () => { const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? "Keeping your Mac awake" : ok(r) ? "Could not start" : errText(r, "keep the Mac awake"), !ok(r)); })));
+    const p = $("#p-tools"), sec = (title, ...rows) => { const s = el("section", "tsec"); s.append(el("h2", "", title), ...rows); p.append(s); return s; };
+    tools.clipboard = clipboardTool(); tools.scratchpad = scratchpadTool(); tools.insights = insightsTool();
+    sec("Every day", playingCard(), awakeTool(), timerTool(), menuBarTool(), tools.clipboard, tools.scratchpad);
+    sec("This Mac", modeTool(), chargeTool(), lidTool(), powerTool(), systemTool(), loginTool());
+    tools.moreSec = sec("Looking closer", tools.insights, sessionsTool(), pluginsTool());
+  }
+  const TYPE_TIME = "Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)";
+  /** A field that takes minutes or a clock time, with its Start button. */
+  const timeField = (label, start) => {
+    const i = field("text", label, "45, 1h 30m or 6:30 pm"), go = () => { const m = minutesFrom(i.value); if (m == null) toast(TYPE_TIME, true); else start(m); };
+    onEnter(i, go); return wrapEl("pill", i, btn("Start", go));
+  };
+  function awakeTool() {
+    const c = tool("awake", "Keep awake", "cup", "Stops the Mac from going to sleep"), start = async (m) => { const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? (m ? `Awake for ${dur(m * 60)}` : "Keeping the Mac awake") : errText(r, "keep the Mac awake"), !(ok(r) && r)); };
+    tools.awakeInfo = el("div", "sub"); tools.awakeAgents = el("div"); tools.awakeLog = el("div");
+    // "Add time" adds the minutes chosen in Settings without a gap (the backend starts the new process first).
+    tools.awakeMore = btn("Add time", async () => { const r = await call("awake_extend"); toast(ok(r) ? "Time added" : errText(r), !ok(r)); });
     tools.awakeStop = btn("Stop", () => call("awake_set", { on: false }).then(failToast), "danger");
-    // A timed session gets the "Add time" setting's minutes more, without a gap (the backend starts the new process first).
-    tools.awakeMore = btn("Add time", async () => { const r = await call("awake_extend"); toast(ok(r) ? "Time added to the session" : errText(r)); });
-    tools.awakeLog = el("div", "list");
-    aRow.append(tools.awakeMore, tools.awakeStop);
-    const aMin = el("input"), aCustom = el("div", "pill");
-    aMin.type = "text"; aMin.placeholder = "Minutes (45), or a time (6:30 pm)"; aMin.style.flex = "1";
-    const startCustom = async () => {
-      const m = minutesFrom(aMin.value);
-      if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)"); return; }
-      const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? `Awake for ${dur(m * 60)}` : errText(r, "keep the Mac awake"), !ok(r));
-    };
-    aMin.addEventListener("keydown", (e) => { if (e.key === "Enter") startCustom(); });
-    aCustom.append(aMin, btn("Start", startCustom));
     // With the lid closed: the first switch-on installs a small helper (one password dialog).
-    const lidSw = checkbox("sw sm"); lidSw.setAttribute("aria-label", "Also with the lid closed");
-    lidSw.addEventListener("change", async () => {
-      const on = lidSw.checked;
-      if (on && !(await askLidHelper())) { lidSw.checked = false; return; }
-      lidSw.disabled = true; if (on) toast("Asking for your password once…");
-      const r = await call("awake_lid_set", { on }); lidSw.disabled = false;
-      if (ok(r)) { lidSw.checked = r; toast(r ? "Stays awake with the lid closed" : "Sleeps when the lid closes"); } else { lidSw.checked = !on; toast(errText(r), true); }
+    const lid = checkbox("sw"); tools.awakeLid = lid;
+    lid.addEventListener("change", async () => {
+      const on = lid.checked; if (on && !(await askLidHelper())) { lid.checked = false; return; }
+      lid.disabled = true; if (on) toast("Asking for your password once…");
+      const r = await call("awake_lid_set", { on }); lid.disabled = false; lid.checked = ok(r) ? r : !on;
+      if (!ok(r)) toast(errText(r), true); else toast(r ? "Stays awake with the lid closed" : "Sleeps when the lid closes");
     });
-    call("settings_get").then((s) => { if (ok(s)) lidSw.checked = !!s.awake.lid; });
-    const aLid = el("div", "row small"); aLid.style.marginTop = "10px"; aLid.append(el("span", "mut", "Also with the lid closed"), lidSw);
-    const pbRow = el("div", "pill"); pbRow.style.marginTop = "10px";
-    tools.powerbankBtn = btn("Power bank mode", async () => {
-      const on = !tools.powerbankOn;
-      const r = await call("powerbank_set", { on });
-      toast(ok(r) ? (on ? "Power bank mode: charging in a bag" : "Power bank mode off") : errText(r), !ok(r));
-    });
-    pbRow.append(tools.powerbankBtn);
-    const pbNote = el("div", "sub", "Charge a phone from the Mac in a bag: stays awake with the lid closed, screen off, stops before the battery runs out.");
-    awake.append(tools.awakeInfo, tools.awakeAgents, aRow, aCustom, aLid, pbRow, pbNote, el("div", "t", "Recent sessions"), tools.awakeLog);
-
-    const lidC = card("Lid action", "laptop", "--bad", "--disk-b", "");
-    tools.lidC = lidC; tools.lidCv = lidC.cv; tools.lidInfo = el("div", "sub"); tools.lidRow = el("div", "pill"); tools.lidMsg = el("div", "msg err");
-    lidC.append(tools.lidInfo, tools.lidRow, tools.lidMsg); lidC.hidden = true;
-
-    const timer = card("Timer", "clock", "--mem-a", "--mem-b"), tRow = el("div", "pill");
-    tools.timerVal = timer.cv;
-    [5, 10, 25, 45].forEach((m) => tRow.append(btn(m + " min", () => call("timer_start", { secs: m * 60 }).then(failToast))));
-    tools.timerMore = btn("+5 min", () => { const left = (lastDash && lastDash.timer && lastDash.timer[0]) || 0; call("timer_start", { secs: left + 300 }).then(failToast); });
-    tools.timerStop = btn("Stop", async () => { const r = await call("timer_stop"); if (!done(r)) toast(errText(r), true); }, "danger");
-    tRow.append(tools.timerMore, tools.timerStop);
-    const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes (45), or a time (6:30 pm)"; tIn.style.flex = "1";
-    const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)"); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); };
-    tIn.addEventListener("keydown", (e) => { if (e.key === "Enter") startTimer(); });
-    tCustom.append(tIn, btn("Start", startTimer));
-    timer.append(tRow, tCustom, el("div", "sub", "Notifies you when it ends. Add the Timer module to the menu bar to watch it count down."));
-    const pomo = (work, rest, rounds) => async () => { const r = await call("pomodoro_start", { work, rest, rounds }); toast(done(r) ? `Pomodoro: ${work} min of focus` : errText(r, "start the Pomodoro"), !done(r)); };
-    const pmRow = el("div", "pill"); pmRow.style.marginTop = "10px"; tools.pomoInfo = el("div", "sub");
-    pmRow.append(btn("Pomodoro 25 / 5", pomo(25, 5, 4)), btn("50 / 10", pomo(50, 10, 3)));
-    timer.append(pmRow, tools.pomoInfo);
-
-    // The Mac toolbox: Finder and system switches that otherwise need Terminal.
-    const mac = card("Mac", "wrench", "--misc-a", "--misc-b"), togs = el("div", "togs"), macMsg = el("div", "msg"), tmLine = el("div", "sub");
-    const macBtn = ([id, , , label], t) => {
-      const b = btn(label, async (x) => { x.disabled = true; const r = await runMac(id, label); x.disabled = false; say(macMsg, r, ok(r) ? r : ""); if (t) tools.macRefresh(); });
-      if (t) b.classList.toggle("on", !!t[id]);
-      return b;
-    };
-    tools.macRefresh = async () => {
-      const [t, b] = await Promise.all([call("sys_toggles"), call("time_machine")]);
-      togs.replaceChildren(...MAC_ACTIONS.map((a, i) => macBtn(a, i < 3 ? (ok(t) ? t : {}) : null)));
-      set(tmLine, !ok(b) ? errText(b) : !b ? "Time Machine: not set up" : b.running ? `Time Machine: backing up${b.phase ? " (" + b.phase + ")" : ""}${b.percent != null ? " · " + Math.round(b.percent) + "%" : ""}` : "Time Machine: idle");
-    };
-    mac.append(togs, tmLine, macMsg);
-
-    // What starts at login (#508): read-only; changes stay in System Settings.
-    const su = card("Starts at login", "wrench", "--misc-a", "--misc-b"), suList = el("div", "list"), suMsg = el("div", "msg");
-    const suRows = (items) => items.map((x) => {
-      const li = liRow(`${x.name}${x.own ? " · Top Frame (this app)" : ""}${x.enabled ? "" : " · disabled"}`, [x.kind, x.program || x.path].filter(Boolean).join(" · "));
-      if (x.path && x.path.startsWith("/")) li.append(btn("Reveal", async () => { const r = await call("reveal_path", { path: x.path }); if (!ok(r)) toast(errText(r), true); }, "mini"));
-      return li;
-    });
-    const suRow = el("div", "pill");
-    suRow.append(
-      btn("List launch agents", async (b) => { b.disabled = true; const r = await call("startup_items"); b.disabled = false; const rows = ok(r) && Array.isArray(r) ? r : []; suList.replaceChildren(...suRows(rows)); say(suMsg, r, ok(r) ? `${rows.length} launch agents and daemons` : ""); }),
-      btn("List login items", async (b) => { b.disabled = true; const r = await call("login_items"); b.disabled = false; const rows = ok(r) && Array.isArray(r) ? r : []; suList.replaceChildren(...suRows(rows)); say(suMsg, r, ok(r) ? `${rows.length} login items` : ""); }),
-      btn("Login Items settings", async () => { const r = await call("open_login_settings"); if (!ok(r)) toast(errText(r), true); }));
-    su.append(suRow, el("div", "sub", "Read-only: nothing is changed here. Login items are read through System Events, so macOS asks once for permission."), suList, suMsg);
-
-    // Now playing (Music or Spotify, whichever plays; neither is ever launched).
-    const np = card("Now playing", "music", "--gpu-a", "--gpu-b"), npInfo = el("div", "grow"), npRow = el("div", "np");
-    let npApp = "";
-    const media = (action) => async () => { if (!npApp) return; const r = await call("media", { app: npApp, action }); if (!done(r)) toast(errText(r, "control playback"), true); setTimeout(tools.npRefresh, 350); };
-    npRow.append(npInfo, ...[["⏮", "previous", "Previous track"], ["⏯", "playpause", "Play or pause"], ["⏭", "next", "Next track"]].map(([g, a, name]) => { const b = btn(g, media(a), "mini"); b.setAttribute("aria-label", name); return b; }));
-    np.append(npRow); np.hidden = true;
+    tools.powerbankSw = checkbox("sw"); tools.powerbankSw.addEventListener("change", async () => { const on = tools.powerbankSw.checked, r = await call("powerbank_set", { on }); if (!ok(r)) tools.powerbankSw.checked = !on; toast(ok(r) ? `Power bank mode ${on ? "on" : "off"}` : errText(r), !ok(r)); });
+    const past = el("details", "more"); past.append(tpl(`<summary><i class="chev" aria-hidden="true"></i>Recent sessions</summary>`), tools.awakeLog);
+    c.body.append(tools.awakeInfo, wrapEl("pill", tools.awakeMore, tools.awakeStop), wrapEl("pill", ...[[30, "30 min"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"], [0, "Until I stop it"]].map(([m, l]) => btn(l, () => start(m)))), timeField("Keep awake for or until", start), tools.awakeAgents,
+      row("Also with the lid closed", "Stays awake in a bag or closed on the desk", lid), row("Power bank mode", "Charge a phone from the closed Mac: screen off, and it stops before the battery runs out", tools.powerbankSw), past);
+    return c;
+  }
+  function timerTool() {
+    const c = tool("timer", "Timer", "clock", "Counts down and tells you when it is over"), start = async (m) => { const r = await call("timer_start", { secs: m * 60 }); toast(done(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !done(r)); };
+    const pomo = (work, rest, rounds) => btn(`${work} / ${rest}`, async () => { const r = await call("pomodoro_start", { work, rest, rounds }); toast(done(r) ? `Pomodoro: ${work} minutes of focus` : errText(r, "start the Pomodoro"), !done(r)); });
+    tools.timerMore = btn("Add 5 min", () => call("timer_start", { secs: ((lastDash && lastDash.timer && lastDash.timer[0]) || 0) + 300 }).then(failToast));
+    tools.timerStop = btn("Stop", () => call("timer_stop").then(failToast), "danger"); tools.pomoInfo = el("div", "sub");
+    c.body.append(wrapEl("pill", tools.timerMore, tools.timerStop), wrapEl("pill", ...[5, 10, 25, 45].map((m) => btn(m + " min", () => start(m)))), timeField("Timer length or end time", start), wrapEl("pill", el("span", "sub", "Pomodoro, focus / break:"), pomo(25, 5, 4), pomo(50, 10, 3)), tools.pomoInfo);
+    return c;
+  }
+  // Music or Spotify, whichever plays; neither is ever launched.
+  function playingCard() {
+    const c = el("section", "card np"), info = el("div", "grow"); let app = ""; c.dataset.mac = "1"; c.setAttribute("aria-label", "Now playing"); c.hidden = true;
+    const media = (action, name, glyph) => { const b = btn(glyph, async () => { if (!app) return; const r = await call("media", { app, action }); if (!done(r)) toast(errText(r, "control playback"), true); setTimeout(tools.npRefresh, 350); }, "mini"); b.setAttribute("aria-label", name); b.title = name; return b; };
+    c.append(tpl(badge("music")), info, media("previous", "Previous track", "⏮"), media("playpause", "Play or pause", "⏯"), media("next", "Next track", "⏭"));
     tools.npRefresh = async () => {
-      tools.npAt = Date.now();
-      const r = await call("now_playing");
-      npApp = ok(r) && r ? r.app : ""; np.hidden = !npApp;
-      if (npApp) swap(npInfo, [r.track, r.artist, r.state].join("|"), () => [el("b", "", r.track || "Nothing playing"), el("small", "", [r.artist, r.app, r.state === "paused" ? "paused" : ""].filter(Boolean).join(" · "))]);
+      tools.npAt = Date.now(); const r = await call("now_playing"); app = ok(r) ? r.app : ""; hide(c, !app);
+      if (app) swap(info, [r.track, r.artist, r.state].join("|"), () => [el("b", "", r.track || "Nothing playing"), el("small", "", [r.artist, r.app, r.state === "paused" ? "paused" : ""].filter(Boolean).join(" · "))]);
     };
-
-    // Network tools: is a port open, what does a name resolve to, wake a Mac or PC on the LAN.
-    const nt = card("Network tools", "wrench", "--ping-a", "--net-b"), ntMsg = el("div", "msg"), ntOut = el("div", "list");
-    const ntHost = el("input"), ntPort = el("input"), wol = el("input");
-    ntHost.type = "text"; ntHost.value = pref("nt-host", "example.com"); ntHost.placeholder = "example.com"; ntHost.addEventListener("change", () => setPref("nt-host", ntHost.value.trim())); ntHost.style.flex = "1"; ntHost.setAttribute("aria-label", "Host");
-    // The port is remembered like the host; anything that is not a port number falls back to 443.
-    const validPort = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : null; };
-    ntPort.type = "number"; ntPort.min = 1; ntPort.max = 65535; ntPort.value = validPort(pref("nt-port", "")) ?? 443; ntPort.style.cssText = "flex:none;width:84px"; ntPort.setAttribute("aria-label", "Port");
-    ntPort.addEventListener("change", () => { const p = validPort(ntPort.value); if (p != null) setPref("nt-port", String(p)); });
-    wol.type = "text"; wol.placeholder = "MAC address  aa:bb:cc:dd:ee:ff"; wol.style.flex = "1"; wol.value = pref("wol", ""); wol.setAttribute("aria-label", "MAC address to wake");
-    const busy = async (b, text, f) => { b.disabled = true; ntMsg.className = "msg"; ntMsg.textContent = text; try { await f(); } finally { b.disabled = false; } };
-    const ntRow2 = el("div", "pill");
-    ntRow2.append(
-      btn("Check port", (b) => busy(b, "Connecting…", async () => { const host = ntHost.value.trim(), port = Number(ntPort.value); const r = await call("port_check", { host, port }); ntOut.replaceChildren(); say(ntMsg, r, ok(r) ? `Port ${port} is open: connected in ${ms(r)}` : ""); })),
-      btn("Look up", (b) => busy(b, "Resolving…", async () => { const r = await call("dns_lookup", { host: ntHost.value.trim() }); say(ntMsg, r, ok(r) ? `${r.ips.length} address${r.ips.length === 1 ? "" : "es"} in ${ms(r.ms)}` : ""); ntOut.replaceChildren(...(ok(r) ? r.ips.map((ip) => liRow(ip, "")) : [])); })));
-    const ntRow3 = el("div", "pill");
-    ntRow3.append(wol, btn("Wake", (b) => busy(b, "Sending…", async () => { const r = await call("wake_on_lan", { mac: wol.value.trim() }); if (ok(r)) setPref("wol", wol.value.trim()); say(ntMsg, r, ok(r) ? r : ""); })));
-    const dnsHost = el("input"); dnsHost.value = "example.com"; dnsHost.placeholder = "Host to benchmark"; dnsHost.setAttribute("aria-label", "DNS benchmark host");
-    const dnsRow = el("div", "pill"), dnsOut = el("div", "list");
-    dnsRow.append(dnsHost, btn("Benchmark DNS", async (b) => busy(b, "Testing configured resolvers…", async () => {
-      const rows = await call("dns_benchmark", { host: dnsHost.value.trim() });
-      if (!ok(rows)) { say(ntMsg, rows); return; }
-      const sorted = [...(Array.isArray(rows) ? rows : [])].sort((a, b) => (a.median_ms ?? Infinity) - (b.median_ms ?? Infinity));
-      dnsOut.replaceChildren(...sorted.map((x, i) => {
-        const line = liRow(`${x.resolver || x.key || x.server}${i === 0 ? " · fastest" : ""}`, x.samples ? `${ms(x.median_ms)} median · ${x.samples} of ${x.asked || 3} answered · ${ms(x.min_ms)} to ${ms(x.max_ms)}` : "no answer");
-        if (i === 0 && x.key && x.key !== "default" && x.key !== "custom" && x.median_ms != null) line.append(btn("Use fastest", async (b) => { b.disabled = true; const r = await call("dns_set", { preset: x.key }); b.disabled = false; say(ntMsg, r, "Fastest resolver selected"); if (done(r)) loadDns(); }, "mini"));
-        return line;
-      })); say(ntMsg, rows, sorted.length ? `Ranked ${sorted.length} resolvers` : "No resolvers tested");
-    })));
-    const tlsUrl = el("input"); tlsUrl.type = "url"; tlsUrl.placeholder = "Configured HTTPS ping target"; tlsUrl.setAttribute("aria-label", "Configured HTTPS target");
-    const tlsRow = el("div", "pill"); tlsRow.append(tlsUrl, btn("Check TLS expiry", async (b) => busy(b, "Checking certificate…", async () => { const r = await call("tls_expiry", { target: tlsUrl.value.trim() }); say(ntMsg, r, ok(r) ? `${r.host}:${r.port} · expires ${new Date(r.expires_unix * 1000).toLocaleDateString()} · ${r.days_remaining} days${r.issuer ? " · issued by " + r.issuer : ""}${r.name_match ? "" : " · WARNING: the certificate does not cover this host name"}` : ""); })));
-    call("settings_get").then((s) => { if (ok(s) && Array.isArray(s.ping_hosts)) tlsUrl.value = s.ping_hosts.find((x) => /^https:\/\//i.test(x)) || ""; });
-    nt.append(wrapEl("pill", ntHost, ntPort), ntRow2, ntOut, el("div", "sub", "Wake-on-LAN sends a magic packet to every device on this network."), ntRow3,
-      el("h3", "tool-subhead", "Resolver ranking"), dnsRow, dnsOut, el("h3", "tool-subhead", "TLS certificate"), tlsRow,
-      btn("Show active connections", async (b) => busy(b, "Reading active sockets…", async () => { const r = await call("net_connections"); const rows = ok(r) && Array.isArray(r) ? r : []; const lines = rows.length ? rows.slice(0, 100).map((x) => { const li = liRow(`${x.process} · ${x.pid} · ${x.protocol}`, `${x.local} → ${x.remote}${x.state ? " · " + x.state : ""}`); li.dataset.ip = x.remote.replace(/:\d+$/, "").replace(/^\[(.*)\]$/, "$1"); return li; }) : [liRow(ok(r) ? "No active connections" : errText(r), "")];
-        ntOut.replaceChildren(...lines);
-        // Names come after the raw addresses (empty unless the lookup setting is on).
-        const ips = [...new Set(lines.map((li) => li.dataset.ip).filter(Boolean))];
-        const names = ips.length ? await call("net_names", { ips }) : null;
-        if (ok(names) && names) lines.forEach((li) => { const n = names[li.dataset.ip]; if (n) li.children[0].append(` · ${n}`); });
-      })), ntMsg);
-
-    tools.hide = card("Menu bar icons", "eyeoff", "--gpu-a", "--gpu-b"); tools.hideInfo = el("div", "sub");
-    const hRow = el("div", "pill");
-    const hideMode = async (mode) => { const r = await call("hide_mode", { mode }); if (!ok(r)) toast(errText(r), true); };
-    hRow.append(btn("Hide", () => hideMode("hidden")), btn("Reveal", () => hideMode("revealed")), btn("Reveal all", () => hideMode("all")));
-    // Find a menu bar app (⌥⌘K): type, then Return or a click. A visible app is launched or brought forward; a hidden one reveals its whole section (Always hidden: everything), since there is no per-app reveal yet.
-    const hFind = el("input"), hList = el("div", "list applist");
-    hFind.type = "search"; hFind.placeholder = "Find a menu bar app  ⌥⌘K"; hFind.className = "find";
-    let appsCache = null, appsAt = 0, hideCfg = null, appFolders = [];
-    let hSel = -1; // the result the arrow keys point at; -1 = none, so Return takes the first
-    const hRows = () => $$(".approw", hList);
-    const moveHi = (i) => { const rows = hRows(); hSel = rows.length ? Math.min(rows.length - 1, Math.max(0, i)) : -1; rows.forEach((r, k) => r.classList.toggle("hi", k === hSel)); rows[hSel]?.scrollIntoView?.({ block: "nearest" }); };
-    const drawApps = () => {
-      if (!appsCache) return;
-      const q = hFind.value.trim().toLowerCase();
-      const folder = q.startsWith("folder:") ? appFolders.find((f) => f.name.toLowerCase() === q.slice(7)) : null;
-      const scopes = new Map(appFolders.flatMap((f) => f.apps.map((id) => [id, f.name])));
-      const byId = new Map(appsCache.map((a) => [a.id, a]));
-      const rows = folder ? folder.apps.map((id) => byId.get(id) || { id, name: id.split(".").pop() }) :
-        appsCache.filter((a) => !q || [a.id, a.name, scopes.get(a.id)].some((key) => key?.toLowerCase().includes(q))).slice(0, q ? 40 : 8);
-      hList.replaceChildren(...rows.map((a) => {
-        const sec = hideCfg ? SECTION_OF(hideCfg, a.id) : "hidden", r = el("button", "li approw");
-        const inFolder = scopes.get(a.id);
-        r.append(appIcon(a), el("span", "grow", a.name), el("span", "tag " + sec, inFolder || SECTION_NAME[sec]));
-        if (!inFolder && sec !== "visible") r.title = sec === "always" ? "Reveals everything, Always hidden included" : "Reveals the Hidden section";
-        r.addEventListener("click", async () => {
-          const x = inFolder || sec === "visible" ? await call("launch_app", { id: a.id }) : await call("hide_mode", { mode: sec === "always" ? "all" : "revealed" });
-          if (ok(x)) closeWindow(); else toast(errText(x), true);
-        });
+    return c;
+  }
+  /** Hide or show the menu bar icons, and find one of their apps (⌥⌘K): a visible app opens, a hidden one is shown first. */
+  function menuBarTool() {
+    const c = tool("hide", "Menu bar icons", "eyeoff", "Hide them, or find an app", () => { appsAt = 0; tools.loadApps(); }), find = field("search", "Find a menu bar app", "Find a menu bar app  ⌥⌘K"), list = el("div", "list applist"); c.dataset.mac = "1"; find.className = "find";
+    const mode = async (m) => failToast(await call("hide_mode", { mode: m }));
+    let apps = null, appsAt = 0, cfg = null, folders = [], sel = -1; // the result the arrow keys point at; -1 = none, so Return takes the first
+    const rows = () => $$(".approw", list), aim = (i) => { const r = rows(); sel = r.length ? Math.min(r.length - 1, Math.max(-1, i)) : -1; r.forEach((n, k) => n.classList.toggle("hi", k === sel)); r[sel]?.scrollIntoView?.({ block: "nearest" }); };
+    const draw = () => {
+      if (!apps) return;
+      const q = find.value.trim().toLowerCase(), folder = q.startsWith("folder:") ? folders.find((f) => f.name.toLowerCase() === q.slice(7)) : null, inFolder = new Map(folders.flatMap((f) => f.apps.map((id) => [id, f.name]))), byId = new Map(apps.map((a) => [a.id, a]));
+      const found = folder ? folder.apps.map((id) => byId.get(id) || { id, name: id.split(".").pop() }) : apps.filter((a) => !q || [a.id, a.name, inFolder.get(a.id)].some((k) => k?.toLowerCase().includes(q))).slice(0, q ? 40 : 8);
+      list.replaceChildren(...found.map((a) => {
+        const s = cfg ? SECTION_OF(cfg, a.id) : "hidden", r = el("button", "li approw"), f = inFolder.get(a.id); r.type = "button";
+        r.append(appIcon(a), el("span", "grow", a.name), el("span", "tag", f || SECTION_NAME[s]));
+        r.addEventListener("click", async () => { const x = f || s === "visible" ? await call("launch_app", { id: a.id }) : await call("hide_mode", { mode: s === "always" ? "all" : "revealed" }); if (ok(x)) closeWindow(); else toast(errText(x), true); });
         return r;
-      }), ...(rows.length ? [] : [el("div", "sub", "No running app matches.")]));
-      hSel = Math.min(hSel, hRows().length - 1); hRows().forEach((r, k) => r.classList.toggle("hi", k === hSel));
+      }), ...(found.length ? [] : [el("div", "sub", "No running app matches.")]));
+      aim(sel);
     };
-    hFind.addEventListener("input", () => { hSel = -1; drawApps(); });
-    hFind.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (hRows().length) moveHi(hSel < 0 ? (e.key === "ArrowDown" ? 0 : hRows().length - 1) : hSel + (e.key === "ArrowDown" ? 1 : -1)); }
-      else if (e.key === "Enter") { const pick = hRows()[hSel] || hRows()[0]; if (pick) pick.click(); }
-      else if (e.key === "Escape" && hFind.value) { e.preventDefault(); e.stopPropagation(); hFind.value = ""; hSel = -1; drawApps(); }
+    find.addEventListener("input", () => { sel = -1; draw(); });
+    find.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const n = rows().length; if (n) aim(sel < 0 ? (e.key === "ArrowDown" ? 0 : n - 1) : Math.max(0, sel + (e.key === "ArrowDown" ? 1 : -1))); }
+      else if (e.key === "Enter") (rows()[sel] || rows()[0])?.click();
+      else if (e.key === "Escape" && find.value) { e.preventDefault(); e.stopPropagation(); find.value = ""; sel = -1; draw(); }
     });
-    tools.hideFind = hFind;
+    tools.hideFind = find;
     tools.loadApps = async () => {
-      // Re-read every few seconds: apps launched or quit since the last look must show up.
-      if (appsCache && Date.now() - appsAt < 5000) return;
-      appsAt = Date.now();
-      const [a, s] = await Promise.all([call("running_apps"), call("settings_get")]);
-      if (ok(a)) appsCache = a.filter((x) => x.id !== "com.apple.systemuiserver");
-      if (ok(s)) { hideCfg = s.hide; appFolders = s.layouts?.folders || []; }
-      drawApps();
+      if (!c.open || (apps && Date.now() - appsAt < 5000)) return; // re-read often enough to show apps launched or quit since
+      appsAt = Date.now(); const [a, s] = await Promise.all([call("running_apps"), call("settings_get")]);
+      if (ok(a)) apps = a.filter((x) => x.id !== "com.apple.systemuiserver"); if (ok(s)) { cfg = s.hide; folders = s.layouts?.folders || []; }
+      draw();
     };
-    tools.hide.append(tools.hideInfo, hRow, hFind, hList);
-
-    const more = card("Top Frame", "info", "--misc-a", "--misc-b"), mMsg = el("div", "msg"), mRow = el("div", "pill");
-    mRow.append(
-      diagBtn(mMsg),
-      updateBtn(mMsg),
-    );
-    more.append(mRow, mMsg);
-    const quick = card("Quick actions", "wrench", "--misc-a", "--misc-b"), qMsg = el("div", "msg"), qRow = el("div", "pill");
-    qRow.append(
-      btn("Copy system spec", async () => say(qMsg, await call("copy_spec"), "System spec copied")),
-      btn("Screenshot", async () => { const r = await call("screenshot"); say(qMsg, r, r); }),
-      btn("Reset Quick Look", async () => say(qMsg, await call("quicklook_reset"), "Quick Look cache cleared")),
-      btn("Bluetooth on", async () => say(qMsg, await call("bluetooth_set", { on: true }), "Bluetooth is on")),
-      btn("Bluetooth off", async () => say(qMsg, await call("bluetooth_set", { on: false }), "Bluetooth is off"))
-    );
-    quick.append(qRow, qMsg);
-    // Everyday controls here; the network tools sit with the rest of the network on its tab.
-    tools.sec.focus.append(awake, timer, np);
-    tools.sec.power.append(chg, lidC, power);
-    tools.sec.bar.append(tools.hide, mac, su, quick, more);
-    // F10 clipboard history + F11 scratchpad: their own small cluster at the end of the Tools tab.
-    const notesSec = sec("Notes & clipboard", true);
-    tools.clipboard = buildClipboardCard(); tools.scratchpad = buildScratchpadCard();
-    notesSec.append(tools.clipboard, tools.scratchpad);
-    tools.refreshNotes = () => { tools.clipboard?.refresh?.(); tools.scratchpad?.refresh?.(); };
-    // 5.0 system insight pack: one card of its own, hidden until the master switch is on (dash.insights).
-    const insightSec = sec("System insights", true);
-    tools.insights = buildInsightsCard(); tools.insights.hidden = true;
-    insightSec.append(tools.insights);
-    buildToolsPlugins();
-    $("#p-net").append(speed, tr, nt);
+    c.body.append(wrapEl("pill", btn("Hide", () => mode("hidden")), btn("Show hidden", () => mode("revealed")), btn("Show all", () => mode("all")), btn("Choose icons…", () => call("open_settings", { section: "hide" }), "link")), find, list);
+    return c;
   }
-
-  function buildMode() {
-    const p = $("#p-tools"), c = card("Runtime mode", "sliders", "--misc-a", "--misc-b");
-    const sel = el("select"), msg = el("div", "sub", "Normal monitoring");
-    [["", "Normal"], ["gaming", "Gaming"], ["work", "Work"], ["meeting", "Meeting"], ["battery-saver", "Battery Saver"], ["cooldown", "Cooldown"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; sel.append(o); });
-    sel.setAttribute("aria-label", "Runtime mode");
-    sel.addEventListener("change", async () => { sel.disabled = true; const r = await call("mode", sel.value ? { name: sel.value } : { name: "off" }); sel.disabled = false; if (!ok(r)) { toast(errText(r), true); return; } drawMode(r); });
-    const undo = btn("Undo automatic switch", async () => { const r = await call("mode", { name: "undo" }); if (ok(r)) drawMode(r); else toast(errText(r), true); }); undo.hidden = true;
-    const drawMode = (r) => { if (!ok(r)) return; undo.hidden = !r.automatic; const active = r.requested || ""; sel.value = active.replaceAll("_", "-"); msg.textContent = active ? `${r.effective || active} · ${r.cost || "normal"} monitoring${r.pending ? " · change pending" : ""}` : "Normal monitoring"; };
-    c.append(wrapEl("pill", sel, undo), msg);
-    (tools.sec?.mode || p).append(c); tools.mode = { sel, msg, draw: drawMode };
+  const MODES = [["", "Normal"], ["gaming", "Gaming"], ["work", "Work"], ["meeting", "Meeting"], ["battery-saver", "Battery Saver"], ["cooldown", "Cooldown"]];
+  const MODE_NOTE = { gaming: "Fewer updates and no notices while you play.", work: "Normal updates; only the alerts picked for work.", meeting: "Quiet: only important alerts.", "battery-saver": "Slower updates to save power.", cooldown: "Slowest updates while the Mac cools down." };
+  function modeTool() {
+    const c = tool("mode", "Mode", "sliders", "Normal"), sel = el("select"), msg = el("div", "sub"); sel.setAttribute("aria-label", "Mode");
+    MODES.forEach(([v, label]) => { const o = el("option", "", label); o.value = v; sel.append(o); });
+    const act = async (name) => { sel.disabled = true; const r = await call("mode", { name }); sel.disabled = false; if (ok(r)) draw(r); else toast(errText(r), true); };
+    const undo = btn("Undo automatic switch", () => act("undo")); undo.hidden = true;
+    const draw = (r) => {
+      if (!ok(r)) return;
+      const id = String(r.requested || "").replaceAll("_", "-"), name = (MODES.find(([v]) => v === id) || [])[1] || id; undo.hidden = !r.automatic; sel.value = id;
+      c.state(name + (r.automatic ? " · switched on automatically" : "")); set(msg, (MODE_NOTE[id] || "How often Top Frame measures and which alerts come through.") + (r.pending ? " About to change." : ""));
+    };
+    sel.addEventListener("change", () => act(sel.value || "off"));
+    c.body.append(wrapEl("pill", sel, undo), msg); tools.loadMode = async () => draw(await call("mode"));
+    return c;
   }
-  async function loadMode() { if (!tools.mode) return; const r = await call("mode"); if (ok(r)) tools.mode.draw(r); }
-
-  function buildAgentAudit() {
-    const p = $("#p-tools"), agents = card("Agent sessions", "cpu", "--cpu-a", "--cpu-b"), audit = card("Local MCP activity", "activity", "--net-a", "--net-b");
-    const agentList = el("div", "list"), auditList = el("div", "list");
-    agents.append(el("div", "sub", "Recent sessions, resource peaks and thermal flags"), agentList); audit.append(el("div", "sub", "Recent local tool calls"), auditList); (tools.sec?.agents || p).append(agents, audit);
-    tools.agentCards = { agentList, auditList };
+  /** macOS's own charge limit, so it holds while the Mac sleeps or Top Frame is closed. */
+  function chargeTool() {
+    const c = tool("charge", "Charge limit", "batt", "Stops charging at a level you pick"), pick = el("div", "pill"), msg = el("div", "msg"); c.dataset.mac = "1";
+    const draw = (r) => {
+      if (!ok(r)) { say(msg, r); return; }
+      if (!r.supported) { c.hidden = true; return; }
+      c.state(r.limit >= 100 ? "Off" : `Stops at ${r.limit}%`); msg.className = "msg"; msg.textContent = "macOS holds the limit even while the Mac sleeps or Top Frame is closed. 80% suits a Mac that stays plugged in.";
+      pick.replaceChildren(...r.limits.map((l) => btn(l >= 100 ? "Off" : l + "%", async (b) => { b.disabled = true; const q = await call("charge_set", { limit: l }); draw(ok(q) ? q : r); if (!ok(q)) say(msg, q); }, l === r.limit ? "primary" : "")),
+        ...(r.limit < 100 ? [btn("Charge to 100% once", async (b) => { b.disabled = true; const q = await call("charge_full"); b.disabled = false; if (ok(q)) toast("Charging to 100% this time"); else say(msg, q); })] : []));
+    };
+    c.body.append(pick, msg); tools.loadCharge = async () => draw(await call("charge_get"));
+    return c;
   }
-  async function loadAgentAudit() {
-    if (!tools.agentCards) return;
-    const [sessions, log] = await Promise.all([call("agent_sessions"), call("mcp_audit")]);
-    const rows = ok(sessions) ? [...(sessions.active || []), ...(sessions.recent || [])].slice(0, 12) : [];
-    tools.agentCards.agentList.replaceChildren(...(rows.length ? rows.map((s) => { const duration = s.duration_secs == null ? "active" : dur(s.duration_secs); const peaks = `CPU ${pct(s.peak_cpu_pct)} · GPU ${pct(s.peak_system_gpu_pct)}`; const flags = s.thermal_throttling_observed ? " · thermal throttling" : ""; return liRow(`${s.name}${s.working ? " · working" : ""}${flags}`, `${duration} · ${peaks}`); }) : [liRow(ok(sessions) ? "No recent agent sessions" : errText(sessions), "")]));
-    const calls = ok(log) && Array.isArray(log) ? log.slice(-12).reverse() : [];
-    tools.agentCards.auditList.replaceChildren(...(calls.length ? calls.map((x) => liRow(new Date(x.ts * 1000).toLocaleTimeString() + " · " + x.tool, x.success ? "OK" : "Failed")) : [liRow(ok(log) ? "No tool calls recorded" : errText(log), "")]));
+  function lidTool() {
+    const c = tool("lid", "Shut down when the lid closes", "laptop", "Off"); c.dataset.mac = "1"; c.hidden = true; tools.lidInfo = el("div", "sub"); tools.lidRow = el("div", "pill"); tools.lidMsg = el("div", "msg err");
+    c.body.append(tools.lidInfo, tools.lidRow, tools.lidMsg); return c;
+  }
+  function powerTool() {
+    const c = tool("power", "Sleep, lock and Low Power Mode", "moon", "Right away, or for a while"), act = (action) => call("power_action", { action }).then(failToast); c.dataset.mac = "1";
+    const low = (m, label) => btn(label, async () => { const r = await call("low_power_timer", m ? { minutes: m } : {}); toast(done(r) ? (m ? `Low Power Mode for ${label}` : "Low Power Mode timer stopped") : errText(r), !done(r)); }, "mini");
+    c.body.append(wrapEl("pill", btn("Turn the display off", () => act("display")), btn("Lock the screen", () => act("lock")), btn("Sleep", async () => { if (await window.TopFrameDialogs.confirm("Put the Mac to sleep now? Downloads, calls and running jobs stop until you wake it.", { title: "Sleep now?", confirmLabel: "Sleep", danger: true })) act("sleep"); })),
+      wrapEl("pill", el("span", "sub", "Low Power Mode for"), low(30, "30 min"), low(60, "1 hour"), low(120, "2 hours"), low(0, "Stop")));
+    return c;
+  }
+  /** Finder and system switches that otherwise need Terminal. */
+  function systemTool() {
+    const togs = el("div", "togs"), msg = el("div", "msg"), once = (label, cmd, text) => btn(label, async (b) => { b.disabled = true; const r = await call(cmd); b.disabled = false; say(msg, r, text || r); });
+    const draw = async () => {
+      const t = await call("sys_toggles");
+      togs.replaceChildren(...MAC_ACTIONS.map(([id, , , label], i) => {
+        const b = btn(label, async (x) => { x.disabled = true; const r = await runMac(id, label); x.disabled = false; if (r) say(msg, r, r); if (i < 3) draw(); });
+        if (i < 3) { const on = !!(ok(t) && t[id]); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } return b;
+      }), once("Copy system details", "copy_spec", "System details copied"), once("Take a screenshot", "screenshot"), once("Reset Quick Look", "quicklook_reset", "Quick Look cache cleared"));
+    };
+    const c = tool("system", "Finder and system", "wrench", "Dark Mode, hidden files, restart Finder, eject disks", draw); c.dataset.mac = "1"; c.body.append(togs, msg); return c;
+  }
+  /** What starts at login (#508): read-only; changes stay in System Settings. */
+  function loginTool() {
+    const list = el("div"), msg = el("div", "msg"), c = tool("login", "What starts at login", "list", "Apps and helpers that start with the Mac"); c.dataset.mac = "1";
+    const read = (label, cmd, what) => btn(label, async (b) => {
+      b.disabled = true; const r = await call(cmd); b.disabled = false; const rows = ok(r) && Array.isArray(r) ? r : []; say(msg, r, `${rows.length} ${what}`);
+      list.replaceChildren(wrapEl("list", ...rows.map((x) => { const li = liRow(`${x.name}${x.own ? " (Top Frame)" : ""}${x.enabled ? "" : " (off)"}`, [x.kind, x.program || x.path].filter(Boolean).join(" · ")); li.title = x.program || x.path || ""; if (x.path && x.path.startsWith("/")) li.append(btn("Show", async () => failToast(await call("reveal_path", { path: x.path })), "mini")); return li; })));
+    });
+    c.body.append(wrapEl("pill", read("Login items", "login_items", "login items"), read("Background helpers", "startup_items", "background helpers"), btn("Change in System Settings", async () => failToast(await call("open_login_settings")), "link")), el("div", "sub", "Nothing is changed here. macOS asks once for permission to read the login items."), msg, list);
+    return c;
+  }
+  /** Coding assistants (Claude Code, Codex and others) seen on this Mac, and what they asked Top Frame. Shown only when there were any. */
+  function sessionsTool() {
+    const c = tool("sessions", "AI coding sessions", "code", "How long they ran and what they used"), list = el("div"), log = el("div"); c.hidden = true; c.body.append(list, log);
+    tools.loadSessions = async () => {
+      const [s, l] = await Promise.all([call("agent_sessions"), call("mcp_audit")]), rows = ok(s) ? [...(s.active || []), ...(s.recent || [])].slice(0, 12) : [], calls = ok(l) && Array.isArray(l) ? l.slice(-12).reverse() : [], busy = rows.filter((x) => x.working).length;
+      c.hidden = !rows.length && !calls.length; c.state(busy ? `${busy} working now` : "");
+      list.replaceChildren(listEl(rows.map((x) => [`${x.name}${x.working ? " · working" : ""}${x.thermal_throttling_observed ? " · Mac ran hot" : ""}`, `${x.duration_secs == null ? "running" : dur(x.duration_secs)} · peak CPU ${pct(x.peak_cpu_pct)}`])));
+      log.replaceChildren(...(calls.length ? [el("div", "tool-subhead", "What they asked Top Frame"), listEl(calls.map((x) => [x.tool.replaceAll("_", " "), `${new Date(x.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${x.success ? "" : " · failed"}`]))] : []));
+    };
+    return c;
+  }
+  /** What the Tools tab reads when it is opened. */
+  function openToolsTab() { tools.loadApps(); tools.npRefresh(); tools.loadMode(); tools.loadCharge(); tools.loadSessions(); tools.clipboard.refresh(); tools.scratchpad.refresh(); call("settings_get").then((s) => { if (ok(s)) tools.awakeLid.checked = !!s.awake.lid; }); }
+
+  // Clipboard history (opt-in). Off: the switch and one honest line.
+  function clipboardTool() {
+    const c = tool("clipboard", "Clipboard history", "archive", "Off"), sw = checkbox("sw"), forget = checkbox("sw"), keep = field("number", "Items to keep"), find = field("search", "Search the clipboard history", "Search what you copied"), on = el("div"), list = el("div"), msg = el("div", "msg"); find.className = "find"; keep.min = 1; keep.max = 1000;
+    // Pin and Copy take an index into the full history, so the search filters here, over the complete list.
+    let full = [], enabled = false;
+    const save = async (fields) => { const s = await call("settings_get"), r = ok(s) ? await call("settings_set", { settings: { ...s, ...fields } }) : s; if (!ok(r)) say(msg, r); await c.refresh(); };
+    const act = async (cmd, args, said) => { const r = await call(cmd, args); if (ok(r) && Array.isArray(r)) { full = r; draw(); if (said) toast(said); } else say(msg, r); };
+    const draw = () => {
+      c.state(enabled ? `${full.length} item${full.length === 1 ? "" : "s"}` : "Off"); on.hidden = !enabled; if (!enabled) return;
+      const q = find.value.trim().toLowerCase(), shown = full.map((x, i) => [x, i]).filter(([x]) => !q || String(x.text || "").toLowerCase().includes(q));
+      list.replaceChildren(...(shown.length ? [wrapEl("list", ...shown.map(([x, i]) => { const t = String(x.text || "").replace(/\s+/g, " ") || "(empty)", li = liRow(t.slice(0, 200), (x.pinned ? "pinned · " : "") + agoText(x.at)); li.title = String(x.text || "").slice(0, 1000); li.append(btn(x.pinned ? "Unpin" : "Pin", () => act("clipboard_pin", { index: i, pinned: !x.pinned }), "mini"), btn("Copy", () => act("clipboard_copy", { index: i }, "Copied"), "mini")); return li; }))] : [el("div", "sub", q ? "Nothing matches." : "Nothing copied yet.")]));
+    };
+    sw.addEventListener("change", () => save({ clipboard_enabled: sw.checked })); forget.addEventListener("change", () => save({ clipboard_clear_on_quit: forget.checked }));
+    keep.addEventListener("change", () => save({ clipboard_remember_n: Math.round(Math.min(1000, Math.max(1, Number(keep.value) || 100))) })); find.addEventListener("input", draw);
+    on.append(find, list, row("Forget when Top Frame quits", null, forget), row("Items to keep", null, keep), wrapEl("pill", btn("Clear all", () => act("clipboard_clear", null, "Clipboard history cleared"), "danger mini")));
+    c.body.append(row("Keep clipboard history", "What you copy stays on this Mac. Passwords and other hidden items are never kept.", sw), on, msg);
+    c.refresh = async () => {
+      const s = await call("settings_get"); if (!ok(s)) return;
+      enabled = sw.checked = !!s.clipboard_enabled; forget.checked = s.clipboard_clear_on_quit !== false; if (document.activeElement !== keep) keep.value = s.clipboard_remember_n || 100;
+      if (enabled) { const r = await call("clipboard_list"); if (ok(r)) full = Array.isArray(r) ? r : []; else say(msg, r); }
+      draw();
+    };
+    return c;
+  }
+  // The scratchpad: one note, saved on this Mac 400 ms after typing stops; a failed save keeps the text.
+  function scratchpadTool() {
+    const c = tool("scratchpad", "Scratchpad", "keyboard", "A quick note, saved on this Mac"), ta = el("textarea"), msg = el("div", "msg"); ta.rows = 5; ta.placeholder = "A quick note"; ta.setAttribute("aria-label", "Scratchpad");
+    let loaded = false, t = null, edits = 0; const first = () => c.state(ta.value.trim().split("\n")[0].slice(0, 80));
+    const store = async () => { t = null; msg.className = "msg"; msg.textContent = "Saving…"; const r = await call("scratchpad_set", { text: ta.value }); say(msg, r, "Saved"); first(); };
+    ta.addEventListener("input", () => { edits += 1; clearTimeout(t); t = setTimeout(store, 400); });
+    ta.addEventListener("change", () => { if (t) { clearTimeout(t); store(); } });
+    addEventListener("pagehide", () => { if (t) { clearTimeout(t); call("scratchpad_set", { text: ta.value }); } });
+    c.refresh = async () => {
+      if (loaded) return; const r = await call("scratchpad_get");
+      if (ok(r) && typeof r === "string") { loaded = true; if (!edits && !ta.value) ta.value = r; first(); } else if (!ok(r)) say(msg, r); // not marked loaded: a later refresh can retry
+    };
+    c.body.append(ta, msg); return c;
+  }
+  /** Disk forecast, SSD health, heat, memory growth, crashes and open ports, from one RPC read every 30 s while the row is open. */
+  function insightsTool() {
+    const c = tool("insights", "System insights", "chart", "Disk forecast, SSD health, crashes and open ports", () => load(true)), body = el("div"), msg = el("div", "msg"); c.hidden = true; c.body.append(body, msg);
+    let at = 0; const part = (title, ...kids) => [el("div", "tool-subhead", title), ...kids], none = (t) => el("div", "sub", t);
+    const draw = (r) => {
+      const df = r.disk_forecast, sm = r.smart, th = r.thermal, leaks = r.memory_leaks || [], cd = r.crash_digest, pt = r.ports, out = [];
+      if (df) out.push(...part("When the disk is full", kvEl([["Free", `${size(df.free)} of ${size(df.total)}`], ["At this pace", df.days_left != null ? `Full in ${Math.round(df.days_left)} days, ${size(df.per_day)} a day` : df.note || "Not filling up"]])));
+      if (sm) out.push(...part("SSD health", kvEl([["State", sm.verdict], sm.temperature_c != null ? ["Temperature", tmp(sm.temperature_c)] : null, sm.life_used_pct != null ? ["Rated life used", sm.life_used_pct + "%"] : null, sm.power_on_hours != null ? ["Hours in use", String(sm.power_on_hours)] : null, sm.media_errors ? ["Read or write errors", String(sm.media_errors)] : null]), ...(sm.reasons || []).map((t) => note(t, true))));
+      if (th && !th.off) out.push(...part("Heat", kvEl([["Now", THERMAL[th.state] || th.state_name], ["Slowed down in the last hour", th.throttled_secs_1h > 0 ? dur(th.throttled_secs_1h) : "Not at all"]])));
+      out.push(...part("Apps whose memory keeps growing", leaks.length ? listEl(leaks.map((x) => [x.name, `+${Number(x.slope_mb_min).toFixed(1)} MB a minute · ${Math.round(x.rss_mb)} MB now`])) : none("None right now.")));
+      if (cd) out.push(...part("Recent crashes", (cd.groups || []).length ? listEl(cd.groups.map((g) => [g.app, `${g.count} crash${g.count === 1 ? "" : "es"} · last ${String(g.last || "").slice(0, 10)}`])) : none(cd.note || "None.")));
+      if (pt) out.push(...part("Ports open to other computers", pt.unavailable ? note(pt.unavailable, true) : (pt.listening || []).length ? listEl(pt.listening.slice(0, 20).map((p) => [`${p.command || "Unknown app"} (${p.pid})`, `${p.proto} ${p.port}`])) : none("None.")));
+      body.replaceChildren(...out); c.state([sm ? `SSD ${sm.verdict.toLowerCase()}` : "", df && df.days_left != null ? `disk full in ${Math.round(df.days_left)} days` : "", leaks.length ? `${leaks.length} app${leaks.length === 1 ? "" : "s"} growing` : ""].filter(Boolean).join(" · "));
+    };
+    const load = async (now) => { if (!now && Date.now() - at < 30000) return; at = Date.now(); const r = await call("system_insights"); if (ok(r)) { draw(r); say(msg, r, (r.notes || []).join(" · ")); } else say(msg, r); };
+    c.refresh = (on) => { hide(c, !on); if (on && c.open) load(false); };
+    return c;
   }
 
   let dvrRows = [], dvrIndex = 0, historyLoaded = false;
   function buildDvr(host) {
     const p = host || $("#p-dvr"); if (!p) return;
     p.replaceChildren();
-    const c = card("System history · 24 hours", "activity", "--net-a", "--net-b");
+    const c = card("System history · 24 hours", "activity");
     const summary = el("div", "sub", "Loading local history…"), track = el("div", "dvr-track"), range = el("input"), details = el("div"), actions = el("div", "pill"), msg = el("div", "msg");
     range.type = "range"; range.min = 0; range.max = 0; range.value = 0; range.setAttribute("aria-label", "History time");
     range.addEventListener("input", () => { dvrIndex = Number(range.value); drawDvrPoint(); });
@@ -2977,7 +2055,7 @@
     exportBtn.disabled = true; // enabled once a history record is loaded
     actions.append(btn("Refresh", () => loadDvr(true)), exportSpan, exportFormat, exportBtn);
     c.append(summary, track, range, details, actions, msg); p.append(c);
-    const batteryCard = card("Battery health · months", "batt", "--batt-a", "--mem-b"), diskCard = card("SSD health · days", "disk", "--disk-a", "--disk-b"), powerCard = card("System power · 24 hours", "bolt", "--misc-a", "--misc-b");
+    const batteryCard = card("Battery health · months", "batt"), diskCard = card("SSD health · days", "disk"), powerCard = card("System power · 24 hours", "bolt");
     batteryCard.append(el("div", "sub", "Health capacity and cycle trend"), el("div", "history-chart")); diskCard.append(el("div", "sub", "SMART wear and written data"), el("div", "history-chart")); powerCard.append(el("div", "sub", "System watts by sample"), el("div", "history-chart")); p.append(batteryCard, diskCard, powerCard);
     tools.dvr = { c, track, range, summary, drawDvrPoint, batteryCard, diskCard, powerCard, exportBtn };
   }
@@ -3010,165 +2088,6 @@
     historyChart(tools.dvr.batteryCard, ok(battery) ? battery : [], "health", "%"); historyChart(tools.dvr.diskCard, ok(disk) ? disk : [], "wear_used_pct", "%"); nvmeDetail(tools.dvr.diskCard, ok(disk) ? disk : []); historyChart(tools.dvr.powerCard, dvrRows, "system_watts", " W"); historyLoaded = true;
   }
 
-  // F10: clipboard history (opt-in). Off: the master switch and one honest line.
-  function buildClipboardCard() {
-    const c = card("Clipboard history", "archive", "--misc-a", "--temp-a"), ctl = el("div"), listHost = el("div", "list"), msg = el("div", "msg");
-    c.append(ctl, listHost, msg);
-    let state = { enabled: false, remember: 100, clearOnQuit: true }, full = [], list = [], q = "", qT = null;
-    // Reload from the saved settings after a change: the UI's state names (enabled) differ from the
-    // setting keys (clipboard_enabled), so merging the fields into state left the switch dead.
-    const patch = async (fields) => {
-      const s = await call("settings_get"); if (!ok(s)) return say(msg, s);
-      const r = await call("settings_set", { settings: { ...s, ...fields } });
-      if (!ok(r)) return say(msg, r);
-      await c.refresh();
-    };
-    // Pin and Copy take an index into the full history, so the search filter runs here over the
-    // complete list: a narrowed list's positions are not the store's indices.
-    const setAll = (all) => {
-      const needle = q.toLowerCase();
-      list = needle ? all.filter((x) => String(x.text || "").toLowerCase().includes(needle)) : all;
-    };
-    const drawList = () => {
-      set(c.cv, state.enabled ? (full.length ? String(full.length) : "0") : "Off");
-      if (!state.enabled) { listHost.replaceChildren(el("div", "sub", "Off. Turn it on above, then copy something.")); return; }
-      listHost.replaceChildren(...(list.length ? list.map((x) => {
-        const li = el("div", "li"), txt = String(x.text || "").replace(/\s+/g, " ");
-        li.append(el("span", "", txt.slice(0, 80) || "(empty)"), el("span", "mut small", (x.pinned ? "pinned · " : "") + agoText(x.at)));
-        const at = full.indexOf(x);
-        li.append(btn(x.pinned ? "Unpin" : "Pin", async () => { const r = await call("clipboard_pin", { index: at, pinned: !x.pinned }); if (ok(r) && Array.isArray(r)) { full = r; setAll(full); drawList(); } else say(msg, r); }, "mini"));
-        li.append(btn("Copy", async () => { const r = await call("clipboard_copy", { index: at }); if (ok(r) && Array.isArray(r)) { full = r; setAll(full); drawList(); toast("Copied"); } else say(msg, r); }, "mini"));
-        return li;
-      }) : [el("div", "sub", q ? "Nothing matches that search." : "Nothing copied yet. Copy something and it shows here.")]));
-    };
-    const refresh = async () => {
-      if (!state.enabled) return;
-      const r = await call("clipboard_list");
-      if (!ok(r)) { say(msg, r); return; }
-      full = Array.isArray(r) ? r : []; setAll(full); drawList();
-    };
-    const controls = () => {
-      c.hidden = false;
-      const sw = checkbox("sw", state.enabled); sw.setAttribute("aria-label", "Keep clipboard history");
-      sw.addEventListener("change", () => patch({ clipboard_enabled: sw.checked }));
-      const rows = [row("Keep clipboard history", "Keeps the last " + state.remember + " things you copy. Passwords and other concealed items are never stored. Off by default.", sw)];
-      if (state.enabled) {
-        const cq = checkbox("sw", state.clearOnQuit); cq.setAttribute("aria-label", "Forget the clipboard history when Top Frame quits");
-        cq.addEventListener("change", () => patch({ clipboard_clear_on_quit: cq.checked }));
-        const num = el("input"); num.type = "number"; num.min = 1; num.max = 1000; num.value = state.remember; num.style.width = "5em"; num.setAttribute("aria-label", "Recent entries to keep");
-        num.addEventListener("change", () => patch({ clipboard_remember_n: Math.round(Math.min(1000, Math.max(1, Number(num.value) || 100))) }));
-        const find = el("input"); find.type = "search"; find.className = "find"; find.placeholder = "Search the clipboard"; find.value = q; find.setAttribute("aria-label", "Search the clipboard history");
-        find.addEventListener("input", () => { q = find.value.trim(); clearTimeout(qT); qT = setTimeout(refresh, 250); });
-        rows.push(row("Forget when Top Frame quits", "Clears the whole history on quit", cq), row("Recent entries to keep", null, num),
-          wrapEl("pill", find, btn("Clear all", async () => { const r = await call("clipboard_clear"); if (ok(r)) { full = Array.isArray(r) ? r : []; setAll(full); drawList(); toast("Clipboard history cleared"); } else say(msg, r); }, "danger mini")));
-      }
-      ctl.replaceChildren(...rows);
-    };
-    c.refresh = () => call("settings_get").then((s) => {
-      if (!ok(s)) return;
-      state = { enabled: !!s.clipboard_enabled, remember: s.clipboard_remember_n || 100, clearOnQuit: s.clipboard_clear_on_quit !== false };
-      controls(); drawList(); if (state.enabled) refresh();
-    });
-    controls(); drawList();
-    return c;
-  }
-  // F11: the scratchpad. One note, saved on this Mac, 400 ms after typing stops; a failed save keeps the text.
-  function buildScratchpadCard() {
-    const c = card("Scratchpad", "keyboard", "--misc-a", "--temp-a"), ta = el("textarea"), msg = el("div", "msg");
-    ta.rows = 5; ta.placeholder = "A quick note"; ta.setAttribute("aria-label", "Scratchpad");
-    let loaded = false, t = null, edits = 0;
-    const saveNote = async () => {
-      t = null; msg.className = "msg"; msg.textContent = "Saving…";
-      const text = ta.value;
-      const r = await call("scratchpad_set", { text });
-      if (ok(r)) { msg.className = "msg"; msg.textContent = "Saved" + (r && r.bytes != null ? ` · ${r.bytes} bytes` : ""); } else { msg.className = "msg err"; msg.textContent = errText(r); }
-    };
-    ta.addEventListener("input", () => { edits += 1; clearTimeout(t); t = setTimeout(saveNote, 400); });
-    ta.addEventListener("change", () => { if (t) { clearTimeout(t); saveNote(); } });
-    addEventListener("pagehide", () => { if (t) { clearTimeout(t); call("scratchpad_set", { text: ta.value }); } });
-    c.refresh = async () => {
-      if (loaded) return;
-      const r = await call("scratchpad_get");
-      if (ok(r) && typeof r === "string") { loaded = true; if (!edits && !ta.value) ta.value = r; }
-      else if (!ok(r)) say(msg, r); // not marked loaded: a later refresh can retry
-    };
-    c.append(el("div", "sub", "A plain text note, saved on this Mac. It stays out of the clipboard."), ta, msg);
-    return c;
-  }
-
-  // 5.0 system insight pack (F22 disk forecast, F23 SMART, F24 thermal history, F25 memory leaks,
-  // F27 crash digest, F29 listening ports). One RPC, fetched while the card is shown and the pack
-  // is on (dash.insights); when it is off the card is hidden and nothing is called.
-  function buildInsightsCard() {
-    const c = card("System insights", "activity", "--disk-a", "--net-a"), msg = el("div", "msg"), body = el("div");
-    c.append(msg, body);
-    let at = 0, timer = null, data = null;
-    const draw = () => {
-      if (!data) { body.replaceChildren(); return; }
-      const r = data, out = [];
-      set(c.cv, r.smart ? r.smart.verdict : "—");
-      out.push(el("div", "sub", "Disk fill forecast"));
-      const df = r.disk_forecast;
-      if (df) {
-        out.push(kvEl([["Free", `${size(df.free)} of ${size(df.total)}${df.used_pct != null ? " (" + df.used_pct + "% used)" : ""}`],
-          ["Trend", df.days_left != null ? `${size(df.per_day)}/day · full in ${Math.round(df.days_left)} days (${df.full_by})` : (df.note || "not shrinking")]]));
-      } else out.push(el("div", "sub", "—"));
-      out.push(el("div", "sub", "Disk health (SMART)"));
-      if (r.smart) {
-        const sm = r.smart, rows = [["Verdict", sm.verdict + (sm.status ? " · " + sm.status : "")]];
-        if (sm.temperature_c != null) rows.push(["Temperature", sm.temperature_c + " °C"]);
-        if (sm.life_used_pct != null) rows.push(["Rated life used", sm.life_used_pct + "%"]);
-        if (sm.power_on_hours != null) rows.push(["Power-on hours", String(sm.power_on_hours)]);
-        if (sm.media_errors != null) rows.push(["Media errors", String(sm.media_errors)]);
-        out.push(kvEl(rows));
-        (sm.reasons || []).forEach((t) => out.push(el("div", "msg err", t)));
-      } else out.push(el("div", "sub", "—"));
-      out.push(el("div", "sub", "Thermal history"));
-      const th = r.thermal;
-      if (th && !th.off) out.push(kvEl([["Now", th.state_name], ["For", dur(th.since_s || 0)], ["Slow in the last hour", (th.throttled_secs_1h || 0) > 0 ? dur(th.throttled_secs_1h) : "not at all"]]));
-      else out.push(el("div", "sub", "—"));
-      out.push(el("div", "sub", "Memory growth"));
-      const leaks = r.memory_leaks || [];
-      out.push(leaks.length ? listEl(leaks.map((x) => [`${x.name} (${x.pid})`, `${Number(x.slope_mb_min).toFixed(1)} MB/min for ${Math.round(x.minutes)} min · ${Math.round(x.rss_mb)} MB now`])) : el("div", "sub", "Nothing is growing right now"));
-      out.push(el("div", "sub", "Crash digest"));
-      const cd = r.crash_digest;
-      if (cd) {
-        if ((cd.groups || []).length) out.push(listEl(cd.groups.map((g) => [g.app, `${g.count} crash${g.count === 1 ? "" : "es"} · last ${String(g.last || "").slice(0, 16)}`])));
-        if (cd.note) out.push(el("div", "sub", cd.note));
-        else if (!(cd.groups || []).length) out.push(el("div", "sub", "No crashes in the scanned reports."));
-      } else out.push(el("div", "sub", "—"));
-      out.push(el("div", "sub", "Listening ports"));
-      const pt = r.ports;
-      if (pt) {
-        if (pt.unavailable) out.push(el("div", "msg err", pt.unavailable));
-        const ls = pt.listening || [];
-        if (ls.length) out.push(listEl(ls.slice(0, 20).map((p) => [`${p.proto} ${p.port} · ${p.command || "?"} (${p.pid})`, p.addr || ""])));
-        else if (!pt.unavailable) out.push(el("div", "sub", "No listening TCP ports were seen."));
-        const ev = (pt.events || []).slice(0, 8);
-        if (ev.length) out.push(el("div", "sub", "Recent changes"), listEl(ev.map((e) => [`${e.opened ? "Opened" : "Closed"} ${e.port} · ${e.command || "?"}`, agoText(e.ts)])));
-      } else out.push(el("div", "sub", "—"));
-      if ((r.notes || []).length) out.push(el("div", "sub", (r.notes || []).join(" · ")));
-      body.replaceChildren(...out);
-    };
-    const load = async (force) => {
-      if (!force && Date.now() - at < 30000) return;
-      at = Date.now();
-      const r = await call("system_insights");
-      if (!ok(r)) { say(msg, r); return; }
-      msg.className = "msg"; msg.textContent = "";
-      data = r; draw();
-    };
-    c.refresh = (on) => {
-      c.hidden = !on;
-      if (!on) { if (timer) { clearInterval(timer); timer = null; } return; }
-      if (!timer) {
-        load(true);
-        timer = setInterval(() => { if (!c.isConnected) return clearInterval(timer); load(false); }, 30000);
-      }
-    };
-    return c;
-  }
-
   async function loadPlugins() { if (!tools.plugin || tools.plugin.loaded) return; tools.plugin.loaded = true; if (window.TopFramePlugins?.render) await window.TopFramePlugins.render(tools.plugin, call); else tools.plugin.textContent = "Plugin interface unavailable."; }
   function buildPlugins(host) { const p = host || $("#p-plugins"); if (!p) return; p.replaceChildren(); tools.plugin = el("div", "plugin-panel"); tools.plugin.loaded = false; p.append(tools.plugin); }
 
@@ -3196,44 +2115,30 @@
     r.append(info, acts); return r;
   }
   async function drawPluginSurfaces() {
-    const list = await pluginList(), enabled = list.filter((p) => p.enabled);
-    // Overview card
-    if (ov.plugins && !ov.plugins.hidden) {
-      ov.plugins.cv.textContent = enabled.length ? String(enabled.length) : "None";
-      ov.plugins.listEl.replaceChildren(...(enabled.length ? enabled.map((p) => pluginRow(p)) : [el("div", "sub", "No plugins enabled. Use Manage plugins to install or enable one.")]));
-    }
-    // Tools tab section
-    if (tools.pluginSurf) {
-      tools.pluginSurf.card.cv.textContent = enabled.length ? String(enabled.length) : "None";
-      tools.pluginSurf.list.replaceChildren(...(enabled.length ? enabled.map((p) => pluginRow(p, tools.pluginSurf.msg)) : [el("div", "sub", "No plugins enabled. Use Manage plugins to install or enable one.")]));
-    }
+    const enabled = (await pluginList()).filter((p) => p.enabled), none = () => el("div", "sub", "No plugin is switched on yet."), t = tools.rows.plugins;
+    ov.plugins.cv.textContent = enabled.length ? String(enabled.length) : "";
+    ov.plugins.listEl.replaceChildren(...(enabled.length ? enabled.map((p) => pluginRow(p)) : [none()]));
+    t.state(enabled.length ? enabled.map((p) => p.name || p.id).join(", ") : ""); t.listEl.replaceChildren(...(enabled.length ? enabled.map((p) => pluginRow(p, t.msgEl)) : [none()]));
   }
   const managePluginsPill = () => { const row = el("div", "pill"); row.append(btn("Manage plugins", () => call("open_settings", { section: "plugins" }))); return row; };
-  /** The optional Overview card: built with the other cards, shown only when the preference is on. */
+  /** The optional Overview card, below the modules; shown only when its switch in Settings › Plugins is on. */
   function overviewPluginsCard() {
-    const c = bodyCard("Plugins", "plug", "--temp-a", "--misc-b", "");
-    c.dataset.m = "plugins"; c.dataset.orderId = "plugins"; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId);
-    const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip);
-    c.listEl = el("div", "list"); c.msgEl = el("div", "msg");
-    c.body.append(el("div", "sub", "Optional: the plugins you enabled, on the dashboard."), c.listEl, managePluginsPill(), c.msgEl);
-    c.hidden = true;
+    const c = card("Plugins", "plug", ""); c.hidden = true; c.dataset.m = "plugins";
+    c.listEl = el("div", "list"); c.append(c.listEl, managePluginsPill());
     return c;
   }
-  /** The optional Tools-tab section: built with the other tools, shown only when the preference is on. */
-  function buildToolsPlugins() {
-    if (!tools.sec) return;
-    const c = card("Plugins", "plug", "--temp-a", "--misc-b"), list = el("div", "list"), msg = el("div", "msg");
-    c.append(el("div", "sub", "Optional: the plugins you enabled, next to the other tools."), list, managePluginsPill(), msg);
-    tools.sec.plugins.append(c); tools.sec.plugins.hidden = true;
-    tools.pluginSurf = { card: c, list, msg };
+  /** The same rows on the Tools tab, with Run now; shown only when its switch is on. */
+  function pluginsTool() {
+    const c = tool("plugins", "Plugins", "plug", "The plugins you switched on", () => drawPluginSurfaces()); c.hidden = true;
+    c.listEl = el("div", "list"); c.msgEl = el("div", "msg"); c.body.append(c.listEl, managePluginsPill(), c.msgEl); return c;
   }
   // A surface is drawn only while it is visible. The two switches are settings (plugins_ov /
   // plugins_tools), refreshed with the rest of the settings each tick: this window has its own copy
   // of web storage, so a preference written in the settings window would never arrive here.
   function syncPluginSurfaces() {
-    const ovOn = pluginsOv, toolsOn = pluginsTools;
-    if (ov.plugins) { const want = ovOn && pref("view", "detailed") !== "simple"; if (ov.plugins.hidden !== !want) { ov.plugins.hidden = !want; if (want) drawPluginSurfaces(); } else if (want && Date.now() - plugins.at > 8000) drawPluginSurfaces(); }
-    if (tools.sec?.plugins) { if (tools.sec.plugins.hidden !== !toolsOn) { tools.sec.plugins.hidden = !toolsOn; if (toolsOn) drawPluginSurfaces(); } else if (toolsOn && Date.now() - plugins.at > 8000) drawPluginSurfaces(); }
+    if (!ov.plugins || !tools.rows.plugins) return;
+    const fresh = [[ov.plugins, pluginsOv], [tools.rows.plugins, pluginsTools]].some(([n, on]) => { const was = !n.hidden; hide(n, !on); return on && !was; });
+    if (fresh || ((pluginsOv || pluginsTools) && Date.now() - plugins.at > 8000)) drawPluginSurfaces();
   }
 
   // ------------------------------------------------------------ menu bar apps (shared by the dashboard and settings)
@@ -3251,22 +2156,22 @@
   async function askLidHelper() {
     const st = await call("lid_status");
     if (!ok(st) || st.helper) return true;
-    return window.TopFrameDialogs.confirm("Top Frame installs a small helper that sets lid-closed sleep with pmset, so the lid action needs no password after this. macOS asks for your password once. You can remove the helper any time in Power & lid.", { title: "Install the lid helper?", confirmLabel: "Continue" });
+    return window.TopFrameDialogs.confirm("Top Frame installs a small helper that controls sleep with the lid closed, so it never needs your password again. macOS asks for it once now. You can remove the helper any time in Settings › General.", { title: "Install the power helper?", confirmLabel: "Continue" });
   }
   function lidText(v) {
     if (!v.supported) return "This Mac has no lid.";
-    if (v.pending_left != null) return `Lid closed: ${v.action} in ${v.pending_left} s. Open the lid to cancel.`;
-    if (!v.armed) return "Off. Closing the lid sleeps the Mac as usual." + (v.auto_arm ? " It arms itself again when Top Frame starts." : " Turn on \u201cArm again every time Top Frame starts\u201d to keep it on after a restart.");
-    return `Armed${v.armed_left != null ? ` for ${dur(v.armed_left)} more` : ""}: closing the lid will ${v.action}.` + (v.skip_next ? " The next close is skipped." : "") + (v.auto_arm ? " Arms itself every time Top Frame starts." : "");
+    if (v.pending_left != null) return `The lid is closed: the Mac will ${v.action} in ${v.pending_left} s. Open it to cancel.`;
+    if (!v.armed) return "Off. Closing the lid puts the Mac to sleep as usual." + (v.auto_arm ? " It switches on again when Top Frame starts." : "");
+    return `On${v.armed_left != null ? ` for ${dur(v.armed_left)} more` : ""}: closing the lid will ${v.action}.` + (v.skip_next ? " The next close is skipped." : "");
   }
   function lidButtons(v, act) {
     if (!v.supported) return [];
-    // The first arm without the helper asks for the password, so it gets the same one-time explanation (#522).
+    // The first switch-on without the helper asks for the password, so it is explained once (#522).
     const arm = async (minutes) => { if (!v.helper && !(await askLidHelper())) return; return act("lid_arm", { minutes }); };
     const out = v.armed
-      ? [btn("Disarm", () => act("lid_disarm"), "danger"), btn(v.skip_next ? "Don't skip" : "Skip next close", () => act("lid_skip", { on: !v.skip_next }))]
-      : [btn("Arm", () => arm(0)), ...[[60, "1 h"], [240, "4 h"], [480, "8 h"]].map(([m, l]) => btn(l, () => arm(m)))];
-    if (v.pending_left != null) out.unshift(btn("Cancel countdown", () => act("lid_cancel"), "danger"));
+      ? [btn("Turn off", () => act("lid_disarm")), btn(v.skip_next ? "Do not skip the next close" : "Skip the next close", () => act("lid_skip", { on: !v.skip_next }))]
+      : [btn("Turn on", () => arm(0)), ...[[60, "For 1 hour"], [240, "4 hours"], [480, "8 hours"]].map(([m, l]) => btn(l, () => arm(m)))];
+    if (v.pending_left != null) out.unshift(btn("Cancel now", () => act("lid_cancel"), "danger"));
     return out;
   }
   const lidKey = (v) => [v.supported, v.armed, v.skip_next, v.pending_left != null].join();
@@ -3279,24 +2184,15 @@
     if (fNow !== focusWasOn) { focusWasOn = fNow; applyTheme(); }
     if (d.snap) trackPeaks(d.snap);
     platformNote(d.platform);
-    const p = d.ping || { targets: [], captive: {} }, best = bestTarget(p.targets), first = best && best.last != null ? best : null, state = (p.captive || {}).state, s = d.snap;
-    let cls = "off", txt = "No data", st0 = "Network details (2)";
-    if (d.paused) { cls = "off"; txt = "Paused"; }
-    else if (state === "offline" || (best && !first && best.samples > 0)) { cls = "bad"; txt = "Offline"; }
-    else if (state === "portal") { cls = "warn"; txt = "Sign-in needed"; }
-    else if (first) { const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; cls = first.loss >= bad ? "bad" : first.loss >= warn ? "warn" : ""; txt = ms(first.last); st0 = `${first.host} · ${first.loss.toFixed(first.loss > 0 && first.loss < 1 ? 1 : 0)}% loss`; }
-    const st = $("#status"), sc = "status " + cls; if (st.className !== sc) st.className = sc;
-    set($("#status-txt"), txt); if (st.title !== st0) st.title = st0;
-    set($("#sub"), d.paused ? "Monitoring paused" : `${s.host || "This Mac"}`);
-    // A missing CPU temperature is explained on hover, not left as a bare dash.
-    const tempSlot = ov.cpu?.r?.temp?.parentElement; if (tempSlot) tempSlot.title = s.cpu_temp == null ? "Not available on this Mac: macOS reports no CPU temperature" : "";
+    const s = d.snap || {};
+    set($("#sub"), d.paused ? "Monitoring paused" : [s.host || "This Mac", s.uptime ? "on for " + uptime(s.uptime) : ""].filter(Boolean).join(" · "));
     // Settings that were reset on load (#B9): say so once, with a Dismiss that clears the notice.
     const bn = $("#badnote");
     if (bn && bn.dataset.txt !== (d.settings_bad || "")) {
       const bad = d.settings_bad || ""; bn.dataset.txt = bad; bn.hidden = !bad; bn.replaceChildren();
       if (bad) bn.append(el("span", "grow", bad), btn("Dismiss", async () => { await call("settings_clear_bad"); bn.hidden = true; }));
     }
-    const pb = $("#b-pause"); const want = d.paused ? "play" : "pause"; if (pb.dataset.s !== want) { pb.dataset.s = want; pb.innerHTML = icon(want) + (d.paused ? "Resume" : "Pause"); }
+    const pb = $("#b-pause"); const want = d.paused ? "play" : "pause"; if (pb.dataset.s !== want) { pb.dataset.s = want; pb.innerHTML = `${icon(want)}<span>${d.paused ? "Resume" : "Pause"}</span>`; }
     if (tab === "tools") renderTools(d); // the Tools tab refreshes when it is opened (selectTab renders again)
     if (tab === "ov") updateOverview(d);
     if (tab === "net") renderNet(d);
@@ -3324,36 +2220,25 @@
 
   function renderTools(d) {
     syncPluginSurfaces();
-    if (tools.awakeInfo) {
-      const [n, total] = d.awake_stats || [0, 0];
-      tools.awakeStop.hidden = !d.awake;
-      tools.awakeMore.hidden = !(d.awake && d.awake_left > 0);
-      set(tools.awakeCv, d.awake ? (d.awake_left != null ? dur(d.awake_left) + " left" : "On") : "Off");
-      const ag = d.agents || [], agKey = JSON.stringify(ag);
-      swap(tools.awakeAgents, agKey, () => ag.map((x) => liRow(x.name, x.working ? "working" : "idle")));
-      // The newest 20 finished sessions, from the local keep-awake log.
-      const log = (d.awake_log || []).filter((x) => x.secs >= 60), logKey = JSON.stringify(log);
-      swap(tools.awakeLog, logKey, () => (log.length ? log.map((x) => liRow(`${new Date(x.start * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} · ${dur(x.secs)}`, `${x.reason} · ${x.ended}`)) : [liRow("No finished sessions yet", "")]));
-      set(tools.awakeInfo, (d.awake ? (d.awake_trigger ? (d.awake_why ? d.awake_why + ": keeping the Mac awake. " : "Started by a trigger. ") : d.awake_left != null ? "Stays awake until the time is up. " : "Stays awake until you stop it. ") : "Keeps the Mac from sleeping. Pick how long. ") + (n ? `${n} session${n > 1 ? "s" : ""}, ${dur(total)} awake since launch.` : ""));
-      if (tools.powerbankBtn) {
-        const on = !!d.powerbank;
-        tools.powerbankOn = on;
-        tools.powerbankBtn.textContent = on ? "Power bank mode: on" : "Power bank mode";
-        tools.powerbankBtn.classList.toggle("on", on);
-      }
+    const R = tools.rows, on = !!d.awake, left = d.awake_left, why = d.awake_why || (d.awake_trigger ? "a rule" : ""), [n, total] = d.awake_stats || [0, 0];
+    R.awake.state(on ? "On" + (left != null ? ` · ${hm(Math.max(1, Math.round(left / 60)))} left` : why ? " · " + why : "") : "Off");
+    set(tools.awakeInfo, on ? (why ? `${why}, so the Mac stays awake.` : left != null ? "The Mac stays awake until the time is up." : "The Mac stays awake until you stop it.") : "The Mac sleeps as usual. Pick how long it should stay awake.");
+    hide(tools.awakeStop, !on); hide(tools.awakeMore, !(on && left > 0)); hide(tools.awakeStop.parentElement, !on);
+    if (!tools.powerbankSw.disabled) tools.powerbankSw.checked = !!d.powerbank;
+    if (R.awake.open) {
+      const ag = d.agents || [], log = (d.awake_log || []).filter((x) => x.secs >= 60);
+      swap(tools.awakeAgents, JSON.stringify(ag), () => (ag.length ? [listEl(ag.map((x) => [x.name, x.working ? "Working" : "Idle"]))] : []));
+      swap(tools.awakeLog, JSON.stringify([log, n]), () => [...(n ? [el("div", "sub", `${n} session${n > 1 ? "s" : ""}, ${dur(total)} awake since Top Frame started.`)] : []), log.length ? listEl(log.map((x) => [`${new Date(x.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${dur(x.secs)}`, x.reason])) : el("div", "sub", "No finished sessions yet.")]);
     }
-    if (tools.lidInfo && d.lid) {
-      const v = d.lid;
-      tools.lidC.hidden = !v.supported;
-      set(tools.lidCv, v.pending_left != null ? v.pending_left + " s" : v.armed ? (v.armed_left != null ? dur(v.armed_left) + " left" : "Armed") : "Off");
-      set(tools.lidInfo, lidText(v));
-      swap(tools.lidRow, lidKey(v), () => lidButtons(v, async (cmd, args) => { const r = await call(cmd, args); tools.lidMsg.textContent = ok(r) ? "" : errText(r); }));
+    const m = d.pomodoro; R.timer.state(d.timer ? `${mmss(d.timer[0])} left${m ? (m.on_break ? " · break" : " · focus") : ""}` : ""); hide(tools.timerStop.parentElement, !d.timer); hide(tools.timerMore, !!m);
+    set(tools.pomoInfo, m ? `Round ${m.round} of ${m.rounds}, ${m.on_break ? "break" : "focus"}.` : "");
+    R.hide.state(d.hide_on === false ? "Hiding is not set up" : d.hide === "hidden" ? "Hidden" : d.hide === "revealed" ? "Hidden icons are showing" : "All showing");
+    if (d.lid) {
+      const v = d.lid; hide(R.lid, !v.supported); R.lid.state(v.pending_left != null ? `In ${v.pending_left} s` : v.armed ? (v.armed_left != null ? `On · ${hm(Math.max(1, Math.round(v.armed_left / 60)))} left` : "On") : "Off");
+      set(tools.lidInfo, lidText(v)); swap(tools.lidRow, lidKey(v), () => lidButtons(v, async (cmd, args) => { const r = await call(cmd, args); tools.lidMsg.textContent = done(r) ? "" : errText(r); }));
     }
-    if (tools.timerVal) { set(tools.timerVal, d.timer ? mmss(d.timer[0]) : ""); hide(tools.timerMore, !d.timer); hide(tools.timerStop, !d.timer); }
-    if (tools.pomoInfo) { const m = d.pomodoro; set(tools.pomoInfo, m ? `Pomodoro: round ${m.round} of ${m.rounds}, ${m.on_break ? "break" : "focus"}. Stop ends it.` : "Pomodoro: focus and break rounds, with a notification at each switch."); }
-    if (tools.npRefresh && Date.now() - (tools.npAt || 0) > 5000) tools.npRefresh();
-    if (tools.hideInfo) set(tools.hideInfo, d.hide === "hidden" ? "Icons are hidden." : d.hide === "revealed" ? "Hidden icons are revealed." : "All icons are shown.");
-    if (tools.insights) tools.insights.refresh(d.insights === true);
+    if (Date.now() - (tools.npAt || 0) > 5000) tools.npRefresh();
+    tools.insights.refresh(d.insights === true);
   }
 
   // ------------------------------------------------------------ settings
@@ -5606,8 +4491,8 @@
   };
   console.assert((() => {
     const base = { snap: { cpu: 10, mem_used: 1, mem_total: 8, disk_used: 10, disk_total: 100, mem_pressure: 1, uptime: 60, bluetooth: [] }, ping: { targets: [] } };
-    const fine = healthCheck(base), hot = healthCheck({ ...base, snap: { ...base.snap, cpu: 95, disk_used: 97 } });
-    return fine.score === 100 && !fine.items.length && hot.items.length === 2 && hot.items[0].lv === "bad" && hot.score === 50;
+    const fine = healthCheck(base), hot = healthCheck({ ...base, snap: { ...base.snap, cpu: 95, disk_used: 97 } }), spike = healthCheck({ ...base, snap: { ...base.snap, cpu: 99, cpu_hist: [5, 5, 5, 99] } });
+    return !fine.length && hot.length === 2 && hot[0].lv === "bad" && !spike.length;
   })(), "healthCheck");
   applyTheme(); applyMotion();
   if (VIEW === "settings") {

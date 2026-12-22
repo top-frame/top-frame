@@ -1,9 +1,12 @@
 const { defineConfig } = require("@playwright/test");
 
+// TOPFRAME_TEST_PORT: another checkout (or the mock preview) may already hold the default port.
+const origin = `http://127.0.0.1:${process.env.TOPFRAME_TEST_PORT || 8791}`;
+
 module.exports = defineConfig({
   testDir: "tests",
   use: {
-    baseURL: "http://127.0.0.1:8791",
+    baseURL: origin,
   },
   // WebKit is the engine WKWebView uses in the app, so the same specs run under both.
   projects: [
@@ -14,7 +17,7 @@ module.exports = defineConfig({
     { name: "webkit", use: { browserName: "webkit" } },
   ],
   webServer: {
-    command: "python3 -m http.server --bind 127.0.0.1 --directory ui 8791",
-    url: "http://127.0.0.1:8791",
+    command: `python3 -m http.server --bind 127.0.0.1 --directory ui ${new URL(origin).port}`,
+    url: origin,
   },
 });
