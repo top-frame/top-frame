@@ -51,6 +51,16 @@
     }
   });
 
+  // --- live demos: the app starts when its frame is about to scroll into view. The browser's own
+  // loading="lazy" starts it up to 2500px early, which cost phones a full copy of the app on page load.
+  ready(() => {
+    const load = (f) => { if (!f.getAttribute("src")) f.src = f.dataset.src; };
+    const frames = document.querySelectorAll("iframe[data-near]");
+    if (!window.IntersectionObserver) { frames.forEach(load); return; }
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); load(e.target); } }), { rootMargin: "500px 0px" });
+    frames.forEach((f) => io.observe(f));
+  });
+
   // --- Let it snow: full-page snowfall, remembered between pages and visits ---------------------
   const KEY = "top-frame-snow";
   const still = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);

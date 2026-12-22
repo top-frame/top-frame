@@ -325,7 +325,7 @@
 <ul class="agents-list" style="--i:3">
 <li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>No more dead runs because the machine dozed off at minute twelve.</span></li>
 <li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Ends on real idle — a couple of quiet minutes — not a timer you have to babysit.</span></li>
-<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Optional: keep going with the lid closed, and run a command or sleep when it finishes.</span></li>
+<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Optional: keep going with the lid closed, and put the display or the Mac to sleep when it finishes.</span></li>
 </ul>
 <p class="agents-actions" style="--i:4">
 <a class="text-link" href="{{ get_url(path='@/keep-mac-awake-ai-agents.md') }}">How the agent trigger works<span aria-hidden="true"> →</span>
@@ -335,7 +335,7 @@
 <div class="agents-shot" style="--i:2">
 <figure>
 <div class="agents-phone">
-<iframe class="agents-app" src="app/index.html#mock" title="Top Frame's dashboard, live in your browser, on sample data" loading="lazy"></iframe>
+<iframe class="agents-app" data-near data-src="app/index.html#mock" title="Top Frame's dashboard, live in your browser, on sample data"></iframe>
 </div>
 <figcaption class="shot-caption">
 <span>Keep awake <span class="middot">·</span> Claude Code working</span>
@@ -402,7 +402,7 @@
 </span>
 <span class="mac-win-title" aria-hidden="true">Top Frame</span>
 </div>
-<iframe class="mac-app" src="app/index.html#mock-settings" title="Top Frame's Settings window, live in your browser, on sample data" height="520" loading="lazy"></iframe>
+<iframe class="mac-app" data-near data-src="app/index.html#mock-settings" title="Top Frame's Settings window, live in your browser, on sample data" height="520"></iframe>
 </div>
 <div class="mac-pop" id="mac-pop">
 <div class="mac-pop-bar" aria-hidden="true">
@@ -656,7 +656,7 @@
 <div class="content-wrap split-layout">
 <div>
 <h2 class="section-title" id="download-title">Download Top Frame</h2>
-<p class="section-intro">Stable release: v{{ v }}. Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a> and ships December 24, 2026.</p>
+<p class="section-intro">Stable release: v{{ v }}.{% if v is not starting_with(pat="5") %} Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a> and ships December 24, 2026.{% endif %}</p>
 <p class="release-links">
 <a href="https://github.com/top-frame/top-frame/releases/tag/v{{ v }}">v{{ v }}</a>
 <span aria-hidden="true">·</span>

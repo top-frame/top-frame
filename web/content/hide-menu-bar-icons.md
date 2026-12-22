@@ -33,7 +33,7 @@ All of these remove the icon for good. You cannot look at it for a moment and ha
 
 ### Ways to show hidden icons
 
-| | |
+| Do this | Result |
 | --- | --- |
 | Click the chevron, or press <kbd>⌥⌘,</kbd> | Shows **Hidden** |
 | Double-click the chevron, or press <kbd>⌃⌥⌘,</kbd> | Shows everything, also **Always hidden** |
