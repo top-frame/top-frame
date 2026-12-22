@@ -1,5 +1,5 @@
 +++
-title = "Free Bartender alternative for Mac"
+title = "Free Bartender alternative for Mac: hide menu bar icons"
 description = "Top Frame hides the menu bar icons you pick on macOS 27 and is free and open source. See what it does, what it does not, and how it differs from Bartender."
 updated = 2026-12-22
 template = "page.html"

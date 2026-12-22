@@ -1,5 +1,5 @@
 +++
-title = "Top Frame vs Bartender, iStat Menus and Stats"
+title = "Top Frame vs Bartender, iStat Menus, Stats and more"
 description = "Top Frame next to Bartender, Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente, feature by feature, including where Top Frame falls short."
 updated = 2026-12-22
 template = "page.html"
@@ -125,4 +125,4 @@ If you need icon hiding that works on an older macOS today, or fan control, a de
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later. Longer reads: [a free Bartender alternative](@/bartender-alternative.md) and [a free iStat Menus and Stats alternative](@/istat-menus-alternative.md).
 
-For a short, sourced description of the app to quote, see the [press kit](@/press.md).
+More alternatives with their own pages: [Ice](@/ice-alternative.md), [Stats](@/stats-alternative.md), [AlDente](@/aldente-alternative.md) and [Amphetamine, KeepingYouAwake and caffeinate](@/amphetamine-alternative.md). For a short, sourced description of the app to quote, see the [press kit](@/press.md).

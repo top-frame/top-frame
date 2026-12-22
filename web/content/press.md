@@ -1,5 +1,5 @@
 +++
-title = "Top Frame press kit: facts and screenshots"
+title = "Top Frame press kit: facts, logos and screenshots"
 description = "Facts, a short description, the app icon and screenshots for writing about Top Frame, the free open-source macOS menu bar app. Everything is free to use."
 updated = 2026-12-22
 template = "page.html"
