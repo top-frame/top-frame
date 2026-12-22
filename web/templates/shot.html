@@ -1,0 +1,3 @@
+{% component shot(name: string, alt: string, caption = "") %}
+<figure class="shot{% if name is starting_with(pat="settings") %} window{% endif %}"><picture><source media="(prefers-color-scheme: dark)" srcset="{{ get_url(path='shots/' ~ name ~ '-dark.webp', cachebust=true) }}"><img src="{{ get_url(path='shots/' ~ name ~ '-light.webp', cachebust=true) }}" {% if name is starting_with(pat="settings") %}width="900" height="640"{% else %}width="440" height="780"{% endif %} loading="lazy" decoding="async" alt="{{ alt }}"></picture>{% if caption %}<figcaption>{{ caption }}</figcaption>{% endif %}</figure>
+{% endcomponent shot %}

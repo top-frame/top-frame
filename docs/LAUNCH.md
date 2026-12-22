@@ -74,7 +74,7 @@ do not hand the copy to a personal account. The owner-only steps are in section 
 
 - [ ] Confirm the version, memory numbers and macOS requirements against the latest release. Update the copy if they moved.
 - [ ] Check the repo description, topics, homepage and social preview are current before you send traffic to it.
-- [ ] Have current screenshots ready: overview, network, settings and command palette. Use the images in `docs/screenshots`, not old exports.
+- [ ] Have current screenshots ready. Run `node web/shots.cjs` and use the images in `web/static/shots`, not old exports.
 - [ ] Run the install path on a clean Mac: Homebrew first, then the curl script. Check the DMG note only if you link the DMG.
 - [ ] Read the channel's current rules and pinned thread. Note the date you checked.
 - [ ] Use the official account. Do not create a new account to get around age or karma limits.

@@ -1,40 +1,43 @@
 +++
-title = "Free iStat Menus and Stats alternative for Mac"
-description = "Top Frame shows CPU, GPU, memory, disk, network, battery and temperatures in the menu bar for free. A feature-by-feature look next to iStat Menus and Stats."
-updated = 2026-12-15
+title = "Free iStat Menus alternative for Mac: Top Frame and Stats compared"
+description = "Two free, open-source ways to show CPU, memory, temperature and network in the Mac menu bar, next to iStat Menus: what each one does and does not do."
+updated = 2026-12-22
 template = "page.html"
 [extra]
-short = "Free iStat Menus alternative"
-blurb = "CPU, GPU, memory, battery and temperatures in the menu bar."
-h1 = "A free iStat Menus and Stats alternative"
+guide = "Command line and comparisons"
+short = "A free iStat Menus alternative"
+blurb = "Top Frame, Stats and iStat Menus side by side."
+h1 = "A free iStat Menus alternative"
+next = ["menu-bar-system-monitor", "mac-temperature-monitor", "compare"]
 llms_title = "Free iStat Menus and Stats alternative"
-llms_blurb = "system monitor in the menu bar"
-llms_order = 2
+llms_blurb = "Top Frame, Stats and iStat Menus side by side"
+llms_order = 15
 +++
 
-If you want CPU, memory and temperatures in the menu bar without a license, the usual choices are the paid iStat Menus and the free open-source Stats. Top Frame covers the same core ground and adds a few things from other apps, so you can drop one or two menu bar utilities.
+**The short answer.** For readings in the menu bar, both [Stats](https://github.com/exelban/stats) and Top Frame are free and good. Choose Stats if readings are all you want. Choose Top Frame if you also want to judge your network, hide icons or keep the Mac awake. Choose iStat Menus if you need to control fans.
 
-## What the monitor shows
+| | Top Frame | Stats | iStat Menus 7 |
+| --- | --- | --- | --- |
+| Price | Free, open source | Free, open source | Paid |
+| macOS | 12 or later | 12 or later | 13.5 or later |
+| CPU, graphics, memory, disk, network, battery | Yes | Yes | Yes |
+| Temperatures, power, fan speed | Yes | Yes | Yes |
+| Fan control | No | Yes, no longer maintained | Yes |
+| Weather | In 5.0 | Not listed | Yes |
+| Ping, lost packets, DNS speed, outage log | Yes | Not listed | Not listed |
+| Speed test | Yes | Not listed | Not listed |
+| Hide menu bar icons | macOS 27 | Not listed | Not listed |
+| Keep awake, charge limit | Yes | Not listed | Not listed |
 
-- **CPU:** total with user, system and idle split, per-core usage grouped into efficiency and performance cores, load average, uptime, temperature, frequency per cluster, and top processes.
-- **GPU:** utilization and clock, plus temperature where the Mac exposes a GPU sensor.
-- **Memory:** breakdown, swap, pressure and top processes.
-- **Disk:** usage, read and write speed, SMART health and top disk processes.
-- **Network:** speed, totals, Wi-Fi, public IP and top processes.
-- **Battery:** level, time left, draw, charger wattage, maximum capacity, cycles and temperature.
-- **Sensors and power:** grouped temperatures, fans, voltages, currents and whole-Mac power, with menu bar modules for power and fans.
-- Widgets: bars, line, gauge, ring, pie and text, all monochrome, with threshold notifications and history graphs.
+What is said about the others comes from the pages of [Stats](https://github.com/exelban/stats) and [iStat Menus](https://bjango.com/mac/istatmenus/), read on 22 December 2026. "Not listed" means that the page does not mention it.
 
-## Where it differs on purpose
+## What Top Frame shows
 
-| | iStat Menus | Stats | Top Frame |
-|---|---|---|---|
-| Price | Paid | Free, open source | Free, GPL-3.0 |
-| Weather, news and similar extras | Included | Not the focus | Left out: Mac telemetry only |
-| Fan control | Available | Not maintained | Not implemented, it would need a root helper |
-| Remote dashboard, desktop widgets | Varies by app | Not covered | None by design: no account, no server |
-| Also in the app | System monitoring | System monitoring | Ping and DNS, keep-awake, charge limit, icon hiding on macOS 27 |
+- **Processor:** total, per core, load, clock speed, temperature, busiest apps.
+- **Graphics and memory:** use, pressure, swap, busiest apps.
+- **Disk:** free space, speed, health.
+- **Network:** speed, data per app and per day, Wi-Fi quality, VPN.
+- **Battery:** charge, power, health, cycles, what drains it.
+- **Sensors:** all temperatures, voltages, currents and fan speeds the Mac reports.
 
-Top Frame is built to stay light. The menu bar process has no web view, the dashboard is a separate process that exits when closed, and the project measured about 22 MB at idle. Method and caveats are in [RAM.md](https://github.com/top-frame/top-frame/blob/main/docs/RAM.md). Monitoring works on macOS 12 and later, on Apple Silicon and Intel.
-
-If you rely on iStat Menus extras such as weather, or need fan control, Top Frame is not a replacement for those parts. For plain system telemetry in the menu bar, it is a free option that also gives you a network view with latency, packet loss and DNS resolver timing. See the [detailed iStat Menus and Stats tables](@/compare.md).
+Each can be a number or a small graph in the menu bar. Fans can be read, not controlled: that would need a program with full rights running all the time.

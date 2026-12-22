@@ -1,37 +1,37 @@
 +++
-title = "Wi-Fi signal and VPN status in the Mac menu bar: free monitor"
-description = "See Wi-Fi signal, noise, channel and link speed, and whether your VPN is up, in the Mac menu bar with Top Frame. Alerts when the network or VPN changes. Free and open source."
-updated = 2026-12-17
+title = "Wi-Fi signal strength and VPN status in the Mac menu bar (free)"
+description = "See how strong your Mac's Wi-Fi really is, which channel it uses, and whether your traffic goes through the VPN, right in the menu bar. Free and open source."
+updated = 2026-12-22
 template = "page.html"
 [extra]
-short = "Wi-Fi and VPN status"
-blurb = "Signal, channel, link speed and whether the VPN is up."
-h1 = "Wi-Fi signal and VPN status in your Mac menu bar"
-llms_title = "Wi-Fi and VPN status"
-llms_blurb = "signal, channel, link speed, VPN on the default route"
-llms_order = 8
+guide = "Watch your Mac"
+short = "Wi-Fi signal and VPN status"
+blurb = "How good the Wi-Fi is, and whether the VPN is really in use."
+h1 = "Wi-Fi signal and VPN status in your menu bar"
+next = ["network-monitor", "menu-bar-system-monitor", "help"]
+llms_title = "Wi-Fi signal and VPN status"
+llms_blurb = "signal, channel, link speed, and whether traffic uses the VPN"
+llms_order = 6
 +++
 
-The Wi-Fi icon tells you that you are connected, not how well. Top Frame shows the numbers behind it, and whether your traffic is really going through the VPN you think is on.
+The Wi-Fi symbol says that you are connected, not how well. [Top Frame](@/_index.md), a free menu bar app, shows both that and whether your VPN is really in use.
 
 ## Wi-Fi
 
-- **Signal and noise** in dBm, with a plain Weak, Fair or Good reading.
-- **Link speed, channel and band** (2.4, 5 or 6 GHz).
-- **The network name**, which macOS only shares after a one-time Location Services permission. Top Frame never reads your location.
-- An optional **Wi-Fi network changed** notification under **Settings, Alerts**.
+Add **Wi-Fi** in **Settings › Menu bar**. The dashboard shows:
 
-Add the **Wi-Fi** module under **Settings, Menu bar** to keep the signal next to the clock.
+- **Signal** in dBm with a plain word for it. Around -50 is very good, -67 is fine for calls, below -75 is weak.
+- **Noise, channel, band** (2.4, 5 or 6 GHz) and **link speed**.
+- **Networks nearby** and how crowded your channel is.
+
+The network's name appears only after you allow **Location Services**. macOS ties the two together. Top Frame never reads where you are.
 
 ## VPN
 
-- **Is it up?** The **VPN** module shows the tunnel that carries your default route, so a connected app that is not actually routing your traffic does not count.
-- **Where it exits**: the exit IP and an approximate city and country, looked up every 15 minutes while a VPN is connected. You can switch the lookup off in Settings.
-- **How long and how big**: how long the tunnel has carried the default route, and its MTU.
-- An optional **VPN connected or disconnected** notification under **Settings, Alerts**.
+Add **VPN** in the same place. It shows the connection your traffic really uses. A VPN app that is open but does not carry your traffic does not count.
 
-## The rest of the network
+It also shows how long it has been up and, looked up at `ipinfo.io` every 15 minutes while a VPN is connected, the city your traffic comes out. You can turn that off in **Settings › Network**.
 
-The same app pings your hosts, measures packet loss, jitter and DNS speed, runs Apple's `networkQuality` speed test and counts data per app. See [the network monitor guide](@/network-monitor.md) for those.
+## Get told when it changes
 
-Everything is read on your Mac. The only lookups that leave it are the ones listed in the README's privacy section, and there is no account and no telemetry.
+**Settings › Alerts** has a notification for a changed Wi-Fi network and one for a VPN that connects or drops. Both are off at first.

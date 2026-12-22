@@ -1,0 +1,6 @@
+{%- set five = config.extra.version is starting_with(pat="5") -%}
+<div class="launch"{% if not five %} data-launch="2026-12-24T00:00:00"{% endif %}>
+{% if not five %}<p class="soon"><b>Top Frame 5.0: Christmas Eve, 24 December 2026.</b> <span class="left"></span></p>{% endif %}
+<p class="out"{% if not five %} hidden{% endif %}><b>Top Frame 5.0 is out now.</b></p>
+{% if page %}<a href="{{ get_url(path='@/5.md') }}">See the showcase</a>{% else %}<a href="{{ get_url(path='@/whats-new-5.md') }}">See what’s new</a>{% endif %}
+</div>

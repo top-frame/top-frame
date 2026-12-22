@@ -31,10 +31,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/menubar-real.png" width="720" alt="A Mac menu bar with Top Frame running: the chevron for hidden icons, then live CPU, memory and ping readings">
+  <img src="web/static/shots/menubar.webp" width="720" alt="A Mac menu bar with Top Frame running: the chevron for hidden icons, then live CPU, memory and ping readings">
 </p>
 <p align="center">
-  <img src="docs/screenshots/overview-dark.png" width="400" alt="The Top Frame dashboard: processor, memory, network and battery at a glance">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/static/shots/overview-dark.webp">
+    <img src="web/static/shots/overview-light.webp" width="380" alt="The Top Frame dashboard: what needs attention, four switches, and tiles for CPU, memory, network, ping, disk, battery, temperature and Wi-Fi">
+  </picture><br>
+  <sub>The dashboard of the 5.0 beta, with sample data. 2.9 does the same jobs with an older design.</sub>
 </p>
 
 Top Frame does the everyday jobs of four menu bar apps: hiding icons, showing system and network readings, keeping the
