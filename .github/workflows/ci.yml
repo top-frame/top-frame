@@ -47,6 +47,8 @@ jobs:
         browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v7
+      - name: Python (serves the test pages; the image has none)
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
       - name: Dashboard dependencies
         run: npm ci --ignore-scripts
       - name: Dashboard regression tests
