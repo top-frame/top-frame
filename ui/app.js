@@ -1012,6 +1012,17 @@
     defs.forEach((h) => add(accelText(ok(s) && s.hotkeys && h.id in s.hotkeys ? s.hotkeys[h.id] : h.default), h.what));
   }
 
+  // A switch is one composited fade of the incoming pane (transform and opacity only, cubic-bezier).
+  // Starting it cancels whatever is still fading, so fast clicks never queue or jump.
+  const SWITCH_MS = { snappy: 160, expressive: 240 };
+  let switching = null;
+  function enterNode(node, dx = 0) {
+    switching?.cancel(); // not node.getAnimations(): that lays the page out once more
+    const m = document.documentElement.dataset.motion;
+    if (m === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    switching = node.animate([{ opacity: .55, transform: `translate(${dx}px, 6px)` }, { opacity: 1, transform: "none" }],
+      { duration: SWITCH_MS[m] || 180, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  }
   function selectTab(t, instant) {
     if (t === "dvr" || t === "plugins") { call("open_settings", { section: t }); return; } // moved into Settings
     const from = TABS.indexOf(tab);
@@ -1023,9 +1034,9 @@
     if (instant) thumb.style.transition = "none";
     thumb.style.transform = `translateX(${i * 100}%)`;
     if (instant) requestAnimationFrame(() => (thumb.style.transition = ""));
-    $$(".pane").forEach((p) => { p.classList.remove("enter"); p.classList.toggle("on", p.id === "p-" + t); });
+    $$(".pane").forEach((p) => p.classList.toggle("on", p.id === "p-" + t));
     // Fade in on tab switches only: the very first show must never wait for an animation.
-    if (!instant) { const p = $("#p-" + t); p.style.setProperty("--dx", Math.sign(i - from) * 18 + "px"); void p.offsetWidth; p.classList.add("enter"); }
+    if (!instant) enterNode($("#p-" + t), Math.sign(i - from) * 18);
     clearInterval(procTimer);
     if (t === "proc") { pollProcs(); procTimer = setInterval(pollProcs, 2000); } else call("procs_stop");
     if (t === "net") { tools.netOpen(); if (!netInit) { netInit = true; loadDns(); } }
@@ -2441,7 +2452,7 @@
     });
     return l;
   }
-  function renderNet(d) {
+  function renderNet(d, quiet) {
     drawUsage(d.snap);
     const p = d.ping, out = [], st = p.captive.state;
     if (st === "portal") {
@@ -2472,7 +2483,7 @@
         return c;
       }));
     }
-    if (Date.now() - netExtraAt > 15000) { netExtraAt = Date.now(); call("net_extra").then((x) => { if (ok(x)) { netExtra = x; defaultIface = x.iface || ""; if (tab === "net" && lastDash) renderNet(lastDash); } }); }
+    if (!quiet && Date.now() - netExtraAt > 15000) { netExtraAt = Date.now(); call("net_extra").then((x) => { if (ok(x)) { netExtra = x; defaultIface = x.iface || ""; if (tab === "net" && lastDash) renderNet(lastDash); } }); }
     const nx = netExtra;
     if (nx && (nx.gateway || nx.vpn)) {
       out.push(keyed("route", JSON.stringify([nx.gateway, nx.vpn]), () => {
@@ -5516,10 +5527,10 @@
     const r = refs(shell); set(r.ver, ctxData.version ? "Version " + ctxData.version : "");
     let cur = "general";
     const show = (id) => {
-      cur = id;
+      const switched = id !== cur; cur = id;
       const [, title, , , lead] = SECTIONS.find((s) => s[0] === id);
       $$(".nav", shell).forEach((n) => n.classList.toggle("on", n.dataset.id === id));
-      r.content.classList.remove("q"); // cards rise in again (not while typing a search)
+      r.content.classList.remove("q");
       const groups = BUILDERS[id]();
       const heading = wrapEl("settings-heading", el("h1", "", title), btn("Reset section", () => resetSection(id, () => show(id)), "mini"));
       if (id === "thanks" || id === "about") $(".btn", heading)?.remove(); // nothing to reset
@@ -5527,6 +5538,7 @@
       const changed = !!$$(".modified", r.content).length;
       const nav = $(`.nav[data-id=${id}]`, shell); if (nav) { nav.classList.toggle("changed", changed); nav.title = changed ? "Has settings changed from defaults" : title; }
       r.content.scrollTop = 0;
+      if (switched) enterNode(r.content); // a section switch fades once; a setting changed in place does not
       try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
     };
     SECTIONS.forEach(([id, title, ico, color]) => {
@@ -5592,9 +5604,19 @@
     if (shown.done) return; shown.done = true;
     let sent = false; const go = () => { if (!sent) { sent = true; native("popover_ready"); } };
     requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 30);
+    // The Network tab's rows are built after the first paint, not on its first click. quiet: no request is sent.
+    setTimeout(() => { if (lastDash && tab !== "net") renderNet(lastDash, true); }, 400);
   };
   let renderFrame = 0, pendingDash = null;
-  const scheduleRender = (d) => { pendingDash = d; if (renderFrame) return; renderFrame = requestAnimationFrame(() => { renderFrame = 0; const next = pendingDash; pendingDash = null; if (next) render(next); }); };
+  // The 1 s tick waits for a running switch to finish: no DOM writes land in the middle of a fade.
+  const scheduleRender = (d) => {
+    pendingDash = d; if (renderFrame) return;
+    renderFrame = requestAnimationFrame(() => {
+      renderFrame = 0;
+      if (switching && switching.playState === "running") { switching.finished.then(() => pendingDash && scheduleRender(pendingDash), () => {}); return; }
+      const next = pendingDash; pendingDash = null; if (next) render(next);
+    });
+  };
   async function tick() {
     if (window.__hidden || tick.busy) return; // kept ready after closing: no work until shown again
     tick.busy = true;
@@ -5618,7 +5640,9 @@
     d.clocks = clocksLast;
     if (smart == null) { smart = ""; call("smart").then((r) => { if (ok(r) && r) smart = r; }); }
     if (window.__FOCUS && !focusModule.done) { focusModule.done = true; pendingFocus = window.__FOCUS; }
-    scheduleRender(d);
+    // Before the window shows, fill the page right away: a hidden window runs no animation frames, so a
+    // scheduled render would only land after the window was on screen, and the content would jump in.
+    if (shown.done) scheduleRender(d); else { pendingDash = null; render(d); }
     shown();
   }
   // A dashboard kept ready after closing comes back: fresh data first, then the window shows.
@@ -5628,7 +5652,6 @@
     if (f) { focusModule.done = true; pendingFocus = f; } // applied after the fresh render, not under the old one (#121)
     await tickOnce(); // straight away, even if an older tick is still waiting for its answer
     tools.loadApps?.(); // the menu bar app list may have changed while the dashboard was away
-    const a = $(".app"); if (a) { a.style.animation = "none"; void a.offsetWidth; a.style.animation = ""; } // materialise again
   };
   console.assert((() => {
     const base = { snap: { cpu: 10, mem_used: 1, mem_total: 8, disk_used: 10, disk_total: 100, mem_pressure: 1, uptime: 60, bluetooth: [] }, ping: { targets: [] } };
@@ -5637,9 +5660,8 @@
   })(), "healthCheck");
   applyTheme(); applyMotion();
   if (VIEW === "settings") {
-    buildSettings();
-    // The settings window also stays hidden until its first frame exists (no blank white window).
-    requestAnimationFrame(() => requestAnimationFrame(() => native("popover_ready"))); setTimeout(() => native("popover_ready"), 30);
+    // The settings window also stays hidden until its section is built (no blank window, nothing jumps in).
+    buildSettings().finally(() => { requestAnimationFrame(() => requestAnimationFrame(() => native("popover_ready"))); setTimeout(() => native("popover_ready"), 30); });
   }
   else { buildPopover(); tick(); setInterval(tick, 1000); }
 })();

@@ -1,14 +1,5 @@
 const { test, expect } = require("@playwright/test");
 
-// WebKit lays out content-visibility:auto cards a frame after a jump scroll, so a click aimed at a
-// card far down a pane lands on the old layout (press on the button, release on the card). Render
-// everything eagerly in tests; the lazy rendering itself is a paint optimisation, not behaviour.
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
-    const s = document.createElement("style"); s.textContent = "* { content-visibility: visible !important; }"; document.head.append(s);
-  }));
-});
-
 test("system history renders byte memory, event scrubber and charts", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "System history" }).click();
@@ -1208,3 +1199,97 @@ test("the tab highlight never leaves the tab bar while it slides", async ({ page
   });
   expect(over).toBeLessThanOrEqual(0);
 });
+
+// Motion budget: a switch is one composited fade. Every finite animation may only move transform and
+// opacity, use a cubic-bezier (never linear(), which WebKit runs on the main thread), and end within 260 ms.
+const finiteAnimations = (page) => page.evaluate(() => document.getAnimations()
+  .filter((a) => a.effect.getComputedTiming().iterations !== Infinity)
+  .map((a) => ({
+    props: a.effect.getKeyframes().flatMap((k) => Object.keys(k)).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
+    easing: a.effect.getComputedTiming().easing,
+    end: a.effect.getComputedTiming().endTime,
+  })));
+async function expectSwitchMotion(page) {
+  const seen = await finiteAnimations(page);
+  expect(seen.length).toBeGreaterThan(0);
+  for (const a of seen) {
+    expect(a.props.every((p) => p === "transform" || p === "opacity"), JSON.stringify(a)).toBe(true);
+    expect(a.easing, JSON.stringify(a)).not.toMatch(/linear\(/);
+    expect(a.end, JSON.stringify(a)).toBeLessThanOrEqual(260);
+  }
+}
+
+test("tab, settings and palette motion is one transform/opacity fade", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await page.getByRole("tab", { name: "Network" }).click();
+  await expectSwitchMotion(page);
+  await page.getByRole("tab", { name: "Tools" }).click();
+  await expectSwitchMotion(page);
+  const settings = await page.context().newPage(); // a hash-only goto would keep the popover
+  await settings.goto("/index.html#mock-settings");
+  await settings.locator(".nav[data-id=battery]").click();
+  await expectSwitchMotion(settings);
+  const palette = await page.context().newPage();
+  await palette.goto("/index.html#mock");
+  await palette.keyboard.press("Meta+k");
+  await expect(palette.locator(".cmdk")).toBeVisible();
+  await expectSwitchMotion(palette);
+});
+
+test("ten rapid tab clicks end on the last pane with one visible pane and nothing animating", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  const order = ["Network", "Processes", "Tools", "Overview", "Network", "Processes", "Tools", "Overview", "Network", "Overview"];
+  for (const name of order) await page.getByRole("tab", { name }).click({ force: true, timeout: 2000 });
+  await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".pane.on")).toHaveCount(1);
+  await expect(page.locator("#p-ov")).toHaveClass(/\bon\b/);
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect.getComputedTiming().iterations !== Infinity).length)).toBe(0);
+});
+
+test("scrolling the Overview keeps its scroll height", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 560 });
+  await page.addInitScript(() => localStorage.setItem("bw-view", "detailed"));
+  await page.goto("/index.html#mock");
+  const heights = [];
+  for (let i = 0; i < 12; i++) {
+    heights.push(await page.evaluate(() => { const p = document.getElementById("p-ov"); p.scrollTop += 90; return p.scrollHeight; }));
+    await page.waitForTimeout(40);
+  }
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
+});
+
+test("hovering an Overview tile does not move it", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.addInitScript(() => localStorage.setItem("bw-view", "simple"));
+  await page.goto("/index.html#mock");
+  const tile = page.locator("#p-ov .tiles > .tile").first();
+  await expect(tile).toBeVisible();
+  const before = await tile.boundingBox();
+  await tile.hover();
+  await page.waitForTimeout(250);
+  const after = await tile.boundingBox();
+  expect(after.y).toBeCloseTo(before.y, 1);
+  expect(after.x).toBeCloseTo(before.x, 1);
+});
+
+// A window that was never shown runs no animation frames, so both pages must be complete by the time they
+// ask to be shown; anything drawn later jumps in while the user is already looking.
+for (const [view, hash, ready] of [["dashboard", "#mock", ".pane.on .card .big, .pane.on .tile .v, .pane.on .qbtn"], ["settings", "#mock-settings", ".content .group .set"]]) {
+  test(`the ${view} window shows only once its content is there`, async ({ page }) => {
+    await page.addInitScript((sel) => {
+      window.requestAnimationFrame = () => 0;
+      let t; Object.defineProperty(window, "__TAURI__", { configurable: true, get: () => t, set: (v) => {
+        const inner = v.core.invoke;
+        v.core.invoke = async (name, a) => {
+          if (name === "popover_ready") { window.__atShow ??= { rows: document.querySelectorAll(sel).length, host: document.querySelector("#sub")?.textContent }; return null; }
+          if (a?.cmd === "running_apps" || a?.cmd === "dash") await new Promise((r) => setTimeout(r, 80)); // as slow as on a real Mac
+          return inner(name, a);
+        };
+        t = v;
+      } });
+    }, ready);
+    await page.goto("/index.html" + hash);
+    await expect.poll(() => page.evaluate(() => window.__atShow?.rows ?? -1)).toBeGreaterThan(0);
+    if (view === "dashboard") expect(await page.evaluate(() => window.__atShow.host)).toBe("MacBook-Pro");
+  });
+}

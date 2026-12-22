@@ -237,7 +237,8 @@ extern "C" fn on_usr1(_: libc::c_int) {
 /// A web view configuration without accelerated drawing. With it, every repaint (the dashboard
 /// updates once a second) made "Top Frame Graphics and Media" hold about 200 MB of Metal memory
 /// for as long as the window was open; without it the GPU process stays near 10 MB (a little more
-/// CPU while the dashboard is open). Do NOT turn off `UseGPUProcessForDOMRenderingEnabled`
+/// CPU while the dashboard is open). Also lifts WebKit's cap near 60 fps, so ProMotion displays
+/// draw drags and other page-driven motion at their full rate. Do NOT turn off `UseGPUProcessForDOMRenderingEnabled`
 /// instead: the window then paints nothing on screen (5.0.0-beta.2). Uses WebKit's feature SPI,
 /// checked at runtime: if a macOS release drops it, the default configuration is used.
 #[cfg(target_os = "macos")]
@@ -262,7 +263,7 @@ fn lean_webview_config() -> Option<objc2::rc::Retained<objc2_web_kit::WKWebViewC
         for i in 0..n {
             let f: *mut AnyObject = msg_send![&*features, objectAtIndex: i];
             let key: Option<Retained<NSString>> = msg_send![f, key];
-            if key.is_some_and(|k| k.to_string() == "AcceleratedDrawingEnabled") {
+            if key.is_some_and(|k| matches!(&*k.to_string(), "AcceleratedDrawingEnabled" | "PreferPageRenderingUpdatesNear60FPSEnabled")) {
                 let _: () = msg_send![&*prefs, _setEnabled: false, forFeature: f];
             }
         }
