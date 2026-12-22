@@ -5423,6 +5423,8 @@ struct Dash {
     /// Share of time the network was up: (last 24 h, last 7 days).
     net_up: (f64, f64),
     hide: hide::Mode,
+    /// Hiding is switched on in the settings; off, there is nothing for the Overview's switch to do.
+    hide_on: bool,
     lid: LidView,
     /// Pomodoro rounds while they run.
     pomodoro: Option<Pomo>,
@@ -6885,6 +6887,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 outages,
                 net_up,
                 hide: hide::mode(),
+                hide_on: cfg.hide.enabled,
                 lid: lid_view(&st),
                 pomodoro: *lock(&st.pomo),
                 vpn_geo: vpn_geoplace,

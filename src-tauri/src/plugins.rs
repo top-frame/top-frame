@@ -46,6 +46,10 @@ pub struct Manifest {
     pub timeout_seconds: u32,
     #[serde(default)]
     pub environment: Vec<String>,
+    /// Names from `environment` whose values are not secret (a port, a ticker, a unit): any length is
+    /// accepted, they are shown in Settings, and they are not redacted from the output.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plain_settings: Vec<String>,
     #[serde(default)]
     pub permissions: Permissions,
     #[serde(default = "default_render")]
@@ -162,6 +166,9 @@ fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
     if m.environment.len() > 32 || m.environment.iter().any(|k| !valid_env_key(k)) {
         return Err("environment must list at most 32 safe variable names".into());
     }
+    if let Some(name) = m.plain_settings.iter().find(|name| !m.environment.contains(name)) {
+        return Err(format!("plainSettings names {name}, which is not in environment"));
+    }
     let entry = Path::new(&m.entry);
     if entry.is_absolute() || entry.components().any(|c| !matches!(c, Component::Normal(_))) {
         return Err("entry must be a relative path without ..".into());
@@ -268,6 +275,7 @@ const KNOWN_KEYS: &[&str] = &[
     "refreshSeconds",
     "timeoutSeconds",
     "environment",
+    "plainSettings",
     "permissions",
     "render",
     "urlScheme",
@@ -746,6 +754,7 @@ fn code_parts(code: &str) -> Result<(Manifest, String), String> {
         refresh_seconds: 30,
         timeout_seconds: 8,
         environment: vec![],
+        plain_settings: vec![],
         permissions: Permissions::default(),
         render: "menu-bar".into(),
         url_scheme: Some(code.clone()),
@@ -898,9 +907,16 @@ fn env_saved(p: &Path, m: &Manifest) -> Vec<String> {
         fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     m.environment.iter().filter(|key| saved.contains_key(key.as_str())).cloned().collect()
 }
+/// The saved values Settings may show: only those the manifest calls plain.
+fn plain_values(p: &Path, m: &Manifest) -> serde_json::Map<String, Value> {
+    let mut saved: serde_json::Map<String, Value> =
+        fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    saved.retain(|key, _| m.plain_settings.contains(key));
+    saved
+}
 fn record(p: &Path, m: &Manifest) -> Value {
     let s = state(p);
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"openTarget":open_url(m, &s["items"]),"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"envSaved":env_saved(p, m),"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"order":s["order"],"truncated":s["truncated"].as_bool().unwrap_or(false),"droppedBytes":s["droppedBytes"],"droppedLines":s["droppedLines"],"cacheBytes":cache_bytes(&p.join("cache"))})
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"openTarget":open_url(m, &s["items"]),"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"envSaved":env_saved(p, m),"plainSettings":m.plain_settings,"settings":plain_values(p, m),"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"order":s["order"],"truncated":s["truncated"].as_bool().unwrap_or(false),"droppedBytes":s["droppedBytes"],"droppedLines":s["droppedLines"],"cacheBytes":cache_bytes(&p.join("cache"))})
 }
 /// Where the plugins that ship with Top Frame are read from. `TOPFRAME_PLUGINS_DIR` overrides it
 /// (the sandbox and tests use that); a bundled app keeps them in Contents/Resources/plugins, and a
@@ -943,7 +959,7 @@ fn store_entry(m: &Manifest) -> Value {
         "id": m.id, "name": m.name, "description": m.description, "render": m.render,
         "refreshSeconds": m.refresh_seconds, "timeoutSeconds": m.timeout_seconds,
         "permissions": {"network": m.permissions.network, "data": m.permissions.data},
-        "envKeys": m.environment, "guide": m.guide, "open": m.open,
+        "envKeys": m.environment, "plainSettings": m.plain_settings, "guide": m.guide, "open": m.open,
         "quality": m.quality, "ramMb": m.ram_mb, "icon": m.icon, "category": m.category,
     })
 }
@@ -1079,16 +1095,24 @@ pub fn preview_svg(m: &Manifest, sample: &[String]) -> String {
 /// Installs a bundled plugin by id from the copy that ships with the app; `None` when the id is not
 /// one of them, so the caller can fall through to the pinned gallery index. Installing over an
 /// existing copy is a reinstall: the files are replaced by the app's, but the user's saved env
-/// values and run state are carried across, so a reinstall does not forget their settings.
+/// values and run state are carried across, so a reinstall does not forget their settings. A copy that
+/// asks for a permission the installed one did not have is left switched off: switching it on is the
+/// user's consent, and an update must not take that for granted.
 fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
     if id.is_empty() || id.contains('/') || id.contains('\\') || id == "." || id == ".." {
         return None;
     }
-    let (path, _) = bundled_manifests().into_iter().find(|(_, m)| m.id == id)?;
+    let (path, new) = bundled_manifests().into_iter().find(|(_, m)| m.id == id)?;
     let dst = base.join(id);
     if !dst.is_dir() {
         return Some(install_dir(base, &path));
     }
+    if is_running(&dst) {
+        return Some(Err("wait for plugin run to finish before updating it".into()));
+    }
+    // An installed copy too broken to read counts as one without permissions.
+    let had = checked_manifest(&dst).map(|old| old.permissions).unwrap_or_default();
+    let asks = new_permissions(&had, &new.permissions);
     let keep: Vec<(String, Vec<u8>)> = [".env.json", ".topframe-state.json"]
         .iter()
         .filter_map(|name| fs::read(dst.join(name)).ok().map(|bytes| ((*name).to_string(), bytes)))
@@ -1112,6 +1136,11 @@ fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
                 .map_err(|e| e.to_string())?;
             f.write_all(bytes).map_err(|e| e.to_string())?;
         }
+        if !asks.is_empty() {
+            let mut s = state(&staged);
+            s["enabled"] = json!(false);
+            write_state(&staged, &s)?;
+        }
         let old = base.join(format!(".previous-{id}-{tag}"));
         let _ = fs::remove_dir_all(&old);
         fs::rename(&dst, &old).map_err(|e| e.to_string())?;
@@ -1123,17 +1152,38 @@ fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
         Ok(())
     })();
     let _ = fs::remove_dir_all(&stage);
+    CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
     // Re-read the record after restoring the files, so the reply already shows the kept state.
-    Some(match result {
-        Ok(()) => checked_manifest(&dst).map(|m| record(&dst, &m)),
-        Err(e) => Err(e),
-    })
+    Some(result.and_then(|()| checked_manifest(&dst)).map(|m| {
+        let mut made = record(&dst, &m);
+        made["newPermissions"] = json!(asks);
+        made
+    }))
 }
 
 pub fn list(base: &Path) -> Result<Value, String> {
-    let mut out: Vec<Value> = dirs(base)?.iter().map(|(p, m)| record(p, m)).collect();
+    let bundled = bundled_manifests();
+    let mut out: Vec<Value> = dirs(base)?
+        .iter()
+        .map(|(p, m)| {
+            let mut r = record(p, m);
+            if let Some((dir, new)) = bundled.iter().find(|(_, b)| b.id == m.id) {
+                // Installing the id again is the update; it keeps the saved values and the state.
+                let same = fs::read(p.join(&m.entry)).ok() == fs::read(dir.join(&new.entry)).ok()
+                    && serde_json::to_value(m).ok() == serde_json::to_value(new).ok();
+                r["updateAvailable"] = json!(!same);
+                r["newPermissions"] = json!(new_permissions(&m.permissions, &new.permissions));
+            }
+            r
+        })
+        .collect();
     out.extend(broken_entries(base));
     Ok(Value::Array(out))
+}
+
+/// What `new` asks for and the installed `old` did not have.
+fn new_permissions(o: &Permissions, n: &Permissions) -> Vec<&'static str> {
+    [("network", n.network && !o.network), ("data", n.data && !o.data)].into_iter().filter(|p| p.1).map(|p| p.0).collect()
 }
 
 /// Plugin folders whose manifest or entry is unreadable (#B17). They are listed with `broken: true`
@@ -1325,7 +1375,7 @@ pub fn set_env(base: &Path, id: &str, values: &Value) -> Result<Value, String> {
             return Err("environment value exceeds 4096 bytes or contains NUL".into());
         }
         // Redaction replaces every occurrence in the output, so a one-character value would mangle it.
-        if !value.is_empty() && value.chars().count() < 4 {
+        if !value.is_empty() && value.chars().count() < 4 && !m.plain_settings.contains(key) {
             return Err(format!("environment value for {key} must be at least 4 characters"));
         }
         if !value.is_empty() {
@@ -1421,9 +1471,10 @@ fn cut_notice(dropped_bytes: usize, output: &str) -> Value {
     let truncated = dropped_bytes > 0 || dropped_lines > 0 || output.len() >= OUTPUT_LIMIT;
     json!({"truncated": truncated, "droppedBytes": dropped_bytes, "droppedLines": dropped_lines})
 }
-fn redact_secrets(mut text: String, values: &Value) -> String {
+fn redact_secrets(mut text: String, values: &Value, plain: &[String]) -> String {
     if let Some(vars) = values.as_object() {
-        let mut secrets: Vec<&str> = vars.values().filter_map(Value::as_str).filter(|s| !s.is_empty()).collect();
+        let mut secrets: Vec<&str> =
+            vars.iter().filter(|(k, _)| !plain.contains(k)).filter_map(|(_, v)| v.as_str()).filter(|s| !s.is_empty()).collect();
         secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
         for secret in secrets {
             text = text.replace(secret, "[redacted]");
@@ -1602,8 +1653,8 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
         thread::sleep(Duration::from_millis(30));
     };
     let (stdout, out_dropped) = drained(ot);
-    let stdout = redact_secrets(stdout, &env_values);
-    let stderr = redact_secrets(drained(et).0, &env_values);
+    let stdout = redact_secrets(stdout, &env_values, &m.plain_settings);
+    let stderr = redact_secrets(drained(et).0, &env_values, &m.plain_settings);
     let cut = cut_notice(out_dropped, &stdout);
     let duration = started.elapsed().as_millis() as u64;
     let exit = status.and_then(|s| s.code());
@@ -2235,6 +2286,7 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
             refresh_seconds: 60,
             timeout_seconds: 5,
             environment: vec![],
+            plain_settings: vec![],
             permissions: Permissions::default(),
             render: "menu-bar".into(),
             url_scheme: Some("KIOSK".into()),
@@ -2274,6 +2326,7 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
             refresh_seconds: 60,
             timeout_seconds: 5,
             environment: vec![],
+            plain_settings: vec![],
             permissions: Permissions::default(),
             render: "menu-bar".into(),
             url_scheme: Some("kiosk".into()),
@@ -2683,6 +2736,7 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
             refresh_seconds: 60,
             timeout_seconds: 5,
             environment: vec![],
+            plain_settings: vec![],
             permissions: Permissions::default(),
             render: "menu-bar".into(),
             url_scheme: None,
@@ -2734,6 +2788,56 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
 
     /// The store's promise, checked in one test: every bundled plugin installs beside the rest
     /// without colliding, is listed unbroken, and can be removed again leaving nothing behind.
+    #[test]
+    fn an_update_that_asks_for_a_new_permission_waits_for_consent() {
+        let base = std::env::temp_dir().join(format!("topframe-consent-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        // A bundled plugin that uses the network, installed as an older copy that did not.
+        let (_, new) = bundled_manifests().into_iter().find(|(_, m)| m.permissions.network).expect("one bundled plugin uses the network");
+        install_bundled(&base, &new.id).unwrap().unwrap();
+        let dir = base.join(&new.id);
+        let current = list(&base).unwrap()[0].clone();
+        assert_eq!((&current["updateAvailable"], &current["newPermissions"]), (&json!(false), &json!([])));
+        let old = Manifest { permissions: Permissions::default(), ..new.clone() };
+        fs::write(dir.join("plugin.json"), serde_json::to_vec(&old).unwrap()).unwrap();
+        fs::write(dir.join(".env.json"), "{}").unwrap();
+        set_enabled(&base, &new.id, true).unwrap();
+        let listed = list(&base).unwrap()[0].clone();
+        assert_eq!(listed["updateAvailable"], true);
+        assert!(listed["newPermissions"].as_array().unwrap().contains(&json!("network")));
+        let updated = install_bundled(&base, &new.id).unwrap().unwrap();
+        assert_eq!(updated["enabled"], false, "it runs again only once the user switches it on");
+        assert!(updated["newPermissions"].as_array().unwrap().contains(&json!("network")));
+        assert!(dir.join(".env.json").is_file(), "saved settings stay");
+        // The next update asks for nothing new, so it stays on.
+        set_enabled(&base, &new.id, true).unwrap();
+        assert_eq!(install_bundled(&base, &new.id).unwrap().unwrap()["enabled"], true);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn plain_settings_are_short_visible_and_not_redacted() {
+        let (root, source) = fixture(5, &["CHECK_PORT", "CHECK_TOKEN"], "#!/bin/sh\necho \"port $CHECK_PORT token $CHECK_TOKEN\"\n");
+        let path = source.join("plugin.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        manifest["plainSettings"] = json!(["CHECK_HOST"]);
+        fs::write(&path, manifest.to_string()).unwrap();
+        let base = root.join("store");
+        assert!(install(&base, source.to_str().unwrap()).unwrap_err().contains("CHECK_HOST"), "only names the plugin declares");
+        manifest["plainSettings"] = json!(["CHECK_PORT"]);
+        fs::write(&path, manifest.to_string()).unwrap();
+        install(&base, source.to_str().unwrap()).unwrap();
+        assert!(set_env(&base, "runner-test", &json!({"CHECK_TOKEN":"abc"})).is_err(), "a secret keeps the length rule");
+        set_env(&base, "runner-test", &json!({"CHECK_PORT":"443","CHECK_TOKEN":"hush-hush"})).unwrap();
+        set_enabled(&base, "runner-test", true).unwrap();
+        run(&base, "runner-test").unwrap();
+        let listed = list(&base).unwrap()[0].clone();
+        assert_eq!(listed["output"].as_str().unwrap().trim(), "port 443 token [redacted]");
+        assert_eq!(listed["settings"], json!({"CHECK_PORT":"443"}), "the secret's value never leaves its file");
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[test]
     fn every_bundled_plugin_installs_side_by_side_and_removes_cleanly() {
         let root = std::env::temp_dir().join(format!("topframe-store-all-{}", std::process::id()));

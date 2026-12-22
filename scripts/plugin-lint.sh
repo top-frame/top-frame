@@ -94,10 +94,13 @@ jq -e '(.environment // []) | type == "array" and length <= 32 and all(.[]; type
   "$dir/plugin.json" >/dev/null || fail "environment must list at most 32 names of A-Z, 0-9 and _ (no PATH, HOME or TOPFRAME_*)"
 for key in $(j '.environment[]?'); do
   case "$key" in
-    PATH|HOME|SHELL|IFS|ENV|BASH_ENV|ZDOTDIR|CDPATH|GIT_CONFIG|PYTHONPATH|PYTHONHOME|NODE_OPTIONS|PERL5OPT|RUBYOPT|TMPDIR|TMP|TEMP|TOPFRAME_CACHE|TOPFRAME_CONFIG_DIR|XDG_CACHE_HOME|DYLD_*|LD_*|GIT_CONFIG_*)
+    PATH|HOME|SHELL|IFS|ENV|BASH_ENV|ZDOTDIR|CDPATH|GIT_CONFIG|PYTHONPATH|PYTHONHOME|NODE_OPTIONS|PERL5OPT|RUBYOPT|TMPDIR|TMP|TEMP|TOPFRAME_CACHE|TOPFRAME_CONFIG_DIR|TOPFRAME_STATUS|XDG_CACHE_HOME|DYLD_*|LD_*|GIT_CONFIG_*)
       fail "environment must not declare $key (the app sets or blocks it)";;
   esac
 done
+
+jq -e '(.environment // []) as $env | (.plainSettings // []) | type == "array" and all(.[]; type == "string" and (. as $k | $env | index($k) != null))' \
+  "$dir/plugin.json" >/dev/null || fail "plainSettings must list names that are also in environment"
 
 guide=$(j '.guide // empty')
 if [ -n "$guide" ]; then
@@ -154,8 +157,12 @@ out="$work/stdout"
 err="$work/stderr"
 limit=$((timeout + 2))
 
+# With the data permission the app also hands over its last readings (`plugin_status` in app.rs).
+status='{"version":"0","snapshot":{"uptime":93784,"cpu":12.5,"load":[2.1,1.9,1.7],"mem_used":9000000000,"mem_total":17179869184,"disk_used":300000000000,"disk_total":494384795648,"thermal":0,"low_power":false,"battery":{"percent":81,"charging":false,"plugged":true,"full":false,"minutes":null,"health":93,"cycles":120},"wifi":null,"vpn":null,"cpu_temp":48.2},"ping":null,"fans":[1200,1310],"cpu_temp":48.2}'
+
 # Fixed PATH and cache-shaped HOME, exactly what plugins.rs gives a plugin.
 plugin_env() {
+  [ "$data" = true ] && set -- TOPFRAME_STATUS="$status" "$@"
   env -i \
     PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin \
     HOME="$cache" TOPFRAME_CACHE="$cache" \
@@ -198,7 +205,7 @@ validate_rows() { # file label
       if (title == "") { printf "%s: line %d has an empty title\n", label, NR; bad = 1; next }
       rows++
       if (rows == 1 && length(title) > 24)
-        printf "note %s: the menu-bar title is %d characters; the app clips it at 24\n", label, length(title)
+        { printf "%s: the menu-bar title is %d characters; the app cuts it at 24, so shorten it\n", label, length(title); bad = 1 }
       for (i = 2; i <= n; i++) {
         opt = p[i]
         eq = index(opt, "=")
@@ -254,6 +261,8 @@ if [ -x /usr/bin/sandbox-exec ]; then
     printf '(version 1)(deny default)'
     printf '(allow file-read* (literal "/") (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/dev") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/lib") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/Cellar") (subpath "%s") (subpath "/private/etc/ssl") (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf") (literal "/private/etc/paths") (literal "/private/etc/localtime"))' "$plugin_q"
     printf '(allow file-read-metadata)'
+    # In the app the cache is a folder of the plugin's own, so it can be read back.
+    printf '(allow file-read* (subpath "%s"))' "$cache_q"
     printf '(allow file-write* (literal "/dev/null") (subpath "%s"))' "$cache_q"
     printf '(allow sysctl-read)(allow process-fork)(allow process-exec)'
     [ "$network" = true ] && printf '(allow network*)'

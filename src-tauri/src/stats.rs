@@ -149,8 +149,6 @@ pub struct Snapshot {
     pub ecores: u32,
     pub load: [f64; 3],
     pub cpu_hist: Arc<[f32]>,
-    /// Legacy CPU-only timestamp field kept for older UI clients.
-    pub hist_times: Arc<[u64]>,
     pub cpu_hist_times: Arc<[u64]>,
     pub mem_used: u64,
     pub mem_total: u64,
@@ -823,7 +821,6 @@ impl Sampler {
             pcores: self.perf.0,
             ecores: self.perf.1,
             cpu_hist: self.cpu_h.snapshot(want.detail || want.charts[0]),
-            hist_times: cpu_hist_times.clone(),
             cpu_hist_times,
             mem_used,
             mem_total,
