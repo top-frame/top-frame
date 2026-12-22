@@ -107,7 +107,7 @@ pub fn charge_graph(samples: &[Value], now: u64, minutes: u32, recording: bool) 
     let minutes = minutes.clamp(15, MAX_WINDOW_MIN as u32);
     let mut graph = ChargeGraph { available: false, reason: None, minutes, points: vec![], rate_pct_per_h: None, watts_avg: None };
     if !recording {
-        graph.reason = Some("recording is off (turn on Timeline or the DVR)".into());
+        graph.reason = Some("history recording is off (turn it on in Settings › History)".into());
         return graph;
     }
     let from = now.saturating_sub(u64::from(minutes) * 60);
@@ -412,7 +412,7 @@ fn top_drainer(samples: &[Value], a: u64, b: u64) -> Option<String> {
 
 pub fn overnight(samples: &[Value], now: u64, recording: bool) -> Overnight {
     if !recording {
-        return Overnight::unavailable("recording is off (turn on Timeline or the DVR)");
+        return Overnight::unavailable("history recording is off (turn it on in Settings › History)");
     }
     let points = charge_samples(samples);
     if points.len() < 2 {

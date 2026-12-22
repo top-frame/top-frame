@@ -57,7 +57,7 @@ struct MenuParts {
     /// Menu bar shows just the numbers (no graphs).
     numbers: CheckMenuItem<Wry>,
     hide: Option<CheckMenuItem<Wry>>,
-    /// "Reveal all icons", labelled with its shortcut like `hide`.
+    /// "Show every icon", labelled with its shortcut like `hide`.
     reveal: Option<MenuItem<Wry>>,
     /// "Show <app> in the menu bar": in the menu only while a new app's icon was hidden (#306).
     show_new: MenuItem<Wry>,
@@ -719,8 +719,8 @@ fn sync_awake_text(st: &AppState) {
     sync_awake_clock(st);
     let Some(m) = st.menu.get() else { return };
     let text = awake_left(st).map_or_else(
-        || "Keep Mac awake".to_string(),
-        |s| format!("Keep Mac awake · {} left, until {}", span(s), (Local::now() + chrono::TimeDelta::seconds(s as i64)).format("%H:%M")),
+        || "Keep awake".to_string(),
+        |s| format!("Keep awake · {} left, until {}", span(s), (Local::now() + chrono::TimeDelta::seconds(s as i64)).format("%H:%M")),
     );
     let mut last = lock(&m.awake_text);
     if *last != text {
@@ -809,7 +809,7 @@ fn sync_closed_lid_awake(st: &AppState) {
                 if !status.success() {
                     state.failed = true;
                     drop(state);
-                    alerts::notify("Closed-lid keep-awake unavailable", "macOS ended its sleep assertion unexpectedly.");
+                    alerts::notify("Keep awake with the lid closed stopped", "macOS ended its sleep assertion unexpectedly.");
                     return;
                 }
             }
@@ -820,7 +820,7 @@ fn sync_closed_lid_awake(st: &AppState) {
                 }
                 state.failed = true;
                 drop(state);
-                alerts::notify("Closed-lid keep-awake unavailable", &format!("Could not check the sleep assertion process ({e})."));
+                alerts::notify("Keep awake with the lid closed stopped", &format!("Could not check the sleep assertion process ({e})."));
                 return;
             }
         }
@@ -833,7 +833,7 @@ fn sync_closed_lid_awake(st: &AppState) {
         Err(e) => {
             state.failed = true;
             drop(state);
-            alerts::notify("Closed-lid keep-awake unavailable", &format!("macOS could not start its sleep assertion ({e})."));
+            alerts::notify("Keep awake with the lid closed stopped", &format!("macOS could not start its sleep assertion ({e})."));
         }
     }
 }
@@ -1027,7 +1027,7 @@ fn secs_until(t: Instant) -> u64 {
     t.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64
 }
 
-/// Updates the "Lid Action" submenu; `force` after a click, because a check item toggles itself.
+/// Updates the lid submenu; `force` after a click, because a check item toggles itself.
 fn sync_lid_menu(st: &AppState, force: bool) {
     let Some(m) = st.menu.get() else { return };
     let (armed, skip, pending, until) = {
@@ -1036,11 +1036,11 @@ fn sync_lid_menu(st: &AppState, force: bool) {
     };
     let action = lid_action_name(&lock(&st.cfg).lid.action);
     let title = match (pending, until) {
-        (Some(at), _) if lock(&st.lid).preview => format!("Lid Action · preview {} s", secs_until(at)),
-        (Some(at), _) => format!("Lid Action · {action} in {} s", secs_until(at)),
-        _ if !armed => "Lid Action".to_string(),
-        (_, Some(u)) => format!("Lid Action · armed, {} left", span(secs_until(u))),
-        _ => "Lid Action · armed".to_string(),
+        (Some(at), _) if lock(&st.lid).preview => format!("Shut down when the lid closes · preview {} s", secs_until(at)),
+        (Some(at), _) => format!("Shut down when the lid closes · {action} in {} s", secs_until(at)),
+        _ if !armed => "Shut down when the lid closes".to_string(),
+        (_, Some(u)) => format!("Shut down when the lid closes · on, {} left", span(secs_until(u))),
+        _ => "Shut down when the lid closes · on".to_string(),
     };
     let now = (title, armed, skip, pending.is_some());
     // Decide under the lock, call the menu after: each setter waits for the main thread, which
@@ -1089,7 +1089,7 @@ fn lid_fire(app: &AppHandle, cfg: &LidSettings) {
     if cfg.dry_run {
         let also = if hook { " (the hook is not run in a dry run)" } else { "" };
         lid_log(&st, format!("dry run: would {name} now{also}"));
-        alerts::notify("Lid action (dry run)", &format!("Would {name} now. Turn off dry run to do it for real."));
+        alerts::notify("Lid closed (dry run)", &format!("Would {name} now. Turn off dry run to do it for real."));
     } else if hook {
         let (a, cfg) = (app.clone(), cfg.clone());
         thread::spawn(move || {
@@ -1115,7 +1115,7 @@ fn lid_power(st: &AppState, cfg: &LidSettings) {
         lid_log(st, format!("{name} now"));
     } else {
         lid_log(st, format!("could not {name}: the power helper did not answer"));
-        alerts::notify("Lid action failed", "The power helper did not answer. Reinstall it in Settings › Lid action.");
+        alerts::notify("The lid closed, but nothing happened", "The power helper did not answer. Reinstall it in Settings › Shut down.");
     }
 }
 
@@ -1299,7 +1299,7 @@ fn lid_test(app: &AppHandle, secs: u64) -> Result<(), String> {
         return Err("this Mac has no lid".into());
     }
     if lock(&st.lid).armed {
-        return Err("the lid action is armed — disarm it before running a dry-run test".into());
+        return Err("shutting down when the lid closes is on: turn it off before a dry-run test".into());
     }
     lock(&st.lid).test_until = Some(Instant::now() + Duration::from_secs(secs));
     lid_log(&st, format!("test for {secs} s: close and open the lid, nothing will run (the Mac may sleep as usual)"));
@@ -1353,7 +1353,7 @@ fn lid_arm(app: &AppHandle, secs: Option<u64>) -> Result<(), String> {
                 &st,
                 match tools::helper_install() {
                     Ok(()) => "power helper updated".to_string(),
-                    Err(e) => format!("power helper not updated ({e}): newer lid actions may not run"),
+                    Err(e) => format!("power helper not updated ({e}): newer actions may not run"),
                 },
             );
             *lock(&st.nosleep) = None;
@@ -1436,7 +1436,7 @@ fn lid_cancel(app: &AppHandle) {
 fn lid_tick(app: &AppHandle, st: &AppState) {
     if lock(&st.lid).until.is_some_and(|u| Instant::now() >= u) {
         lid_disarm(app, "the arm timer ended");
-        alerts::notify("Lid action disarmed", "The arm timer ended. Closing the lid sleeps the Mac as usual.");
+        alerts::notify("Shut down when the lid closes is off", "Its time is up. Closing the lid sleeps the Mac as usual.");
     }
     sync_lid_menu(st, false);
 }
@@ -1559,8 +1559,8 @@ fn sync_schedule_menu(st: &AppState, force: bool) {
         (rt.pending, rt.skipped.is_some())
     };
     let title = match pending {
-        Some((_, at)) => format!("Scheduled power · {} in {} s", lid_action_name(&cfg.action), secs_until(at)),
-        None => "Scheduled power".to_string(),
+        Some((_, at)) => format!("Shut down at a set time · {} in {} s", lid_action_name(&cfg.action), secs_until(at)),
+        None => "Shut down at a set time".to_string(),
     };
     let when = match schedule_next_time(st, &cfg, now) {
         Some(t) => format!("Next: {} at {} {}", lid_action_name(&cfg.action), schedule::clock(cfg.at), schedule::day_label(now, t)),
@@ -1734,7 +1734,7 @@ fn schedule_missed(st: &AppState, cfg: &ScheduleSettings, target: DateTime<Local
     schedule_handled(st, &k, "missed (the Mac was asleep or Top Frame was closed); not running it late");
     if cfg.notify && recent {
         alerts::notify(
-            "Scheduled power skipped",
+            "Scheduled shutdown skipped",
             &format!(
                 "The {} action at {} was missed. Top Frame does not run it late.",
                 lid_action_name(&cfg.action),
@@ -1762,7 +1762,7 @@ fn schedule_countdown(app: &AppHandle, target: DateTime<Local>, due: DateTime<Lo
     schedule_log(&st, format!("{} at {at} in {secs} s", lid_action_name(&cfg.action)));
     if cfg.notify {
         alerts::notify_sound(
-            "Scheduled power",
+            "Scheduled shutdown",
             &format!("Top Frame will {} at {at} (in {secs} s). Cancel or postpone it from the menu.", lid_action_name(&cfg.action)),
             true,
         );
@@ -1832,14 +1832,14 @@ fn schedule_fire(app: &AppHandle, target: DateTime<Local>, due: DateTime<Local>)
     } else if cfg.dry_run {
         schedule_log(&st, format!("dry run: would {} at {k}", lid_action_name(&cfg.action)));
         alerts::notify(
-            "Scheduled power (dry run)",
+            "Scheduled shutdown (dry run)",
             &format!("Would {} at {}. Turn off dry run to do it for real.", lid_action_name(&cfg.action), schedule::clock(cfg.at)),
         );
     } else if tools::helper_send(&cfg.action) {
         schedule_log(&st, format!("{} at {k}", lid_action_name(&cfg.action)));
     } else {
         schedule_log(&st, format!("could not {}: the power helper did not answer", lid_action_name(&cfg.action)));
-        alerts::notify("Scheduled power failed", "The power helper did not answer. Reinstall it in Settings › Scheduled power.");
+        alerts::notify("Scheduled shutdown failed", "The power helper did not answer. Reinstall it in Settings › Shut down.");
     }
     if cfg.repeat == "once" && cfg.enabled {
         schedule_once_off(&st, if late > schedule::GRACE_S { "missed" } else { "done" });
@@ -2234,7 +2234,7 @@ fn awake_finish(st: &AppState, why: &str) {
 fn awake_extend(app: &AppHandle) {
     let st = app.state::<AppState>();
     if !awake_on(&st) {
-        alerts::notify("Keep awake", "Nothing to extend: keep-awake is not running.");
+        alerts::notify("Keep awake", "Nothing to extend: Keep awake is off.");
         return;
     }
     let (end, by_trigger) = {
@@ -2823,7 +2823,7 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     if lock(&st.awake_rt).active && !awake_on(st) {
         let end = lock(&st.awake_rt).end;
         let timed_out = reached_deadline(Instant::now(), end);
-        awake_finish(st, if timed_out { "The time is up." } else { "The keep-awake process stopped." });
+        awake_finish(st, if timed_out { "The time is up." } else { "The system ended it." });
         if timed_out && a.end_action != "none" {
             let _ = tools::power_now(&a.end_action);
         }
@@ -3096,7 +3096,7 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     }
     drop(effects);
     if suspended && !powerbank_on(st) && awake_on(st) {
-        awake_end(st, "The active mode pauses keep-awake.", None);
+        awake_end(st, "The active mode pauses Keep awake.", None);
     } else if !powerbank_on(st) {
         match restore_awake {
             Some(None) => awake_start(app, None, false),
@@ -3833,8 +3833,6 @@ fn update_busy(st: &AppState) -> bool {
         || lock(&st.schedule).pending.is_some()
 }
 
-/// Shared notification gate for sampler-side notices that are not driven by the alert engine.
-/// `hour` is supplied by the caller so the predicate is deterministic in tests.
 /// Notices held by quiet hours, Meeting or Gaming are sent when the gate opens only if this recent.
 const HELD_ALERT_MAX_AGE: Duration = Duration::from_secs(30 * 60);
 
@@ -4210,7 +4208,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ],
     )?;
     let numbers = CheckMenuItem::with_id(app, "numbers", "Numbers only (no graphs)", true, cfg.bar_text_only, None::<&str>)?;
-    let awake = CheckMenuItem::with_id(app, "awake", "Keep Mac awake", true, false, None::<&str>)?;
+    let awake = CheckMenuItem::with_id(app, "awake", "Keep awake", true, false, None::<&str>)?;
     let awake_for = Submenu::with_items(
         app,
         "Keep awake for",
@@ -4230,14 +4228,14 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         .into_iter()
         .map(|(h, title)| MenuItem::with_id(app, format!("awake_until_{h}"), title, true, None::<&str>).map(|i| (h, i)))
         .collect::<tauri::Result<Vec<_>>>()?;
-    let awake_lid = CheckMenuItem::with_id(app, "awake_lid", "Keep awake with lid closed", true, cfg.awake.lid, None::<&str>)?;
+    let awake_lid = CheckMenuItem::with_id(app, "awake_lid", "Keep awake with the lid closed", true, cfg.awake.lid, None::<&str>)?;
     let powerbank = CheckMenuItem::with_id(app, "powerbank", "Power bank mode (charge a phone in a bag)", true, false, None::<&str>)?;
     let lid_armed = CheckMenuItem::with_id(app, "lid_arm", "Armed", true, false, None::<&str>)?;
     let lid_skip = CheckMenuItem::with_id(app, "lid_skip", "Skip next lid close", true, false, None::<&str>)?;
     let lid_cancel = MenuItem::with_id(app, "lid_cancel", "Cancel pending action", false, None::<&str>)?;
     let lid_menu = Submenu::with_items(
         app,
-        "Lid Action",
+        "Shut down when the lid closes",
         true,
         &[
             &lid_armed,
@@ -4251,7 +4249,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
             &MenuItem::with_id(app, "lid_preview", "Preview countdown", true, None::<&str>)?,
             &MenuItem::with_id(app, "lid_test", "Test lid for 30 s (dry run)", true, None::<&str>)?,
             &MenuItem::with_id(app, "lid_report", "Copy diagnostic report", true, None::<&str>)?,
-            &MenuItem::with_id(app, "lid_settings", "Lid Action Settings…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "lid_settings", "Shut Down Settings…", true, None::<&str>)?,
         ],
     )?;
     let schedule_enabled = CheckMenuItem::with_id(app, "schedule_enabled", "Enabled", true, cfg.schedule.enabled, None::<&str>)?;
@@ -4261,7 +4259,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
     let schedule_postpone = MenuItem::with_id(app, "schedule_postpone", "Postpone 10 minutes", false, None::<&str>)?;
     let schedule_menu = Submenu::with_items(
         app,
-        "Scheduled power",
+        "Shut down at a set time",
         true,
         &[
             &schedule_enabled,
@@ -4271,7 +4269,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
             &schedule_cancel,
             &schedule_postpone,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "schedule_settings", "Scheduled Power Settings…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "schedule_settings", "Shut Down Settings…", true, None::<&str>)?,
         ],
     )?;
     let pomo_skip = MenuItem::with_id(app, "pomo_skip", "Skip break", false, None::<&str>)?;
@@ -4325,7 +4323,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
                 hide::mode() == hide::Mode::Hidden,
                 None::<&str>,
             )?,
-            MenuItem::with_id(app, "reveal_all", menu_label("Reveal all icons", hotkey_of(cfg, "reveal_all")), true, None::<&str>)?,
+            MenuItem::with_id(app, "reveal_all", menu_label("Show every icon", hotkey_of(cfg, "reveal_all")), true, None::<&str>)?,
         ))
     } else {
         None
@@ -4530,7 +4528,7 @@ fn sync_modes_menu(st: &AppState, force: bool) {
 /// Menu: a failed arm says why.
 fn lid_arm_menu(app: &AppHandle, secs: Option<u64>) {
     if let Err(e) = lid_arm(app, secs) {
-        alerts::notify("Lid action", &format!("Not armed: {e}."));
+        alerts::notify("Shut down when the lid closes", &format!("Not turned on: {e}."));
     }
 }
 
@@ -4632,13 +4630,13 @@ fn on_menu(app: &AppHandle, id: &str) {
         "schedule_enabled" => {
             let on = !lock(&st.cfg).schedule.enabled;
             if let Err(e) = schedule_set_enabled(app, on) {
-                alerts::notify("Scheduled power", &e);
+                alerts::notify("Scheduled shutdown", &e);
             }
         }
         "schedule_skip" => {
             let on = lock(&st.schedule).skipped.is_none();
             if let Err(e) = schedule_set_skip(app, on) {
-                alerts::notify("Scheduled power", &e);
+                alerts::notify("Scheduled shutdown", &e);
             }
         }
         "schedule_cancel" => {
@@ -4646,7 +4644,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         }
         "schedule_postpone" => {
             if let Err(e) = schedule_postpone(app, schedule::POSTPONE_MIN) {
-                alerts::notify("Scheduled power", &e);
+                alerts::notify("Scheduled shutdown", &e);
             }
         }
         "schedule_settings" => ui::open_section(app, "schedule"),
@@ -4691,7 +4689,7 @@ fn on_menu(app: &AppHandle, id: &str) {
 
 /// What a quit would cut short, for the confirmation; `None` when nothing is running.
 fn quit_warning(awake: bool, timer: bool, lid: bool) -> Option<String> {
-    let parts: Vec<&str> = [(awake, "keep-awake"), (timer, "the timer"), (lid, "the armed lid action")]
+    let parts: Vec<&str> = [(awake, "Keep awake"), (timer, "the timer"), (lid, "the shutdown on lid close")]
         .into_iter()
         .filter(|(on, _)| *on)
         .map(|(_, name)| name)
@@ -5589,7 +5587,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
                 let _ = h.set_text(menu_label("Hide menu bar icons", hotkey_of(&new, "toggle")));
             }
             if let Some(r) = &m.reveal {
-                let _ = r.set_text(menu_label("Reveal all icons", hotkey_of(&new, "reveal_all")));
+                let _ = r.set_text(menu_label("Show every icon", hotkey_of(&new, "reveal_all")));
             }
         }
     }
@@ -7869,14 +7867,14 @@ pub fn run() {
                 ui::open(&handle, "popover", None);
             }
             // On by default: the lid action arms at launch whenever the power helper is installed
-            // (Settings › Lid action ▸ Arm again every time Top Frame starts turns it off). Without
+            // (Settings › Shut down ▸ Arm again every time Top Frame starts turns it off). Without
             // the helper there is nothing to arm with, so a leftover armed flag is dropped.
             let auto = cfg.lid.arm_at_launch && tools::helper_installed();
             if auto {
                 match lid_arm(&handle, None) {
                     Ok(()) if !cfg.lid.armed => alerts::notify(
-                        "Lid action armed",
-                        &format!("Closing the lid will {}. Disarm it from the menu bar.", lid_action_name(&cfg.lid.action)),
+                        "Shut down when the lid closes is on",
+                        &format!("Closing the lid will {}. Turn it off from the menu bar.", lid_action_name(&cfg.lid.action)),
                     ),
                     Ok(()) => {}
                     Err(e) => eprintln!("topframe: lid action: {e}"),
@@ -7919,6 +7917,10 @@ pub fn run() {
         RunEvent::Exit => {
             // Dashboard stops that Top Frame would undo are continued now, not left frozen.
             network_tools::resume_all();
+            // "Wi-Fi off for an hour" has nobody left to end it: switch it on now.
+            if tools::wifi_timer_status().is_some_and(|(left, _)| left > 0) {
+                let _ = tools::wifi_power(true);
+            }
             let st = app.state::<AppState>();
             // The keep-awake child (caffeinate / systemd-inhibit / --keep-awake) must not outlive
             // the app on any platform (Astra F19).
@@ -8274,7 +8276,7 @@ mod tests {
 
     #[test]
     fn menu_labels_show_the_registered_shortcut() {
-        assert_eq!(menu_label("Reveal all icons", "Ctrl+Alt+Cmd+Comma"), "Reveal all icons    ⌃⌥⌘,");
+        assert_eq!(menu_label("Show every icon", "Ctrl+Alt+Cmd+Comma"), "Show every icon    ⌃⌥⌘,");
         assert_eq!(menu_label("Hide menu bar icons", "Cmd+Alt+KeyK"), "Hide menu bar icons    ⌥⌘K");
         assert_eq!(menu_label("Hide menu bar icons", ""), "Hide menu bar icons", "a cleared shortcut shows none");
         assert_eq!(accel_symbols("Shift+Cmd+Digit7"), "⇧⌘7");
@@ -8301,9 +8303,9 @@ mod tests {
     #[test]
     fn quit_names_what_it_would_stop_and_stays_silent_when_idle() {
         assert_eq!(quit_warning(false, false, false), None);
-        assert_eq!(quit_warning(true, false, false).unwrap(), "Quitting now stops keep-awake.");
+        assert_eq!(quit_warning(true, false, false).unwrap(), "Quitting now stops Keep awake.");
         let all = quit_warning(true, true, true).unwrap();
-        assert!(all.contains("keep-awake") && all.contains("the timer") && all.contains("the armed lid action"), "{all}");
+        assert!(all.contains("Keep awake") && all.contains("the timer") && all.contains("the shutdown on lid close"), "{all}");
     }
 
     #[test]

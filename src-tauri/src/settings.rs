@@ -50,14 +50,14 @@ pub const SCHEMA_VERSION: u32 = 3;
 static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
 pub const HOTKEYS: [(&str, &str, &str); 9] = [
-    ("toggle", "Alt+Cmd+Comma", "Reveal or hide menu bar icons"),
-    ("reveal_all", "Ctrl+Alt+Cmd+Comma", "Reveal every icon"),
+    ("toggle", "Alt+Cmd+Comma", "Show or hide menu bar icons"),
+    ("reveal_all", "Ctrl+Alt+Cmd+Comma", "Show every icon"),
     ("dashboard", "Alt+Cmd+Period", "Open the dashboard"),
     ("find", "Alt+Cmd+KeyK", "Find a menu bar app"),
     ("awake", "Alt+Cmd+KeyA", "Keep awake on or off"),
     ("pause", "Alt+Cmd+KeyP", "Pause or resume monitoring"),
     ("timer", "", "Start or stop a 25 minute focus timer"),
-    ("folder_cycle", "", "Cycle menu bar folders"),
+    ("folder_cycle", "", "Show the next menu bar folder"),
     ("profile_cycle", "", "Switch to the next mode"),
 ];
 /// Tray menu entries that can be left out (Dimble's right-click menu card).

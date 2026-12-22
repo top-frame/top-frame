@@ -787,8 +787,8 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
         CHEVRON => Face {
             parts: vec![Part::Glyph { style: cfg.hide.chevron_style.clone(), open: ctx.hide_open }],
             tip: match ctx.hidden_icons {
-                0 => "Reveal or hide menu bar icons".into(),
-                n => format!("{n} icons hidden. Reveal or hide menu bar icons"),
+                0 => "Show or hide menu bar icons".into(),
+                n => format!("{n} icons hidden. Show or hide menu bar icons"),
             },
         },
         _ => dash(""),

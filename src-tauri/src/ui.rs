@@ -590,7 +590,7 @@ pub fn run_lidpage(url: &str, secs: u64, label: &str) {
     let end = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) + secs * 1000;
     let label = serde_json::to_string(label).unwrap_or_default();
     let script = format!(
-        r#"(()=>{{const end={end},act={label};const add=()=>{{if(document.getElementById("__bwlid"))return;const d=document.createElement("div");d.id="__bwlid";d.style.cssText="position:fixed;z-index:2147483647;left:50%;top:14px;transform:translateX(-50%);background:rgba(24,24,27,.94);color:#fff;font:600 15px -apple-system,system-ui;padding:9px 10px 9px 16px;border-radius:12px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 28px rgba(0,0,0,.4)";const t=document.createElement("span");const b=document.createElement("button");b.textContent="Cancel lid action";b.style.cssText="font:600 14px -apple-system,system-ui;padding:7px 12px;border-radius:8px;border:0;background:#ff453a;color:#fff;cursor:pointer";b.onclick=()=>{{location.href="topframe-lid://cancel"}};d.append(t,b);(document.body||document.documentElement).append(d);const tick=()=>{{const s=Math.max(0,Math.ceil((end-Date.now())/1000));t.textContent=act==="preview"?"Preview: lid action in "+s+" s":"Top Frame will "+act+" in "+s+" s"}};tick();setInterval(tick,250)}};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",add);else add()}})();"#
+        r#"(()=>{{const end={end},act={label};const add=()=>{{if(document.getElementById("__bwlid"))return;const d=document.createElement("div");d.id="__bwlid";d.style.cssText="position:fixed;z-index:2147483647;left:50%;top:14px;transform:translateX(-50%);background:rgba(24,24,27,.94);color:#fff;font:600 15px -apple-system,system-ui;padding:9px 10px 9px 16px;border-radius:12px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 28px rgba(0,0,0,.4)";const t=document.createElement("span");const b=document.createElement("button");b.textContent="Cancel";b.style.cssText="font:600 14px -apple-system,system-ui;padding:7px 12px;border-radius:8px;border:0;background:#ff453a;color:#fff;cursor:pointer";b.onclick=()=>{{location.href="topframe-lid://cancel"}};d.append(t,b);(document.body||document.documentElement).append(d);const tick=()=>{{const s=Math.max(0,Math.ceil((end-Date.now())/1000));t.textContent=act==="preview"?"Preview: "+s+" s":"Top Frame will "+act+" in "+s+" s"}};tick();setInterval(tick,250)}};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",add);else add()}})();"#
     );
     let app = tauri::Builder::default()
         .setup(move |app| {
@@ -598,7 +598,7 @@ pub fn run_lidpage(url: &str, secs: u64, label: &str) {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let host = host.clone();
             let w = WebviewWindowBuilder::new(app, "lidpage", WebviewUrl::External(start.clone()))
-                .title("Lid action")
+                .title("Top Frame")
                 .inner_size(980.0, 700.0)
                 .center()
                 .always_on_top(true)

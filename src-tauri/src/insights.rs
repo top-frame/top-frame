@@ -815,7 +815,7 @@ pub fn collect(dir: &Path, ins: &InsightSettings, disk: (u64, u64), now: u64) ->
             }
         }
     } else {
-        notes.push("the SMART verdict is switched off".into());
+        notes.push("the disk health check is switched off".into());
         None
     };
     let crash = if ins.crash_digest {
