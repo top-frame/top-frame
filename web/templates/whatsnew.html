@@ -50,14 +50,14 @@
 <a class="brand" href="{{ home }}" aria-label="Top Frame home"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="32" height="32" class="night-only">Top Frame</a>
 <div class="rel-head-nav">
 <nav aria-label="Main">
-<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}" aria-current="page"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="nav-50-cd" data-cd-short data-xmas="2026-12-24T00:00:00" title="Midnight, December 24, 2026, your local time" aria-hidden="true" hidden></span><span class="sr-only"> — the big 5.0 release: everything it adds</span></a>
+<a class="nav-50" href="{{ get_url(path='@/whats-new-5.md') }}" aria-current="page"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="nav-50-cd" data-cd-short{% if out %} data-out{% endif %} data-xmas="2026-12-24T00:00:00" title="Midnight, December 24, 2026, your local time" aria-hidden="true" hidden></span><span class="sr-only"> — the big 5.0 release: everything it adds</span></a>
 <a class="hide-sm" href="{{ home }}#agents">Agents</a>
 <a class="hide-sm" href="{{ home }}#features">Features</a>
 <a class="hide-sm" href="https://github.com/top-frame/top-frame#screenshots">Screenshots</a>
 <a class="hide-sm" href="{{ home }}#platforms">Platforms</a>
 <a class="hide-sm" href="{{ home }}#privacy">Privacy</a>
 <a class="hide-sm" href="{{ home }}#faq">FAQ</a>
-<a class="hide-sm" href="{{ home }}#feedback">Feedback</a>
+<a class="hide-sm" href="{{ get_url(path='@/top-frame-2.md') }}">Top Frame 2</a>
 <a class="hide-sm" href="https://github.com/top-frame/top-frame#documentation">Docs ↗</a>
 </nav>
 </div>
@@ -354,7 +354,7 @@
 <span class="rel-next-ico" aria-hidden="true">✦</span>
 <div>
 <strong id="next-title">What comes after 5.0</strong>
-<p>Top Frame 5.0 is the last major release of Top Frame 1. All new development is moving to <strong>Top Frame 2</strong> — the next generation, expected in early 2027 (around late January–February). <a href="{{ home }}#top-frame-2">See the Top Frame 2 vision →</a> · <a href="{{ get_url(path='top-frame-2-plan.pdf') }}">The prototype plan (PDF) →</a></p>
+<p>Top Frame 5.0 is the last major release of Top Frame 1. All new development is moving to <strong>Top Frame 2</strong> — the next generation, expected in early 2027 (around late January–February). <a href="{{ get_url(path='@/top-frame-2.md') }}">Try the Top Frame 2 concepts →</a> · <a href="{{ get_url(path='top-frame-2-plan.pdf') }}">The prototype plan (PDF) →</a></p>
 </div>
 </section>
 

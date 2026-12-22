@@ -1,0 +1,148 @@
+{% extends "page.html" %}
+{% block head %}
+<script>document.documentElement.dataset.theme='dark'</script>
+<script defer src="{{ get_url(path='tf2.js', cachebust=true) }}"></script>
+<noscript><style>.js-only,.tf2-lanes,.tf2-hours,.tf2-now,.tf2-ask,.tf2-flow,.tf2-agents{display:none!important}</style></noscript>
+{% endblock %}
+{% block main %}
+<main id="main" class="vision tf2">
+<section class="content-wrap tf2-hero" aria-labelledby="tf2-title">
+<h1 id="tf2-title" class="vision-title">{{ page.extra.h1 }}</h1>
+<p class="vision-lead">Top Frame 2 is the next generation, expected in early 2027. Here are four of its ideas, playable today. They all run on one sample day, so start by dragging through it.</p>
+{% include "tf2-replay.html" %}
+</section>
+
+<section class="content-wrap tf2-row" aria-labelledby="ask-title">
+<div class="tf2-copy">
+<h2 id="ask-title">Ask what happened</h2>
+<p>Ask in plain words and get a short answer with the numbers behind it. The answer comes from the history on your Mac, and stays there.</p>
+</div>
+<div class="tf2-ask" data-tf2-ask>
+<form><label class="sr-only" for="tf2-q">Ask about the sample day</label><input id="tf2-q" type="text" maxlength="120" autocomplete="off" placeholder="Ask about this day"><button type="submit" class="button button-light">Ask</button></form>
+<div class="tf2-chips"></div>
+<div class="tf2-answer" aria-live="polite"></div>
+</div>
+</section>
+
+<section class="content-wrap tf2-flow" data-tf2-flow aria-labelledby="flow-title">
+<h2 id="flow-title">Write a rule, then test it on yesterday</h2>
+<p class="tf2-sentence">When
+<select name="when" aria-label="When"><option value="agent">a coding agent is working</option><option value="hot">the Mac gets hot</option><option value="call">a video call starts</option><option value="offline">the Wi-Fi drops</option></select>
+and
+<select name="if" aria-label="Condition"><option value="always">at any time</option><option value="plugged">it is plugged in</option><option value="battery">it is on battery</option><option value="low">the battery is below 60%</option></select>,
+<select name="do" aria-label="Action"><option value="awake">keep it awake</option><option value="pause">pause the agents</option><option value="dim">dim the display</option><option value="tell">tell me</option></select>.</p>
+<div class="tf2-strip" aria-hidden="true"></div>
+<div class="tf2-hours" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+<p class="tf2-result" role="status"></p>
+</section>
+
+<section class="content-wrap tf2-row tf2-flip" aria-labelledby="agents-title">
+<div class="tf2-copy">
+<h2 id="agents-title">Keep the agents cool</h2>
+<p>See every coding agent in one place. Set a temperature limit and the heaviest agent is paused first. Move the slider to try it.</p>
+</div>
+<div class="tf2-agents" data-tf2-agents>
+<div class="tf2-heat"><p>Temperature <output data-out="heat">71 °C</output></p><p>Processor <output data-out="busy">74%</output></p><i aria-hidden="true"></i></div>
+<div class="tf2-limit"><span><label for="tf2-limit">Pause agents above</label><output data-out="limit">75 °C</output></span><input id="tf2-limit" type="range" min="45" max="80" value="75"></div>
+<ul>
+<li data-cpu="31"><div><b>Claude Code</b><small></small></div><button type="button">Pause</button></li>
+<li data-cpu="22"><div><b>Codex</b><small></small></div><button type="button">Pause</button></li>
+<li data-cpu="9"><div><b>OpenCode</b><small></small></div><button type="button">Pause</button></li>
+<li data-cpu="4"><div><b>Gemini CLI</b><small></small></div><button type="button">Pause</button></li>
+</ul>
+</div>
+</section>
+
+<section class="content-wrap" aria-labelledby="eight-title">
+<h2 id="eight-title">All eight ideas, drawn out</h2>
+<p class="tf2-sub">Concept drawings with made-up data. Select one to see it larger.</p>
+<div class="vision-grid">
+<figure class="vision-card">
+<button type="button" class="vision-open">
+<img src="{{ get_url(path='vision/01-ask.webp') }}" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Ask Top Frame: a glass search panel answering ‘Why is my Mac slow right now?’ with CPU, memory and thermal evidence and an action to pause Claude Code."/>
+<span class="vision-num" aria-hidden="true">01</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Ask Top Frame</b><span>Ask your Mac a question in your own words. It reads Top Frame’s own local history and answers on-device — nothing leaves the Mac.</span></figcaption>
+</figure>
+<figure class="vision-card">
+<button type="button" class="vision-open">
+<img src="{{ get_url(path='vision/02-replay.webp') }}" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of System replay: a scrubber over CPU, memory, network and battery lanes with a cursor at 14:32 and an event summary for Claude Code."/>
+<span class="vision-num" aria-hidden="true">02</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>System replay</b><span>Scrub the whole Mac back and forth like a video — find out what happened at 14:32, and why.</span></figcaption>
+</figure>
+<figure class="vision-card">
+<button type="button" class="vision-open">
+<img src="{{ get_url(path='vision/03-agents.webp') }}" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of the Agent cockpit: cards for Claude Code, Codex, OpenCode and Gemini CLI with CPU, memory, runtime, tokens and stay-awake switches over a guardrails strip."/>
+<span class="vision-num" aria-hidden="true">03</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Agent cockpit</b><span>Every coding agent in one lane: CPU, memory, runtime, stay-awake and guardrails so agents never cook the Mac.</span></figcaption>
+</figure>
+<figure class="vision-card">
+<button type="button" class="vision-open">
+<img src="{{ get_url(path='vision/04-flows.webp') }}" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Flow studio: a natural-language prompt drawing three connected nodes — when Claude Code is running, if on battery, then hold charge at 80% and pause on lid open."/>
+<span class="vision-num" aria-hidden="true">04</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Flow studio</b><span>Say the automation in a sentence. Top Frame draws the flow, shows what it will do, and waits for your OK.</span></figcaption>
+</figure>
+<figure class="vision-card">
+<button type="button" class="vision-open">
+<img src="{{ get_url(path='vision/05-widgets.webp') }}" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Top Frame everywhere: desktop widgets for vitals, network, charge and agents, plus Control Center tiles, a live notch pill and a Lock Screen card."/>
+<span class="vision-num" aria-hidden="true">05</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Everywhere widgets</b><span>The same tiny engine behind desktop, Lock Screen and Control Center widgets, Standby and a live pill in the notch on notched MacBooks.</span></figcaption>
+</figure>
+<figure class="vision-card">
+<button type="button" class="vision-open">
+<img src="{{ get_url(path='vision/06-pulse.webp') }}" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Pulse: a radial HUD around a 92 ‘All clear’ score with nodes for CPU, memory, battery, network, awake and agents, plus quick action cards."/>
+<span class="vision-num" aria-hidden="true">06</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Pulse</b><span>One gesture for the whole Mac: the menu bar expands into a live HUD of readings, answers and actions. No window needed.</span></figcaption>
+</figure>
+<figure class="vision-card">
+<button type="button" class="vision-open">
+<img src="{{ get_url(path='vision/07-pocket.webp') }}" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Top Frame in your pocket: an iPhone Live Activity with Mac stats and actions, a pairing QR code, and an Apple Watch battery complication."/>
+<span class="vision-num" aria-hidden="true">07</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>In your pocket</b><span>A companion for iPhone, iPad and Apple Watch: live activities for agents, your menu bar modules, and actions from across the room.</span></figcaption>
+</figure>
+<figure class="vision-card">
+<button type="button" class="vision-open">
+<img src="{{ get_url(path='vision/08-energy.webp') }}" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Energy autopilot: a day-long charge plan with hold and top-up bands, run-out forecast, thermal pause card, wear outlook and an energy budget by app."/>
+<span class="vision-num" aria-hidden="true">08</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Energy autopilot</b><span>Charge plans, heat pauses and a wear forecast that learn your routine — and change nothing you didn’t ask for.</span></figcaption>
+</figure>
+</div>
+</section>
+
+<section class="content-wrap" aria-labelledby="stays-title">
+<h2 id="stays-title">What will not change</h2>
+<ul class="vision-principles">
+<li><b>Small</b><span>About 22 MB at idle for the menu bar process, as today.</span></li>
+<li><b>Local</b><span>Answers and history stay on your Mac. No account, no telemetry.</span></li>
+<li><b>Off until you ask</b><span>Every new part starts switched off.</span></li>
+<li><b>Free and open source</b><span>GPL-3.0-or-later, like Top Frame today.</span></li>
+</ul>
+</section>
+
+<section class="content-wrap tf2-end" id="download" aria-labelledby="end-title">
+<h2 id="end-title">Which one would you use?</h2>
+<p class="vision-lead">None of this is built yet, and it may change or be dropped. Tell us which idea would help you and why. That decides what is built first.</p>
+<div class="vision-cta">
+<a class="button button-light" href="{{ config.extra.repo }}/discussions">Tell us on GitHub <span aria-hidden="true">↗</span></a>
+<a class="button button-glass" href="{{ get_url(path='top-frame-2-plan.pdf') }}">Read the build plan (PDF) <span aria-hidden="true">↗</span></a>
+<a class="button button-glass" href="{{ get_url(path='@/whats-new-5.md') }}">See Top Frame 5.0, ready to use <span aria-hidden="true">→</span></a>
+</div>
+</section>
+</main>
+<dialog class="modal gallery vision-dialog" id="vision-dialog" aria-labelledby="vision-dialog-title">
+<div class="dialog-body">
+<button type="button" class="close-btn icon-button" aria-label="Close" data-close><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+<h2 id="vision-dialog-title">Top Frame 2 — concept prototype</h2>
+<div class="gallery-viewport"><img class="capture" alt="" src="data:," decoding="async"></div>
+<div class="vision-dialog-copy" aria-live="polite"><b class="vision-dialog-name"></b><p class="vision-dialog-text"></p></div>
+<p class="vision-dialog-fine">Concept prototype · not shipping software · Top Frame 2 is a direction, not a commitment.</p>
+</div>
+</dialog>
+{% endblock %}

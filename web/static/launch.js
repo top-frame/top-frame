@@ -18,11 +18,13 @@
           const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24;
           box.textContent = d > 0 ? d + "d " + h + "h" : h + "h " + Math.floor(s / 60) % 60 + "m";
         } else box.textContent = "out now";
-        box.hidden = false;
+        box.hidden = !(ms > 0 || box.hasAttribute("data-out"));
         continue;
       }
       const clock = box.querySelector(".rel-clock, .hero-launch-clock");
-      if (!(ms > 0)) { box.classList.remove("is-ready"); box.classList.add("is-out"); if (clock) clock.hidden = true; continue; }
+      // The clock alone never claims the release is out: is-out and data-out come from the build, which
+      // knows the latest published version (Pages rebuilds when a release is published).
+      if (!(ms > 0)) { box.classList.remove("is-ready"); box.classList.add("is-past"); if (clock) clock.hidden = true; continue; }
       const cells = {};
       box.querySelectorAll("[data-cd]").forEach((el) => { cells[el.dataset.cd] = el; });
       const s = Math.floor(ms / 1000);
