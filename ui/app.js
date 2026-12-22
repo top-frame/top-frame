@@ -674,7 +674,7 @@
     { id: "vpn", name: "VPN", icon: "shield", body: vpnBody, face: (s, d) => { const on = s.vpn || d.vpn_detail?.session; return [on ? "On" : "Off", on ? d.vpn_geo || d.vpn_detail?.session?.name || s.vpn?.[1] || "" : "No VPN connected", ""]; } },
     { id: "bt", name: "Bluetooth", icon: "bt", body: btBody, face: (s) => { freshBt(); const l = btList(s).filter((x) => x.connected), low = l.filter((x) => x.percent != null).sort((a, b) => a.percent - b.percent)[0]; return [l.length ? `${l.length} connected` : "None", low ? `${low.name} ${low.percent}%` : "No connected devices", low && low.percent <= 15 ? "warn" : ""]; } },
     { id: "audio", name: "Sound output", icon: "music", body: audioBody, face: (s) => { const a = audioNow(s); if (!a) { freshAudio(); return ["—", audioRt.msg || "No sound output", ""]; } return [a.muted ? "Muted" : a.volume != null ? Math.round(a.volume) + "%" : "—", a.name || "", ""]; } },
-    { id: "clock", name: "World clocks", icon: "globe", body: clockBody, face: (s, d) => { const z = (d.clocks || [])[0]; return z ? [clockTime(z) || "?", cityOf(z), ""] : ["—", "Add a city in Settings › General", ""]; } },
+    { id: "clock", name: "World clocks", icon: "globe", body: clockBody, face: (s, d) => { const z = (d.clocks || [])[0]; return z ? [clockTime(z) || "?", cityOf(z), ""] : ["—", "Add a city in Settings › Dashboard", ""]; } },
     { id: "weather", name: "Weather", icon: "sun", body: weatherBody, face: (s, d) => (d.weather ? [wxTemp(d.weather.temp_c), [d.weather.condition, d.weather.place].filter(Boolean).join(" · "), ""] : d.weather_error ? ["—", d.weather_error, ""] : BAR_ONLY) },
     { id: "timemachine", name: "Time Machine", icon: "archive", body: tmBody, face: (s, d) => { const t = d.timemachine; if (!t) return BAR_ONLY; if (t.off) return ["Off", "No backup disk set up", ""]; if (t.running) return [t.percent != null ? t.percent + "%" : "Running", "Backing up", ""]; return [t.last ? agoText(t.last) : "—", t.last ? "Last backup" : "No backup yet", tmStale(d) ? "warn" : ""]; } },
     { id: "countdown", name: "Countdowns", icon: "clock", body: countdownBody, face: () => { const l = countdowns(), up = l.find((r) => r.days >= 0) || l[0]; return up ? [cdText(up.days), up.label, ""] : ["—", "Add a date in Settings › Menu bar", ""]; } },
@@ -2152,7 +2152,7 @@
   }
   const appIcon = (a) => { const i = el("img", "appico"); i.alt = ""; if (a.icon) i.src = a.icon; else i.classList.add("none"); return i; };
 
-  // ------------------------------------------------------------ lid action (shared by the dashboard and settings)
+  // ------------------------------------------------------------ shut down when the lid closes (shared by the dashboard and settings)
   /** The first lid-closed switch-on installs a root helper: explain it before macOS asks for a password. Shown only until it is installed (#522). */
   async function askLidHelper() {
     const st = await call("lid_status");
@@ -2206,15 +2206,15 @@
     const host = $("#p-ov"); if (!host) return;
     const existing = $("#platform-note");
     if (!plat || plat.native) { existing?.remove(); return; }
-    const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "call and audio triggers": plat.call_audio_triggers, "charge limit": plat.charge_limit, "lid action": plat.lid_action };
+    const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "call and audio triggers": plat.call_audio_triggers, "charge limit": plat.charge_limit, "shut down when the lid closes": plat.lid_action };
     const missing = Object.keys(flags).filter((k) => !flags[k]);
     const card = existing || (() => {
-      const c = tpl(`<div class="card pnote" id="platform-note"><div class="ch"><div class="ib sq" style="--t:#8e8e93">${icon("info")}</div><b>Portable build</b></div><div class="sub"></div><div class="msg"></div></div>`);
+      const c = tpl(`<div class="card" id="platform-note"><div class="ch">${icon("info")}<h3 class="ct">Portable build</h3></div><div class="sub"></div><div class="msg"></div></div>`);
       host.prepend(c);
       return c;
     })();
     const where = plat.os === "windows" ? "on Windows" : plat.os === "linux" ? "on Linux" : "on this platform";
-    set($(".sub", card), `Top Frame ${where} shares the dashboard, settings, plugins, history and CLI. The parts that talk to the system are still macOS only.`);
+    set($(".sub", card), `Top Frame ${where} has the dashboard, settings, plugins, history and terminal command. The parts that control the system work on macOS only so far.`);
     const tray = plat.tray_hosting === false ? "No tray icon: this desktop has no tray host. On GNOME, install the AppIndicator and KStatusNotifierItem Support extension, then log in again." : "";
     set($(".msg", card), [missing.length ? "Not available yet: " + missing.join(", ") + "." : "", tray].filter(Boolean).join(" "));
   }

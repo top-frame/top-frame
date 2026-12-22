@@ -221,7 +221,6 @@ button.li { width: 100%; padding: 0; border: 0; background: none; text-align: st
 .banner { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 16%, var(--surface)); }
 .banner.bad { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); }
 .banner b { flex: 1; font-weight: 600; }
-.pnote { grid-column: 1 / -1; }
 .flash { animation: flash 1.2s ease-out; }
 @keyframes flash { from { box-shadow: 0 0 0 2px var(--accent); } to { box-shadow: 0 0 0 2px transparent; } }
 
@@ -327,8 +326,6 @@ main { position: relative; min-height: 0; }
 .proc-row:hover, .proc-row.open { background: var(--well); }
 .proc-row > .proc-actions { display: none; order: 9; flex-basis: 100%; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 0 6px; }
 .proc-row.open > .proc-actions { display: flex; }
-.proc-nice { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
-.proc-nice input { width: 52px; height: 22px; }
 .proc-find, input.find { width: 100%; }
 .tool { padding: 0; overflow: hidden; }
 .tool > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; }
@@ -471,20 +468,12 @@ body.settings-body { background: var(--panel); }
 .steps small { display: block; font-size: 12px; color: var(--fg2); }
 
 /* Menu bar page: the live preview, then one row per item. */
-.mblive, .mbprev { display: flex; align-items: center; justify-content: flex-end; gap: 14px; min-width: 0; height: 34px; padding: 0 14px; border-radius: 8px; overflow: hidden; background: #2b3a55; color: #fff; font-size: 13px; }
+.mblive { display: flex; align-items: center; justify-content: flex-end; gap: 14px; min-width: 0; height: 34px; padding: 0 14px; border-radius: 8px; overflow: hidden; background: #2b3a55; color: #fff; font-size: 13px; }
 .mblive b { font-weight: 500; font-variant-numeric: tabular-nums; }
 .mblive .appico { width: 16px; height: 16px; filter: grayscale(1) brightness(2.2); }
 .mblive .appico.none { display: none; }
-.mblive .mbclock { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mbprev { --g: 16; flex: 1 1 180px; gap: calc(var(--g) * 1px); }
-.mbprev .ic { font-size: 15px; }
-.mbprev b { font-size: 12.5px; font-weight: 500; }
-.spc { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.spc .vseg { flex: none; }
-.mods2 { display: flex; flex-direction: column; }
 .modrow, .approw { display: flex; align-items: center; gap: 10px; min-height: 34px; }
 .modrow select, .approw select { max-width: 150px; }
-.modrow .iconin { width: 56px; }
 .modrow.off .grow { color: var(--fg2); }
 .baritem + .baritem { border-top: .5px solid var(--edge); }
 .bh { display: flex; align-items: center; gap: 4px; }
@@ -533,10 +522,8 @@ body.settings-body { background: var(--panel); }
 .lanes { display: grid; gap: 14px; }
 .lane { display: flex; flex-direction: column; gap: 6px; }
 .lane-hd { display: flex; align-items: center; gap: 8px; }
-.lane-hd .ic { font-size: 16px; color: var(--fg2); }
 .lane-hd b { font-weight: 600; }
 .lane-hd small { color: var(--fg2); font-size: 12px; }
-.lane-h { font-weight: 600; font-size: 12px; }
 .lane > small { font-size: 11px; color: var(--fg2); }
 .lane-box { display: flex; flex-wrap: wrap; gap: 4px; min-height: 76px; padding: 8px; border-radius: 8px; background: var(--well); outline: 1.5px dashed transparent; outline-offset: -2px; }
 .lane.over .lane-box, .lane.over { outline-color: var(--accent); }
@@ -555,7 +542,6 @@ body.settings-body { background: var(--panel); }
 .achip:is(:hover, :focus-within, :focus) :is(.amove, .aforget) { opacity: 1; }
 .sysrow { justify-content: flex-start; gap: 12px; }
 .sysico { display: grid; place-items: center; flex: none; width: 20px; font-size: 16px; color: var(--fg2); }
-.app-pick { display: flex; flex-direction: column; gap: 6px; }
 
 /* Appearance */
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
@@ -596,7 +582,6 @@ body.settings-body { background: var(--panel); }
 .store-open:hover { text-decoration: underline; }
 .store-desc { font-size: 12px; color: var(--fg2); }
 .store-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--fg2); }
-.store-meta .unverified { color: var(--warn-t); }
 .store-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
 .store-detail { display: flex; flex-direction: column; gap: 12px; }
 .store-dhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
