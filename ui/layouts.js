@@ -1,4 +1,4 @@
-/* Settings › Hide icons: folders in the menu bar and saved layouts. Uses the settings page's save queue. */
+/* Editable folder and display profiles. Uses the settings page's existing save queue. */
 (() => {
   const make = (tag, text, cls) => {
     const node = document.createElement(tag);
@@ -26,26 +26,16 @@
     node.addEventListener("change", () => onChange(node.value));
     return node;
   };
-  const row = (title, sub, ...controls) => {
-    const node = make("div", "", "set"), t = make("div", "", "t");
-    t.append(make("span", title));
-    if (sub) t.append(make("small", sub));
-    node.append(t, ...controls);
-    return node;
-  };
-  const input = (label, value, onChange) => {
-    const node = make("input");
-    node.type = "text";
-    node.value = value;
-    node.setAttribute("aria-label", label);
-    node.addEventListener("change", () => onChange(node.value));
+  const field = (label, input) => {
+    const node = make("label", "", "set");
+    node.append(make("span", label), input);
     return node;
   };
 
   function editor(settings, installed, save, onChange = () => {}) {
-    const view = make("div"), folders = make("div"), profiles = make("div");
+    const view = make("div", "", "set col"), folders = make("div", "", "lanes"), profiles = make("div", "", "set col");
     const layout = settings.layouts ??= { folders: [], snapshots: {}, internal: "", external: "" };
-    const status = make("p", "", "msg");
+    const status = make("p", "", "mut small");
     status.setAttribute("role", "status");
     const name = async (label, used, initial = "") => {
       const value = (await window.TopFrameDialogs.text(label, initial))?.trim();
@@ -68,7 +58,7 @@
     // The app list is built once per editor; each folder's picker filters it as the user types.
     const catalog = installed.map((app) => ({ app, key: `${app.name} ${app.id}`.toLowerCase() }));
     function appPicker(folder) {
-      const wrap = make("div", "", "names"), input = make("input"), results = make("div", "", "pill");
+      const wrap = make("div", "", "app-pick"), input = make("input"), results = make("div", "", "pill");
       input.type = "search"; input.placeholder = "Find an app to add"; input.setAttribute("aria-label", "Find an app to add to " + folder.name);
       const matches = () => {
         const q = input.value.trim().toLowerCase();
@@ -92,73 +82,88 @@
       change();
     };
     const names = new Map(installed.map((app) => [app.id, app.name]));
-    // Apps are dragged here from the three lists above, which hand over the app's id.
-    function dropHere(node, folder) {
+    function dropHere(node, action) {
       node.addEventListener("dragover", (e) => { e.preventDefault(); node.classList.add("over"); });
       node.addEventListener("dragleave", (e) => { if (!node.contains(e.relatedTarget)) node.classList.remove("over"); });
       node.addEventListener("drop", (e) => {
         e.preventDefault();
         node.classList.remove("over");
-        const id = e.dataTransfer.getData("text/plain");
-        if (names.has(id)) moveApp(id, folder);
+        action(e.dataTransfer);
       });
     }
-    function appChip(id) {
-      const title = names.get(id) || id, chip = make("span", title, "chip name"), x = make("button", "×", "btn mini");
-      x.type = "button";
-      x.setAttribute("aria-label", "Remove " + title);
-      x.addEventListener("click", () => moveApp(id, null));
-      chip.append(x);
+    function appChip(id, canRemove) {
+      const title = names.get(id) || id;
+      const chip = make("div", title, "achip");
+      chip.draggable = true;
+      chip.addEventListener("dragstart", (e) => e.dataTransfer.setData("application/x-topframe-app", id));
+      if (canRemove) chip.append(button("Remove " + title, () => moveApp(id, null)));
       return chip;
     }
-    const opened = new Set();
     function draw() {
-      folders.replaceChildren();
+      const grouped = new Set(layout.folders.flatMap((folder) => folder.apps));
+      const unused = make("div", "", "lane");
+      unused.append(make("strong", "Other apps"));
+      for (const app of installed.filter((a) => !grouped.has(a.id))) unused.append(appChip(app.id, false));
+      dropHere(unused, (data) => moveApp(data.getData("application/x-topframe-app"), null));
+      folders.replaceChildren(unused);
       layout.folders.forEach((folder, i) => {
-        const lane = make("div", "", "folder"), chips = make("div", "", "pill"), fold = make("details", "", "more"), sum = make("summary"), chev = make("i", "", "chev");
-        chev.setAttribute("aria-hidden", "true");
-        sum.append(chev, "Options for " + folder.name);
-        fold.open = opened.has(folder.name);
-        fold.addEventListener("toggle", () => (fold.open ? opened.add(folder.name) : opened.delete(folder.name)));
-        chips.append(...folder.apps.map(appChip));
-        lane.append(row(folder.name, folder.apps.length ? null : "Drag an app here from a list above, or find one"), chips, appPicker(folder), fold);
-        fold.append(sum, row("In the menu bar", null, select([["pill", "Name"], ["symbol", "Symbol"], ["count", "Number of apps"], ["dot", "Dot"]], folder.style, folder.name + " style", (style) => { folder.style = style; change(); })));
+        const lane = make("div", "", "lane"), title = make("strong", folder.name, "lane-h");
+        title.draggable = true;
+        title.addEventListener("dragstart", (e) => e.dataTransfer.setData("application/x-topframe-folder", String(i)));
+        lane.append(title);
+        for (const id of folder.apps) lane.append(appChip(id, true));
+        lane.append(appPicker(folder));
+        lane.append(select([["pill", "Name"], ["symbol", "Symbol"], ["count", "Count"], ["dot", "Status dot"]], folder.style, folder.name + " style", (style) => { folder.style = style; change(); }));
         if (folder.style === "symbol") {
-          const symbol = input(folder.name + " symbol", folder.symbol || "▤", (v) => { folder.symbol = v; save(); });
+          const symbol = make("input");
+          symbol.value = folder.symbol || "▤";
           symbol.maxLength = 3;
-          fold.append(row("Symbol", null, symbol));
+          symbol.addEventListener("change", () => { folder.symbol = symbol.value; save(); });
+          lane.append(field("Symbol", symbol));
         }
-        const shortcut = input(folder.name + " shortcut", folder.hotkey || "", (v) => { folder.hotkey = v.trim(); save(); });
-        shortcut.placeholder = "Ctrl+Alt+Cmd+KeyN";
-        // Settings refuses a shortcut that is invalid or already used.
-        fold.append(row("Open when the pointer rests on it", null, select([[0, "Off"], [150, "After 0.15 s"], [300, "After 0.3 s"], [500, "After 0.5 s"], [800, "After 0.8 s"]], String(folder.peek_ms), folder.name + " hover preview", (ms) => { folder.peek_ms = Number(ms); save(); })), row("Shortcut", null, shortcut));
-        const move = (to) => { const [item] = layout.folders.splice(i, 1); layout.folders.splice(to, 0, item); change(); };
+        lane.append(select([[0, "Preview off"], [150, "150 ms"], [300, "300 ms"], [500, "500 ms"], [800, "800 ms"]],
+          String(folder.peek_ms), folder.name + " hover preview", (ms) => { folder.peek_ms = Number(ms); save(); }));
+        // Optional global shortcut that opens this folder's menu. Settings refuses one that is invalid or already used.
+        const shortcut = make("input", "", "input"); shortcut.type = "text"; shortcut.value = folder.hotkey || ""; shortcut.placeholder = "e.g. Ctrl+Alt+Cmd+KeyN";
+        shortcut.setAttribute("aria-label", folder.name + " shortcut");
+        shortcut.addEventListener("change", () => { folder.hotkey = shortcut.value.trim(); save(); });
+        lane.append(field("Shortcut", shortcut));
+        const reposition = (from, to) => {
+          if (!Number.isInteger(from) || from < 0 || from >= layout.folders.length || to < 0 || to >= layout.folders.length || from === to) return;
+          const [item] = layout.folders.splice(from, 1);
+          layout.folders.splice(to, 0, item);
+          change();
+        };
         const controls = make("div", "", "pill");
-        if (i) controls.append(button("Move up", () => move(i - 1)));
-        if (i < layout.folders.length - 1) controls.append(button("Move down", () => move(i + 1)));
+        if (i) controls.append(button("Move up", () => reposition(i, i - 1)));
+        if (i < layout.folders.length - 1) controls.append(button("Move down", () => reposition(i, i + 1)));
         controls.append(button("Rename", async () => {
           const value = await name("Folder name", layout.folders.filter((f) => f !== folder).map((f) => f.name), folder.name);
-          if (value) { if (opened.delete(folder.name)) opened.add(value); folder.name = value; change(); }
+          if (value) { folder.name = value; change(); }
         }), button("Delete folder", () => {
           const [gone] = layout.folders.splice(i, 1); change();
           offerUndo(`Deleted folder ${gone.name}.`, () => layout.folders.splice(Math.min(i, layout.folders.length), 0, gone));
         }));
-        fold.append(controls);
-        dropHere(lane, folder);
+        lane.append(controls);
+        dropHere(lane, (data) => {
+          const other = data.getData("application/x-topframe-folder");
+          if (other !== "") reposition(Number(other), i);
+          else moveApp(data.getData("application/x-topframe-app"), folder);
+        });
         folders.append(lane);
       });
       const names = Object.keys(layout.snapshots);
-      profiles.replaceChildren(row("Saved layouts", "What is in the menu bar and what is hidden, to go back to later", button("Save current layout", async () => {
-        const value = await name("Layout name", names);
+      profiles.replaceChildren(make("strong", "Layout snapshots"), button("Save current layout", async () => {
+        const value = await name("Snapshot name", names);
         if (!value) return;
-        if (!(value in layout.snapshots) && names.length >= 24) { status.textContent = "Up to 24 saved layouts."; return; }
+        if (!(value in layout.snapshots) && names.length >= 24) { status.textContent = "Up to 24 layout snapshots are supported."; return; }
         Object.defineProperty(layout.snapshots, value, { enumerable: true, configurable: true, writable: true,
           value: { bar: [...settings.bar], visible: [...settings.hide.visible], always_hidden: [...settings.hide.always_hidden], hidden: [...(settings.hide.hidden || [])] } });
         change();
-      })));
+      }));
       for (const title of names) {
-        const pill = make("div", "", "pill");
-        pill.append(button("Use", () => {
+        const row = make("div", "", "pill");
+        row.append(make("span", title), button("Restore", () => {
           const snap = layout.snapshots[title];
           settings.bar = [...snap.bar];
           settings.hide.visible = [...snap.visible];
@@ -166,34 +171,32 @@
           // Snapshots from before 2.1 have no hidden list; like layouts.rs, they leave the Hidden section alone.
           if (Array.isArray(snap.hidden)) settings.hide.hidden = [...snap.hidden];
           change();
-          status.textContent = title + " is in use.";
+          status.textContent = "Restored " + title + ".";
         }), button("Delete", () => {
           // Deleting a snapshot also clears any display rule that pointed at it; undo puts those back too.
           const snap = layout.snapshots[title], cleared = ["internal", "external"].filter((key) => layout[key] === title);
           delete layout.snapshots[title];
           for (const key of cleared) layout[key] = "";
           change();
-          offerUndo(`Deleted layout ${title}.`, () => {
+          offerUndo(`Deleted snapshot ${title}.`, () => {
             Object.defineProperty(layout.snapshots, title, { enumerable: true, configurable: true, writable: true, value: snap });
             for (const key of cleared) layout[key] = title;
           });
         }));
-        pill.querySelectorAll("button").forEach((b) => b.setAttribute("aria-label", `${b.textContent} ${title}`));
-        profiles.append(row(title, null, pill));
+        profiles.append(row);
       }
-      if (!names.length) return;
-      const opts = [["", "Leave as it is"], ...names.map((n) => [n, n])];
-      for (const [key, title, sub] of [["internal", "On the built-in display alone", "Switches to this layout by itself"], ["external", "With an external display", "Switches to this layout by itself"]]) {
-        profiles.append(row(title, sub, select(opts, layout[key], title, (value) => { layout[key] = value; save(); })));
+      const opts = [["", "Current layout"], ...names.map((n) => [n, n])];
+      for (const [key, label] of [["internal", "Built-in display only"], ["external", "External display connected"]]) {
+        profiles.append(field(label, select(opts, layout[key], label, (value) => { layout[key] = value; save(); })));
       }
     }
-    view.append(row("Folders", "One menu bar item that opens a list of apps", button("New folder", async () => {
-      if (layout.folders.length >= 12) { status.textContent = "Up to 12 folders."; return; }
+    view.append(button("New folder", async () => {
+      if (layout.folders.length >= 12) { status.textContent = "Up to 12 folders are supported."; return; }
       const value = await name("Folder name", layout.folders.map((f) => f.name));
       if (!value) return;
       layout.folders.push({ name: value, style: "pill", symbol: "▤", peek_ms: 0, apps: [] });
       change();
-    })), folders, status, profiles);
+    }), status, folders, profiles);
     draw();
     return view;
   }
