@@ -860,11 +860,12 @@
     const r = await call("media", { app: p.app, action }); toast(done(r) ? p.app : errText(r, "control playback"), !done(r));
   };
   async function palette(opener) {
-    const app = $(".app"); if (!app || $(".cmdk", app)) return;
+    const app = $(".app"), isOpen = () => $(".cmdk:not(.out)", app); if (!app || isOpen()) return;
     const previous = opener || document.activeElement;
     // The hints show the saved shortcuts, so they are read before the list is built.
     const [s, defs] = await Promise.all([call("settings_get"), call("hotkeys_default")]);
-    if ($(".cmdk", app)) return;
+    if (isOpen()) return;
+    $(".cmdk", app)?.remove(); // one that is still fading out would swallow the first keys
     const keys = {}; if (ok(defs)) defs.forEach((h) => (keys[h.id] = ok(s) && s.hotkeys && h.id in s.hotkeys ? s.hotkeys[h.id] : h.default));
     const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" id="cmdk-list" role="listbox" aria-label="Matching commands"></div><div id="cmdk-count" role="status" aria-live="polite" class="sr"></div></div></div>`);
     // Most used first; a search also matches keywords and aliases, and use breaks ties.
@@ -908,7 +909,7 @@
     const mark = () => { $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); b.setAttribute("aria-selected", String(i === sel)); if (i === sel) b.scrollIntoView({ block: "nearest" }); }); aim(); };
     const focusLauncher = () => { if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected) previous.focus(); };
     const close = (shouldRestoreFocus = true) => {
-      box.classList.add("out");
+      box.classList.add("out"); q.blur(); // while it fades it must not take the next ⌘K
       setTimeout(() => {
         box.remove();
         if (shouldRestoreFocus) focusLauncher();
@@ -951,7 +952,7 @@
   console.assert(new Set(SHORTCUTS.map(([k]) => k)).size === SHORTCUTS.length, "duplicate shortcut keys");
   /** The keyboard shortcut cheat sheet (? in the dashboard). */
   async function cheats() {
-    const app = $(".app"); if (!app || $(".cmdk", app)) return;
+    const app = $(".app"); if (!app || $(".cmdk:not(.out)", app)) return;
     const previous = document.activeElement;
     const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabindex="-1"><div class="cmdk-p"><div class="cmdk-q"><b class="grow">Keyboard shortcuts</b><kbd>esc</kbd></div><div class="cmdk-l"></div></div></div>`);
     const grid = el("div", "keys"), add = (k, what) => grid.append(el("kbd", "", k), el("span", "", what));
@@ -2810,7 +2811,7 @@
     const light = look([["auto", "Follow the Mac"], ["light", "Light"], ["dark", "Dark"], ["schedule", "Dark at night"]], "appearance", "auto"), night = row("Dark", null, wrapEl("pill", time("schedule-dark", "20:00", "Dark from"), el("span", "sub", "to"), time("schedule-light", "07:00", "Light from"))), paintNight = () => { night.hidden = pref("appearance", "auto") !== "schedule"; }; light.addEventListener("change", paintNight); paintNight();
     const motion = segmented("Animation", [["off", "Off"], ["snappy", "Quick"], ["expressive", "Lively"]], pref("animation", "snappy"), (v) => { setPref("animation", v); applyMotion(); flash("Saved"); }); motion._prefKey = "animation"; motion._prefDefault = "snappy";
     return [
-      group("Look", row("Light or dark", "Themes that are always light or always dark ignore this", light), night, row("Accent colour", null, sw), row("Text size", null, look([["90", "Smaller"], ["100", "Normal"], ["110", "Larger"], ["125", "125%"], ["150", "150%"], ["200", "200%"]], "textsize", "100")), row("Spacing", null, look([["", "Comfortable"], ["compact", "Compact"]], "density", "")), row("Animation", null, motion)),
+      group("Look", kw(row("Light or dark", "Themes that are always light or always dark ignore this", light), "dark mode night"), night, row("Accent colour", null, sw), kw(row("Text size", null, look([["90", "Smaller"], ["100", "Normal"], ["110", "Larger"], ["125", "125%"], ["150", "150%"], ["200", "200%"]], "textsize", "100")), "font size zoom bigger"), row("Spacing", null, look([["", "Comfortable"], ["compact", "Compact"]], "density", "")), row("Animation", null, motion)),
       group("Theme", galRow, note("For the dashboard and this window. The menu bar keeps the look of macOS."),
         more("More options", kw(row("Theme gallery", "Checked colour schemes to download", browse), "install"), gallery, row("Theme during a Focus", "While a Focus such as Do Not Disturb is on", look([["", "No change"], ...THEMES.map((t) => [t.id, t.name])], "focus-theme", "")), flag("lights", "Christmas lights", "A string of bulbs across the top", "Lights on"), flag("snow", "Snow", null, "Snow on"), colRow("Own colours", "The theme's colour variables as JSON, on top of the theme", ta, bar2, msg))),
     ];
@@ -3509,10 +3510,10 @@
     });
     // Search looks through the rows of every section. They are built once per search, without reading or polling anything (#88).
     const search = () => {
-      const words = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean), said = find.value; if (!words.length) { show(cur); return; }
+      const words = find.value.trim().toLowerCase().replace(/-/g, "").split(/\s+/).filter(Boolean), said = find.value; if (!words.length) { show(cur); return; }
       $$(".nav", shell).forEach((n) => { n.classList.remove("on"); n.removeAttribute("aria-current"); });
       if (!index) { indexing = true; try { index = SECTIONS.map((s) => [s, BUILDERS[s[0]]().filter((g) => g.matches(".group"))]); } finally { indexing = false; } }
-      const has = (text) => words.every((w) => text.toLowerCase().includes(w)), parts = []; let hits = 0;
+      const has = (text) => { const t = text.toLowerCase().replace(/-/g, ""); return words.every((w) => t.includes(w)); }, parts = []; let hits = 0;
       for (const [[id, name, , , terms], built] of index) {
         const groups = built.filter((g) => {
           const head = $("h2", g)?.textContent || "", whole = !!head && has(head); let any = false;
@@ -3525,6 +3526,8 @@
       }
       r.content.replaceChildren(wrapEl("settings-heading", el("h1", "", "Search")), el("p", "lead", hits ? `${hits} result${hits === 1 ? "" : "s"} for “${said.trim()}”` : ""), ...parts, ...(hits ? [] : [wrapEl("empty", el("b", "", `Nothing found for “${said.trim()}”`), el("span", "", "Try another word, like ping, battery or shortcut."))])); r.content.scrollTop = 0;
     };
+    // A change made just now can be reset too, so the link does not wait for the next visit.
+    r.content.addEventListener("change", () => { const b = $(".settings-heading .btn", r.content); if (b) b.hidden = false; });
     find.addEventListener("input", () => { clearTimeout(search.t); search.t = setTimeout(search, 120); });
     find.addEventListener("keydown", (e) => { if (e.key === "Escape" && find.value) { e.preventDefault(); e.stopPropagation(); show(cur); } });
     redrawSettings = () => { if (find.value.trim()) { index = null; search(); } else { const y = r.content.scrollTop; show(cur); r.content.scrollTop = y; } };
