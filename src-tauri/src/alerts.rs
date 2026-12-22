@@ -489,7 +489,22 @@ pub fn webhook_send(url: &str, title: &str, text: &str, time: u64) -> Result<(),
     let config = webhook_config(url, &body);
     let curl = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
     let mut child = std::process::Command::new(curl)
-        .args(["-q", "-sS", "-f", "--proto", "=https", "--max-time", "10", "-X", "POST", "-H", "Content-Type: application/json", "-K", "-"])
+        .args([
+            "-q",
+            "-sS",
+            "-g",
+            "-f",
+            "--proto",
+            "=https",
+            "--max-time",
+            "10",
+            "-X",
+            "POST",
+            "-H",
+            "Content-Type: application/json",
+            "-K",
+            "-",
+        ])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())

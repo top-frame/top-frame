@@ -1,7 +1,7 @@
 +++
 title = "Top Frame press kit: facts, logos and screenshots"
-description = "Facts, a short description, the app icon and screenshots for writing about Top Frame, the free open-source macOS menu bar app. Everything here is free to use."
-updated = 2026-12-17
+description = "Facts, a short description, the app icon and screenshots for writing about Top Frame, the free open-source macOS menu bar app. Everything is free to use."
+updated = 2026-12-22
 template = "page.html"
 [extra]
 kind = "press"
@@ -9,7 +9,7 @@ short = "Press kit"
 h1 = "Press kit"
 llms_title = "Press kit"
 llms_blurb = "facts, description, icon and screenshots"
-llms_order = 12
+llms_order = 16
 +++
 
 Writing about Top Frame, adding it to a list or making a video? Use anything on this page. No permission needed, and no need to credit beyond the app's name and a link.

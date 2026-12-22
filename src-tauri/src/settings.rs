@@ -45,7 +45,7 @@ pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line"
 /// Version of the settings file layout this build writes. A file without `schema` is version 0.
 /// New migrations go in `Settings::migrate`, and each one is covered by a test that starts from a
 /// fixture of the release it came from.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 /// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
 static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
@@ -265,8 +265,8 @@ pub struct LidSettings {
     pub notify: bool,
     /// Log what would happen instead of doing it.
     pub dry_run: bool,
-    /// Arm when Top Frame starts (the default: armed at every launch once the power helper is
-    /// installed, so the lid action is always on until it is turned off here).
+    /// Arm when Top Frame starts, once the power helper is installed. Off by default: shutting down
+    /// when the lid closes is opt-in.
     pub arm_at_launch: bool,
     /// Armed (until stopped) when Top Frame last ran: it arms again at launch, without a password
     /// once the power helper is installed. Kept by Top Frame, not edited by the settings page.
@@ -298,7 +298,7 @@ impl Default for LidSettings {
             ignore_external: false,
             notify: false,
             dry_run: false,
-            arm_at_launch: true,
+            arm_at_launch: false,
             armed: false,
             hook_enabled: false,
             hook: String::new(),
@@ -1215,6 +1215,11 @@ impl Settings {
             // first session asks for the helper's password, and declining switches it off again.
             self.awake.lid = true;
         }
+        if self.schema < 3 {
+            // Betas 9 to 11 switched this on for everyone and saved it, so a saved `true` is no proof that
+            // anybody chose it. Shutting down when the lid closes is opt-in: off once, for every older file.
+            self.lid.arm_at_launch = false;
+        }
         self.schema = SCHEMA_VERSION;
     }
 
@@ -1668,13 +1673,46 @@ mod tests {
         assert!(s.on_bar("weather") && s.on_bar("timemachine"));
     }
 
+    /// Loads `json` as a settings file and returns it after sanitising and migrating.
+    fn loaded(json: &str) -> Settings {
+        let (mut s, bad, unknown) = parse_per_key(json).unwrap();
+        assert!(bad.is_empty() && unknown.is_empty(), "{bad:?} {unknown:?}");
+        s.sanitize();
+        s
+    }
+
     #[test]
-    fn the_lid_action_arms_at_launch_by_default() {
-        assert!(LidSettings::default().arm_at_launch, "armed at every launch once the helper is installed");
-        // A settings file written before the default changed gets it too: the key is simply absent.
-        let s: Settings = serde_json::from_str(r#"{"lid":{"action":"hard"}}"#).unwrap();
-        assert!(s.lid.arm_at_launch);
+    fn a_5_0_beta_file_comes_through_with_only_the_lid_shutdown_reset() {
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        let mine = serde_json::json!({
+            "schema": 2, "charge_limit": 90, "charge_smart": true, "charge_full_by": 330, "charge_hot_pause": false,
+            "full_by": "06:15", "hot_pack_hold": true, "profiles": {"auto": true},
+            "webhooks": [{"url": "https://b.example.com/x?a=1&b=2", "enabled": true, "secret": "s", "events": ["mode"]}],
+            "hotkeys": {"profile_cycle": "Alt+Cmd+KeyM"},
+        });
+        for (k, v) in mine.as_object().unwrap() {
+            old[k] = v.clone();
+        }
+        old["alerts"]["webhook_url"] = "https://hooks.example.com/a?b=1&c=(2)".into();
+        old["lid"]["arm_at_launch"] = true.into();
+        old["lid"]["action"] = "hard".into();
+        let new = serde_json::to_value(loaded(&old.to_string())).unwrap();
+        old["schema"] = SCHEMA_VERSION.into();
+        old["lid"]["arm_at_launch"] = false.into();
+        for (k, v) in old.as_object().unwrap() {
+            assert_eq!(&new[k], v, "{k}");
+        }
+    }
+
+    #[test]
+    fn the_lid_action_is_off_until_it_is_switched_on() {
+        assert!(!LidSettings::default().arm_at_launch && !ScheduleSettings::default().enabled);
+        // Betas 9 to 11 saved `true` for everyone: off once, the other lid choices stay.
+        let s = loaded(r#"{"schema":2,"lid":{"action":"hard","arm_at_launch":true}}"#);
+        assert!(!s.lid.arm_at_launch);
         assert_eq!(s.lid.action, "hard");
+        // Switched on from here on, it stays on.
+        assert!(loaded(r#"{"schema":3,"lid":{"arm_at_launch":true}}"#).lid.arm_at_launch);
     }
 
     #[test]

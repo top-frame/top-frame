@@ -1,13 +1,14 @@
 {
   "id": "thermal",
-  "name": "Thermal",
-  "description": "Thermal pressure and CPU temperature from what macOS exposes without root, printing not reported when a sensor is absent.",
+  "name": "CPU temperature",
+  "description": "CPU temperature, and whether macOS is slowing the Mac down because of heat.",
   "entry": "thermal.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 5,
   "environment": [],
   "permissions": {
-    "network": false
+    "network": false,
+    "data": true
   },
   "render": "both",
   "quality": 5,

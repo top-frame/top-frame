@@ -1,55 +1,27 @@
 #!/bin/sh
-# Thermal pressure and CPU temperature from what macOS exposes without root.
-# A sensor that is not exposed prints "not reported" - never a guessed number.
+# CPU temperature and whether macOS is slowing the Mac down because of heat.
+# The plugin sandbox cannot read the sensors, so the app passes its own last reading in
+# $TOPFRAME_STATUS (one line of JSON, the same as `topframe status`). That needs "data": true.
+set -u
 
-pressure=''
-temp=''
-temp_note=''
-
-# Thermal pressure: a sysctl when the kernel offers one, else `pmset -g therm`.
-tp=$(/usr/sbin/sysctl -n kern.thermal_pressure 2>/dev/null || true)
-if [ -n "$tp" ]; then
-  pressure="$tp"
+s=${TOPFRAME_STATUS:-}
+if [ -z "$s" ]; then
+  printf 'Temp ?\n---\nNo reading yet. This plugin needs Top Frame 5.0 or later\n'
+  exit 0
 fi
+num() { printf '%s' "$s" | sed -n "s/.*\"$1\": *\(-\{0,1\}[0-9][0-9.]*\).*/\1/p"; }
 
-if [ -z "$pressure" ]; then
-  pmset_out=$(/usr/bin/pmset -g therm 2>/dev/null || true)
-  if [ -n "$pmset_out" ]; then
-    # Intel Macs print CPU_Speed_Limit when the CPU is being throttled for heat.
-    limit=$(printf '%s\n' "$pmset_out" | sed -n 's/.*CPU_Speed_Limit *= *\([0-9][0-9]*\).*/\1/p' | head -1)
-    if [ -n "$limit" ]; then
-      pressure="$limit% CPU speed limit"
-    elif printf '%s\n' "$pmset_out" | grep -q 'No thermal warning level has been recorded'; then
-      pressure='nominal (no warning level recorded)'
-    fi
-  fi
-fi
-
-# CPU temperature: the only non-root sources are Intel xcpm levels, which are levels and not
-# degrees, so they are labelled as such. On Apple silicon there is no non-root source at all.
-for oid in machdep.xcpm.cpu_thermal_level machdep.xcpm.gpu_thermal_level; do
-  v=$(/usr/sbin/sysctl -n "$oid" 2>/dev/null || true)
-  if [ -n "$v" ]; then
-    temp="$v"
-    temp_note='macOS level, not degrees Celsius'
-    break
-  fi
-done
-
-if [ -n "$pressure" ]; then
-  printf 'Thermal: %s\n' "$pressure"
-else
-  printf 'Thermal: not reported\n'
-fi
-
-printf -- '---\n'
-if [ -n "$pressure" ]; then
-  printf 'Thermal pressure: %s\n' "$pressure"
-else
-  printf 'Thermal pressure: not reported - pmset cannot read it inside the plugin sandbox\n'
-fi
-if [ -n "$temp" ]; then
-  printf 'CPU temperature: %s (%s)\n' "$temp" "$temp_note"
-else
-  printf 'CPU temperature: not reported - macOS exposes no CPU temperature without root\n'
-fi
+temp=$(num cpu_temp)
+[ -n "$temp" ] && temp=$(printf '%.0f' "$temp")
+# macOS reports 0 nominal, 1 fair, 2 serious, 3 critical.
+case "$(num thermal)" in
+  0) word='Normal'; row='Heat: normal, full speed' ;;
+  1) word='Warm'; row='Heat: slightly raised, fans may be audible' ;;
+  2) word='Hot'; row='Heat: high, macOS is slowing the Mac down | color=red' ;;
+  3) word='Too hot'; row='Heat: critical, macOS is slowing the Mac down a lot | color=red' ;;
+  *) word=''; row='Heat: not reported' ;;
+esac
+if [ -n "$temp" ]; then printf '%s °C\n---\nCPU: %s °C\n' "$temp" "$temp"
+else printf '%s\n---\nCPU temperature: this Mac does not report one\n' "${word:-Temp ?}"; fi
+printf '%s\n' "$row"
+exit 0

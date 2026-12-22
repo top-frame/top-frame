@@ -1,7 +1,7 @@
 +++
-title = "Wi-Fi signal and VPN status in the Mac menu bar: free monitor"
-description = "See Wi-Fi signal, noise, channel and link speed, and whether your VPN is up, in the Mac menu bar with Top Frame. Alerts when the network or VPN changes. Free and open source."
-updated = 2026-12-17
+title = "Wi-Fi signal and VPN status in the Mac menu bar"
+description = "See Wi-Fi signal, noise, channel and link speed, and whether your VPN is up, in the Mac menu bar. Alerts when either changes. Free and open source."
+updated = 2026-12-22
 template = "page.html"
 [extra]
 short = "Wi-Fi and VPN status"
@@ -9,7 +9,7 @@ blurb = "Signal, channel, link speed and whether the VPN is up."
 h1 = "Wi-Fi signal and VPN status in your Mac menu bar"
 llms_title = "Wi-Fi and VPN status"
 llms_blurb = "signal, channel, link speed, VPN on the default route"
-llms_order = 8
+llms_order = 11
 +++
 
 The Wi-Fi icon tells you that you are connected, not how well. Top Frame shows the numbers behind it, and whether your traffic is really going through the VPN you think is on.

@@ -1,26 +1,30 @@
-# Runtime modes
+# Modes
 
-Modes apply while Top Frame runs. Choose one in the menu bar’s **Modes** submenu, in Dashboard
-**Tools**, or with `topframe mode gaming|work|meeting|battery-saver|cooldown|off`. Use
-`topframe mode status` to see the requested mode, the effective mode, and monitoring cost.
+A mode changes several things at once and puts them back when you leave it: what the menu bar shows, how
+often Top Frame measures, which alerts come through, and whether the Mac stays awake. Your own settings are
+not changed.
 
-**Priority:** Power Bank mode, then an armed Lid Action, then a runtime mode, then the saved
-settings. Power Bank and Lid Action defer the selected mode until their safety override clears.
-Mode switches leave the saved menu bar config intact.
+Choose one in the menu under **Modes**, in the dashboard under **Tools**, with the *next mode* shortcut
+(Settings › Shortcuts), or with `topframe mode gaming|work|meeting|battery-saver|cooldown|off`.
+`topframe mode status` shows what is active.
+
+Power bank mode and an armed lid action come first: while one of them is active, the
+mode waits.
 
 | Mode | Menu bar | Monitoring | Other effects |
 | --- | --- | --- | --- |
-| Gaming | CPU, GPU, temperature | Reduced | Keeps the display awake, hides other app windows, asks the existing power helper to turn Low Power Mode off when present, and limits notifications to battery and thermal alerts |
+| Gaming | CPU, GPU, temperature | Reduced | Keeps the display on, hides other apps' windows, turns Low Power Mode off if the power helper is installed, and lets only battery and temperature alerts through |
 | Work | Clock, timer, ping, CPU, memory, battery | Normal | Uses the normal alerts and keep-awake settings |
-| Meeting | Clock | Reduced | Mutes alerts, keeps the display awake, and hides third-party menu bar items on compatible macOS versions |
-| Battery Saver | Clock, battery | Minimal | Uses slower battery sampling, pauses keep-awake, and requests Low Power Mode through the existing helper |
-| Cooldown | Temperature, battery | Minimal | Pauses keep-awake and limits notifications to battery and thermal alerts |
+| Meeting | Clock | Reduced | Mutes alerts, keeps the display on, and hides other apps' menu bar icons on macOS 27 |
+| Battery Saver | Clock, battery | Minimal | Reads the battery less often, pauses keep awake, and turns Low Power Mode on if the power helper is installed |
+| Thermal Cooldown | Temperature, battery | Minimal | Pauses keep awake and lets only battery and temperature alerts through |
 
-Reduced monitoring uses passive ping and stops the background DNS, public IP and captive-portal
-probes. Minimal monitoring pauses ping. The app also uses reduced monitoring on saved metered
-Wi-Fi networks and pauses automatic app updates and speed tests there.
+*Reduced* sends fewer pings and stops the DNS, public address and sign-in page checks. *Minimal* also stops
+ping. Reduced monitoring is also used on Wi-Fi networks you marked as metered, where updates and scheduled
+speed tests wait too.
 
-Automatic Meeting, Battery Saver, and Cooldown triggers are opt-in in **Settings → Dashboard**.
-The trigger warns before applying the switch. Choose **Modes → Undo automatic switch** or run
-`topframe mode undo` to cancel the current trigger until it clears. The user can still select
-a mode manually. The URL scheme accepts safe `topframe://mode?name=work` mode actions.
+**Automatic modes.** Meeting (camera or microphone in use), Battery Saver and Thermal Cooldown can switch on by
+themselves. This is off until you turn it on in Settings › Alerts, under *Automatic modes*. Top Frame tells you before it
+switches. **Modes › Undo automatic switch** or `topframe mode undo` cancels it until the cause is gone.
+
+A web link can only choose the harmless ones: `topframe://mode?name=work` and `off`.

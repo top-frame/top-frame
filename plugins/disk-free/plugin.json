@@ -1,10 +1,10 @@
 {
   "id": "disk-free",
-  "name": "Disk free space",
-  "description": "Free space on the boot volume and disk SMART status, with a plain warning row below 10% free.",
+  "name": "Free disk space",
+  "description": "Free space on the startup disk, with a warning under 10%.",
   "entry": "disk-free.sh",
-  "refreshSeconds": 60,
-  "timeoutSeconds": 8,
+  "refreshSeconds": 300,
+  "timeoutSeconds": 5,
   "environment": [],
   "permissions": {
     "network": false

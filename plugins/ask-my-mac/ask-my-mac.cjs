@@ -151,7 +151,7 @@ function digest(data) {
   const out = [];
   const now = Math.floor(Date.now() / 1000);
   out.push(`Local data recorded by Top Frame on this Mac. Today is ${stamp(now)}.`);
-  out.push("The DVR keeps about 2 days of 10-second samples; battery and disk history keep about 30 daily rows.");
+  out.push("The 10-second samples cover the last 3 days at most; battery and disk history keep one row per day.");
   const hours = hourly(data.dvr).filter((h) => h.ts > now - 3 * 86400);
   out.push("");
   out.push(`## Hourly system samples (${hours.length} hours, oldest first)`);
@@ -257,7 +257,7 @@ function setup(missing, cfg) {
   rows.length = 0;
   line("Ask My Mac !");
   sep();
-  if (missing.question) line("Set ASK_QUESTION in Settings → Plugins to the question to answer");
+  if (missing.question) line("Set ASK_QUESTION in Settings › Plugins to the question to answer");
   if (missing.backend) {
     line("Choose a model backend: ASK_MODEL and ASK_BASE_URL are required");
     line(`Local: ASK_PROVIDER=ollama ASK_BASE_URL=${DEFAULT_OLLAMA} ASK_MODEL=llama3.1`);
@@ -265,8 +265,7 @@ function setup(missing, cfg) {
   }
   if (missing.data) {
     line(`Recordings not readable ${MID} ${missing.data}`);
-    line("Set ASK_DATA_DIR to the folder holding battery_history.jsonl and dvr-*.jsonl");
-    line("See the data-dir hook in ASK-MY-MAC.md if the sandbox blocks it");
+    line("Turn on the recording in Settings › System history, then press Run now");
   }
   if (missing.backend || missing.data) line("Privacy: nothing is sent anywhere until you set a backend");
   sep();
@@ -283,7 +282,7 @@ function answer(cfg, text, data) {
   if (result.answer) for (const w of wrap(result.answer, 78).slice(0, 12)) line(w);
   else {
     line(`No answer: ${result.error}`);
-    line("Check ASK_BASE_URL, ASK_MODEL and ASK_API_KEY in Settings → Plugins");
+    line("Check ASK_BASE_URL, ASK_MODEL and ASK_API_KEY in Settings › Plugins");
   }
   sep();
   const ev = evidence(data);

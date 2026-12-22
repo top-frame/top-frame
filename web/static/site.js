@@ -404,6 +404,8 @@ if (demoClock) {
     if (toggle) toggle.setAttribute('aria-expanded', String(v));
     if (v) popLoad();
   };
+  // Phones show the dropdown as the window (site.css), so nothing would ever open it: launch.js loads it when it scrolls near.
+  if (matchMedia('(max-width: 40rem)').matches) popFrame.dataset.near = '';
   const winOpen = v => win.classList.toggle('is-open', v);
   // The window shows the app's own dashboard (Overview), the same surface the Mac app pins open.
   // The dropdown's Settings entry swaps it to the app's Settings view, exactly as the app does.

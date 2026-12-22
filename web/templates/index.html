@@ -51,6 +51,7 @@
 </script>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" as="image" type="image/avif" href="images/alpine.avif" fetchpriority="high" media="(prefers-color-scheme: light)">
+<link rel="preload" as="image" type="image/avif" href="images/alpine-night.avif" fetchpriority="high" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="{{ get_url(path='css/site.css', cachebust=true) }}">
 <script>
   // Theme before first paint: saved choice, else the system setting.
@@ -210,7 +211,7 @@
 <span class="meteor" style="--d:0s;--x:72%;--y:8%"></span><span class="meteor" style="--d:3.2s;--x:38%;--y:4%"></span><span class="meteor" style="--d:6.4s;--x:88%;--y:18%"></span>
 </div>
 <div class="hero-intro">
-<div class="hero-new hero-launch" data-xmas="2026-12-24T00:00:00">
+<div class="hero-new hero-launch{% if v is starting_with(pat="5") %} is-out{% endif %}" data-xmas="2026-12-24T00:00:00">
 <div class="hero-launch-top">
 <span class="hero-launch-50" aria-hidden="true">5.0</span>
 <span class="hero-launch-copy"><b>Top Frame 5.0 — the biggest update ever</b><small><span class="hero-launch-pre">Unwrapping on Christmas Eve</span><span class="hero-launch-tail">&nbsp;— in</span><span class="hero-launch-out">🎁 Out now — it’s here</span></small></span>
@@ -277,7 +278,7 @@
 </svg>
 <span>View on GitHub</span>
 </a>
-<p class="hero-note">Stable v{{ v }} for macOS 12 or later, with Windows and Linux previews below. Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a>.</p>
+<p class="hero-note">Stable v{{ v }} for macOS 12 or later, with Windows and Linux previews below.{% if v is not starting_with(pat="5") %} Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a>.{% endif %}</p>
 </div>
 </div>
 <a class="product-preview" href="shots/settings-dark.webp" aria-haspopup="dialog">
@@ -324,7 +325,7 @@
 <ul class="agents-list" style="--i:3">
 <li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>No more dead runs because the machine dozed off at minute twelve.</span></li>
 <li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Ends on real idle — a couple of quiet minutes — not a timer you have to babysit.</span></li>
-<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Optional: keep going with the lid closed, and run a command or sleep when it finishes.</span></li>
+<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Optional: keep going with the lid closed, and put the display or the Mac to sleep when it finishes.</span></li>
 </ul>
 <p class="agents-actions" style="--i:4">
 <a class="text-link" href="{{ get_url(path='@/keep-mac-awake-ai-agents.md') }}">How the agent trigger works<span aria-hidden="true"> →</span>
@@ -334,7 +335,7 @@
 <div class="agents-shot" style="--i:2">
 <figure>
 <div class="agents-phone">
-<iframe class="agents-app" src="app/index.html#mock" title="Top Frame's dashboard, live in your browser, on sample data" loading="lazy"></iframe>
+<iframe class="agents-app" data-near data-src="app/index.html#mock" title="Top Frame's dashboard, live in your browser, on sample data"></iframe>
 </div>
 <figcaption class="shot-caption">
 <span>Keep awake <span class="middot">·</span> Claude Code working</span>
@@ -401,7 +402,7 @@
 </span>
 <span class="mac-win-title" aria-hidden="true">Top Frame</span>
 </div>
-<iframe class="mac-app" src="app/index.html#mock-settings" title="Top Frame's Settings window, live in your browser, on sample data" height="520" loading="lazy"></iframe>
+<iframe class="mac-app" data-near data-src="app/index.html#mock-settings" title="Top Frame's Settings window, live in your browser, on sample data" height="520"></iframe>
 </div>
 <div class="mac-pop" id="mac-pop">
 <div class="mac-pop-bar" aria-hidden="true">
@@ -412,7 +413,7 @@
 </div>
 <div class="mac-dock" aria-hidden="true"><i style="--n:0" class=on></i><i style="--n:1"></i><i style="--n:2" class=on></i><i style="--n:3" class=on></i><i style="--n:4" class=on></i><i style="--n:5"></i><i style="--n:6"></i><i style="--n:7"></i><i style="--n:8"></i><i style="--n:9"></i><i style="--n:10"></i><i style="--n:11"></i><i style="--n:12"></i><b></b><i style="--n:13"></i><i style="--n:14"></i></div>
 </div>
-<p class="app-note"><b>Top Frame, live in your browser.</b> This runs the app’s own interface code on sample data, not the Mac app itself. The window opens on <b>Settings</b>: step through the sidebar sections, or click the chevron to open the menu bar dropdown and switch its tabs. Close the window with the red dot, and open Settings again from the dropdown. Nothing leaves your browser.</p>
+<p class="app-note"><b>Top Frame, live in your browser.</b> This runs the app’s own interface code on sample data, not the Mac app itself. <span class="app-note-window">The window opens on <b>Settings</b>: step through the sidebar sections, or click the chevron to open the menu bar dropdown and switch its tabs. Close the window with the red dot, and open Settings again from the dropdown.</span> Nothing leaves your browser.</p>
 </div>
 </div>
 </section>
@@ -480,7 +481,7 @@
 <div class="fold-copy prose">
 <p>Arrange icons, group apps into folders and save layouts that switch when a display connects. Reveal hidden apps with a chevron, a shortcut or a hover.</p>
 <p>
-<strong>Icon hiding is experimental.</strong> It requires macOS 27 and uses a <a href="https://github.com/top-frame/top-frame#transparency-and-limits">private macOS API</a> that may change.</p>
+<strong>Icon hiding is experimental.</strong> It requires macOS 27 and uses a <a href="https://github.com/top-frame/top-frame#limits">private macOS API</a> that may change.</p>
 </div>
 </details>
 <details class="fold" name="features" data-shot="settings-light">
@@ -545,14 +546,14 @@
 </svg>
 </summary>
 <div class="fold-copy prose">
-<p>Press ⌘K, or Ctrl+K on Windows and Linux, to open the command palette. Script actions with the <a href="https://github.com/top-frame/top-frame#deep-dives">
+<p>Press ⌘K, or Ctrl+K on Windows and Linux, to open the command palette. Script actions with the <a href="{{ get_url(path='@/cli.md') }}">
 <code>topframe</code> CLI</a>, or let agents read system status through the local MCP bridge. Writes require opt-in and confirmation on your Mac.</p>
 <p>On macOS, add sandboxed <a href="https://github.com/top-frame/top-frame/blob/main/docs/PLUGINS.md">plugins</a> or create bridges to <a href="https://github.com/top-frame/top-frame/blob/main/docs/COMPATIBLE-APPS.md">compatible apps</a> using their app codes.</p>
 </div>
 </details>
 </div>
 <div class="feature-links flex flex-wrap gap-x-7 gap-y-2">
-<a class="text-link" href="https://github.com/top-frame/top-frame#core-modules">All features<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<a class="text-link" href="https://github.com/top-frame/top-frame#what-it-does">All features<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
 <path d="M7 7h10v10">
 </path>
 <path d="M7 17 17 7">
@@ -637,9 +638,9 @@
 <thead><tr><th scope="col"><span class="sr-only">Compare</span></th><th scope="col">Bartender + iStat Menus +<br>Amphetamine + AlDente</th><th scope="col">Top Frame</th></tr></thead>
 <tbody>
 {%- set rows = [
-  ["Cost", "$35+ in licenses, as of December 2026", "Free, GPL-3.0-or-later open source"],
-  ["Memory", "250+ MB across four apps", "About 22 MB at idle"],
-  ["Privacy", "Separate accounts and telemetry settings", "Zero telemetry, no account"],
+  ["Cost", "Bartender and iStat Menus are paid, Amphetamine is free", "Free, GPL-3.0-or-later open source"],
+  ["Memory", "Four apps running side by side", "About 22 MB at idle"],
+  ["Privacy", "Each app has its own policy", "Zero telemetry, no account"],
   ["Approach", "Four separate menu bar apps", "One app, one menu bar process"]
 ] -%}
 {%- for r in rows %}
@@ -655,7 +656,7 @@
 <div class="content-wrap split-layout">
 <div>
 <h2 class="section-title" id="download-title">Download Top Frame</h2>
-<p class="section-intro">Stable release: v{{ v }}. Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a> and ships December 24, 2026.</p>
+<p class="section-intro">Stable release: v{{ v }}.{% if v is not starting_with(pat="5") %} Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a> and ships December 24, 2026.{% endif %}</p>
 <p class="release-links">
 <a href="https://github.com/top-frame/top-frame/releases/tag/v{{ v }}">v{{ v }}</a>
 <span aria-hidden="true">·</span>
@@ -745,11 +746,10 @@
 </svg>
 </summary>
 <div class="fold-copy prose">
-<p>Run these commands in Terminal to trust the tap and install the app. The <code>brew trust</code> step needs Homebrew 7 or later.</p>
+<p>Run these commands in Terminal to add the project’s tap and install the app.</p>
 <div class="commands">
 <pre>
 <code>brew tap top-frame/top-frame https://github.com/top-frame/top-frame
-brew trust top-frame/top-frame
 brew install --cask top-frame/top-frame/top-frame</code>
 </pre>
 <button type="button" class="icon-button js-only" aria-label="Copy Homebrew commands" title="Copy Homebrew commands">
@@ -804,7 +804,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 </summary>
 <div class="fold-copy prose">
 <p>Open the DMG or extract the ZIP. Drag the app into Applications and open it from there.</p>
-<p>If macOS blocks the first launch, check your download against the <a href="{{ dlbase }}SHA256SUMS.txt">release checksums</a>. If you trust the file, look for <strong>Open Anyway</strong> in System Settings &gt; Privacy &amp; Security, or see the project’s <a href="https://github.com/top-frame/top-frame#download-the-dmg-manually">manual installation guide</a>.</p>
+<p>If macOS blocks the first launch, check your download against the <a href="{{ dlbase }}SHA256SUMS.txt">release checksums</a>. If you trust the file, look for <strong>Open Anyway</strong> in System Settings &gt; Privacy &amp; Security, or see the project’s <a href="{{ get_url(path='@/help.md') }}#blocked">manual installation guide</a>.</p>
 </div>
 </details>
 </section>
@@ -905,7 +905,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <h3>What goes over the network?</h3>
 <p>No analytics, no account. Every connection Top Frame makes, and how to control it:</p>
 <ul class="ledger">
-<li><span class="ledger-what">ICMP / TCP probes</span><span class="ledger-when">To the targets you configure</span><em>Your settings</em></li>
+<li><span class="ledger-what">ICMP / TCP probes</span><span class="ledger-when">To 1.1.1.1 and 8.8.8.8, or the targets you configure</span><em>Your settings</em></li>
 <li style="--i:1"><span class="ledger-what">DNS latency probes</span><span class="ledger-when">System resolver plus 1.1.1.1, 8.8.8.8 and 9.9.9.9; every 20 seconds while enabled</span><em>On by default · switch off in Settings</em></li>
 <li style="--i:2"><span class="ledger-what">captive.apple.com</span><span class="ledger-when">Once a minute, to detect captive portals</span><em>Can be off</em></li>
 <li style="--i:3"><span class="ledger-what">GitHub update checks</span><span class="ledger-when">api.github.com every 6 hours and on manual checks; github.com serves a release only if you install an update</span><em>Automatic checks can be off</em></li>
@@ -999,7 +999,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 </svg>
 </summary>
 <div class="fold-copy prose">
-<p>The Mac app is ad-hoc signed, not notarized by Apple. Homebrew and the install script remove the quarantine flag that macOS adds to downloads. If a direct install is blocked, verify the file against the <a href="https://github.com/top-frame/top-frame/releases/latest">official release</a> and follow the <a href="https://github.com/top-frame/top-frame#download-the-dmg-manually">first-open instructions</a>.</p>
+<p>The Mac app is ad-hoc signed, not notarized by Apple. Homebrew and the install script remove the quarantine flag that macOS adds to downloads. If a direct install is blocked, verify the file against the <a href="https://github.com/top-frame/top-frame/releases/latest">official release</a> and follow the <a href="{{ get_url(path='@/help.md') }}#blocked">first-open instructions</a>.</p>
 <p>Windows packages are unsigned, so SmartScreen may show a warning. Only run a file if you trust its source.</p>
 </div>
 </details>
@@ -1014,7 +1014,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 </svg>
 </summary>
 <div class="fold-copy prose">
-<p>In Settings &gt; Hide icons, turn on hiding and drag apps to Hidden or Always hidden. The clock, Control Center and the other system items have the same choice. Use the chevron to reveal hidden icons or double-click it to reveal all. This is <strong>experimental</strong> and uses a private macOS 27 API. Results can vary after macOS updates. <a href="https://github.com/top-frame/top-frame#transparency-and-limits">Read the limitations</a>.</p>
+<p>In Settings &gt; Hide icons, turn on hiding and drag apps to Hidden or Always hidden. The clock, Control Center and the other system items have the same choice. Use the chevron to reveal hidden icons or double-click it to reveal all. This is <strong>experimental</strong> and uses a private macOS 27 API. Results can vary after macOS updates. <a href="https://github.com/top-frame/top-frame#limits">Read the limitations</a>.</p>
 </div>
 </details>
 <details class="fold">
@@ -1232,6 +1232,9 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <ul>
 <li>
 <a href="#faq">FAQ</a>
+</li>
+<li>
+<a href="{{ get_url(path='@/help.md') }}">Install and help</a>
 </li>
 <li>
 <a href="https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml">Report a bug</a>

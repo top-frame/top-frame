@@ -214,7 +214,7 @@ async fn handle(app: AppHandle, stream: Stream, token: Option<String>) -> io::Re
             // Read the rest of the frame first, or closing with unread data resets the reply away.
             let mut rest = Vec::new();
             let _ = timeout(Duration::from_secs(5), (&mut read).take(MAX_REQUEST).read_until(b'\n', &mut rest)).await;
-            json!({ "err": "request is larger than the 64 KiB limit; send a smaller payload" })
+            json!({ "err": "request is larger than the 16 MiB limit; send a smaller payload" })
         } else {
             match serde_json::from_str::<Value>(&line) {
                 Ok(req) if !current_protocol(&req) => json!({ "err": VERSION_MISMATCH }),

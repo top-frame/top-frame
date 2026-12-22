@@ -26,19 +26,21 @@ scheme:
 
 Rules that make a good citizen:
 
-- **Name the binary after the app** (`kiosk`) and put it in `/usr/local/bin`, `/opt/homebrew/bin`
-  or `~/.local/bin`, which is where the bridge looks.
+- **Name the binary after the app** (`kiosk`) and put it in `/usr/local/bin` or
+  `/opt/homebrew/bin`, which is where the bridge looks.
 - **Keep the plain state line short** (about 24 characters). It sits next to the clock.
 - **Exit 0 with a line even when idle.** A blank first line makes the menu bar item look empty.
 - **Never print a password or a secret.** The line is visible next to the clock.
 - **Be fast.** The bridge's `timeoutSeconds` kills a slow command, so the state call should read a
   cached value, not start the app.
+- **Keep that cached value outside the home folder**, for example in `/usr/local/var/app/`. Your command
+  runs inside the plugin sandbox, which can read `/usr/local` but not the home folder, and has no network.
 - **Make `app://open` harmless.** A URL scheme is world-callable; anything that changes state must be
   confirmed inside the app, with the app's own authentication.
 
 ## Just type the code
 
-That is the whole install. The user has your app, opens **Settings → Plugins** in Top Frame, and
+That is the whole install. The user has your app, opens **Settings › Plugins** in Top Frame, and
 types your app's name:
 
 ```
@@ -50,13 +52,13 @@ Top Frame writes this bridge itself, locally — **nothing is downloaded, nothin
 ```sh
 #!/bin/sh
 BIN=""
-for p in /usr/local/bin/kiosk /opt/homebrew/bin/kiosk "$HOME/.local/bin/kiosk"; do
+for p in /usr/local/bin/kiosk /opt/homebrew/bin/kiosk; do
   [ -x "$p" ] && BIN="$p" && break
 done
 if [ -z "$BIN" ]; then
   printf '%s\n' 'Kiosk not installed'
 else
-  line=$("$BIN" state 2>/dev/null)
+  line=$("$BIN" state 2>/dev/null | awk 'NF{print; exit}')
   printf '%s\n' "${line:-Kiosk unavailable}"
 fi
 printf -- '---\n'
@@ -88,7 +90,7 @@ this, and even then Top Frame still does not download anything on the code path.
 - [ ] `app state` prints one short line, exit 0, no secrets.
 - [ ] `app state --json` prints one object.
 - [ ] `app://open` opens the app and does nothing else.
-- [ ] The binary is named after the app and is in one of the three places the bridge looks.
+- [ ] The binary is named after the app and is in one of the two places the bridge looks.
 - [ ] `app state` reads a cached value and returns in well under the timeout.
 - [ ] Before a user installs by code, Top Frame shows the bridge script (Copy script, then Install). Check that it only finds `app`, prints `app state` and opens `app://open`.
 - [ ] A row is added to [COMPATIBLE-APPS.md](COMPATIBLE-APPS.md).

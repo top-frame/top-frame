@@ -1,7 +1,7 @@
 +++
-title = "Ping and network monitor in the Mac menu bar: free and open source"
-description = "See ping latency, packet loss, jitter and DNS speed in your Mac menu bar with Top Frame. Free, open source, no root needed. A PingBar-style network monitor."
-updated = 2026-12-15
+title = "Ping and network monitor for the Mac menu bar"
+description = "See ping latency, packet loss, jitter and DNS speed in your Mac menu bar with Top Frame. Free, open source, no root needed. A PingBar-style monitor."
+updated = 2026-12-22
 template = "page.html"
 [extra]
 short = "Ping and network monitor"
@@ -9,7 +9,7 @@ blurb = "Latency, packet loss, DNS speed and a speed test."
 h1 = "A free ping and network monitor for the Mac menu bar"
 llms_title = "Ping and network monitor"
 llms_blurb = "latency, loss, DNS, speed test"
-llms_order = 5
+llms_order = 8
 +++
 
 When a call stutters or a page hangs, the first question is whether it is the Wi-Fi, the internet line or the site. Top Frame keeps that answer in the menu bar: latency, packet loss and DNS speed at a glance, with more detail one click away.
@@ -32,7 +32,7 @@ When a call stutters or a page hangs, the first question is whether it is the Wi
 
 ## Compared with PingBar
 
-Top Frame covers PingBar's features: latency and loss in the menu bar, the loss ring, sparkline, resolver list, DNS presets including dnscrypt-proxy, captive portal detection and HTTP probes of a URL. It adds jitter, a quality grade and resolver latency. The full table is in the [comparison document](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md).
+Top Frame covers PingBar's features: latency and loss in the menu bar, the loss ring, sparkline, resolver list, DNS presets including dnscrypt-proxy, captive portal detection and HTTP probes of a URL. It adds jitter, a quality grade and resolver latency. The table is in the [full comparison](@/compare.md).
 
 The difference is scope: Top Frame is also a system monitor, can hide menu bar icons on macOS 27, keeps the Mac awake and caps battery charge, all in one app at about 22 MB of memory at idle.
 

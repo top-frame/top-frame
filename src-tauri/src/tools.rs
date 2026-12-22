@@ -694,7 +694,7 @@ fn latest_release(args: &[&str], secs: u64, unreachable: &str) -> Result<(String
     let beta = BETA.load(std::sync::atomic::Ordering::Relaxed);
     let ask = |repo: &str| {
         let url = if beta {
-            format!("https://api.github.com/repos/{repo}/releases?per_page=5")
+            format!("https://api.github.com/repos/{repo}/releases?per_page=10")
         } else {
             format!("https://api.github.com/repos/{repo}/releases/latest")
         };
@@ -709,9 +709,15 @@ fn latest_release(args: &[&str], secs: u64, unreachable: &str) -> Result<(String
     Ok((tag, v))
 }
 
-/// The first non-draft release in a GitHub release list (newest first).
+/// The highest version in a GitHub release list, drafts left out. GitHub sorts by date, so a fix for
+/// an older version can come first.
 fn newest_published(list: &Value) -> Option<Value> {
-    list.as_array()?.iter().find(|r| !r["draft"].as_bool().unwrap_or(false) && r["tag_name"].is_string()).cloned()
+    let tag = |r: &Value| r["tag_name"].as_str().map(str::to_string);
+    list.as_array()?
+        .iter()
+        .filter(|r| !r["draft"].as_bool().unwrap_or(false) && r["tag_name"].is_string())
+        .reduce(|best, r| if tag(r).zip(tag(best)).is_some_and(|(a, b)| is_newer(&a, &b)) { r } else { best })
+        .cloned()
 }
 
 pub fn check_update(current: &str) -> Result<Update, String> {
@@ -1563,6 +1569,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(super::newest_published(&list).unwrap()["tag_name"], "v0.16.1-beta.1");
+        let hotfix: serde_json::Value =
+            serde_json::from_str(r#"[{"tag_name":"v4.9.1"},{"tag_name":"v5.0.0-beta.12"},{"tag_name":"v5.0.0-beta.9"}]"#).unwrap();
+        assert_eq!(super::newest_published(&hotfix).unwrap()["tag_name"], "v5.0.0-beta.12", "a later fix for 4.x does not hide the beta");
         assert!(super::newest_published(&serde_json::Value::Null).is_none());
     }
 

@@ -122,6 +122,40 @@ pub fn thermal_name(t: u8) -> &'static str {
     ["Normal", "Fair", "Serious: slowed down", "Critical: slowed down"][usize::from(t.min(3))]
 }
 
+/// Whether the main display sleeps, so nobody can see the menu bar.
+pub fn display_asleep() -> bool {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGMainDisplayID() -> u32;
+        fn CGDisplayIsAsleep(display: u32) -> u32;
+    }
+    // SAFETY: plain CoreGraphics queries.
+    unsafe { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
+}
+
+/// Whether the screen is locked. About 0.2 ms: a round trip to the window server.
+pub fn screen_locked() -> bool {
+    use core_foundation::{
+        base::{CFType, TCFType},
+        boolean::CFBoolean,
+        dictionary::{CFDictionary, CFDictionaryRef},
+        string::CFString,
+    };
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
+    }
+    // SAFETY: a copied dictionary or null; adopted under the create rule.
+    let session: CFDictionary<CFString, CFType> = unsafe {
+        let raw = CGSessionCopyCurrentDictionary();
+        if raw.is_null() {
+            return false;
+        }
+        CFDictionary::wrap_under_create_rule(raw)
+    };
+    session.find(CFString::from_static_string("CGSSessionScreenIsLocked")).and_then(|v| v.downcast::<CFBoolean>()).is_some_and(bool::from)
+}
+
 /// Seconds since the last keyboard, mouse or trackpad input.
 pub fn idle_secs() -> f64 {
     #[link(name = "CoreGraphics", kind = "framework")]

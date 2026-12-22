@@ -1,12 +1,15 @@
 {
   "id": "github-ci",
-  "name": "GitHub CI",
-  "description": "The latest GitHub Actions run for one repository: status, conclusion and branch.",
+  "name": "GitHub Actions",
+  "description": "The latest GitHub Actions run of one repository: passed, failed or running.",
   "entry": "github-ci.sh",
   "refreshSeconds": 300,
   "timeoutSeconds": 10,
   "environment": [
     "GITHUB_TOKEN",
+    "GITHUB_REPO"
+  ],
+  "plainSettings": [
     "GITHUB_REPO"
   ],
   "permissions": {

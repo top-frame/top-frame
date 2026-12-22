@@ -698,7 +698,7 @@ fn space_path(dir: &Path) -> PathBuf {
 
 /// The daily free-space rows on disk.
 pub fn load_space(dir: &Path) -> Vec<DiskPoint> {
-    fs::read_to_string(space_path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    history::load_json(&space_path(dir))
 }
 
 /// Record today's free space for the startup volume if it is not already there. The caller passes

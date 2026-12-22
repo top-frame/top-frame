@@ -1,7 +1,7 @@
 +++
-title = "Mac battery charge limit: free menu bar app, an AlDente-style option"
+title = "Mac battery charge limit: free, AlDente-style"
 description = "Stop your MacBook charging at 80, 85, 90 or 95 percent with Top Frame, a free open-source menu bar app. Uses macOS's own limit on macOS 26.4 and later."
-updated = 2026-12-15
+updated = 2026-12-22
 template = "page.html"
 [extra]
 short = "Mac battery charge limit"
@@ -9,7 +9,7 @@ blurb = "Hold the charge at 80 to 95 percent on macOS 26.4 and later."
 h1 = "Set a battery charge limit on your Mac for free"
 llms_title = "Mac battery charge limit"
 llms_blurb = "80 to 95 percent, macOS 26.4+"
-llms_order = 4
+llms_order = 7
 +++
 
 A MacBook that sits on the charger all day spends hours at 100 percent, which wears the battery faster. A charge limit stops charging at a lower level and runs the Mac from the adapter instead. Top Frame has one built in, in the same small menu bar app that monitors your Mac.
@@ -37,9 +37,9 @@ Web links cannot change the charge limit, so a page you visit cannot change it b
 | Charge limit | Yes | 80 to 95 percent, macOS 26.4+ |
 | Charge to 100 percent once | Yes | `topframe charge full` |
 | Health, cycles, temperature | Yes | Yes, plus cycles avoided |
-| Active discharge, heat protection | Yes | No active discharge; power bank mode stops at a CPU-temperature limit |
+| Active discharge, heat protection | Yes | No active discharge; 5.0 can hold at 80 percent while the battery is hot |
 | Beyond the battery | Focused on charging | Also a system monitor, menu bar icon hiding, ping and DNS view and keep-awake |
 
-AlDente is a dedicated, mature charging app and covers older macOS versions. Top Frame fits if you are on macOS 26.4 or later and want the charge limit in the same app as your system monitor. Feature tables are in the [comparison document](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md).
+AlDente is a dedicated, mature charging app and covers older macOS versions. Top Frame fits if you are on macOS 26.4 or later and want the charge limit in the same app as your system monitor. Feature tables are in the [full comparison](@/compare.md).
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.

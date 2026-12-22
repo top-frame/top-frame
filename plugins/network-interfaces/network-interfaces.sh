@@ -1,72 +1,33 @@
 #!/bin/sh
-# Local interface addresses and the default gateway. Read-only, no root, no network sockets.
-#
-# `ifconfig` and `netstat -rn` read kernel interface and routing state without opening a socket, so
-# this works with "network": false and never touches the internet. The bar shows the first active
-# Ethernet/Wi-Fi port; tunnels (utun*) are listed but ranked below the physical ports.
+# This Mac's addresses on the local network, and the router. Read-only, no root, no network request:
+# ifconfig and netstat read the kernel's own interface and routing tables.
 set -u
 
-IFC=/sbin/ifconfig
-[ -x "$IFC" ] || IFC=$(command -v ifconfig 2>/dev/null || true)
-[ -n "$IFC" ] || { printf 'Net n/a\n---\n'; printf 'ifconfig is not available on this Mac\n'; exit 0; }
+gw=$(/usr/sbin/netstat -rn -f inet 2>/dev/null | awk '$1 == "default" && $2 !~ /^link#/ { print $2, $4; exit }')
 
-# One interface's first usable address: IPv4 if it has one, else the first non-link-local IPv6.
-emit() {
-  dev=$1
-  info=$("$IFC" "$dev" 2>/dev/null) || return 0
-  case "$info" in *"<UP"*) ;; *) return 0 ;; esac
-  case "$info" in *RUNNING*) ;; *) return 0 ;; esac
-  ipv4=$(printf '%s\n' "$info" | awk '/inet /{print $2; exit}')
-  ipv6=''
-  [ -n "$ipv4" ] || ipv6=$(printf '%s\n' "$info" | sed -n 's/.*inet6 \([0-9a-fA-F:][0-9a-fA-F:]*\) .*/\1/p' | grep -v '^fe80' | head -1)
-  addr=${ipv4:-$ipv6}
-  [ -n "$addr" ] || return 0
-  printf '%s · %s\n' "$dev" "$addr"
-}
-
-devs=$("$IFC" -l 2>/dev/null || true)
-primary=''
-rows=''
-
-# Physical ports first, so the bar gets the address a person recognises.
-for dev in $devs; do
-  case "$dev" in en[0-9]*) ;; *) continue ;; esac
-  line=$(emit "$dev")
-  [ -n "$line" ] || continue
-  rows="$rows$line
-"
-  [ -n "$primary" ] || primary=$line
-done
-# Then any other active interface with an address, tunnels included.
-for dev in $devs; do
-  case "$dev" in en[0-9]*|lo0|gif0|stf0|awdl*|llw*|bridge*|ap1|nan*) continue ;; esac
-  line=$(emit "$dev")
-  [ -n "$line" ] || continue
-  rows="$rows$line
-"
-done
-
-# The default gateway is the default route whose gateway is a real address, not a link-layer hop.
-gw=$(/usr/sbin/netstat -rn -f inet 2>/dev/null | awk '$1=="default" && $2 !~ /^link#/ {print $2 " via " $4; exit}')
-
-if [ -n "$primary" ]; then
-  printf 'Net %s\n' "$primary"
-elif [ -n "$rows" ]; then
-  printf 'Net up\n'
-else
-  printf 'Net none\n'
-fi
-
-printf -- '---\n'
-printed=$(printf '%s' "$rows" | awk 'NF{c++} END{print c+0}')
-if [ "$printed" -gt 0 ]; then
-  printf '%s\n' "$rows" | awk 'NF'
-else
-  printf 'No active interface has an address\n'
-fi
-if [ -n "$gw" ]; then
-  printf 'Default gateway: %s\n' "$gw"
-else
-  printf 'Default gateway: not reported\n'
-fi
+# One pass over ifconfig: the first IPv4 (or global IPv6) of every interface that is up. The
+# interface that carries the default route comes first; VPN tunnels are listed after real ports.
+/sbin/ifconfig 2>/dev/null | awk -v gw="$gw" '
+  function flush() { if (dev != "" && up && (v4 != "" || v6 != "")) { n++; name[n] = dev; addr[n] = v4 != "" ? v4 : v6 } }
+  /^[a-z0-9]+: / { flush(); dev = $1; sub(/:$/, "", dev); up = /<UP/ && /RUNNING/; v4 = v6 = "" }
+  $1 == "inet" && v4 == "" { v4 = $2 }
+  $1 == "inet6" && v6 == "" && $2 !~ /^fe80/ { v6 = $2; sub(/%.*/, "", v6) }
+  END {
+    flush()
+    split(gw, g, " ")
+    for (i = 1; i <= n; i++) {
+      if (name[i] ~ /^(lo|gif|stf|awdl|llw|bridge|ap|nan|anpi)[0-9]*$/) continue
+      row = name[i] " · " addr[i]
+      if (name[i] == g[2]) { main = addr[i]; first = row }
+      else if (name[i] ~ /^en/) { ports = ports row "\n"; if (alt == "") alt = addr[i] }
+      else tunnels = tunnels row " (tunnel)\n"
+    }
+    if (main == "") main = alt
+    print (main != "" ? main : "No network")
+    print "---"
+    if (first != "") print first
+    printf "%s%s", ports, tunnels
+    if (first == "" && ports == "" && tunnels == "") print "No interface has an address"
+    print (g[1] != "" ? "Router: " g[1] : "Router: none")
+  }'
 exit 0

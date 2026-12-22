@@ -1,29 +1,20 @@
 # Battery health
 
-Menu-bar item showing the battery's health percentage and cycle count, with the charge level in
-the dropdown. `render` is `both`, so the same rows also appear on the dashboard.
+Shows how much of its original charge your battery still holds, and how often it was charged.
 
-## Install
+Turn it on in **Settings › Plugins**. It refreshes every 1 hour.
 
-```console
-$ topframe plugin install plugins/battery-health
-$ topframe plugin enable battery-health
+## Sample output
+
+```text
+Health 84%
+---
+Holds 84% of its original charge
+Charge cycles: 520
 ```
 
-## What it reads
+## Good to know
 
-`/usr/sbin/ioreg -r -c AppleSmartBattery` only — a read-only IO Registry query, no root and no
-network. Battery health is the top-level `MaxCapacity` macOS reports; if a Mac exposes capacities
-instead (some Intel models), health is `FullChargeCapacity / DesignCapacity`.
-
-## What it cannot show
-
-- On a desktop Mac (no battery) it prints `Batt n/a` and a `No battery on this Mac` row.
-- `Condition` (Normal / Service Recommended) is only in `system_profiler SPPowerDataType`, which the
-  plugin sandbox only partly allows, so it is not shown.
-- Battery temperature and time-remaining are not reported.
-
-## Files
-
-- `plugin.json` — manifest: refresh 60 s, timeout 5 s, no network, no data access.
-- `battery-health.sh` — the entry script.
+- Health is the battery's present capacity divided by its design capacity. macOS smooths its own figure in System Settings, so the two can differ by a few percent.
+- The row turns red below 80%, the point where Apple recommends a new battery.
+- Battery plus shows these numbers too, together with temperature, charger watts and overnight drain. You need only one of them.

@@ -57,7 +57,7 @@ impl Default for Webhook {
 
 impl Webhook {
     pub fn sanitize(&mut self) {
-        self.url = self.url.trim().chars().take(300).collect();
+        self.url = self.url.trim().into();
         self.secret = self.secret.trim().chars().take(128).collect();
         self.events.retain(|e| EVENTS.contains(&e.as_str()));
         let mut seen = std::collections::HashSet::new();
@@ -70,22 +70,17 @@ impl Webhook {
     }
 }
 
-/// An `http(s)://host[:port]/path` with no spaces, quotes or control characters. Kept a plain
-/// function so the RPC and the settings sanitize agree on exactly one rule.
+/// An `http(s)://host[:port]/path` with no spaces, quotes or control characters. The address reaches
+/// curl inside a quoted config on stdin, never a shell, so what a URL may carry (`&`, `(`, `$`...) is
+/// fine: Teams and Power Automate addresses need it. Settings and the RPC share this one rule.
 pub fn valid_url(url: &str) -> bool {
     let u = url.trim();
     let lower = u.to_ascii_lowercase();
-    let rest = match lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) {
-        Some(r) => r,
-        None => return false,
-    };
-    u.len() <= 300
+    let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) else { return false };
+    u.len() <= 2048
         && !rest.is_empty()
         && !rest.starts_with('/')
-        && u.chars().all(|c| {
-            c.is_ascii_graphic()
-                && !matches!(c, '"' | '\'' | '\\' | '<' | '>' | '`' | '{' | '}' | '|' | '^' | '$' | '(' | ')' | ';' | '&' | '!' | '*')
-        })
+        && u.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '\\' | '<' | '>' | '`'))
 }
 
 /// What one delivery attempt (or the final delivery) ended as.
@@ -335,7 +330,24 @@ fn curl_config(url: &str, secret: &str, body: &str, ts: u64) -> String {
 
 fn attempt_once(url: &str, secret: &str, body: &str, ts: u64) -> Delivery {
     let out = Command::new(curl_bin())
-        .args(["-q", "-sS", "-m", &TIMEOUT_S.to_string(), "--connect-timeout", "5", "-o", "/dev/null", "-w", "%{http_code}", "-K", "-"])
+        // `-g`: brackets and braces in the address are the address, not a pattern for several.
+        .args([
+            "-q",
+            "-sS",
+            "-g",
+            "--proto",
+            "=http,https",
+            "-m",
+            &TIMEOUT_S.to_string(),
+            "--connect-timeout",
+            "5",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
+            "-K",
+            "-",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -435,14 +447,17 @@ mod tests {
     }
 
     #[test]
-    fn urls_are_http_only_and_free_of_shell_metacharacters() {
+    fn urls_are_http_only_and_cannot_leave_the_curl_config() {
         assert!(valid_url("https://example.com/hook"));
         assert!(valid_url("http://10.0.0.5:9000/a?b=1"));
         assert!(!valid_url("ftp://example.com"));
         assert!(!valid_url("https://"));
         assert!(!valid_url("https:///path"));
         assert!(!valid_url("https://example.com/a b"));
-        assert!(!valid_url("https://example.com/$(whoami)"));
+        // A Power Automate address, as Teams hands it out.
+        assert!(valid_url("https://prod-1.example.com:443/workflows/a/triggers/manual/paths/invoke?api-version=1&sp=%2Frun(x)!*;$&sig=b"));
+        assert!(!valid_url("https://example.com/\"\nurl = \"file:///etc/passwd"));
+        assert!(!valid_url("https://example.com/a\\"));
         assert!(!valid_url("file:///etc/passwd"));
     }
 

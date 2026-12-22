@@ -25,6 +25,7 @@
     location.hash = hash; location.reload();
   };
   if (["net", "proc", "tools", "dvr", "plugins"].includes(h)) window.__TAB = h;
+  const T0 = Math.floor(Date.now() / 1000);
   let t = 0, cpu = 22, down = 4e5, up = 6e4;
   const H = { cpu: [], mem: [], gpu: [], down: [], up: [], p1: [], p2: [] };
   const push = (a, v) => { a.push(v); if (a.length > 90) a.shift(); };
@@ -45,11 +46,11 @@
   // Kiosk can Open and Guide; Humanizer only Guides (no `open`, no linked dropdown row).
   const pluginList = [
     { id: "kiosk", name: "Kiosk", enabled: true, refreshSeconds: 60, timeoutSeconds: 5, render: "menu-bar", description: "Shows the kiosk's state without opening it.", guide: "https://example.com/kiosk/readme", open: "https://example.com/kiosk", openTarget: "https://example.com/kiosk", permissions: { network: false }, envKeys: [], cacheBytes: 0 },
-    { id: "humanizer", name: "Humanizer", enabled: true, refreshSeconds: 30, timeoutSeconds: 5, render: "dashboard", description: "Rewrites a draft so it sounds like you.", guide: "https://example.com/humanizer", permissions: { network: false }, envKeys: [], cacheBytes: 48200 },
+    { id: "humanizer", name: "Humanizer", enabled: true, refreshSeconds: 30, timeoutSeconds: 5, render: "dashboard", description: "Rewrites a draft so it sounds like you.", guide: "https://example.com/humanizer", permissions: { network: false }, envKeys: ["HUMANIZER_TONE", "HUMANIZER_KEY"], envSaved: ["HUMANIZER_TONE", "HUMANIZER_KEY"], plainSettings: ["HUMANIZER_TONE"], settings: { HUMANIZER_TONE: "plain" }, updateAvailable: true, newPermissions: ["network"], cacheBytes: 48200 },
   ];
   let settings = { bar: ["cpu", "mem", "ping"], bar_mode: "items", bar_labels: true, bar_interval_s: 2, widgets: { cpu: "line" }, ping_hosts: ["https://1.1.1.1/", "https://8.8.8.8/"], ping_interval_s: 2,
     ping_warn_ms: 200, loss_window: 50, loss_mode: "passive", active_interval_s: 30, active_burst: 5, dns_probe: true, captive_check: true, dns_auto_revert: false, public_ip: false,
-    battery_interval_s: 0, bar_text_only: false, hotkeys: {}, menu_hide: [], update_beta: false, loss_warn_pct: 3, loss_bad_pct: 10, sep_opacity: 30, clock_12h: false, timer_sound: true, ui_keep_s: 5, update_check: true, lid: { action: "poweroff", delay_s: 1, when: "any", ignore_external: false, notify: false, dry_run: false, arm_at_launch: true, armed: false, hook_enabled: false, hook: "", hook_timeout_s: 5, cancel_on_open: true, sound: false, page_enabled: false, page_url: "", page_secs: 25 }, paused: false, dock_icon: false, material: "solid", awake: { display: true, notify: true, start_at_launch: false, low_battery: 15, on_power: false, apps: ["Xcode"], wifi: [], battery_above: 0, cpu_above: 0, lid: false, default_minutes: 0, end_action: "none", timer: false, max_temp_c: 0, calls: false, audio: false, schedule: false, schedule_days: [0, 1, 2, 3, 4], schedule_from: 540, schedule_to: 1020 }, clocks: ["America/New_York", "Europe/Berlin", "Asia/Tokyo"],
+    battery_interval_s: 0, bar_text_only: false, hotkeys: {}, menu_hide: [], update_beta: false, loss_warn_pct: 3, loss_bad_pct: 10, sep_opacity: 30, clock_12h: false, timer_sound: true, ui_keep_s: 5, update_check: true, lid: { action: "poweroff", delay_s: 1, when: "any", ignore_external: false, notify: false, dry_run: false, arm_at_launch: false, armed: false, hook_enabled: false, hook: "", hook_timeout_s: 5, cancel_on_open: true, sound: false, page_enabled: false, page_url: "", page_secs: 25 }, paused: false, dock_icon: false, material: "solid", awake: { display: true, notify: true, start_at_launch: false, low_battery: 15, on_power: false, apps: ["Xcode"], wifi: [], battery_above: 0, cpu_above: 0, lid: false, default_minutes: 0, end_action: "none", timer: false, max_temp_c: 0, calls: false, audio: false, schedule: false, schedule_days: [0, 1, 2, 3, 4], schedule_from: 540, schedule_to: 1020 }, clocks: ["America/New_York", "Europe/Berlin", "Asia/Tokyo"],
     alerts: { enabled: false, cpu_pct: 90, cpu_secs: 30, mem_critical: true, disk_free_pct: 10, battery_low: 20, battery_full: false, temp_c: 95, ping_ms: 0, loss_pct: 20, outage: true, captive: true, cooldown_min: 10, restart_days: 0, quiet_from: 0, quiet_to: 0, data_gb: 0, swap_gb: 0, battery_charged: 0, wifi_change: false, vpn: false, thermal: true, break_min: 0, battery_high_days: 0, battery_calibration_days: 0, drain_days: 0, calibrate_months: 0, calibrated_on: "", bluetooth_low: false, bluetooth_low_pct: 15, rule_cooldown: {}, mode_groups: {}, webhook_url: "", weekly_summary: false, weekly_day: 0, weekly_hour: 9, weekly_sent: "" },
     powerbank: { min_battery: 15, max_temp_c: 85, screen_off: true, slow_updates: true, low_power: true, notify: true },
     schedule: { enabled: false, at: 1380, action: "poweroff", repeat: "daily", warn_s: 60, notify: true, dry_run: false },
@@ -104,7 +105,7 @@
       timemachine_stale_hours: settings.timemachine.stale_hours,
       vpn_detail: { services: [{ name: "ProtonVPN", kind: "VPN", connected: true, enabled: true }, { name: "Work VPN", kind: "VPN", connected: false, enabled: true }], session: { name: "ProtonVPN", status: "Connected", interface: "utun4", since: Math.floor(Date.now() / 1000) - 5400 }, bytes: [1867677284, 609536370] },
       wifi_roam: [{ ssid: "Cafe", bssid: "aa:bb:cc:dd:ee:ff", ts: Math.floor(Date.now() / 1000) - 600, event: "roamed" }, { ssid: "Cafe", bssid: "aa:bb:cc:dd:ee:01", ts: Math.floor(Date.now() / 1000) - 4000, event: "joined" }],
-      outages: [{ start: Math.floor(Date.now() / 1000) - 7200, end: Math.floor(Date.now() / 1000) - 7100 }, { start: Math.floor(Date.now() / 1000) - 86400, end: Math.floor(Date.now() / 1000) - 86400 + 45 }],
+      outages: [{ start: T0 - 7200, end: T0 - 7100 }, { start: T0 - 86400, end: T0 - 86400 + 45 }],
       snap: {
       host: "MacBook-Pro", os: "macOS 27.2.1", uptime: 191000, cpu: H.cpu.at(-1), cpu_user: H.cpu.at(-1) * 0.7, cpu_system: H.cpu.at(-1) * 0.3, cpu_idle: 100 - H.cpu.at(-1),
       cores: Array.from({ length: 14 }, () => walk(H.cpu.at(-1), 1, 99, 50)), pcores: 10, ecores: 4,

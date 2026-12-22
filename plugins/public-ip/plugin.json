@@ -1,7 +1,7 @@
 {
   "id": "public-ip",
-  "name": "Public IP",
-  "description": "Your public IP address, and whether a VPN or tunnel interface is up.",
+  "name": "Public IP address",
+  "description": "Your public IP address and whether a VPN is on. Asks api.ipify.org.",
   "entry": "public-ip.sh",
   "refreshSeconds": 300,
   "timeoutSeconds": 10,

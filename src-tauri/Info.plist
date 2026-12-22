@@ -14,6 +14,14 @@
 			</array>
 		</dict>
 	</array>
+	<key>LSEnvironment</key>
+	<dict>
+		<!-- macOS's allocator then packs freed heap pages instead of keeping them (idle ~10 MB, not ~22).
+		     Set here, not by re-executing at launch: a re-executed process is no longer the one
+		     LaunchServices started, and macOS then refuses to place its menu bar items. -->
+		<key>MallocSpaceEfficient</key>
+		<string>1</string>
+	</dict>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSCalendarsUsageDescription</key>

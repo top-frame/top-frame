@@ -1,7 +1,7 @@
 {
   "id": "gpu-load",
   "name": "GPU load",
-  "description": "GPU utilisation, core count and in-use memory from the IO Registry, no root and no network.",
+  "description": "How busy the graphics processor is, its cores and the memory it uses.",
   "entry": "gpu-load.sh",
   "refreshSeconds": 30,
   "timeoutSeconds": 5,

@@ -1,195 +1,120 @@
 # Plugins
 
-Use **Settings → Plugins** to install, enable, retry, or remove a plugin. There are four install
-paths, and they share one code path in the app:
+A plugin is a small script that adds one reading to Top Frame: free disk space, a build result, a
+Pi-hole counter. It shows as text in the menu bar with a dropdown, on the dashboard, or both. Plugins
+need macOS.
 
-| You type | What happens |
+- [Use the plugins that come with Top Frame](#the-store)
+- [Add one from somewhere else](#add-one-from-somewhere-else)
+- [Write your own](PLUGIN-AUTHORING.md), starting from the [template](plugin-template/)
+
+## The store
+
+**Settings › Plugins** lists the 34 plugins that ship with Top Frame 5.0. Click **Install**, fill in the
+settings if it has any, and switch it on. It starts switched off.
+
+Each one is checked before a release: the manifest is valid, it runs inside the sandbox, its output can
+be read, and it does not print secrets. A plugin runs for a moment and exits, so it does not add to Top
+Frame's own memory.
+
+| Plugin | What it shows |
 | --- | --- |
-| an **app code**, e.g. `kiosk` | Top Frame writes the standard menu-bar bridge for that app, **locally** |
-| a **folder** | a local package with `plugin.json` and an executable entry point |
-| **pasted JSON** | one object carrying the manifest and its own `script` |
-| `gallery:ID` or an allowlisted URL | a curated, SHA-256-pinned entry |
+| **System** | |
+| Free disk space | Free space on the startup disk, with a warning under 10% |
+| Disk activity | Reads and writes of the startup disk |
+| Memory pressure | Memory macOS can still use, and what uses the rest |
+| Swap used | Memory macOS moved to the disk |
+| GPU load | How busy the graphics processor is |
+| CPU temperature, Fan speed | Temperature, throttling, fan revolutions |
+| Uptime and load | Time since the last restart and average load |
+| Chip and cores, macOS version | What this Mac is and runs |
+| **Battery** | |
+| Battery health, Battery plus | Health, cycles, charger power, last night's drain |
+| **Network** | |
+| Local IP address, Public IP address * | Addresses, router, VPN |
+| Server check * | Whether a server answers on a port, and how fast |
+| Tailscale * | Connected or not, devices online |
+| **Developer** | |
+| GitHub Actions *, GitHub notifications * | Latest run, unread notifications |
+| Docker containers * | What is running |
+| Homebrew updates * | Outdated formulae |
+| JSON value * | One value from any JSON address |
+| **Security** | |
+| Firewall, System protection | Whether macOS's protections are on |
+| Certificate expiry * | Days left on a website's certificate |
+| Pi-hole * | Blocked today |
+| **Data and more** | |
+| Stocks *, Crypto price * | Prices and today's change |
+| News feed (RSS) *, Hacker News * | New items |
+| Daylight *, Moon phase | Sunrise, sunset, the moon |
+| Backup age | Time since your last backup |
+| Ask My Mac * | Answers from your own history. [Guide](../ASK-MY-MAC.md) |
+| Top Frame Detect | Whether our AI-text checker is installed |
 
-The **code** path is the shortest and the one most apps want: nothing is downloaded or fetched,
-because Top Frame generates the script itself from the [top-bar convention](TOP-BAR-COMPATIBLE.md).
-See [COMPATIBLE-APPS.md](COMPATIBLE-APPS.md) for the codes that already work.
+\* uses the network. Every other plugin is blocked from it.
 
-A local package is a folder containing `plugin.json` and an executable entry point. Use
-`topframe plugin install /path/to/package` to make a managed copy. `refreshSeconds` must be 15–86400
-(default 60) and `timeoutSeconds` 1–30 (default 10); anything else is refused at install time.
+**Settings of a plugin.** Tokens and passwords are kept in a file only your user can read, and are cut
+out of anything the plugin prints. They are never shown again after you save them.
+
+**Updates.** When Top Frame brings a newer version of a plugin, its row offers the update. Your settings
+stay. If the new version needs a permission the old one did not have, it is switched off until you switch
+it on again.
+
+**Where plugins appear.** In the menu bar, and with two switches in Settings › Plugins also on the
+Overview and in the Tools tab. Only plugins that are switched on appear.
+
+**When something is wrong.** The plugin's row shows the last run, how long it took and its error text. A
+plugin that takes too long is paused until you switch it on again.
+
+## Add one from somewhere else
+
+Top Frame checks only the plugins in its store. For anything else you decide whether you trust it. The
+sandbox still applies, and you see what it asks for before you switch it on.
+
+| What you enter in Settings › Plugins | What happens |
+| --- | --- |
+| **An app's name**, such as `kiosk` | Top Frame writes a small bridge to that app on your Mac. Nothing is downloaded. [Apps that work](COMPATIBLE-APPS.md) |
+| **A folder** with `plugin.json` and a script | It is copied. The only way to add a plugin that needs the network or your recordings |
+| **Pasted JSON** | The manifest plus a `script` field in one text. No network, no recordings, 64 KiB at most |
+| **`gallery:disk-free`** | A script from this repository, checked against a fixed SHA-256 before it is saved |
+
+The same from the command line:
+
+```console
+$ topframe plugin install ~/my-plugin     # a folder, an app's name, or gallery:ID
+$ topframe plugin enable my-plugin
+$ topframe plugin run my-plugin           # run it once now
+$ topframe plugin list                    # everything as JSON
+$ topframe plugin gallery                 # what the gallery has
+$ topframe plugin clear-cache my-plugin
+$ topframe plugin remove my-plugin        # also deletes its settings
+```
+
+A pasted plugin looks like this:
 
 ```json
 {
-  "id": "build-status",
-  "name": "Build status",
-  "description": "Latest CI status for the main branch",
-  "entry": "status.sh",
-  "refreshSeconds": 60,
-  "timeoutSeconds": 5,
-  "environment": ["BUILD_LABEL"],
-  "permissions": { "network": false },
-  "render": "both",
-  "open": "https://ci.example.com/builds",
-  "guide": "https://example.com/build-status/readme"
-}
-```
-
-`render` is `menu-bar`, `dashboard` or `both`. The optional `urlScheme` names one custom URL scheme
-that this plugin's dropdown rows may open, which is how a wrapper hands a click back to the app it
-drives; `http` and `https` rows always work and dangerous schemes can never be declared. See
-[TOP-BAR-COMPATIBLE.md](TOP-BAR-COMPATIBLE.md).
-
-Three optional fields make the plugin friendlier in Settings. `description` is one short line (at
-most 280 characters) shown under the name. `guide` is an `http(s)` link to the plugin's own README or
-guide, opened in the browser by a **Guide** button. `open` is what the **Open** button launches —
-`http(s)`, or the scheme the plugin declared in `urlScheme`. When `open` is absent, the first
-dropdown row that carries an `href` is used instead, so a plugin with a linked menu gets the button
-for free. Both the button and the command line use the same rules as the dropdown, so nothing can be
-opened that a click on the row could not:
-
-```console
-$ topframe plugin open build-status
-```
-
-## The plugin store: every plugin is verified
-
-**Settings › Plugins** opens with a store of the plugins that ship with Top Frame. Every plugin in the
-store is **verified**:
-
-- **Checked** — its manifest passes `scripts/plugin-lint.sh` (id matches the folder, valid entry,
-  refresh and timeout, declared permissions, sandboxed run, output rows parse, no secret-looking
-  output), and CI runs that lint on every bundled plugin and requires its store metadata (quality,
-  RAM, category, icon and a README).
-- **Tested to work** — it runs under the app's sandbox (`sandbox-exec`), exits 0 and prints rows the
-  app parses.
-- **Compatible with each other** — ids are unique and every plugin installs side by side with the
-  rest: install, reinstall, enable, disable or remove any of them in any order without touching
-  another.
-- **Adds 0 MB to Top Frame** — a plugin is a short-lived script that runs and exits, so the app's own
-  memory does not change. The RAM figure on a store card is the peak of one measured run.
-- **Easy to add and remove** — one click in the store card or its detail page. **Remove** (on the
-  detail page and in the manager below) asks once and deletes the script, saved environment values
-  and history.
-
-Top Frame is **not responsible for plugins it has not verified**. Anything you add yourself — a
-folder, pasted JSON, a `gallery:ID` entry, an app code you wrote — is your own responsibility: the
-app still sandboxes it and shows its declared permissions, but it has not been through the store's
-checks.
-
-## On the dashboard
-
-By default a plugin lives only in **Settings → Plugins**. Two switches there put the same plugins on
-the dashboard as well, both **off** until you turn them on:
-
-- **Plugins on the Overview** — a card on the Overview tab listing each *enabled* plugin with its
-  description and its **Open** / **Guide** buttons.
-- **Plugins in the Tools tab** — the same plugins as rows in the Tools tab, with **Run now** beside
-  the other tools.
-
-Both surfaces show only enabled plugins and reuse the very same targets as the Settings card, so a
-button here can never open more than the row already could. **Manage plugins** on either one jumps
-straight to this page.
-
-## An app code
-
-Type the app's name and press **Install**. Top Frame writes a short bridge — find the binary, call
-`state`, offer `app://open` — and installs it **disabled**. Its manifest is fixed at refresh 30 s,
-timeout 8 s and `render: menu-bar`. There is no file to prepare and
-nothing to download. It works for any app that follows the convention in
-[MAKING-YOUR-APP-COMPATIBLE.md](MAKING-YOUR-APP-COMPATIBLE.md).
-
-```console
-$ topframe plugin install kiosk
-$ topframe plugin enable kiosk
-$ topframe plugin run kiosk
-```
-
-The generated bridge is fixed, so a code can't do custom dropdown rows. If an app needs a richer
-menu, install it as a folder or pasted JSON instead (below).
-
-## Pasting a plugin
-
-Press **Paste plugin** and paste one JSON object: the manifest fields above plus a `script` string
-that becomes the entry file. Top Frame writes the package itself, so there is nothing to prepare on
-disk.
-
-```json
-{
-  "id": "kiosk-custom",
-  "name": "Kiosk",
-  "entry": "kiosk.sh",
-  "refreshSeconds": 60,
-  "timeoutSeconds": 5,
+  "id": "hello",
+  "name": "Hello",
+  "entry": "hello.sh",
   "render": "menu-bar",
-  "urlScheme": "kiosk",
-  "script": "#!/bin/sh\nkiosk state --json\n"
+  "script": "#!/bin/sh\necho Hello\necho ---\necho 'Open the site | href=https://example.com'\n"
 }
 ```
 
-Rules, because a pasted blob is code that came from somewhere else:
+## What a plugin can and cannot do
 
-- **No network permission.** A paste with `"permissions": { "network": true }` is refused, the same
-  as the gallery. Install a folder if you need it.
-- The blob is capped at 64 KiB, the manifest at 64 KiB, and the script at 64 KiB.
-- `entry` may name a subfolder (`lib/run.sh`); absolute paths and `..` are refused.
-- The package is written at mode `0700`, the script at `0700`, and the script must be a fresh file —
-  symlinks are not allowed anywhere in a package.
-- The plugin still installs **disabled**. Enabling it permits automatic runs at its `refreshSeconds`
-  interval, even while the dashboard is closed. **Run now** triggers an additional immediate run.
-  If its manifest grants network access, those scheduled runs can make network requests.
+Every run happens in macOS's sandbox. If the sandbox is not available, the plugin does not run. That is
+also why there are no plugins on Windows and Linux.
 
-You can also save the same JSON as a file and install by path:
-`topframe plugin install ~/Downloads/plugin.json`. The CLI and the UI share this path.
+- **Read:** system folders, Homebrew's folders and its own folder. Not your home folder.
+- **Write:** only its own cache, 16 MiB at most.
+- **Network:** only if it says so (`permissions.network`). This includes programs on your own Mac.
+- **Your recordings and settings:** only if it says so (`permissions.data`), and read only.
+- **Click targets:** web links, or the one app it names. Never a command.
 
-## The gallery
+## For maintainers: the gallery
 
-Curated entries are pinned by SHA-256: the app checks the index and the script hash before saving
-either. Run `topframe plugin gallery` to list them and install one by its id:
-
-```console
-$ topframe plugin gallery
-$ topframe plugin install gallery:disk-free
-```
-
-| Id | What it shows |
-| --- | --- |
-| `hello-world` | A minimal example: a title and one dropdown row. |
-| `disk-free` | Free space on the startup disk, red under 10 GB. |
-
-The index and each script are pinned to one release tag. Adding a plugin means adding its script
-under `gallery/plugins/` and its entry (with the script's SHA-256) to `gallery/index.json`, then
-moving the pin in `src-tauri/src/plugins.rs` to the next release tag together with the index's
-new SHA-256; a test fails until both match.
-
-## Runtime
-
-Each script runs in a separate process group under macOS sandbox rules, with a private cache
-directory and no network permission by default. Environment values can be set only for the names
-declared in the manifest. The health inspector shows elapsed time, exit status and recent stderr.
-Time-limited plugins pause until you enable them again.
-
-What the sandbox allows, so a script can be written against it:
-
-- reads of the system paths a shell tool needs (`/usr`, `/bin`, `/sbin`, `/System`, `/dev`, the
-  Homebrew prefixes, the plugin's own folder, `/private/etc/ssl`, the resolver and hosts files, and
-  the timezone database (so `/bin/date` reports local time, not UTC).)
-- the app's own data directory **only** when the manifest asks for `permissions.data`, and read-only:
-  a plugin can read your recordings and settings, but no write rule is added, so it can never rewrite
-  the history the app shows you. `$TOPFRAME_CONFIG_DIR` points at that directory when it is granted
-- writes only to the plugin's cache directory and to `/dev/null`, so `2>/dev/null` is fine but
-  nothing outside the cache is — that includes your home folder and `/tmp`
-- sockets only when the manifest asks for `permissions.network`, and that covers loopback too; a
-  bridge that talks to its own local service still has to declare it
-
-On Linux and Windows there is no `sandbox-exec`, so plugins refuse to run there rather than running
-unsandboxed; `topframe plugin run` says so.
-
-Print the menu bar text first — it is drawn as-is, clipped at 24 characters. A line that is exactly
-`---` begins the dropdown; every other line is a row, and at most 250 rows are drawn (only the first
-500 lines of output are read). Top Frame supports
-dashboard output, native menu bar text and HTTP(S) links from xbar-style rows. You can retain
-other xbar attributes in shared scripts. Top Frame does not launch arbitrary xbar terminal commands.
-
-Built-in themes are available with `topframe theme install nord-light`. Theme URLs use a JSON
-object with `id`, `name`, `scheme`, and a `vars` object of approved hex color tokens. The CLI
-applies theme selections through the dashboard when it next reads the setting.
+`gallery/index.json` and each script in `gallery/plugins/` are pinned by SHA-256 to one release tag in
+`src-tauri/src/plugins.rs`. To add an entry, add the script and its hash to the index, then move the pin to
+the next release tag together with the index's new hash. A test fails until both match.

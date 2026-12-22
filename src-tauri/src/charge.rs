@@ -9,7 +9,6 @@
 //! child process, so the menu bar process never maps it.
 
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::AtomicBool;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Info {
@@ -178,41 +177,6 @@ pub fn watch_step(saved: u32, reading: &Info, told: Option<u32>) -> (Option<u32>
     (now, told != now)
 }
 
-/// Set while Top Frame holds the limit at 80% for a hot pack, so the drift watch does not report
-/// that as a change made elsewhere.
-pub static HOLDING: AtomicBool = AtomicBool::new(false);
-/// Smart charging: hold above `HOT_C` on the adapter, give the limit back below `COOL_C`.
-pub const HOT_C: f32 = 35.0;
-pub const COOL_C: f32 = 33.0;
-/// "Full by": start the top-up this many minutes before the time. A fixed lead, since macOS gives no
-/// charge rate here, and two hours covers a pack from low to full on the adapter.
-pub const FULL_LEAD_MIN: u32 = 120;
-
-/// One decision of the hot-pack hold: `Some(true)` holds at 80%, `Some(false)` gives the user's
-/// limit back, `None` changes nothing. Hysteresis: it holds at 35 °C and releases only below 33 °C.
-pub fn hot_hold_step(enabled: bool, held: bool, temp_c: Option<f32>, on_ac: bool) -> Option<bool> {
-    match (enabled, held, temp_c) {
-        (false, true, _) => Some(false),
-        (true, false, Some(t)) if on_ac && t > HOT_C => Some(true),
-        (true, true, Some(t)) if t < COOL_C => Some(false),
-        _ => None,
-    }
-}
-
-/// One step of "full by". `minute` and `target` are minutes after midnight. Returns
-/// `(charge to 100% now, fired)`: it fires once per approach, on the adapter, inside the lead, and
-/// re-arms once the time is out of that window.
-pub fn full_by_step(minute: u32, target: u32, fired: bool, on_ac: bool) -> (bool, bool) {
-    let to = (target + 1440 - minute) % 1440;
-    if to == 0 || to > FULL_LEAD_MIN {
-        return (false, false);
-    }
-    if fired {
-        return (false, true);
-    }
-    (on_ac, on_ac)
-}
-
 pub fn parse(out: &str) -> Result<Info, String> {
     let v: serde_json::Value = serde_json::from_str(out.trim()).map_err(|_| "the charge helper did not answer".to_string())?;
     if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
@@ -229,13 +193,14 @@ pub fn parse(out: &str) -> Result<Info, String> {
 
 /// macOS's floor: no limit below this exists.
 pub const MIN_LIMIT: u8 = 80;
-/// Above this pack temperature (°C) a top-up is paused: fast-charging a hot pack ages it.
-pub const HOT_PAUSE_C: f32 = 35.0;
-/// Resume once the pack is below this. A little under the pause point, so a pack hovering at
-/// the boundary does not flap between charging and not.
-pub const HOT_RESUME_C: f32 = 33.0;
-/// Start a top-up this many minutes before its deadline (an 80→100 % top-up takes about 45 min).
+/// Above this pack temperature (°C) charging is held or a top-up paused: charging a hot pack ages it.
+pub const HOT_C: f32 = 35.0;
+/// Go on below this. A little under the hot point, so a pack hovering at the boundary does not flap.
+pub const COOL_C: f32 = 33.0;
+/// Start the `charge_full_by` top-up this many minutes before its time (80 to 100 % takes about 45 min).
 pub const TOPUP_LEAD_MIN: u32 = 45;
+/// The lead of the `full_by` setting: two hours cover a pack from low to full on the adapter.
+pub const FULL_LEAD_MIN: u32 = 120;
 
 /// Whether a top-up for a `full_by` deadline should begin now. Both times are minutes after
 /// midnight; the window is `lead` minutes wide and wraps past midnight (07:30 is 450). It is
@@ -243,27 +208,6 @@ pub const TOPUP_LEAD_MIN: u32 = 45;
 pub fn due(now: u32, full_by: u32, lead: u32) -> bool {
     let until = (full_by + 1440 - now % 1440) % 1440;
     until > 0 && until <= lead.min(1439)
-}
-
-/// What the hot-pack rule asks for on one check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Heat {
-    /// Leave the top-up as it is.
-    Keep,
-    /// Stop it: the pack is too warm.
-    Pause,
-    /// Let it run again: it has cooled.
-    Resume,
-}
-
-/// A running top-up pauses at `HOT_PAUSE_C` and resumes below `HOT_RESUME_C`; `paused` says
-/// whether the last check stopped it.
-pub fn heat(paused: bool, temp_c: f32) -> Heat {
-    match (paused, temp_c) {
-        (true, t) if t < HOT_RESUME_C => Heat::Resume,
-        (false, t) if t >= HOT_PAUSE_C => Heat::Pause,
-        _ => Heat::Keep,
-    }
 }
 
 /// Ready-made setups: `(value, label, smart, full_by minutes, hot_pause)`. Only convenience
@@ -280,23 +224,125 @@ pub fn preset(name: &str) -> Option<(&'static str, bool, u32, bool)> {
     PRESETS.iter().find(|p| p.0 == name).map(|p| (p.1, p.2, p.3, p.4))
 }
 
-/// What the automation remembers between checks, so a top-up starts once a day and a pause
-/// survives the next tick. Kept in the app state so `charge_status` can report it too.
-#[derive(Clone, Debug, PartialEq)]
+/// What the automation remembers between checks. Kept in the app state so `charge_status` and the
+/// drift watch can read it too.
+#[derive(Clone, Debug, Default)]
 pub struct Rt {
-    /// Local date (`%Y-%m-%d`) of the top-up already started; `None` when none has run.
-    pub day: Option<String>,
+    /// Whether macOS offers a charge limit here; `None` until asked.
+    pub supported: Option<bool>,
+    /// The top-up of this approach to a "full by" time was started, so it starts once.
+    pub fired: bool,
     /// A top-up has started and has not reached 100 %.
     pub topping: bool,
-    /// It is paused because the pack was hot.
+    /// It is paused because the pack was hot (`charge_hot_pause`).
     pub paused: bool,
-    /// The limit to fall back to while paused: re-asserting it cancels the one-off top-up.
-    pub hold: u8,
+    /// The limit is held at 80 % for a hot pack (`hot_pack_hold`), so the user's value is to be given back.
+    pub held: bool,
+    /// macOS's limit before the hold or top-up, for a user who never set one in Top Frame.
+    pub back: u8,
+    /// A command is running, or one failed and waits for `retry_at`.
+    pub busy: bool,
+    pub retry_at: Option<std::time::Instant>,
 }
 
-impl Default for Rt {
-    fn default() -> Self {
-        Self { day: None, topping: false, paused: false, hold: MIN_LIMIT }
+/// One look at the settings and the battery. Times are minutes after midnight.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub now: u32,
+    /// `charge_full_by` while `charge_smart` is on.
+    pub smart: Option<u32>,
+    /// `charge_hot_pause`: pause the smart top-up while the pack is hot.
+    pub hot_pause: bool,
+    /// The `full_by` setting.
+    pub full_by: Option<u32>,
+    /// `hot_pack_hold`: hold at 80 % while the pack is hot, top-up or not.
+    pub hold_hot: bool,
+    pub percent: f32,
+    pub on_ac: bool,
+    pub temp_c: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// Charge to 100 % once.
+    TopUp,
+    /// Back to the user's limit, which ends the running top-up.
+    Pause,
+    /// Go on with the paused top-up.
+    Resume,
+    /// Hold at 80 %. This also ends a running top-up.
+    Hold,
+    /// Give the user's limit back, and go on with a top-up the hold interrupted.
+    Release,
+}
+
+/// One decision for all four settings, so none undoes what another just asked for: the hold wins over
+/// a top-up. It acts only at a change, so the child process behind it runs a handful of times a day.
+pub fn step(rt: &mut Rt, l: &Look) -> Option<Act> {
+    let due = l.smart.is_some_and(|t| due(l.now, t, TOPUP_LEAD_MIN)) || l.full_by.is_some_and(|t| due(l.now, t, FULL_LEAD_MIN));
+    let full = l.percent >= 99.5;
+    // A top-up is over when the pack is full, the cable is out or both times are switched off.
+    if !l.on_ac || full || l.smart.or(l.full_by).is_none() {
+        (rt.topping, rt.paused) = (false, false);
+    }
+    rt.fired &= due && l.on_ac;
+    let cool = l.temp_c.is_some_and(|t| t < COOL_C);
+    if rt.held {
+        return (!l.hold_hot || cool).then_some(Act::Release);
+    }
+    if l.hold_hot && l.on_ac && l.temp_c.is_some_and(|t| t > HOT_C) {
+        return Some(Act::Hold);
+    }
+    if rt.topping {
+        let may_pause = l.hot_pause && l.smart.is_some();
+        return if rt.paused {
+            (!may_pause || cool).then_some(Act::Resume)
+        } else {
+            (may_pause && l.temp_c.is_some_and(|t| t >= HOT_C)).then_some(Act::Pause)
+        };
+    }
+    (due && l.on_ac && !full && !rt.fired).then_some(Act::TopUp)
+}
+
+/// Runs `act`. `saved` is the limit the user set in Top Frame (0 = never).
+pub fn perform(act: Act, rt: &Rt, saved: u32) -> Result<Info, String> {
+    let give_back = || {
+        // None saved: back to what macOS had. A hold found at start-up knows neither, so off.
+        let to = if saved != 0 { saved } else { u32::from(if rt.back == 0 { 100 } else { rt.back }) };
+        run(&["set", &to.to_string()])
+    };
+    match act {
+        Act::TopUp | Act::Resume => run(&["full"]),
+        Act::Pause => give_back(),
+        Act::Hold => {
+            let before = run(&["get"])?;
+            run(&["set", &MIN_LIMIT.to_string()])?;
+            Ok(before)
+        }
+        Act::Release => {
+            let info = give_back()?;
+            if rt.topping && !rt.paused {
+                run(&["full"])?;
+            }
+            Ok(info)
+        }
+    }
+}
+
+/// Books the answer to `act`. A failed one is tried again after a minute.
+pub fn done(rt: &mut Rt, act: Act, answer: &Result<Info, String>) {
+    rt.busy = false;
+    let Ok(info) = answer else {
+        rt.retry_at = Some(std::time::Instant::now());
+        return;
+    };
+    match act {
+        // With the limit off the pack charges to 100 % anyway: nothing to watch.
+        Act::TopUp => (rt.fired, rt.topping, rt.back) = (true, info.supported && info.limit < 100, info.limit),
+        Act::Pause => rt.paused = true,
+        Act::Resume => rt.paused = false,
+        Act::Hold => (rt.held, rt.back) = (true, info.limit),
+        Act::Release => rt.held = false,
     }
 }
 
@@ -314,37 +360,100 @@ mod tests {
         assert_eq!(watch_step(0, &at(100), None), (None, false), "never set: nothing to compare");
     }
 
-    #[test]
-    fn hot_pack_is_held_above_35_and_given_back_below_33() {
-        // Holds only on the adapter, and only above 35 °C.
-        assert_eq!(hot_hold_step(true, false, Some(35.5), true), Some(true));
-        assert_eq!(hot_hold_step(true, false, Some(35.0), true), None, "35 exactly is not above it");
-        assert_eq!(hot_hold_step(true, false, Some(40.0), false), None, "on battery: nothing to hold");
-        // Hysteresis: between 33 and 35 nothing changes either way.
-        assert_eq!(hot_hold_step(true, true, Some(34.0), true), None);
-        assert_eq!(hot_hold_step(true, true, Some(32.9), false), Some(false));
-        // No reading, or the feature off: a held limit goes back, an unheld one stays alone.
-        assert_eq!(hot_hold_step(true, true, None, true), None);
-        assert_eq!(hot_hold_step(false, true, Some(40.0), true), Some(false));
-        assert_eq!(hot_hold_step(false, false, Some(40.0), true), None);
+    const BASE: Look = Look {
+        now: 0,
+        smart: Some(450), // 07:30, so its window opens at 06:45 (405)
+        hot_pause: true,
+        full_by: None,
+        hold_hot: false,
+        percent: 80.0,
+        on_ac: true,
+        temp_c: Some(30.0),
+    };
+    /// One step, with its command answered at `limit`.
+    fn go(rt: &mut Rt, l: Look, limit: u8) -> Option<Act> {
+        let act = step(rt, &l)?;
+        done(rt, act, &Ok(Info { supported: true, limit, limits: vec![] }));
+        Some(act)
     }
 
     #[test]
-    fn full_by_fires_once_inside_the_lead_on_the_adapter() {
-        let target = 7 * 60 + 30; // 07:30
-        let at = |h: u32, m: u32| h * 60 + m;
-        // Outside the two hours: nothing, and the trigger is re-armed.
-        assert_eq!(full_by_step(at(5, 0), target, true, true), (false, false));
-        // Inside the window on the adapter: fires once, then stays quiet.
-        assert_eq!(full_by_step(at(5, 40), target, false, true), (true, true));
-        assert_eq!(full_by_step(at(6, 0), target, true, true), (false, true));
-        // Not on the adapter: waits, and fires when plugged in during the window.
-        assert_eq!(full_by_step(at(6, 0), target, false, false), (false, false));
-        assert_eq!(full_by_step(at(6, 10), target, false, true), (true, true));
-        // At or past the time: nothing.
-        assert_eq!(full_by_step(target, target, false, true), (false, false));
-        // A time after midnight still counts down across it.
-        assert_eq!(full_by_step(at(23, 20), at(0, 30), false, true), (true, true));
+    fn a_top_up_starts_once_in_its_window_on_the_adapter() {
+        let mut rt = Rt::default();
+        assert_eq!(go(&mut rt, Look { now: 404, ..BASE }, 80), None, "too early");
+        assert_eq!(go(&mut rt, Look { now: 406, on_ac: false, ..BASE }, 80), None, "on battery");
+        assert_eq!(go(&mut rt, Look { now: 407, ..BASE }, 80), Some(Act::TopUp));
+        assert_eq!(go(&mut rt, Look { now: 408, ..BASE }, 80), None, "once");
+        assert_eq!(go(&mut rt, Look { now: 440, percent: 99.6, ..BASE }, 80), None);
+        assert!(!rt.topping, "full");
+        // Unplugged and plugged in again before the time: it runs again.
+        assert_eq!(go(&mut rt, Look { now: 441, on_ac: false, ..BASE }, 80), None);
+        assert_eq!(go(&mut rt, Look { now: 442, ..BASE }, 80), Some(Act::TopUp));
+        // Switched off: nothing runs. The next day it starts again.
+        assert_eq!(go(&mut rt, Look { now: 443, smart: None, ..BASE }, 80), None);
+        assert!(!rt.topping);
+        assert_eq!(go(&mut rt, Look { now: 500, ..BASE }, 80), None);
+        // No limit to lift: asked once, then left alone.
+        assert_eq!(go(&mut rt, Look { now: 407, ..BASE }, 100), Some(Act::TopUp));
+        assert!(!rt.topping);
+        assert_eq!(go(&mut rt, Look { now: 408, ..BASE }, 100), None);
+    }
+
+    #[test]
+    fn the_full_by_setting_keeps_its_two_hours_and_shares_the_top_up() {
+        let mut rt = Rt::default();
+        let old = Look { smart: None, full_by: Some(450), ..BASE };
+        assert_eq!(go(&mut rt, Look { now: 329, ..old }, 80), None);
+        assert_eq!(go(&mut rt, Look { now: 330, ..old }, 80), Some(Act::TopUp));
+        assert_eq!(go(&mut rt, Look { now: 340, temp_c: Some(40.0), ..old }, 80), None, "the pause belongs to the smart top-up");
+        // Both times set: the second window finds the top-up running and does not start another.
+        assert_eq!(go(&mut rt, Look { now: 406, full_by: Some(450), ..BASE }, 80), None);
+    }
+
+    #[test]
+    fn a_running_top_up_pauses_while_hot() {
+        let mut rt = Rt::default();
+        let at = |t| Look { now: 410, temp_c: Some(t), ..BASE };
+        assert_eq!(go(&mut rt, at(30.0), 80), Some(Act::TopUp));
+        assert_eq!(go(&mut rt, at(34.0), 80), None);
+        assert_eq!(go(&mut rt, at(35.0), 80), Some(Act::Pause));
+        assert_eq!(go(&mut rt, at(33.0), 80), None, "still paused at 33");
+        assert_eq!(go(&mut rt, at(32.9), 80), Some(Act::Resume));
+        assert!(rt.topping && !rt.paused);
+        assert_eq!(go(&mut rt, Look { hot_pause: false, ..at(40.0) }, 80), None, "the pause is a setting");
+    }
+
+    #[test]
+    fn a_hot_pack_is_held_above_35_and_given_back_below_33() {
+        let mut rt = Rt::default();
+        let at = |t| Look { smart: None, hold_hot: true, temp_c: t, ..BASE };
+        assert_eq!(go(&mut rt, at(Some(35.0)), 90), None, "35 exactly is not above it");
+        assert_eq!(go(&mut rt, Look { on_ac: false, ..at(Some(40.0)) }, 90), None, "on battery: nothing to hold");
+        assert_eq!(go(&mut rt, at(Some(35.5)), 90), Some(Act::Hold));
+        assert_eq!((rt.held, rt.back), (true, 90), "macOS's own limit is remembered");
+        assert_eq!(go(&mut rt, at(Some(34.0)), 80), None, "between the two nothing changes");
+        assert_eq!(go(&mut rt, at(None), 80), None, "no reading");
+        assert_eq!(go(&mut rt, Look { on_ac: false, ..at(Some(32.9)) }, 90), Some(Act::Release), "cooled, on battery too");
+        // Switched off while it holds: the limit goes back at once.
+        assert_eq!(go(&mut rt, at(Some(40.0)), 90), Some(Act::Hold));
+        assert_eq!(go(&mut rt, Look { hold_hot: false, ..at(Some(40.0)) }, 90), Some(Act::Release));
+    }
+
+    /// Two engines used to answer a cooled pack: one resumed the top-up, the other set the limit and
+    /// so cancelled it again.
+    #[test]
+    fn the_hold_and_the_top_up_do_not_undo_each_other() {
+        let mut rt = Rt::default();
+        let at = |t| Look { now: 410, hold_hot: true, temp_c: Some(t), ..BASE };
+        assert_eq!(go(&mut rt, at(30.0), 80), Some(Act::TopUp));
+        assert_eq!(go(&mut rt, at(36.0), 80), Some(Act::Hold));
+        assert_eq!(go(&mut rt, at(36.0), 80), None, "one command, not a pause on top");
+        assert_eq!(go(&mut rt, at(32.0), 80), Some(Act::Release), "which goes on with the top-up");
+        assert!(rt.topping && !rt.held);
+        assert_eq!(go(&mut rt, at(32.0), 80), None);
+        let act = step(&mut rt, &at(36.0)).unwrap();
+        done(&mut rt, act, &Err("no".into()));
+        assert!(!rt.held && rt.retry_at.is_some(), "a hold macOS refused is not booked as one");
     }
 
     #[test]
@@ -382,16 +491,6 @@ mod tests {
         assert!(due(23 * 60 + 45, 30, TOPUP_LEAD_MIN)); // 23:45
         assert!(due(0, 30, TOPUP_LEAD_MIN)); // 00:00
         assert!(!due(30, 30, TOPUP_LEAD_MIN)); // 00:30, the deadline itself is too late
-    }
-
-    #[test]
-    fn a_hot_pack_pauses_and_a_cool_one_resumes() {
-        assert_eq!(heat(false, 34.0), Heat::Keep);
-        assert_eq!(heat(false, HOT_PAUSE_C), Heat::Pause); // 35 °C exactly
-        assert_eq!(heat(false, 36.5), Heat::Pause);
-        assert_eq!(heat(true, 34.0), Heat::Keep); // above the resume point: still paused
-        assert_eq!(heat(true, HOT_RESUME_C), Heat::Keep); // 33 °C is not below it
-        assert_eq!(heat(true, 32.9), Heat::Resume);
     }
 
     #[test]

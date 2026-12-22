@@ -149,8 +149,6 @@ pub struct Snapshot {
     pub ecores: u32,
     pub load: [f64; 3],
     pub cpu_hist: Arc<[f32]>,
-    /// Legacy CPU-only timestamp field kept for older UI clients.
-    pub hist_times: Arc<[u64]>,
     pub cpu_hist_times: Arc<[u64]>,
     pub mem_used: u64,
     pub mem_total: u64,
@@ -823,7 +821,6 @@ impl Sampler {
             pcores: self.perf.0,
             ecores: self.perf.1,
             cpu_hist: self.cpu_h.snapshot(want.detail || want.charts[0]),
-            hist_times: cpu_hist_times.clone(),
             cpu_hist_times,
             mem_used,
             mem_total,
@@ -889,8 +886,11 @@ impl Sampler {
             }
             let due = fresh || self.n % 5 == 1;
             if let Some(c) = self.comps.as_mut().filter(|_| due) {
-                if !fresh {
+                if !fresh && want.detail {
                     c.refresh(false);
+                } else if !fresh {
+                    // Only the dashboard lists every sensor; the bar and the alerts use these two groups.
+                    c.iter_mut().filter(|c| is_cpu_sensor(c.label()) || is_gpu_sensor(c.label())).for_each(sysinfo::Component::refresh);
                 }
                 self.temps = read_temps(c);
             }
@@ -995,6 +995,16 @@ impl Sampler {
         }
         Arc::new(s)
     }
+}
+
+/// The average CPU temperature read now, for a caller outside the sampler. About 45 ms.
+pub fn read_cpu_temp() -> Option<f32> {
+    summarize_temps(&read_temps(&Components::new_with_refreshed_list().ok()?)).0
+}
+
+/// The fans read now, for a caller outside the sampler.
+pub fn read_fans() -> Vec<Fan> {
+    SensorReader::default().read(false).fans
 }
 
 fn read_temps(c: &Components) -> Vec<Temp> {
@@ -1519,6 +1529,9 @@ mod tests {
         t("sensors detail", || r.read(true));
         let mut c = Components::new_with_refreshed_list().unwrap();
         t("components refresh", || c.refresh(false));
+        t("cpu and gpu sensors refresh", || {
+            c.iter_mut().filter(|c| is_cpu_sensor(c.label()) || is_gpu_sensor(c.label())).for_each(sysinfo::Component::refresh);
+        });
         t("system uptime/load", || (System::uptime(), System::load_average()));
         let mut g = Gpus::new_with_refreshed_list().unwrap();
         t("gpu refresh", || g.refresh(false));

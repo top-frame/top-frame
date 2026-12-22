@@ -1,7 +1,7 @@
 +++
-title = "Top Frame vs Bartender, iStat Menus, Stats, Amphetamine and AlDente"
-description = "A feature-by-feature comparison of Top Frame with Bartender, Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente, including where Top Frame falls short."
-updated = 2026-12-20
+title = "Top Frame vs Bartender, iStat Menus, Stats and more"
+description = "Top Frame next to Bartender, Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente, feature by feature, including where Top Frame falls short."
+updated = 2026-12-22
 template = "page.html"
 [extra]
 short = "App comparisons"
@@ -9,7 +9,7 @@ blurb = "Bartender, Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente
 h1 = "How Top Frame compares"
 llms_title = "Top Frame vs Bartender, iStat Menus, Stats and more"
 llms_blurb = "feature-by-feature comparison with Bartender, Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente"
-llms_order = 14
+llms_order = 18
 +++
 
 Top Frame merges the ideas of three open-source menu bar apps into one small native tool, and adds keep-awake, a charge limit, a lid action and more. This page compares it feature by feature with the apps people use to hide menu bar icons (Bartender, Dimble) and watch the system (Stats, iStat Menus), plus the network (PingBar), keep-awake (Amphetamine) and battery (AlDente) tools it overlaps with.
@@ -22,9 +22,9 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 
 | | Bartender + iStat Menus + Amphetamine + AlDente | Top Frame |
 |---|---|---|
-| **Cost** | $35+ in licenses, as of December 2026 | **Free, GPL-3.0-or-later open source** |
-| **Memory** | 250+ MB across four apps | **About 22 MB idle** |
-| **Privacy** | Separate accounts and telemetry settings | **Zero telemetry, no account** |
+| **Cost** | Bartender and iStat Menus are paid, Amphetamine is free | **Free, GPL-3.0-or-later open source** |
+| **Memory** | Four apps running side by side | **About 22 MB idle** |
+| **Privacy** | Each app has its own policy | **Zero telemetry, no account** |
 | **Approach** | Four separate menu bar apps | One app, one menu bar process |
 
 ## Dimble
@@ -43,8 +43,8 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Search the menu bar (⌥⌘K) | 🟡 ⌥⌘K opens that finder |
 | Keep Live Activities | ❌ |
 | Shortcuts actions, `dimble://` links | ✅ CLI and `topframe://` links incl. `layout` get / set and `move` (use them from Shortcuts with "Open URLs" or "Run Shell Script") |
-| Per-display behavior | ❌ |
-| Built-in replacements (media, AirDrop, camera pill, focus…) | 🟡 AirDrop, Lock screen, Shortcut buttons, keep-awake and timer, Now Playing (Music, Spotify), a ● CAM / MIC privacy indicator (text, not a notch pill); no Focus (private API) |
+| Per-display behavior | 🟡 readings per display in 5.0, hidden icons not yet |
+| Built-in replacements (media, AirDrop, camera pill, focus…) | 🟡 AirDrop, Lock screen, Shortcut buttons, keep-awake and timer, Now Playing (Music, Spotify), a ● CAM / MIC privacy indicator (text, not a notch pill); the current Focus in 5.0 (needs Full Disk Access) |
 | Separators, app launchers | ✅ |
 | Menu bar icon styles | ✅ nine chevron styles |
 | Tighter icon spacing | 🟡 one-click Tight / Compact / Roomy / default, with a "Restart menu bar" button to apply it to the system's icons |
@@ -91,7 +91,7 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | CPU, memory, GPU, disk, network, battery, sensors in the menu bar | ✅ |
 | Per-core CPU, load average, temperatures | ✅ grouped by efficiency / performance cores |
 | Fans, voltages, currents, power draw, clocks | ✅ Power & fans card and menu bar modules |
-| Weather, news and other extras | ❌ not a kitchen sink: only Mac telemetry |
+| Weather, news and other extras | 🟡 weather and air quality in 5.0, no news |
 | Historical graphs in the menu bar | ✅ history bars and line, at most every 6 s |
 
 ## Amphetamine
@@ -101,7 +101,7 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Keep the Mac awake, timed or open-ended | ✅ any length up to 24 h, a clock time, or open-ended |
 | Triggers (apps, adapter, CPU, downloads, displays…) | ✅ plus calls, audio and a weekly schedule |
 | AI agents | ✅ stays awake while a coding agent works, sleeps when it is done |
-| Keep awake with the lid closed | ✅ via macOS clamshell mode and a process-scoped assertion; requires AC power, external display and input devices, no admin helper |
+| Keep awake with the lid closed | ✅ with power, an external display and input devices macOS does it alone; on battery or without a display Top Frame uses its power helper (your password once) |
 | Power bank mode (charge a device in a bag) | ✅ with a battery floor and a CPU-temperature limit |
 | Display-only sleep, session notifications | ✅ |
 
@@ -112,15 +112,15 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Battery charge limit (80–95%) | ✅ uses macOS's native charge limit (macOS 26.4+), holds while asleep |
 | Charge to 100% once | ✅ `topframe charge full` |
 | Battery health, cycles, temperature | ✅ plus an estimate of the cycles avoided by running from the adapter |
-| Heat / discharge protection | 🟡 power bank mode stops at a CPU-temperature limit; no active discharge |
+| Heat / discharge protection | 🟡 5.0 can hold at 80% while the battery is hot; no active discharge |
 
 ## Where Top Frame differs on purpose
 
 - **No account and no server.** Nothing syncs anywhere; there is no remote dashboard and no cloud.
 - **No browser at idle.** The menu bar process has no web view; the dashboard is a short-lived second process. See [RAM.md](https://github.com/top-frame/top-frame/blob/main/docs/RAM.md).
 - **Fan control is left out.** It needs a root helper writing the SMC — a privilege and a risk Top Frame does not take on.
-- **Icon hiding is experimental** and macOS 27 only. See the README's [Transparency and limits](https://github.com/top-frame/top-frame#transparency-and-limits) section.
+- **Icon hiding is experimental** and macOS 27 only. See the README's [Limits](https://github.com/top-frame/top-frame#limits) section.
 
-If you need icon hiding that works on an older macOS today, or iStat Menus extras such as weather or fan control, a dedicated app is the safer choice. For plain menu bar monitoring, network checks, keep-awake and a charge limit in one small app, Top Frame is free and open source.
+If you need icon hiding that works on an older macOS today, or fan control, a dedicated app is the safer choice. For plain menu bar monitoring, network checks, keep-awake and a charge limit in one small app, Top Frame is free and open source.
 
-Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later. The same tables are kept in [docs/COMPARISON.md](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md). Longer reads: [a free Bartender alternative](@/bartender-alternative.md) and [a free iStat Menus and Stats alternative](@/istat-menus-alternative.md).
+Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later. Longer reads: [a free Bartender alternative](@/bartender-alternative.md) and [a free iStat Menus and Stats alternative](@/istat-menus-alternative.md).

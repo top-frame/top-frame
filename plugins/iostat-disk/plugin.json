@@ -1,7 +1,7 @@
 {
   "id": "iostat-disk",
-  "name": "Disk throughput",
-  "description": "Live read/write throughput for the boot disk, sampled over one second with iostat.",
+  "name": "Disk activity",
+  "description": "How much the startup disk reads and writes right now, measured for one second.",
   "entry": "iostat-disk.sh",
   "refreshSeconds": 30,
   "timeoutSeconds": 8,

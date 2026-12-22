@@ -8,6 +8,13 @@
   const reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const ready = (fn) => (document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn, { once: true }) : fn());
 
+  // A repeating animation step that rests while its element is off screen or the tab is hidden.
+  const every = (el, ms, fn) => {
+    let seen = true;
+    if (window.IntersectionObserver) new IntersectionObserver((es) => { seen = es[es.length - 1].isIntersecting; }).observe(el);
+    setInterval(() => { if (seen && !document.hidden) fn(); }, ms);
+  };
+
   ready(() => {
     // --- scroll progress line --------------------------------------------------------------
     const bar = document.querySelector(".rel-progress");
@@ -38,11 +45,11 @@
         el.classList.add("tick");
         setTimeout(() => el.classList.remove("tick"), 480);
       };
-      setInterval(() => {
+      every(live.cpu, 1600, () => {
         set(live.cpu, Math.round(rnd(9, 58)) + "%");
         set(live.mem, Math.round(rnd(38, 51)) + "%");
         set(live.ping, Math.round(rnd(9, 32)) + " ms");
-      }, 1600);
+      });
     }
 
     // --- plugin tiles: one spotlight at a time ------------------------------------------------
@@ -54,7 +61,7 @@
         at = (at + 1 + Math.floor(Math.random() * 3)) % plugs.length;
       };
       step();
-      setInterval(step, 1500);
+      every(plugs[0].parentElement, 1500, step);
     }
 
     // --- Overview tiles that reorder (FLIP) ---------------------------------------------------
@@ -70,12 +77,7 @@
           if (dx || dy) k.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 680, easing: "cubic-bezier(.2,.8,.2,1)" });
         });
       };
-      let stop = false;
-      const tick = () => { if (!stop && document.visibilityState !== "hidden") swap(); };
-      setInterval(tick, 2800);
-      if ("IntersectionObserver" in window) {
-        new IntersectionObserver((es) => { stop = !es.some((e) => e.isIntersecting); }).observe(board);
-      }
+      every(board, 2800, swap);
     }
 
     // --- copy the Homebrew commands ------------------------------------------------------------

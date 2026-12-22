@@ -1,7 +1,7 @@
 +++
-title = "Keep your Mac awake while Claude Code, Codex or Aider works"
-description = "Top Frame keeps a Mac awake while an AI coding agent in your terminal is working, then lets it sleep and tells you when the agent is done. Free and open source."
-updated = 2026-12-17
+title = "Keep your Mac awake while Claude Code or Codex works"
+description = "Top Frame keeps a Mac awake while an AI coding agent in your terminal is working, then lets it sleep and tells you when the agent is done. Free, open source."
+updated = 2026-12-22
 template = "page.html"
 [extra]
 short = "Keep awake for AI agents"
@@ -9,7 +9,7 @@ blurb = "Stay awake while Claude Code, Codex or Aider works, then sleep."
 h1 = "Keep your Mac awake while an AI coding agent works"
 llms_title = "Keep your Mac awake for AI agents"
 llms_blurb = "Claude Code, Codex, Aider and others; sleep when done"
-llms_order = 6
+llms_order = 9
 +++
 
 A long agent run is the worst time for a Mac to fall asleep. You start Claude Code or Codex on a refactor, walk away, and come back to a sleeping laptop and a task that stopped halfway. `caffeinate` or a keep-awake app fixes that, but then the Mac stays awake long after the agent finished. Top Frame watches the agent instead: it keeps the Mac awake while the agent works and lets it sleep once it is done.
@@ -42,6 +42,10 @@ Turn on **Keep agents working with the lid closed** and a long run can continue 
 
 - **Agent sessions.** Turn on **Track agent sessions** under **Settings, Dashboard** to keep a local timeline of each run with its CPU and GPU peaks.
 - **A shortcut.** Option-Command-A starts or stops a keep-awake session by hand; `topframe awake 30` does the same from a terminal.
-- **A local MCP bridge.** `topframe mcp` gives an agent five read-only tools for your Mac's status over stdio. Writes are off unless you enable them, need a token, and ask for confirmation on the Mac every time.
+- **A local MCP bridge.** `topframe mcp` gives an agent five read-only tools for your Mac's status over stdio. Writes are off unless you enable them, need a token, and ask for confirmation on the Mac every time. To add it to Claude Code:
+
+```
+claude mcp add topframe -- "/Applications/Top Frame.app/Contents/MacOS/barwatch" mcp
+```
 
 Everything runs locally. There is no account and no telemetry, and the menu bar process uses about 22 MB at idle in the project's measurements.

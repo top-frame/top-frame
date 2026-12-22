@@ -13,4 +13,4 @@ for bin in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
 done
 printf '%s\n' 'Ask My Mac !'
 printf -- '---\n'
-printf '%s\n' 'Node not found in /opt/homebrew/bin or /usr/local/bin; install it with: brew install node'
+printf '%s\n' 'This plugin needs Node.js. Install it with: brew install node'

@@ -132,8 +132,10 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
     let _ = thread::Builder::new().name("bw-ui-wait".into()).stack_size(128 * 1024).spawn(move || {
         let _ = child.wait();
         let st = app.state::<AppState>();
-        // A hidden (kept ready) dashboard was already taken off the count.
-        if !(kind == "popover" && st.pop_hidden.swap(false, Relaxed)) {
+        // A hidden (kept ready) dashboard was already taken off the count, and its end is not a close:
+        // the next click must not be taken for the one that closed it.
+        let hidden = kind == "popover" && st.pop_hidden.swap(false, Relaxed);
+        if !hidden {
             st.ui_open.fetch_sub(1, Relaxed);
         }
         let mut g = lock(pid_slot(&st, kind));
@@ -141,7 +143,7 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
             *g = None;
         }
         drop(g);
-        if kind == "popover" {
+        if kind == "popover" && !hidden {
             st.closed_at.store(st.now_ms(), Relaxed);
         }
         *lock(&st.procs) = None;

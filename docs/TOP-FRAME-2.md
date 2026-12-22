@@ -6,8 +6,6 @@
 > January–February). Nothing on this page is in 5.0 or committed to any release. The mockups were
 > drawn in HTML for the concept and use sample data.
 >
-> See the same gallery on the website: <https://top-frame.github.io/top-frame/#top-frame-2>
->
 > **How these get built:** [Top Frame 2 — The prototype plan (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf)
 > — a three-week bench of 25 small prototypes on the existing Rust + Tauri 2 code, and which small
 > prototype each of the eight concepts is waiting on. A plan with estimates, not a commitment.
@@ -105,7 +103,7 @@ The vision is a conversation, not an announcement. If one of these would actuall
 - **[Start a Discussion](https://github.com/top-frame/top-frame/discussions)** — a sentence is enough.
 - **[Open a feature request](https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml)**
   — the template asks for the problem first, which is the part that matters most.
-- Or add a 👍 to an existing idea in [the roadmap](https://github.com/top-frame/top-frame/blob/main/ROADMAP.md).
+- Or add a 👍 to an existing idea in [the roadmap](../ROADMAP.md).
 
 Demand moves things up the list. So does a clear problem that the app can solve without growing bigger
 than it has to be.

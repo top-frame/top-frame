@@ -1,7 +1,7 @@
 +++
 title = "Free Bartender alternative for Mac: hide menu bar icons"
 description = "Top Frame hides the menu bar icons you pick on macOS 27 and is free and open source. See what it does, what it does not, and how it differs from Bartender."
-updated = 2026-12-15
+updated = 2026-12-22
 template = "page.html"
 [extra]
 short = "Free Bartender alternative"
@@ -9,7 +9,7 @@ blurb = "Hide the menu bar icons you pick on macOS 27."
 h1 = "A free Bartender alternative for your Mac menu bar"
 llms_title = "Free Bartender alternative"
 llms_blurb = "hide menu bar icons on macOS 27"
-llms_order = 1
+llms_order = 2
 +++
 
 People look for a Bartender alternative mostly to declutter a crowded menu bar without paying for a license. Top Frame can do that job, with one important limit up front: **hiding icons is experimental and works on macOS 27 only.** On macOS 12 to 26 Top Frame still runs, but it does not hide other apps' icons.
@@ -38,7 +38,7 @@ macOS 26 and later also ask you to allow each app's menu bar items under System 
 |---|---|---|
 | Price | Paid license | Free, open source |
 | Icon hiding | Long-established, animated | Experimental, macOS 27 only, no animation styles of its own |
-| Per-display behaviour | Not something Top Frame claims to match | Not implemented |
+| Per-display behaviour | Not something Top Frame claims to match | Readings per display in 5.0, hidden icons not yet |
 | Beyond hiding | Focused on the menu bar | Also a system monitor, ping and DNS view, keep-awake and a charge limit |
 
-If you need hiding that works on an older macOS today, a dedicated hiding app is the safer choice. If you are on macOS 27 and want hiding plus monitoring in one small app, Top Frame fits. The full feature tables are on the [comparison page](@/compare.md) and the limits are listed under Transparency and limits in the [README](https://github.com/top-frame/top-frame#readme).
+If you need hiding that works on an older macOS today, a dedicated hiding app is the safer choice. If you are on macOS 27 and want hiding plus monitoring in one small app, Top Frame fits. The full feature tables are on the [comparison page](@/compare.md) and the limits are listed under [Limits](https://github.com/top-frame/top-frame#limits) in the README.

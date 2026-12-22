@@ -24,6 +24,15 @@ pub fn camera_in_use() -> bool {
     false
 }
 
+/// No reader yet: the bar counts as visible, so nothing is skipped.
+pub fn display_asleep() -> bool {
+    false
+}
+
+pub fn screen_locked() -> bool {
+    false
+}
+
 pub fn thermal() -> (u8, bool) {
     (0, false)
 }
