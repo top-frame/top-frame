@@ -891,11 +891,12 @@
     const r = await call("media", { app: p.app, action }); toast(done(r) ? p.app : errText(r, "control playback"), !done(r));
   };
   async function palette(opener) {
-    const app = $(".app"); if (!app || $(".cmdk", app)) return;
+    const app = $(".app"), isOpen = () => $(".cmdk:not(.out)", app); if (!app || isOpen()) return;
     const previous = opener || document.activeElement;
     // The hints show the saved shortcuts, so they are read before the list is built.
     const [s, defs] = await Promise.all([call("settings_get"), call("hotkeys_default")]);
-    if ($(".cmdk", app)) return;
+    if (isOpen()) return;
+    $(".cmdk", app)?.remove(); // one that is still fading out would swallow the first keys
     const keys = {}; if (ok(defs)) defs.forEach((h) => (keys[h.id] = ok(s) && s.hotkeys && h.id in s.hotkeys ? s.hotkeys[h.id] : h.default));
     const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" id="cmdk-list" role="listbox" aria-label="Matching commands"></div><div id="cmdk-count" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div></div></div>`);
     // Most used first; a search also matches keywords and aliases, and use breaks ties.
@@ -3413,7 +3414,7 @@
     ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
     ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
     ["dvr", "System history", "activity", "#34c759", "The last 24 hours of CPU, memory, battery and disk, with an incident report you can export."],
-    ["plugins", "Plugins", "plug", "#af52de", "Local plugin panels. They read the dashboard and never leave the Mac."],
+    ["plugins", "Plugins", "plug", "#af52de", "Small add-ons that run on this Mac. One uses the network only if you allow it."],
     ["thanks", "Thanks", "heart", "#ff375f", "Top Frame is free because of the people and projects below."],
     ["about", "About", "info", "#636366", "Version, updates, backup and scripting."],
   ];

@@ -1173,7 +1173,22 @@ body.settings-body { background: var(--panel); }
 /* Values line up with the card's right edge; the drag grip sits in the padding beside them. */
 .card .ch > .drag-grip { margin: 0 -12px 0 -6px; }
 .ch .link, .hfoot .link { padding: 0; }
+#p-net .btn + div > .sub, .mac + .sub, .grid2 + .sub, .card > .btn + .sub { margin-top: 10px; }
 .hero .sub + .stack, .hero .sub + div > .stack { margin-top: 5px; }
 .vol .bar + .btn, .vol .bar + .sub, .card .kv + .sub, .card .list + .sub, .card div > .bar + .kv { margin-top: 10px; }
 .plugin-update { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 12.5px; }
 .plugin-update span { flex: 1 1 180px; color: var(--fg2); }
+/* Accent-coloured words keep the accent but read well on the wash behind them, light and dark. */
+.link, .search-sec, .modified-mark, .set select, .content select, .nav.on, .nav.on:hover, .qbtn.on .ql, .optcard.on { color: color-mix(in srgb, var(--accent) 72%, var(--fg)); }
+/* The module list: the icon box is small, so a module's name fits on its line. */
+.set .modrow input.iconin { width: 64px; }
+/* A row whose control needs the width drops it below the text instead of squeezing the text. */
+.set:not(.col) { flex-wrap: wrap; row-gap: 8px; }
+.set:not(.col) > .t { flex: 1 1 130px; }
+.set:not(.col) > .t ~ * { max-width: 100%; }
+/* Date, time and password boxes look like the other fields. */
+input[type=date], input[type=time], input[type=password], input:not([type]) { border: 0; border-radius: 9px; padding: 6px 10px; background: var(--well); color: var(--fg); font: inherit; font-size: 12.5px; box-shadow: var(--hair); outline: none; }
+input[type=date]:focus-visible, input[type=time]:focus-visible, input[type=password]:focus-visible, input:not([type]):focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 42%, transparent); }
+.group > .msg:last-child:not(:empty) { padding-bottom: 8px; }
+.pill > .label:has(> .sw) { display: inline-flex; align-items: center; gap: 8px; }
+#p-tools .togs + .sub { margin-top: 10px; }
