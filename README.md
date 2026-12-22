@@ -288,6 +288,7 @@ Agent cockpit (every coding agent in one lane) · Flow studio (automations that 
 Everywhere widgets (desktop, Lock Screen, Control Center, notch) · Pulse (one gesture for the whole Mac) ·
 In your pocket (iPhone, iPad, Apple Watch) · Energy autopilot (charge plans and a wear forecast).
 
+**[Try four of them in your browser](https://top-frame.github.io/top-frame/top-frame-2/)** ·
 **[Read the full vision and all eight prototypes → docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md)** ·
 [see it on the website](https://top-frame.github.io/top-frame/#top-frame-2) ·
 [the build plan — 25 prototypes, 62 more ideas, 36 mockups (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf) ·

@@ -1022,7 +1022,6 @@
     const thumb = $("#tabs .thumb");
     if (instant) thumb.style.transition = "none";
     thumb.style.transform = `translateX(${i * 100}%)`;
-    if (!instant) { thumb.classList.remove("go"); void thumb.offsetWidth; thumb.classList.add("go"); } // the lens stretches as it slides
     if (instant) requestAnimationFrame(() => (thumb.style.transition = ""));
     $$(".pane").forEach((p) => { p.classList.remove("enter"); p.classList.toggle("on", p.id === "p-" + t); });
     // Fade in on tab switches only: the very first show must never wait for an animation.
@@ -4563,6 +4562,7 @@
       updateBtn(msg, "primary"),
       diagBtn(msg),
       btn("GitHub", () => call("open_url", { url: "https://github.com/top-frame/top-frame" })),
+      btn("Top Frame 2 preview", () => call("open_url", { url: "https://top-frame.github.io/top-frame/top-frame-2/" })),
     );
     const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · schedule 23:30 reboot · search slack · status\nopen topframe://toggle    open topframe://timer?minutes=25");
     const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", "Hide icons, watch your network, monitor your Mac. GPL-3.0-or-later · © 2026 OLLAMA123 and Sollama123.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());

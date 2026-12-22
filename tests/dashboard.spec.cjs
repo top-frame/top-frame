@@ -1095,14 +1095,6 @@ test("system items such as the clock can go to Always hidden (#657)", async ({ p
   await expect(clock).toHaveValue("always");
 });
 
-test("the tab lens lands without lingering: slide and stretch share one duration", async ({ page }) => {
-  await page.goto("/index.html#mock");
-  const thumb = page.locator("#tabs .thumb");
-  await page.locator("#tab-net").click();
-  const t = await thumb.evaluate((el) => { const cs = getComputedStyle(el); return { tr: cs.transitionDuration, an: cs.animationDuration }; });
-  expect(t.an).toBe(t.tr);
-});
-
 test("Simple tiles show a small graph and quick actions their state", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("bw-view", "simple"));
   await page.goto("/index.html#mock");
@@ -1194,4 +1186,25 @@ test("opening every section and changing one switch leaves all other settings as
   await expect.poll(async () => (await get()).alerts.mem_critical).toBe(!was);
   const after = await get(); after.alerts.mem_critical = was;
   expect(after).toEqual(before);
+});
+
+test("the tab highlight never leaves the tab bar while it slides", async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 720 }); // the popover; the wide window has a sidebar instead
+  await page.goto("/index.html#mock");
+  await expect(page.locator("#tabs .thumb")).toBeVisible();
+  const over = await page.evaluate(async () => {
+    const bar = document.querySelector("#tabs"), thumb = bar.querySelector(".thumb"), tab = (t) => bar.querySelector(`[data-t="${t}"]`);
+    let worst = -Infinity;
+    for (const t of ["tools", "ov", "tools", "proc", "tools"]) {
+      (tab(t) || bar.querySelector("button")).click();
+      const end = performance.now() + 450;
+      while (performance.now() < end) {
+        await new Promise(requestAnimationFrame);
+        const b = bar.getBoundingClientRect(), r = thumb.getBoundingClientRect();
+        worst = Math.max(worst, r.right - b.right, b.left - r.left);
+      }
+    }
+    return worst;
+  });
+  expect(over).toBeLessThanOrEqual(0);
 });

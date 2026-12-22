@@ -12,6 +12,23 @@ conditions and outgoing webhooks, 34 bundled plugins with a plugin gallery, and 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### New in beta.13
+
+- **A first look at Top Frame 2, on the website.** [Four concepts you can play with](https://top-frame.github.io/top-frame/top-frame-2/):
+  drag through a sample day, ask what happened, test a rule against that day, and pause coding agents
+  at a temperature limit. They are ideas with made-up data, not features of 5.0. Settings › About has
+  a link to the page.
+- **The 5.0 page has a new scroll scene:** big letters fall into a heap, then fly up and arrange
+  themselves into a macOS menu bar.
+
+### Fixed in beta.13
+
+- **Switching tabs looks right again.** The highlight behind Overview, Network, Processes and Tools
+  shot past its tab, and out of the bar on the way to Tools, before it came back.
+- **Website:** the 5.0 showcase loads about a quarter of the data and scrolls without dropped frames;
+  the home page loads less and runs no script while you scroll. When the countdown ends, the
+  site says 5.0 is out only once it really is.
+
 ### Changed in beta.12
 
 - **"Shut down when the lid closes" is off until you switch it on.** Betas 9 to 11 armed the lid

@@ -25,19 +25,13 @@ sentinel.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:32px;p
 document.body.prepend(sentinel);
 new IntersectionObserver(([e]) => header.classList.toggle('scrolled', !e.isIntersecting)).observe(sentinel);
 
-// The section under a line 35% down the viewport owns the active link (a section with no link clears them all).
+// The section on a line 35% down the viewport owns the active link (a section with no link clears them all).
+// The observer reports only crossings, so scrolling itself runs no script and measures nothing.
 const spyLinks = $$('.desktop-nav a[href^="#"], .header-download');
-const spySections = $$('main > section[id]');
-let spyFrame = 0;
-function spyNow() {
-  spyFrame = 0;
-  const y = innerHeight * 0.35;
-  const id = spySections.find(s => { const r = s.getBoundingClientRect(); return r.top <= y && r.bottom > y; })?.id || '';
-  spyLinks.forEach(a => (id && a.hash === '#' + id) ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
-}
-addEventListener('scroll', () => { if (!spyFrame) spyFrame = requestAnimationFrame(spyNow); }, { passive: true });
-addEventListener('resize', spyNow);
-spyNow();
+const spy = new IntersectionObserver(entries => {
+  for (const e of entries) spyLinks.forEach(a => { if (a.hash === '#' + e.target.id) e.isIntersecting ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'); });
+}, { rootMargin: '-35% 0px -65%' });
+$$('main > section[id]').forEach(s => spy.observe(s));
 
 // ---- Theme: circular reveal from the toggle --------------------------------
 $('.theme-toggle').addEventListener('click', e => {
@@ -270,27 +264,6 @@ $$('dialog.modal').forEach(d => d.addEventListener('click', e => {
   if (e.target === d || e.target.closest('[data-close]')) d.close();
 }));
 
-// ---- Top Frame 2 vision prototypes: click any card to see it big ---------------------
-(() => {
-  const vd = $('#vision-dialog');
-  if (!vd) return;
-  const vImg = $('.gallery-viewport img', vd);
-  const vName = $('.vision-dialog-name', vd);
-  const vText = $('.vision-dialog-text', vd);
-  let vOpener = null;
-  $$('.vision-open').forEach(btn => btn.addEventListener('click', () => {
-    const src = btn.dataset.vision;
-    if (!src) return;
-    vImg.src = src;
-    vImg.alt = btn.querySelector('img')?.alt || '';
-    vName.textContent = btn.dataset.visionTitle || '';
-    vText.textContent = btn.dataset.visionText || '';
-    vOpener = btn;
-    if (!vd.open) vd.showModal();
-  }));
-  vd.addEventListener('close', () => { if (vOpener) vOpener.focus(); });
-})();
-
 // ---- Hero: the window leans toward the pointer ------------------------------------
 const tilt = $('.product-preview .tilt');
 if (fine.matches && !calm.matches) {
@@ -332,7 +305,8 @@ const ACTIONS = [
   ['Suggest a feature', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml')],
   ['Ask a question', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/discussions')],
   ['Screenshots', 'Gallery', () => openGallery(mainShot())],
-  ['Top Frame 2 vision', 'Section', () => go('#top-frame-2')],
+  ['Top Frame 2', 'Section', () => go('#top-frame-2')],
+  ['Try the Top Frame 2 concepts', 'Page', () => { location.href = $('.vision-cta a').href; }],
   ['Switch theme', 'Appearance', () => $('.theme-toggle').click()],
   ['Source code', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame')],
   ['Changelog', 'GitHub', () => openExternal('https://github.com/top-frame/top-frame/blob/main/CHANGELOG.md')],

@@ -32,7 +32,9 @@ Before 5.0 becomes the stable version:
 ## Later: Top Frame 2
 
 A set of [concept drawings](docs/TOP-FRAME-2.md) shows where the app could go: questions in plain words,
-replaying what happened, automations written as a sentence. None of it is built.
+replaying what happened, automations written as a sentence. Four of them are
+[playable on the website](https://top-frame.github.io/top-frame/top-frame-2/) with made-up data. None of it is built
+into the app.
 
 ## Not planned
 

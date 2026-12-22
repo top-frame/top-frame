@@ -10,6 +10,9 @@
 > — a three-week bench of 25 small prototypes on the existing Rust + Tauri 2 code, and which small
 > prototype each of the eight concepts is waiting on. A plan with estimates, not a commitment.
 
+**[Try four of the concepts in your browser](https://top-frame.github.io/top-frame/top-frame-2/)**: replay a
+sample day, ask about it, test a rule on it, and keep coding agents cool. Made-up data, nothing to install.
+
 ## The idea in one line
 
 **The Mac's quiet copilot.** Top Frame 2 takes the same tiny, local-first engine that already replaces
