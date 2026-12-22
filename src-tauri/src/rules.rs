@@ -167,7 +167,7 @@ const MAX_OBSERVATION_GAP_S: u64 = 30;
 
 impl Store {
     pub fn load(path: &Path) -> Self {
-        let mut list: Vec<Rule> = fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut list: Vec<Rule> = crate::history::load_json(path);
         let mut seen = HashSet::new();
         for rule in &mut list {
             rule.sanitize();
@@ -737,6 +737,10 @@ mod tests {
         let mut s = Store::load(&path);
         let dup = s.add(Rule { id: added.id.clone(), metric: "mem".into(), ..Default::default() }).unwrap();
         assert_ne!(dup.id, added.id);
+        // A damaged file is kept aside instead of being overwritten by the next save.
+        fs::write(&path, b"[{\"name\":").unwrap();
+        assert!(Store::load(&path).rules().is_empty());
+        assert_eq!(fs::read(path.with_extension("json.bad")).unwrap(), b"[{\"name\":");
         fs::remove_dir_all(dir).unwrap();
     }
 

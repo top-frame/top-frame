@@ -24,7 +24,8 @@ pub fn local_date(unix: u64) -> String {
     }
 }
 
-fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
+/// Reads a saved JSON file. A damaged one is moved aside, never overwritten by the next save.
+pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     match fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| set_aside(path, e)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => T::default(),
@@ -32,7 +33,7 @@ fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     }
 }
 
-/// Moves an unreadable history file to `*.json.bad`, so the next save cannot overwrite the only
+/// Moves an unreadable file to `*.json.bad`, so the next save cannot overwrite the only
 /// copy of its data. The app then starts from empty.
 fn set_aside<T: Default>(path: &Path, why: impl Display) -> T {
     let bad = path.with_extension("json.bad");

@@ -57,7 +57,7 @@ pub fn skip_reason(types: &[String], text: &str, top: Option<&str>) -> Option<&'
 
 /// Newest first. A missing or unreadable file is an empty history, never an error.
 pub fn load(data_dir: &Path) -> Vec<Entry> {
-    std::fs::read_to_string(path(data_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    crate::history::load_json(&path(data_dir))
 }
 
 pub fn save(data_dir: &Path, entries: &[Entry]) -> Result<(), String> {
@@ -131,7 +131,9 @@ pub fn copy_back(data_dir: &Path, index: usize) -> Result<Vec<Entry>, String> {
 
 /// Forgets the whole history (the clear-on-quit hook and the Clear button).
 pub fn clear(data_dir: &Path) {
-    let _ = std::fs::remove_file(path(data_dir));
+    let file = path(data_dir);
+    let _ = std::fs::remove_file(file.with_extension("json.bad"));
+    let _ = std::fs::remove_file(file);
 }
 
 /// The general pasteboard's current reading (macOS). Off macOS there is nothing to read.

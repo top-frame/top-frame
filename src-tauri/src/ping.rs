@@ -6,7 +6,10 @@ use serde::Serialize;
 use std::{
     collections::VecDeque,
     net::{IpAddr, SocketAddr, SocketAddrV6},
-    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        Arc, Mutex, MutexGuard, OnceLock,
+    },
     time::{Duration, Instant},
 };
 use surge_ping::{Client, Config, PingIdentifier, PingSequence, ICMP};
@@ -634,6 +637,23 @@ async fn dns_probe(server: Resolver) -> Option<f32> {
     dns_reply_ok(id, &buf[..n]).then(|| t0.elapsed().as_secs_f32() * 1000.0)
 }
 
+/// DNS latencies are only ever looked at, so they are measured while somebody looks.
+const DNS_WANTED_S: u64 = 30;
+static DNS_ASKED: AtomicU64 = AtomicU64::new(0);
+static DNS_WAKE: Notify = Notify::const_new();
+
+fn dns_wanted(asked: u64, now: u64) -> bool {
+    now.abs_diff(asked) <= DNS_WANTED_S
+}
+
+/// The DNS results are on screen (or about to be read). True when they were not measured lately.
+pub fn want_dns() -> bool {
+    let now = crate::history::unix_now();
+    let stale = !dns_wanted(DNS_ASKED.swap(now, Relaxed), now);
+    DNS_WAKE.notify_one();
+    stale
+}
+
 async fn dns_loop(shared: Arc<Mutex<Shared>>) {
     loop {
         // The loopback stub answers in under 1 ms: never show it as a latency to the resolver.
@@ -652,6 +672,9 @@ async fn dns_loop(shared: Arc<Mutex<Shared>>) {
         }
         lock(&shared).dns = out;
         sleep(Duration::from_secs(20)).await;
+        while !dns_wanted(DNS_ASKED.load(Relaxed), crate::history::unix_now()) {
+            DNS_WAKE.notified().await;
+        }
     }
 }
 
@@ -695,24 +718,26 @@ pub fn classify_captive(resp: Option<&str>) -> Captive {
 async fn captive_loop(shared: Arc<Mutex<Shared>>, net: Arc<Notify>) {
     loop {
         let c = classify_captive(http_get("captive.apple.com", "/hotspot-detect.html").await.as_deref());
+        // Offline is usually a Wi-Fi that is still joining (after a wake): look again soon.
+        let wait = if c.state == "offline" { 10 } else { 60 };
         lock(&shared).captive = c;
         tokio::select! {
-            _ = sleep(Duration::from_secs(60)) => {}
+            _ = sleep(Duration::from_secs(wait)) => {}
             _ = net.notified() => {}
         }
     }
 }
 
-/// Tracks the device of the default route. `observe` is true once for each move to another device;
+/// Tracks the address of the default route. `observe` is true once for each move to another one;
 /// a failed read says nothing, so it never counts as a change.
 #[derive(Default)]
 pub struct NetWatch {
-    last: Option<String>,
+    last: Option<IpAddr>,
 }
 
 impl NetWatch {
-    pub fn observe(&mut self, dev: Option<String>) -> bool {
-        match dev {
+    pub fn observe(&mut self, addr: Option<IpAddr>) -> bool {
+        match addr {
             None => false,
             Some(d) if self.last.as_ref() == Some(&d) => false,
             Some(d) => self.last.replace(d).is_some(),
@@ -720,12 +745,12 @@ impl NetWatch {
     }
 }
 
-/// Polls the default route every five seconds and wakes the network checks when it moves.
-async fn route_watch(net: Arc<Notify>) {
+/// Polls the default route every five seconds and wakes each network check when it moves.
+async fn route_watch(checks: Vec<Arc<Notify>>) {
     let mut watch = NetWatch::default();
     loop {
-        if watch.observe(default_device()) {
-            net.notify_one();
+        if watch.observe(local_addr()) {
+            checks.iter().for_each(|c| c.notify_one());
         }
         sleep(Duration::from_secs(5)).await;
     }
@@ -756,9 +781,15 @@ fn apply_ip(slot: &mut Option<String>, ip: Option<String>) {
     }
 }
 
-/// Device of the default route (`en0`, or `utun4` under a full-tunnel VPN), to notice a network change.
-fn default_device() -> Option<String> {
-    crate::dns::parse_default_interface(&crate::tools::run_timeout("/sbin/route", &["-n", "get", "default"], 3)?)
+/// This computer's own address on the default route: it moves with the network, a VPN or a cable.
+/// Connecting a UDP socket only asks the system's route table; nothing is sent.
+fn local_addr() -> Option<IpAddr> {
+    let via = |bind: &str, to: &str| {
+        let sock = std::net::UdpSocket::bind(bind).ok()?;
+        sock.connect(to).ok()?;
+        Some(sock.local_addr().ok()?.ip())
+    };
+    via("0.0.0.0:0", "1.1.1.1:53").or_else(|| via("[::]:0", "[2606:4700:4700::1111]:53"))
 }
 
 /// Looked up every ten minutes. A change of default route clears the address and looks again at once,
@@ -766,7 +797,7 @@ fn default_device() -> Option<String> {
 async fn ip_loop(shared: Arc<Mutex<Shared>>, wake: Arc<Notify>) {
     let (mut net, mut due) = (None, Instant::now());
     loop {
-        let now_net = default_device();
+        let now_net = local_addr();
         if now_net != net {
             net = now_net;
             lock(&shared).public_ip = None;
@@ -774,8 +805,8 @@ async fn ip_loop(shared: Arc<Mutex<Shared>>, wake: Arc<Notify>) {
         }
         if Instant::now() >= due {
             let ip = public_ip().await;
+            due = Instant::now() + Duration::from_secs(if ip.is_some() { 600 } else { 30 });
             apply_ip(&mut lock(&shared).public_ip, ip);
-            due = Instant::now() + Duration::from_secs(600);
         }
         tokio::select! {
             _ = sleep(Duration::from_secs(30)) => {}
@@ -798,8 +829,6 @@ pub fn start(shared: &Arc<Mutex<Shared>>, cfg: &Settings) -> Vec<JoinHandle<()>>
     let stretch = cfg.slow_probes_on_battery;
     let mut tasks: Vec<JoinHandle<()>> =
         cfg.ping_hosts.iter().enumerate().map(|(i, h)| spawn(ping_loop(shared.clone(), i, h.clone(), every, stretch))).collect();
-    // A change of default route wakes the captive and public IP checks at once.
-    let net = Arc::new(Notify::new());
     if cfg.loss_mode == "active" {
         let every = Duration::from_secs(cfg.active_interval_s as u64);
         // No bursts at web servers: one HEAD every few seconds is plenty.
@@ -810,14 +839,18 @@ pub fn start(shared: &Arc<Mutex<Shared>>, cfg: &Settings) -> Vec<JoinHandle<()>>
     if cfg.dns_probe {
         tasks.push(spawn(dns_loop(shared.clone())));
     }
-    if cfg.captive_check || cfg.public_ip {
-        tasks.push(spawn(route_watch(net.clone())));
-    }
+    // A change of default route wakes the captive and public IP checks at once.
+    let mut checks = vec![];
     if cfg.captive_check {
-        tasks.push(spawn(captive_loop(shared.clone(), net.clone())));
+        checks.push(Arc::new(Notify::new()));
+        tasks.push(spawn(captive_loop(shared.clone(), checks[checks.len() - 1].clone())));
     }
     if cfg.public_ip {
-        tasks.push(spawn(ip_loop(shared.clone(), net)));
+        checks.push(Arc::new(Notify::new()));
+        tasks.push(spawn(ip_loop(shared.clone(), checks[checks.len() - 1].clone())));
+    }
+    if !checks.is_empty() {
+        tasks.push(spawn(route_watch(checks)));
     }
     tasks
 }
@@ -1001,12 +1034,16 @@ mod tests {
     #[test]
     fn route_change_triggers_once_and_a_failed_read_is_not_a_change() {
         let mut w = NetWatch::default();
-        let dev = |d: &str| Some(d.to_string());
-        let triggers = [dev("en0"), dev("en0"), None, dev("en0"), dev("utun4"), dev("utun4"), None, dev("utun4"), dev("en0")]
-            .into_iter()
-            .filter(|d| w.observe(d.clone()))
-            .count();
-        assert_eq!(triggers, 2, "en0 to utun4 and back, and nothing else");
+        let (wifi, vpn) = (Some(IpAddr::from([192, 168, 1, 20])), Some(IpAddr::from([10, 8, 0, 2])));
+        let triggers = [wifi, wifi, None, wifi, vpn, vpn, None, vpn, wifi].into_iter().filter(|a| w.observe(*a)).count();
+        assert_eq!(triggers, 2, "Wi-Fi to VPN and back, and nothing else");
+    }
+
+    #[test]
+    fn dns_is_measured_only_while_somebody_looks() {
+        assert!(dns_wanted(1000, 1000) && dns_wanted(1000, 1000 + DNS_WANTED_S));
+        assert!(!dns_wanted(1000, 1001 + DNS_WANTED_S), "the window closed a while ago");
+        assert!(!dns_wanted(0, 1_800_000_000), "nobody has looked yet");
     }
 
     #[cfg(unix)] // Windows retries a refused local connect until the timeout

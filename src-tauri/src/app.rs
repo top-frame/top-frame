@@ -1502,7 +1502,7 @@ struct ScheduleRt {
 
 impl ScheduleRt {
     fn load(path: &std::path::Path) -> Self {
-        let saved = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<ScheduleSaved>(&b).ok()).unwrap_or_default();
+        let saved: ScheduleSaved = history::load_json(path);
         Self { last: saved.last, skipped: saved.skipped, once_at: saved.once_at, ..Self::default() }
     }
 }
@@ -3953,7 +3953,7 @@ fn speed_rows_kept(mut rows: Vec<SpeedRow>, now: u64) -> Vec<SpeedRow> {
 }
 
 fn speed_log_read(path: &std::path::Path) -> Vec<SpeedRow> {
-    std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    history::load_json(path)
 }
 
 fn speed_log_add(path: &std::path::Path, speed: &tools::Speed, now: u64) -> std::io::Result<()> {
@@ -6461,6 +6461,10 @@ async fn mcp_call(app: &AppHandle, st: &AppState, name: &str, args: &Value) -> R
             to_json(json!({"battery":snap.battery, "cycles":snap.cycles, "history":days}))
         }
         "network_summary" => {
+            if lock(&st.cfg).dns_probe && ping::want_dns() {
+                // Not measured lately: give the first new results a moment.
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+            }
             let ping = lock(&st.ping).view();
             let now = history::unix_now();
             let up = lock(&st.outages);
@@ -6826,6 +6830,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             // One statement per lock: guards made inside the struct literal below would live to the
             // end of it, and `lid_view` locks `cfg` again (a self-deadlock that froze the dashboard).
             let snap = st.snapshot();
+            ping::want_dns();
             let ping = lock(&st.ping).view();
             let cfg = lock(&st.cfg).clone();
             let best_ping_target = network_tools::best_target(&ping).map(|p| p.host.clone());
