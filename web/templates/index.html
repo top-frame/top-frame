@@ -44,7 +44,7 @@
 {"@type":"Question","name":"Why does my computer warn me about the installer?","acceptedAnswer":{"@type":"Answer","text":"The Mac app is ad-hoc signed, not notarized by Apple. Homebrew and the install script remove the quarantine flag that macOS adds to downloads. If a direct install is blocked, verify the file against the official release and follow the first-open instructions. Windows packages are unsigned, so SmartScreen may show a warning. Only run a file if you trust its source."}},
 {"@type":"Question","name":"How do I hide and reveal menu bar icons?","acceptedAnswer":{"@type":"Answer","text":"In Settings > Hide icons, turn on hiding and drag apps to Hidden or Always hidden. The clock, Control Center and the other system items have the same choice. Use the chevron to reveal hidden icons or double-click it to reveal all. This is experimental and uses a private macOS 27 API. Results can vary after macOS updates. Read the limitations."}},
 {"@type":"Question","name":"Why are some power controls unavailable?","acceptedAnswer":{"@type":"Answer","text":"Charge limits require a supported Mac laptop on macOS 26.4 or later. Lid actions and Power Bank mode depend on hardware, macOS version and an optional power helper. These controls are not in the Windows or Linux previews."}},
-{"@type":"Question","name":"How much memory does it use?","acceptedAnswer":{"@type":"Answer","text":"The menu bar process uses about 22 MB at idle, measured on an M3 Max MacBook Pro. The separate dashboard and its web helpers use more while open and exit when closed. Your results depend on your Mac, active modules and workload."}},
+{"@type":"Question","name":"How much memory does it use?","acceptedAnswer":{"@type":"Answer","text":"The menu bar process uses about 16 MB at idle, measured on an M3 Max MacBook Pro. The separate dashboard and its web helpers use more while open and exit when closed. Your results depend on your Mac, active modules and workload."}},
 {"@type":"Question","name":"Where can I get help or report a problem?","acceptedAnswer":{"@type":"Answer","text":"Search the existing GitHub Issues or the documentation, or open the bug-report or feature-request form. Include the app version, your operating system and steps to reproduce. Ask questions and share ideas in GitHub Discussions. Report vulnerabilities privately via GitHub Security, not in a public issue."}}
 ]}
 ]}
@@ -286,7 +286,7 @@
 <a class="product-preview" href="shots/settings-dark.webp" aria-haspopup="dialog">
 <figure class="tilt">
 <img class="hero-back" src="shots/network-dark.avif" alt="" width="792" height="1512" decoding="async" aria-hidden="true">
-<span class="hero-chip" aria-hidden="true"><i></i>Menu bar process · about 22 MB at idle</span>
+<span class="hero-chip" aria-hidden="true"><i></i>Menu bar process · about 16 MB at idle</span>
 <picture class="product-window">
 <source type="image/avif" srcset="shots/settings-dark.avif" width="1880" height="1280"/>
 <img src="shots/settings-dark.webp" width="1880" height="1280" fetchpriority="high" alt="Top Frame 5.0 Settings window showing General, Appearance, Dashboard, Menu bar and the other sections in the sidebar"/>
@@ -591,7 +591,7 @@
 </section>
 <section class="stats" aria-label="Top Frame in numbers">
 <div class="content-wrap stats-grid">
-<div class="stat"><p class="stat-num">22 MB</p><p>Menu bar process at idle, measured on an M3 Max. <a href="{{ config.extra.repo }}/blob/main/docs/RAM.md">How it was measured.</a></p></div>
+<div class="stat"><p class="stat-num">16 MB</p><p>Menu bar process at idle, measured on an M3 Max. <a href="{{ config.extra.repo }}/blob/main/docs/RAM.md">How it was measured.</a></p></div>
 <div class="stat" style="--i:1"><p class="stat-num">0</p><p>Accounts, subscriptions or telemetry.</p></div>
 <div class="stat" style="--i:2"><p class="stat-num">3</p><p>Platforms. macOS gets the full app; Windows and Linux get previews.</p></div>
 <div class="stat" style="--i:3"><p class="stat-num">$0</p><p>Free and open source under GPL-3.0-or-later.</p></div>
@@ -641,7 +641,7 @@
 <tbody>
 {%- set rows = [
   ["Cost", "Bartender and iStat Menus are paid, Amphetamine is free", "Free, GPL-3.0-or-later open source"],
-  ["Memory", "Four apps running side by side", "About 22 MB at idle"],
+  ["Memory", "Four apps running side by side", "About 16 MB at idle"],
   ["Privacy", "Each app has its own policy", "Zero telemetry, no account"],
   ["Approach", "Four separate menu bar apps", "One app, one menu bar process"]
 ] -%}
@@ -925,7 +925,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 </svg>
 </a>
 <h3>What runs at idle?</h3>
-<p>The Mac menu bar process uses about 22 MB at idle, measured on the Top Frame 5.0 beta. The dashboard runs as its own process only while it is open and quits a few seconds after you close it. Memory use varies with your machine and how you use the app.</p>
+<p>The Mac menu bar process uses about 16 MB at idle, measured on the Top Frame 5.0 beta. The dashboard runs as its own process only while it is open and quits a few seconds after you close it. Memory use varies with your machine and how you use the app.</p>
 <a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/docs/RAM.md">Memory measurements<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
 <path d="M7 7h10v10">
 </path>
@@ -1044,7 +1044,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 </svg>
 </summary>
 <div class="fold-copy prose">
-<p>The menu bar process uses <a href="https://github.com/top-frame/top-frame/blob/main/docs/RAM.md">about 22 MB at idle</a>, measured on an M3 Max MacBook Pro. The separate dashboard and its web helpers use more while open and exit when closed. Your results depend on your Mac, active modules and workload.</p>
+<p>The menu bar process uses <a href="https://github.com/top-frame/top-frame/blob/main/docs/RAM.md">about 16 MB at idle</a>, measured on an M3 Max MacBook Pro. The separate dashboard and its web helpers use more while open and exit when closed. Your results depend on your Mac, active modules and workload.</p>
 </div>
 </details>
 <details class="fold">
@@ -1074,7 +1074,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <div class="closing-copy">
 <img class="closing-icon" src="images/top-frame-light.png" alt="" width="72" height="72" loading="lazy">
 <h2 id="closing-title" class="section-title" style="--i:1">A calmer menu bar, tonight.</h2>
-<p style="--i:2">Free, about 22 MB at idle, and yours to read on GitHub.</p>
+<p style="--i:2">Free, about 16 MB at idle, and yours to read on GitHub.</p>
 <div class="hero-actions" style="--i:3">
 <a class="button button-light" href="{{ dl }}macOS.dmg" data-dl download><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="images/marks.svg#apple"></use></svg> <span data-dl-label>Download for macOS</span></a>
 <a class="button button-glass" href="#terminal" data-brew>Homebrew</a>

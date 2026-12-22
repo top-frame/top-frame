@@ -30,7 +30,7 @@ macOS 26 and later also ask you to allow each app's menu bar items under System 
 - Reveal by chevron (click toggles, double-click reveals everything), the hotkeys Option-Command-comma and Control-Option-Command-comma, hover with a delay, middle click, or an opt-in click on empty menu bar space.
 - A type-to-find list of menu bar apps, and separators and app launchers.
 - A command line (`topframe hide`, `topframe reveal`) and `topframe://` links for Shortcuts.
-- Free, GPL-3.0, no account, no telemetry. The menu bar process uses about 22 MB at idle in the project's measurements.
+- Free, GPL-3.0, no account, no telemetry. The menu bar process uses about 16 MB at idle in the project's measurements.
 
 ## Honest differences from Bartender
 

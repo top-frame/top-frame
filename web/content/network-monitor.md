@@ -34,6 +34,6 @@ Top Frame shows ping latency, packet loss and DNS speed in the Mac menu bar, for
 
 Top Frame covers PingBar's features: latency and loss in the menu bar, the loss ring, sparkline, resolver list, DNS presets including dnscrypt-proxy, captive portal detection and HTTP probes of a URL. It adds jitter, a quality grade and resolver latency. The table is in the [full comparison](@/compare.md).
 
-The difference is scope: Top Frame is also a system monitor, can hide menu bar icons on macOS 27, keeps the Mac awake and caps battery charge, all in one app at about 22 MB of memory at idle.
+The difference is scope: Top Frame is also a system monitor, can hide menu bar icons on macOS 27, keeps the Mac awake and caps battery charge, all in one app at about 16 MB of memory at idle.
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.

@@ -48,4 +48,4 @@ Turn on **Keep agents working with the lid closed** and a long run can continue 
 claude mcp add topframe -- "/Applications/Top Frame.app/Contents/MacOS/barwatch" mcp
 ```
 
-Everything runs locally. There is no account and no telemetry, and the menu bar process uses about 22 MB at idle in the project's measurements.
+Everything runs locally. There is no account and no telemetry, and the menu bar process uses about 16 MB at idle in the project's measurements.
