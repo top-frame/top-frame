@@ -38,6 +38,11 @@
 Top Frame does the everyday jobs of four menu bar apps: hiding icons, showing system and network readings, keeping the
 Mac awake, and looking after the battery. It has no account, no telemetry and no price.
 
+**For whom:** Mac users who want a few readings, a keep-awake switch and a charge limit in the menu bar without installing a
+set of separate apps. **Install in one line:** `brew tap top-frame/top-frame https://github.com/top-frame/top-frame && brew install --cask top-frame/top-frame/top-frame`
+(or see [Install](#install) for the DMG and the script). **Learn more:** [the website](https://top-frame.github.io/top-frame/),
+and [what 5.0 adds](https://top-frame.github.io/top-frame/whats-new-5/), which is in beta until 24 December 2026.
+
 **Two versions.** The download is the stable **2.9**. **5.0** is in [beta](https://github.com/top-frame/top-frame/releases)
 and adds weather, meetings, automation rules and 34 plugins. What needs 5.0 is marked below.
 

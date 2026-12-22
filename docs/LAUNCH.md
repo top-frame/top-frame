@@ -12,7 +12,7 @@ accounts; in that case the owner decides and posts, and an agent does not.
 
 > Disclosure: I maintain Top Frame. It is free and open source (GPL-3.0), with no account and no telemetry.
 
-**Last verified:** 2026-12-22, against `v2.9.1` (stable) and the 5.0 beta. Re-check the facts before every
+**Last verified:** 2026-12-22, against `v2.9.1` (stable) and the 5.0 beta. **Planned 5.0 launch:** 24 December 2026. Re-check the facts before every
 launch; the numbers and OS requirements move.
 
 ---
@@ -248,18 +248,38 @@ Pricing: Free. No paid tier, no account, no telemetry. GPL-3.0.
 Link: https://github.com/top-frame/top-frame
 ```
 
-### X and Bluesky
+### X, Bluesky and Mastodon: four-post thread
 
-**Where:** https://x.com/compose/post or https://bsky.app/
-**Post, 280 characters or fewer:**
+**Where:** https://x.com/compose/post, https://bsky.app/, or the project's Mastodon account.
+**Use:** post the four posts below as one thread, from the project account only. Each post stays under 280 characters.
+Post the 5.0 posts on 24 December, after the release is live. Before that, post only the stable 2.9.1 posts.
+
+**Post 1 of 4**
 
 ```
-Top Frame: a free, open-source macOS menu bar app in Rust. Hide icons (macOS 27,
-experimental), watch CPU/GPU/RAM/battery/temps, ping and DNS, keep awake. No account, no telemetry. GPL-3.0. https://github.com/top-frame/top-frame I maintain it.
+Top Frame is a free, open-source macOS menu bar app. I maintain it. It hides icons (macOS 27, experimental), shows CPU, GPU, memory, network, battery and temperatures, pings hosts and keeps the Mac awake. No account, no telemetry. GPL-3.0. https://github.com/top-frame/top-frame
 ```
 
-**Notes:** One post. No thread unless you have a specific technical point to add. Do not tag media
-accounts, influencers or large accounts. Do not cross-post the same text automatically.
+**Post 2 of 4**
+
+```
+Monitoring works on macOS 12 and later. Hiding icons needs macOS 27 and uses a private Apple interface, so a macOS update can break it. Quitting Top Frame brings every icon back.
+```
+
+**Post 3 of 4**
+
+```
+The menu bar process has no web view. The dashboard is a separate process that exits when you close it. The memory and CPU numbers, and how they were measured, are in docs/RAM.md in the repository.
+```
+
+**Post 4 of 4**
+
+```
+5.0 is in beta and planned for 24 December 2026. It adds weather, meetings and reminders in the menu bar, automation rules, webhooks and 34 plugins. Feedback welcome. https://top-frame.github.io/top-frame/whats-new-5/
+```
+
+**Notes:** One thread, one account. No tags of media accounts, influencers or large accounts. No automatic cross-posting.
+Do not repost the same text to other accounts on the same day.
 
 ### Newsletters and creators
 

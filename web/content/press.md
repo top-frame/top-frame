@@ -16,7 +16,7 @@ Writing about Top Frame, adding it to a list or making a video? Use anything on 
 
 ## In one sentence
 
-Top Frame is a free, open-source macOS menu bar app that hides menu bar icons, monitors the Mac, tests the network and keeps the Mac awake, in about 22 MB of memory.
+Top Frame is a free, open-source macOS menu bar app that hides menu bar icons, monitors the Mac, tests the network and keeps the Mac awake, in about 13 MB of memory in everyday use on the 5.0 beta.
 
 ## In one paragraph
 
@@ -28,9 +28,10 @@ Top Frame is a free, open-source (GPL-3.0-or-later) menu bar app for macOS 12 an
 | --- | --- |
 | Name | Top Frame (one word in the command line: `topframe`) |
 | Price | Free |
+| Version | 2.9.1 is the current stable release. 5.0 is in beta and is planned for 24 December 2026. |
 | License | GPL-3.0-or-later |
 | Platforms | macOS 12 and later, Apple silicon and Intel; Windows 10/11 and Linux x86_64 previews |
-| Memory | About 22 MB at idle with the dashboard closed, in the project's measurements |
+| Memory | 13 MB in everyday use on the 5.0 beta (one Mac, 12 hours); 19 to 22 MB at idle in the 1.0 measurement |
 | Built with | Rust, AppKit for the menu bar, Tauri for the dashboard |
 | Privacy | No account, no telemetry; every outbound request is listed in the README |
 | Install | Homebrew cask, DMG, or ZIP from GitHub Releases |
