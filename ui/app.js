@@ -2034,35 +2034,35 @@
   function buildDvr(host) {
     const p = host || $("#p-dvr"); if (!p) return;
     p.replaceChildren();
-    const c = card("System history · 24 hours", "activity");
-    const summary = el("div", "sub", "Loading local history…"), track = el("div", "dvr-track"), range = el("input"), details = el("div"), actions = el("div", "pill"), msg = el("div", "msg");
+    const c = card("Last 24 hours", "activity");
+    const summary = el("div", "sub", "Loading…"), track = el("div", "dvr-track"), range = el("input"), details = el("div"), actions = el("div", "pill"), msg = el("div", "msg");
     range.type = "range"; range.min = 0; range.max = 0; range.value = 0; range.setAttribute("aria-label", "History time");
     range.addEventListener("input", () => { dvrIndex = Number(range.value); drawDvrPoint(); });
     const procName = (entry) => { const v = Array.isArray(entry) ? entry[0] : entry; return v?.name ? `${v.name}${v.pid ? ` · ${v.pid}` : ""}` : typeof v === "string" ? v : "—"; };
-    const point = (r) => { if (!r) return; const stamp = new Date(r.ts * 1000).toLocaleString(), top = r.top || {}; details.replaceChildren(kvEl([["Time", stamp], ["CPU", pct(r.cpu)], ["GPU", r.gpu == null ? "—" : pct(r.gpu)], ["Memory", r.mem == null ? "—" : gbn(r.mem) + " GB"], ["Disk read / write", `${rate(r.read)}/s · ${rate(r.write)}/s`], ["Network down / up", `${rate(r.down)}/s · ${rate(r.up)}/s`], ["Battery", r.battery == null ? "—" : pct(r.battery)], ["Temperature", r.temp == null ? "—" : tmp(r.temp)], ["Power · system / adapter", `${r.system_watts == null ? "—" : r.system_watts.toFixed(1) + " W"} · ${r.charger_watts == null ? "—" : r.charger_watts.toFixed(1) + " W"}`], ["Top CPU / memory / disk", `${procName(top.cpu)} · ${procName(top.mem)} · ${procName(top.disk)}`], ["Events", (r.marks || []).join(", ") || "None"]])); set(summary, stamp); };
+    const point = (r) => { if (!r) return; const stamp = new Date(r.ts * 1000).toLocaleString(), top = r.top || {}; details.replaceChildren(kvEl([["Time", stamp], ["CPU", pct(r.cpu)], ["GPU", r.gpu == null ? "—" : pct(r.gpu)], ["Memory", r.mem == null ? "—" : gbn(r.mem) + " GB"], ["Disk read / write", `${rate(r.read)}/s · ${rate(r.write)}/s`], ["Network down / up", `${rate(r.down)}/s · ${rate(r.up)}/s`], ["Battery", r.battery == null ? "—" : pct(r.battery)], ["Temperature", r.temp == null ? "—" : tmp(r.temp)], ["Power used / from the adapter", `${r.system_watts == null ? "—" : r.system_watts.toFixed(1) + " W"} · ${r.charger_watts == null ? "—" : r.charger_watts.toFixed(1) + " W"}`], ["Most CPU / memory / disk", `${procName(top.cpu)} · ${procName(top.mem)} · ${procName(top.disk)}`], ["Marks", (r.marks || []).join(", ") || "None"]])); set(summary, stamp); };
     const drawDvrPoint = () => point(dvrRows[dvrIndex]);
     const exportSpan = el("select"), exportFormat = el("select");
-    exportSpan.setAttribute("aria-label", "Incident report window");
-    exportFormat.setAttribute("aria-label", "Incident report format");
-    [[300, "±5 minutes"], [0, "Selected sample"], [900, "±15 minutes"], [3600, "±1 hour"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; exportSpan.append(o); });
+    exportSpan.setAttribute("aria-label", "Time around this moment");
+    exportFormat.setAttribute("aria-label", "File format");
+    [[300, "±5 minutes"], [0, "This moment only"], [900, "±15 minutes"], [3600, "±1 hour"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; exportSpan.append(o); });
     [["md", "Markdown"], ["json", "JSON"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; exportFormat.append(o); });
-    const exportBtn = btn("Export incident report", async () => {
+    const exportBtn = btn("Save this moment", async () => {
       const r = dvrRows[dvrIndex];
-      if (!r) { msg.className = "msg"; msg.textContent = "No history to export yet."; return; }
+      if (!r) { msg.className = "msg"; msg.textContent = "Nothing recorded yet."; return; }
       const out = await call("dvr_export", { ts: r.ts, span: Number(exportSpan.value), format: exportFormat.value });
-      say(msg, out, "Incident report exported");
+      say(msg, out, "Saved to Downloads");
     }, "primary");
     exportBtn.disabled = true; // enabled once a history record is loaded
     actions.append(btn("Refresh", () => loadDvr(true)), exportSpan, exportFormat, exportBtn);
     c.append(summary, track, range, details, actions, msg); p.append(c);
-    const batteryCard = card("Battery health · months", "batt"), diskCard = card("SSD health · days", "disk"), powerCard = card("System power · 24 hours", "bolt");
-    batteryCard.append(el("div", "sub", "Health capacity and cycle trend"), el("div", "history-chart")); diskCard.append(el("div", "sub", "SMART wear and written data"), el("div", "history-chart")); powerCard.append(el("div", "sub", "System watts by sample"), el("div", "history-chart")); p.append(batteryCard, diskCard, powerCard);
+    const batteryCard = card("Battery health", "batt"), diskCard = card("SSD wear", "disk"), powerCard = card("Power used, last 24 hours", "bolt");
+    batteryCard.append(el("div", "history-chart")); diskCard.append(el("div", "history-chart")); powerCard.append(el("div", "history-chart")); p.append(batteryCard, diskCard, powerCard);
     tools.dvr = { c, track, range, summary, drawDvrPoint, batteryCard, diskCard, powerCard, exportBtn };
   }
   function historyChart(c, rows, field, unit) {
     const chart = $(".history-chart", c); if (!chart) return;
     const values = (rows || []).filter((x) => Number.isFinite(x[field]));
-    if (!values.length) { chart.replaceChildren(el("div", "sub", "No history available")); return; }
+    if (!values.length) { chart.replaceChildren(el("div", "sub", "Nothing recorded yet.")); return; }
     const max = Math.max(1, ...values.map((x) => x[field]));
     chart.replaceChildren(...values.slice(-120).map((x) => { const b = el("i", "history-mark"); b.style.setProperty("--v", Math.max(4, 100 * x[field] / max) + "%"); b.title = `${x.date || ""} · ${x[field]}${unit}`; return b; }));
     c.querySelectorAll(".history-detail").forEach((n) => n.remove());
@@ -2084,7 +2084,7 @@
     const n = Math.min(96, dvrRows.length), marks = Array.from({ length: n }, (_, j) => { const i = n < 2 ? 0 : Math.round(j * (dvrRows.length - 1) / (n - 1)), x = dvrRows[i], b = el("button", "dvr-mark"); b.type = "button"; b.title = `${new Date(x.ts * 1000).toLocaleTimeString()} · CPU ${Math.round(x.cpu)}%${x.marks?.length ? " · " + x.marks.join(", ") : ""}`; b.setAttribute("aria-label", b.title); b.style.setProperty("--v", Math.max(5, Math.min(100, x.cpu || 0)) + "%"); b.classList.toggle("marked", !!x.marks?.length); b.addEventListener("click", () => { dvrIndex = i; tools.dvr.range.value = i; tools.dvr.drawDvrPoint(); }); return b; });
     tools.dvr.track.replaceChildren(...marks);
     tools.dvr.exportBtn.disabled = !dvrRows.length;
-    if (dvrRows.length) tools.dvr.drawDvrPoint(); else set(tools.dvr.summary, "No history recorded yet.");
+    if (dvrRows.length) tools.dvr.drawDvrPoint(); else set(tools.dvr.summary, "Nothing recorded yet. Turn on History recording above.");
     historyChart(tools.dvr.batteryCard, ok(battery) ? battery : [], "health", "%"); historyChart(tools.dvr.diskCard, ok(disk) ? disk : [], "wear_used_pct", "%"); nvmeDetail(tools.dvr.diskCard, ok(disk) ? disk : []); historyChart(tools.dvr.powerCard, dvrRows, "system_watts", " W"); historyLoaded = true;
   }
 
@@ -2475,7 +2475,7 @@
     return group("Permissions",
       row("Input Monitoring", "To show hidden icons on hover or a middle click", wrapEl("pill", im == null ? null : chip(im ? "Allowed" : "Not allowed", im), pane("input"))),
       row("Location", "Only for the name of the Wi-Fi network. Where you are is never read", wrapEl("pill", loc, btn("Allow", async () => { const r = await call("wifi_name_access"); say(msg, r, r === "asked" ? "Answer the question macOS shows." : r === "settings" ? "Turn on Top Frame under Location Services." : "The Wi-Fi name is available."); }, "mini"), pane("location"))),
-      row("Power helper", "A small helper that needs your password once. Shut down, Low Power Mode and staying awake with the lid closed use it", hlp), msg);
+      row("Power helper", "Needs your password once. Shut down, Low Power Mode and staying awake with the lid closed use it. Installing it switches none of them on", hlp), msg);
   }
   function backupGroup() {
     const ta = el("textarea"), msg = el("div", "msg"), adjusted = el("div"), backups = el("div"); ta.rows = 5; ta.placeholder = "Paste saved settings here"; ta.setAttribute("aria-label", "Settings to import");
@@ -2950,7 +2950,7 @@
     return [
       group("When you close the lid", lid.info, lid.ctl,
         row("Closing the lid will", null, action), risk, row("Wait first", "Opening the lid within this time cancels it", amount(L, "delay_s", 0, 60, "s")), row("Only when", null, choose([["any", "Always"], ["battery", "On battery"], ["ac", "On the power adapter"]], L, "when")),
-        row("Not with an external display", "Closing the lid at a desk keeps the Mac running", onoff(L, "ignore_external")), row("Turn on when Top Frame starts", "Once the power helper is installed. No password is asked", onoff(L, "arm_at_launch")),
+        row("Not with an external display", "Closing the lid at a desk keeps the Mac running", onoff(L, "ignore_external")), row("Turn on when Top Frame starts", "Off: you turn it on yourself each time. Needs the power helper", onoff(L, "arm_at_launch")),
         more("More options", row("Opening the lid cancels", "Off: only Cancel stops the countdown", onoff(L, "cancel_on_open")), row("Tell me when the countdown starts", null, notify), ...under(notify, row("With a sound", null, onoff(L, "sound"))), row("Only pretend", "Writes down what would happen, and does nothing", onoff(L, "dry_run")),
           row("Run a script first", "As you, never as administrator. It must belong to you, and the Mac shuts down when the time limit is over", hook), ...under(hook, row("Script", "Full path", text(() => L.hook || "", (v) => (L.hook = v.trim()), "/Users/you/bin/before-lid.sh")), row("Time limit", null, amount(L, "hook_timeout_s", 1, 30, "s")),
             row("Try the script", "Nothing shuts down", btn("Run it now", async (b) => { b.disabled = true; hookMsg.textContent = "Running…"; const r = await call("lid_hook_test", { path: L.hook || "", timeout: L.hook_timeout_s }); b.disabled = false; say(hookMsg, r, r); })), hookMsg),
@@ -3209,15 +3209,15 @@
       installed.add(entry.id);
       // The manager below keeps its own copy of the list: rebuild it so a new install shows at once.
       if (window.TopFramePlugins) { tools.plugin.loaded = false; loadPlugins(); }
-      msg.className = "msg"; msg.textContent = `${r.name || nameOf(entry)} installed, switched off. Turn it on below.`;
+      msg.className = "msg"; msg.textContent = `${r.name || nameOf(entry)} installed, switched off. Switch it on under Installed.`;
       drawList();
       if (openEntry && openEntry.id === entry.id) drawDetail(entry);
     };
     const installBtn = (entry, cls) => {
       const has = installed.has(entry.id);
-      const b = btn(has ? "Reinstall plugin" : "Install plugin", (x) => install(entry, x), cls);
+      const b = btn(has ? "Reinstall" : "Install", (x) => install(entry, x), cls);
       // The visible words stay in the accessible name; the plugin name tells the buttons apart.
-      b.setAttribute("aria-label", `${has ? "Reinstall" : "Install"} plugin: ${nameOf(entry)}`);
+      b.setAttribute("aria-label", `${has ? "Reinstall" : "Install"}: ${nameOf(entry)}`);
       return b;
     };
     // Store plugins ship with the app and pass the plugin checks; only an entry without that flag is labelled.
@@ -3288,7 +3288,7 @@
       if (installed.has(entry.id)) {
         side.append(btn("Remove plugin", async (b) => {
           const dlg = window.TopFrameDialogs;
-          if (!dlg || !(await dlg.confirm(`Remove ${nameOf(entry)}? Its script, saved environment values and history will be permanently deleted.`, { title: "Remove plugin?", confirmLabel: "Remove", danger: true }))) return;
+          if (!dlg || !(await dlg.confirm(`Remove ${nameOf(entry)}? Its script, saved settings and history will be permanently deleted.`, { title: "Remove plugin?", confirmLabel: "Remove", danger: true }))) return;
           b.disabled = true;
           const r = await call("plugin_remove", { id: entry.id });
           b.disabled = false;
@@ -3300,7 +3300,7 @@
           if (openEntry && openEntry.id === entry.id) drawDetail(entry);
         }, "danger"));
       }
-      side.append(el("small", "sub", installed.has(entry.id) ? "Installed · switch it on below, or remove it here." : "Copies it to this Mac. Nothing runs until you switch it on below."));
+      side.append(el("small", "sub", installed.has(entry.id) ? "Switch it on under Installed." : "Nothing runs until you switch it on."));
       head.append(tile, copy, side);
       detailView.append(back, head);
       if (typeof entry.preview === "string" && entry.preview) {
@@ -3427,9 +3427,9 @@
 
   // ---- Settings › Plugins and About
   function pluginGroups() {
-    if (indexing) return [];
-    const host = el("div"); buildPlugins(host); loadPlugins();
-    return [host, pluginStoreGroup()];
+    const host = el("div", "plug-host"); if (!indexing) { buildPlugins(host); loadPlugins(); }
+    return [host, pluginStoreGroup(), group("On the dashboard",
+      row("Plugins on the Overview", "One module with every plugin that is on", toggle(() => S.plugins_ov, (v) => (S.plugins_ov = v))), row("Plugins in the Tools tab", "With a Run now button", toggle(() => S.plugins_tools, (v) => (S.plugins_tools = v))))];
   }
   const REPO = "https://github.com/top-frame/top-frame", openUrl = (label, url, cls = "mini") => btn(label, () => call("open_url", { url }), cls);
   function aboutGroups() {

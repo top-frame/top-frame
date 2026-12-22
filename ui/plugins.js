@@ -18,221 +18,136 @@
     if (p.signal != null && !(p.durationMs >= p.timeoutSeconds * 1000)) return "signal " + p.signal;
     return "timeout";
   };
+  const every = (s) => (s >= 3600 ? Math.round(s / 3600) + " h" : s >= 120 ? Math.round(s / 60) + " min" : (s || 0) + " s");
+  const ASKS = { network: "network access", data: "reading Top Frame's data" };
+  const asks = (names) => names.map((n) => ASKS[n] || n).join(" and ");
   // Names the unknown manifest keys the install reported, so a misspelt key is not silently ignored.
-  const installedText = (r) => `${r.name} installed disabled` + (Array.isArray(r.warnings) && r.warnings.length ? ` — check the manifest: ${r.warnings.join("; ")}` : "");
+  const installedText = (r) => `${r.name} installed, switched off.` + (Array.isArray(r.warnings) && r.warnings.length ? ` Check the manifest: ${r.warnings.join("; ")}` : "");
+  const row = (title, sub, ...controls) => { const r = el("div", "set"), t = el("div", "t"); t.append(el("span", "", title)); if (sub) t.append(el("small", "", sub)); r.append(t, ...controls); return r; };
+  const fold = (label, ...kids) => { const d = el("details", "more"), s = el("summary"), c = el("i", "chev"); c.setAttribute("aria-hidden", "true"); s.append(c, label); d.append(s, ...kids); return d; };
+  const group = (title, ...kids) => { const s = el("section", "group"), box = el("div", "box"); box.append(...kids); s.append(el("h2", "", title), box); return s; };
+  const pill = (...kids) => { const p = el("div", "pill"); p.append(...kids.filter(Boolean)); return p; };
+
   async function render(container, call) {
-    container.replaceChildren();
-    const heading = el("div", "plugin-head");
-    const intro = el("p", "muted", "Type an app's code (e.g. kiosk) to write its menu-bar bridge locally — nothing is downloaded. Or install from a local folder, the gallery, or pasted JSON. Plugins stay off until enabled. Enabling schedules runs at the configured interval, even with the dashboard closed; Run now triggers an extra immediate run. Network-enabled plugins can make requests during those runs.");
-    const refresh = button("Refresh", load);
-    const browse = button("Gallery", loadGallery);
-    // The developer guide for wrapping your own app lives on GitHub; open it in the browser.
-    const guide = button("App guide", () => call("open_url", { url: "https://github.com/top-frame/top-frame/blob/main/docs/MAKING-YOUR-APP-COMPATIBLE.md" }));
-    const pasteToggle = button("Paste plugin", () => { pasteBox.hidden = !pasteBox.hidden; if (!pasteBox.hidden) pasteArea.focus(); });
-    const installRow = el("div", "plugin-install");
-    const path = el("input", "input"); path.type = "text"; path.placeholder = "App code (e.g. kiosk), or a folder / plugin JSON"; path.setAttribute("aria-label", "Plugin source");
+    const message = el("div", "msg"); message.setAttribute("role", "status");
+    const say = (text, bad) => { message.className = bad ? "msg err" : "msg"; message.textContent = text; };
+    /** Runs a command: shows its error, or `good` (a text, or a function of the answer). True when it worked. */
+    const run = async (cmd, args, good) => { const r = await call(cmd, args); if (!callDone(r)) { say(err(r), true); return null; } if (good) say(typeof good === "function" ? good(r) : good); return r || {}; };
+    const install = async (source) => { say("Installing…"); const r = await run("plugin_install", { source }, installedText); if (r) await load(); return !!r; };
+    const list = el("div", "plugin-list");
+
+    // ---- from somewhere else than the store
+    const path = el("input"); path.type = "text"; path.placeholder = "App code such as kiosk, or a folder"; path.setAttribute("aria-label", "Plugin source");
     // A bare app code writes its bridge script on this Mac. Show that exact script first; nothing is written until Install.
-    const codeReview = el("div", "plugin-paste"); codeReview.hidden = true;
-    const showCodeReview = (p) => {
-      const copy = button("Copy script", () => navigator.clipboard.writeText(p.script).then(
-        () => { message.className = "msg"; message.textContent = "Script copied"; },
-        () => { message.className = "msg err"; message.textContent = "Could not copy the script"; }));
-      const confirmInstall = button("Install", async () => {
-        message.className = "msg"; message.textContent = "Installing…";
-        const r = await call("plugin_install", { source: p.id });
-        if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
-        codeReview.hidden = true; path.value = ""; message.className = "msg"; message.textContent = installedText(r); await load();
-      });
-      const cancel = button("Cancel", () => { codeReview.hidden = true; });
-      codeReview.replaceChildren(el("p", "muted", `Top Frame will write this script as ${p.entry} on your Mac. Nothing is written until you press Install.`), el("pre", "", p.script), copy, confirmInstall, cancel);
-      codeReview.hidden = false;
+    const review = el("div", "plugin-paste"); review.hidden = true;
+    const showReview = (p) => {
+      review.replaceChildren(el("p", "msg", `Top Frame will write this script as ${p.entry} on your Mac. Nothing is written until you press Install.`), el("pre", "code", p.script), pill(
+        button("Install", async () => { if (await install(p.id)) { review.hidden = true; path.value = ""; } }),
+        button("Copy script", () => navigator.clipboard.writeText(p.script).then(() => say("Script copied"), () => say("Could not copy the script", true))),
+        button("Cancel", () => { review.hidden = true; })));
+      review.hidden = false;
     };
-    const install = button("Install", async () => {
-      const source = path.value.trim();
-      if (/^[a-z][a-z0-9+.-]{1,31}$/i.test(source)) {
-        const p = await call("plugin_code_preview", { code: source });
-        if (!callOk(p)) { message.className = "msg err"; message.textContent = err(p); return; }
-        message.className = "msg"; message.textContent = ""; showCodeReview(p); return;
-      }
-      message.className = "msg"; message.textContent = "Installing…";
-      const r = await call("plugin_install", { source });
-      if (!callOk(r)) { message.textContent = err(r); message.className = "msg err"; return; }
-      path.value = ""; message.className = "msg"; message.textContent = installedText(r); await load();
-    });
-    installRow.append(path, install);
-    // A plugin can be pasted as one JSON blob: the manifest fields plus a "script". Nothing to prepare on disk.
-    const pasteBox = el("div", "plugin-paste"); pasteBox.hidden = true;
-    const pasteArea = el("textarea", "input"); pasteArea.rows = 9;
-    pasteArea.setAttribute("aria-label", "Plugin JSON to paste");
-    pasteArea.placeholder = '{"id":"kiosk","name":"Kiosk","entry":"kiosk.sh","refreshSeconds":60,"timeoutSeconds":5,"render":"menu-bar","script":"#!/bin/sh\nkiosk state --json\n"}';
-    const pasteInstall = button("Install pasted plugin", async () => {
-      message.className = "msg"; message.textContent = "Installing…";
-      const r = await call("plugin_install", { source: pasteArea.value.trim() });
-      if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
-      pasteArea.value = ""; pasteBox.hidden = true; message.className = "msg";
-      message.textContent = installedText(r); await load();
-    });
-    pasteBox.append(pasteArea, el("p", "muted", "Pasted plugins cannot ask for network access. The script is written into the plugin folder like any other install."), pasteInstall);
-    heading.append(el("h2", "", "Plugins"), pasteToggle, browse, guide, refresh); container.append(heading, intro, installRow, codeReview, pasteBox);
-    // Optional: the same plugins on the dashboard, off by default. Both switches live in one place
-    // and are settings (plugins_ov / plugins_tools): the dashboard is another process with its own
-    // web storage, so it reads them from the settings, not from a preference written here.
-    const surfaceRow = (key, label, sub) => {
-      const r = el("div", "set"), t = el("div", "t", label);
-      t.append(el("small", "", sub));
-      const mark = el("span", "modified-mark", "Shown"); mark.hidden = true;
-      const i = el("input", "sw"); i.type = "checkbox"; i.checked = false; i.setAttribute("aria-label", label);
-      const show = (on) => { i.checked = on; r.classList.toggle("modified", on); mark.hidden = !on; };
-      call("settings_get").then((s) => { if (callOk(s)) show(!!s[key]); });
-      i.addEventListener("change", async () => {
-        const s = await call("settings_get");
-        if (!callOk(s)) { show(!i.checked); return; }
-        const x = await call("settings_set", { settings: { ...s, [key]: i.checked } });
-        if (!callDone(x)) { show(!i.checked); message.className = "msg err"; message.textContent = err(x); } else show(i.checked);
-      });
-      t.append(mark); r.append(t, i); return r;
+    const fromSource = async () => {
+      const source = path.value.trim(); if (!source) { path.focus(); return; }
+      if (/^[a-z][a-z0-9+.-]{1,31}$/i.test(source)) { const p = await run("plugin_code_preview", { code: source }); if (p) { say(""); showReview(p); } return; }
+      if (await install(source)) path.value = "";
     };
-    const surfaces = el("section", "group");
-    surfaces.append(el("h2", "", "On the dashboard"),
-      surfaceRow("plugins_ov", "Plugins on the Overview", "A card on the Overview tab with each enabled plugin and its Open or Guide button."),
-      surfaceRow("plugins_tools", "Plugins in the Tools tab", "The same plugins as rows in the Tools tab, next to the other tools."));
-    container.append(surfaces);
-    const message = el("p", "msg"); container.append(message);
-    const gallery = el("section", "plugin-gallery"); gallery.hidden = true; container.append(gallery);
-    const cards = el("div", "plugin-list"); container.append(cards);
+    path.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) fromSource(); });
+    const area = el("textarea"); area.rows = 8; area.setAttribute("aria-label", "Plugin JSON to paste");
+    area.placeholder = '{"id":"kiosk","name":"Kiosk","entry":"kiosk.sh","refreshSeconds":60,"timeoutSeconds":5,"render":"menu-bar","script":"#!/bin/sh\\nkiosk state --json\\n"}';
+    const paste = el("div", "plugin-paste"); paste.hidden = true;
+    paste.append(area, el("p", "msg", "A pasted plugin cannot ask for network access."), button("Install pasted plugin", async () => { if (await install(area.value.trim())) { area.value = ""; paste.hidden = true; } }));
+    const source = el("div", "pill"); source.append(path, button("Install", fromSource));
+    const gallery = el("div"); gallery.hidden = true;
+    const elsewhere = fold("Install from somewhere else", row("From an app or a folder", "An app code writes a small script that shows that app's state. You see it first"), source, review,
+      row("From JSON", "A whole plugin in one piece of text", button("Paste plugin", () => { paste.hidden = !paste.hidden; if (!paste.hidden) area.focus(); })), paste,
+      row("From the online gallery", "Downloaded from GitHub and checked against a known fingerprint", button("Show gallery", loadGallery)), gallery,
+      row("Make your own", "How to connect your app to Top Frame", button("App guide", () => call("open_url", { url: "https://github.com/top-frame/top-frame/blob/main/docs/MAKING-YOUR-APP-COMPATIBLE.md" }))));
+
+    container.replaceChildren(group("Installed", list, message, elsewhere));
+
     async function load() {
-      cards.replaceChildren(el("p", "muted", "Loading plugins…"));
       const r = await call("plugin_list");
-      if (!callOk(r) || !Array.isArray(r)) { cards.replaceChildren(el("p", "msg err", err(r))); return; }
-      if (!r.length) { cards.replaceChildren(el("p", "muted", "No plugins installed")); return; }
-      cards.replaceChildren(...r.map(card));
+      if (!callOk(r) || !Array.isArray(r)) { list.replaceChildren(el("p", "msg err", err(r))); return; }
+      const open = new Set([...list.querySelectorAll("details[open]")].map((d) => d.dataset.id));
+      list.replaceChildren(...(r.length ? r.map(card) : [el("p", "msg", "None yet. Pick one from the store below.")]));
+      list.querySelectorAll("details").forEach((d) => { if (open.has(d.dataset.id)) d.open = true; });
     }
     async function loadGallery() {
-      gallery.hidden = false; gallery.replaceChildren(el("p", "muted", "Verifying pinned gallery index…"));
+      gallery.hidden = false; gallery.replaceChildren(el("p", "msg", "Loading…"));
       const data = await call("plugin_gallery");
       if (!callOk(data)) { gallery.replaceChildren(el("p", "msg err", err(data))); return; }
-      const plugins = el("div", "gallery-group"); plugins.append(el("h3", "", "Plugins"));
-      (data.plugins || []).forEach((entry) => {
-        const row = el("article", "gallery-item"), copy = el("div", "gallery-copy");
-        copy.append(el("strong", "", entry.name), el("p", "", entry.description || ""), el("small", "", `License: ${entry.license} · SHA-256 verified`));
-        // Installed entries show their state; an update is offered only when the installed script's hash differs from the pinned one.
-        const action = !entry.installed ? button("Install disabled", async () => { const r = await call("plugin_install", { source: "gallery:" + entry.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = installedText(r); load(); } })
-          : entry.updateAvailable ? button("Update", async () => { const r = await call("plugin_update", { source: "gallery:" + entry.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = `${entry.name} updated. Its settings and history were kept.`; load(); } })
-          : el("span", "muted", "Installed");
-        row.append(copy, action);
-        plugins.append(row);
-      });
-      const themes = el("div", "gallery-group"); themes.append(el("h3", "", "Themes"));
-      (data.themes || []).forEach((theme) => {
-        const row = el("article", "gallery-item"), copy = el("div", "gallery-copy");
-        copy.append(el("strong", "", theme.name), el("small", "", `License: ${theme.license} · ${theme.builtIn ? "Built in" : "Verified JSON"}`));
-        row.append(copy, button("Use theme", async () => {
-          if (!theme.builtIn) {
-            const r = await call("theme_install", { source: theme.id });
-            if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
-            if (window.__applyInstalledTheme) { window.__applyInstalledTheme(r.theme_install || r); message.className = "msg"; message.textContent = `${theme.name} applied`; return; }
-          }
-          try { localStorage.setItem("bw-theme", theme.id); localStorage.removeItem("bw-theme-install"); location.reload(); } catch (_) { message.className = "msg err"; message.textContent = "Could not save theme preference"; }
-        }));
-        themes.append(row);
-      });
-      gallery.replaceChildren(plugins, themes);
+      const entries = data.plugins || [];
+      gallery.replaceChildren(...(entries.length ? entries.map((e) => row(e.name, [e.description, e.license].filter(Boolean).join(" · "),
+        !e.installed ? button("Install", () => install("gallery:" + e.id))
+          : e.updateAvailable ? button("Update", async () => { if (await run("plugin_update", { source: "gallery:" + e.id }, `${e.name} updated. Its settings and history were kept.`)) { load(); loadGallery(); } })
+          : el("span", "sub", "Installed"))) : [el("p", "msg", "The gallery is empty right now.")]));
     }
-    function card(plugin) {
-      const item = el("article", "plugin-card");
-      // A folder whose plugin.json or entry will not load is still listed (#B17): dimmed, with the
-      // reason and only a Remove button, so it does not silently vanish from the store.
-      if (plugin.broken) {
-        item.classList.add("broken");
-        const top = el("div", "plugin-card-top"), title = el("div", "plugin-title");
-        title.append(el("strong", "", plugin.name || plugin.id), el("small", "", `${plugin.id} · broken plugin`));
-        top.append(title); item.append(top);
-        item.append(el("p", "plugin-desc", "This plugin folder could not be loaded: " + (plugin.error || "invalid plugin.json")));
-        const bActions = el("div", "plugin-actions");
-        bActions.append(button("Remove", async () => {
-          if (!(await window.TopFrameDialogs.confirm(`Remove the broken plugin folder ${plugin.id}?`, { title: "Remove plugin?", confirmLabel: "Remove", danger: true }))) return;
-          const r = await call("plugin_remove", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = `${plugin.id} removed`; load(); }
-        }, true));
-        item.append(bActions); return item;
+    const remove = (p) => button("Remove", async () => {
+      if (!(await window.TopFrameDialogs.confirm(`Remove ${p.name || p.id}? Its script, saved settings and history will be permanently deleted.`, { title: "Remove plugin?", confirmLabel: "Remove", danger: true }))) return;
+      if (await run("plugin_remove", { id: p.id }, `${p.name || p.id} removed`)) load();
+    }, true);
+
+    /** The values a plugin needs. Names in `plainSettings` are not secret, so their saved value is shown; the rest stay hidden and the page never receives them. */
+    function settingsForm(p) {
+      const plain = new Set(p.plainSettings || []), stored = p.settings || {}, saved = new Set(p.envSaved || []), form = el("div", "plugin-env"), read = [];
+      for (const key of p.envKeys) {
+        const label = el("label", "", key), input = el("input"); input.setAttribute("aria-label", key);
+        if (plain.has(key)) {
+          const was = stored[key] ?? ""; input.type = "text"; input.value = was; label.append(input);
+          read.push(() => (input.value.trim() === was ? [] : [[key, input.value.trim() || null]]));
+        } else {
+          const clear = el("input"), c = el("span", "plugin-env-clear"), hint = () => { input.placeholder = clear.checked ? "Will be cleared" : saved.has(key) ? "Saved. Leave blank to keep it" : "Not set"; };
+          input.type = "password"; input.autocomplete = "new-password"; clear.type = "checkbox"; clear.setAttribute("aria-label", `Clear ${key}`); clear.addEventListener("change", () => { input.disabled = clear.checked; hint(); }); hint();
+          c.append(clear, "Clear"); c.hidden = !saved.has(key); label.append(input, c);
+          read.push(() => (clear.checked ? [[key, null]] : input.value ? [[key, input.value]] : []));
+        }
+        form.append(label);
       }
-      const top = el("div", "plugin-card-top"), title = el("div", "plugin-title");
-      title.append(el("strong", "", plugin.name || plugin.id), el("small", "", `${plugin.id} · ${plugin.refreshSeconds}s refresh · ${plugin.timeoutSeconds}s timeout`));
-      const toggle = el("input", ""); toggle.type = "checkbox"; toggle.checked = !!plugin.enabled; toggle.setAttribute("aria-label", `Enable ${plugin.name}`);
-      toggle.addEventListener("change", async () => { const r = await call("plugin_set_enabled", { id: plugin.id, enabled: toggle.checked }); if (!callDone(r)) { toggle.checked = !toggle.checked; message.className = "msg err"; message.textContent = err(r); } else load(); });
-      const label = el("label", "plugin-toggle"); label.append(toggle, document.createTextNode("Enabled")); top.append(title,label); item.append(top);
-      if (plugin.description) item.append(el("p", "plugin-desc", plugin.description));
-      const meta = [];
-      if (plugin.render) meta.push(`Display: ${plugin.render}`);
-      meta.push(plugin.permissions && plugin.permissions.network ? "Network permission granted" : "Network blocked");
-      item.append(el("p", "plugin-meta", meta.join(" · ")));
-      if (plugin.cacheBytes != null) {
-        const cacheRow = el("p", "plugin-meta", `Cache: ${size(plugin.cacheBytes)}`);
-        if (plugin.cacheBytes > 0) cacheRow.append(" ", button("Clear cache", async () => {
-          const r = await call("plugin_clear_cache", { id: plugin.id });
-          if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); }
-          else { message.className = "msg"; message.textContent = `Cleared ${size(r.cleared_bytes || 0)} of cache`; load(); }
-        }));
-        item.append(cacheRow);
-      }
-      // A plugin can say where its "Open" button goes (its manifest `open`), or the first dropdown
-      // row that carries an href is used. If neither exists, there is nothing to open.
-      const canOpen = hasOpen(plugin);
-      if (hasGuide(plugin) || canOpen) {
-        const links = el("div", "plugin-links");
-        if (canOpen) links.append(button("Open", async () => { message.className = "msg"; const r = await call("plugin_open", { id: plugin.id }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } }));
-        if (plugin.guide) links.append(button("Guide", () => call("open_url", { url: plugin.guide })));
-        item.append(links);
-      }
-      if (plugin.truncated) item.append(el("p", "msg", plugin.droppedLines ? `Output cut at 500 lines: ${plugin.droppedLines} line(s) not shown.` : "Output cut at 32 KiB: the rest is not shown."));
-      if (plugin.lastRunMs) item.append(el("p", "plugin-meta", `Last run ${new Date(plugin.lastRunMs).toLocaleString()} · ${plugin.durationMs || 0} ms · ${lastEnd(plugin)}${plugin.paused ? " · paused" : ""}`));
-      if (plugin.stderr) { const details = el("details", "plugin-error"); details.append(el("summary", "", "Last stderr"), el("pre", "", plugin.stderr)); item.append(details); }
-      if (["dashboard", "both"].includes(plugin.render) && Array.isArray(plugin.items) && plugin.items.length) { const preview = el("div", "plugin-output"); plugin.items.forEach((line) => preview.append(line.separator ? el("hr") : el("div", "", line.title || ""))); item.append(preview); }
-      if (Array.isArray(plugin.envKeys) && plugin.envKeys.length) {
-        const details = el("details", "plugin-env"); details.append(el("summary", "", "Environment variables"));
-        const fields = el("div", "plugin-env-fields"), values = {}, savedKeys = new Set(plugin.envSaved || []);
-        plugin.envKeys.forEach((key) => {
-          const label = el("label", "", key), input = el("input", "input"), clear = el("input"); input.type = "password"; input.autocomplete = "new-password"; input.placeholder = savedKeys.has(key) ? "Saved: leave blank to keep it" : "Leave blank to keep saved value"; input.setAttribute("aria-label", key);
-          // The record names the keys that hold a value; the value itself never reaches the page.
-          if (savedKeys.has(key)) label.append(el("span", "modified-mark", "Saved"));
-          clear.type = "checkbox"; clear.setAttribute("aria-label", `Clear ${key}`); clear.addEventListener("change", () => { input.disabled = clear.checked; input.placeholder = clear.checked ? "Will be cleared" : savedKeys.has(key) ? "Saved: leave blank to keep it" : "Leave blank to keep saved value"; });
-          const c = el("span", "plugin-env-clear"); c.append(clear, document.createTextNode("Clear"));
-          label.append(input, c); fields.append(label); values[key] = input; values[key].clear = clear;
-        });
-        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || input.value !== "").map(([key,input]) => [key, input.clear.checked ? null : input.value])); const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); load(); } })); item.append(details);
-      }
-      const actions = el("div", "plugin-actions");
-      // Preview runs a disabled plugin once, in the same sandbox, and shows the result here only.
-      const previewBox = el("div", "plugin-output"); previewBox.hidden = true;
-      const extra = [button("Preview", async () => {
-        message.className = "msg"; message.textContent = `Previewing ${plugin.name}…`;
-        const r = await call("plugin_preview", { id: plugin.id });
-        if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
-        message.textContent = "";
-        previewBox.hidden = false;
-        previewBox.replaceChildren(el("p", "muted", r.timedOut ? `Stopped after ${plugin.timeoutSeconds}s. The plugin was not paused and nothing was scheduled.` : `Preview finished in ${r.durationMs} ms. Nothing was scheduled and the menu bar is unchanged.`), el("pre", "", r.output || "(no output)"), el("pre", "plugin-error", r.stderr || "(no stderr)"));
-      }), button("Copy as JSON", async () => {
-        const r = await call("plugin_export", { id: plugin.id });
-        if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
-        try {
-          await navigator.clipboard.writeText(r.json);
-          message.className = "msg";
-          message.textContent = r.network ? `${plugin.name} copied. It asks for network access, and pasting refuses that: share the folder instead.` : `${plugin.name} copied as JSON`;
-        } catch (_) { message.className = "msg err"; message.textContent = "Could not copy to the clipboard"; }
-      })];
-      if (["menu-bar", "both"].includes(plugin.render)) {
-        const move = (up, label) => button(label, async () => {
-          const r = await call("plugin_move", { id: plugin.id, up });
-          if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); }
-          else if (!r.moved) { message.className = "msg"; message.textContent = `${plugin.name} is already ${up ? "first" : "last"} on the menu bar`; }
-          else load();
-        });
-        extra.push(move(true, "Move up"), move(false, "Move down"));
-      }
-      actions.append(button("Run now", async () => { message.className = "msg"; message.textContent = `Running ${plugin.name}…`; const r = await call("plugin_run", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { const out = r.output || "Plugin ran with no output"; message.textContent = out.slice(0, 2000); load(); } }), ...extra, button("Remove", async () => {
-        if (!(await window.TopFrameDialogs.confirm(`Remove ${plugin.name}? Its script, saved environment values and history will be permanently deleted.`, { title: "Remove plugin?", confirmLabel: "Remove", danger: true }))) return;
-        const r = await call("plugin_remove", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.textContent = `${plugin.name} removed`; load(); }
-      }, true));
-      item.append(actions, previewBox); return item;
+      form.append(pill(button("Save", async () => { const values = Object.fromEntries(read.flatMap((f) => f())); if (await run("plugin_set_env", { id: p.id, values }, "Saved")) load(); })));
+      return form;
+    }
+
+    function card(p) {
+      const item = el("article", "plugin-card"), name = p.name || p.id;
+      // A folder whose plugin.json or entry will not load is still listed, with the reason and only a Remove button.
+      if (p.broken) { item.append(row(name, "Cannot be loaded: " + (p.error || "invalid plugin.json"), remove({ id: p.id }))); return item; }
+      const sw = el("input", "sw"); sw.type = "checkbox"; sw.setAttribute("role", "switch"); sw.checked = !!p.enabled; sw.setAttribute("aria-label", `Enable ${name}`);
+      sw.addEventListener("change", async () => { if (!(await run("plugin_set_enabled", { id: p.id, enabled: sw.checked }))) sw.checked = !sw.checked; else load(); });
+      item.append(row(name, p.description || null, p.updateAvailable ? button("Update", async () => {
+        const more = p.newPermissions || [], r = await run("plugin_install", { source: p.id }, more.length ? `${name} updated and switched off: it now asks for ${asks(more)}. Switch it on to allow that.` : `${name} updated. Its settings were kept.`); if (r) load();
+      }) : "", sw));
+      if (p.updateAvailable && (p.newPermissions || []).length) item.append(el("p", "msg", `The update asks for ${asks(p.newPermissions)}. You switch it on again yourself afterwards.`));
+      if (p.paused) item.append(el("p", "msg err", "Paused: the last run took too long or crashed. Switch it off and on to try again."));
+      const facts = [`Runs every ${every(p.refreshSeconds)}`, p.permissions?.network ? "can use the network" : "no network access", p.permissions?.data ? "reads Top Frame's data" : "",
+        p.lastRunMs ? `last run ${new Date(p.lastRunMs).toLocaleString()}, ${p.durationMs || 0} ms, ${lastEnd(p)}` : ""].filter(Boolean).join(" · ");
+      // Preview runs a plugin once in the same sandbox and shows the result here only.
+      const out = el("div", "plugin-output"); out.hidden = true;
+      const move = (up) => button(up ? "Move left" : "Move right", async () => { const r = await run("plugin_move", { id: p.id, up }); if (!r) return; if (r.moved) load(); else say(`${name} is already ${up ? "first" : "last"} in the menu bar.`); });
+      const d = fold(p.envKeys?.length ? "Settings and details" : "Details");
+      d.dataset.id = p.id;
+      if (p.envKeys?.length) d.append(settingsForm(p));
+      d.append(el("p", "msg", facts));
+      if (p.truncated) d.append(el("p", "msg", p.droppedLines ? `Output cut at 500 lines: ${p.droppedLines} not shown.` : "Output cut at 32 KB: the rest is not shown."));
+      if (p.stderr) d.append(fold("Error output", el("pre", "code", p.stderr)));
+      if (["dashboard", "both"].includes(p.render) && p.items?.length) { const o = el("div", "plugin-output"); p.items.forEach((line) => o.append(line.separator ? el("hr") : el("div", "", line.title || ""))); d.append(o); }
+      d.append(pill(
+        button("Run now", async () => { say(`Running ${name}…`); const r = await run("plugin_run", { id: p.id }, (x) => (x.output || `${name} ran, with no output`).slice(0, 2000)); if (r) load(); }),
+        button("Preview", async () => {
+          say(`Previewing ${name}…`); const r = await run("plugin_preview", { id: p.id }); if (!r) return;
+          say(""); out.hidden = false;
+          out.replaceChildren(el("p", "sub", r.timedOut ? `Stopped after ${p.timeoutSeconds} s. Nothing was scheduled.` : `Finished in ${r.durationMs || 0} ms. Nothing was scheduled and the menu bar is unchanged.`), el("pre", "", r.output || "(no output)"), ...(r.stderr ? [el("pre", "", r.stderr)] : []));
+        }),
+        hasOpen(p) && button("Open", () => run("plugin_open", { id: p.id })), hasGuide(p) && button("Guide", () => call("open_url", { url: p.guide })),
+        ["menu-bar", "both"].includes(p.render) && move(true), ["menu-bar", "both"].includes(p.render) && move(false),
+        button("Copy as JSON", async () => {
+          const r = await run("plugin_export", { id: p.id }); if (!r) return;
+          try { await navigator.clipboard.writeText(r.json); say(r.network ? `${name} copied. Pasting refuses network access, so share the folder instead.` : `${name} copied as JSON`); } catch (_) { say("Could not copy to the clipboard", true); }
+        }),
+        p.cacheBytes > 0 && button(`Clear ${size(p.cacheBytes)} cache`, async () => { if (await run("plugin_clear_cache", { id: p.id }, (r) => `Cleared ${size(r.cleared_bytes || 0)}`)) load(); }),
+        remove(p)), out);
+      item.append(d);
+      return item;
     }
     await load();
   }
