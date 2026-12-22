@@ -1,0 +1,97 @@
+name: macOS
+
+# The Rust side on a Mac. GitHub's macOS runners are scarce: a job can wait 15 minutes and then be
+# dropped ("not acquired by Runner"). So this is one job, and it runs only when a change can affect
+# it. Everything that does not need a Mac is in ci.yml, on Linux.
+
+on:
+  push:
+    branches: [main]
+    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, .github/workflows/macos.yml]
+  pull_request:
+    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, .github/workflows/macos.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check (macos)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Format
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - name: Clippy
+        run: |
+          set +e
+          cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.jsonl" 2>&1
+          result=$?
+          python3 - "$RUNNER_TEMP/clippy.jsonl" <<'PY'
+          import json, sys
+          escape = lambda value: str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          for line in open(sys.argv[1], encoding="utf-8"):
+              try:
+                  event = json.loads(line)
+              except json.JSONDecodeError:
+                  text = line.strip()
+                  if text and any(word in text.lower() for word in ("error:", "failed", "cannot", "could not")):
+                      print(f"::error title=Clippy process::{escape(text)}")
+                  continue
+              if event.get("reason") != "compiler-message":
+                  continue
+              diagnostic = event.get("message", {})
+              if diagnostic.get("level") not in ("warning", "error"):
+                  continue
+              span = next((s for s in diagnostic.get("spans", []) if s.get("is_primary")), {})
+              props = []
+              if span.get("file_name"):
+                  props.append("file=" + escape(span["file_name"]))
+              if span.get("line_start"):
+                  props.append("line=" + str(span["line_start"]))
+              code = diagnostic.get("code") or {}
+              props.append("title=" + escape(code.get("code", "Rust diagnostic")))
+              print(f"::error {','.join(props)}::{escape(diagnostic.get('message', ''))}")
+          PY
+          cat "$RUNNER_TEMP/clippy.jsonl"
+          exit "$result"
+      - name: Tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+      # The declared minimum (rust-version in src-tauri/Cargo.toml), not the stable used above.
+      - name: Check on the minimum Rust version
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" check --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+      - name: Plugin lint (every bundled plugin is verified)
+        run: |
+          status=0
+          for dir in plugins/*/; do
+            if ! out=$(scripts/plugin-lint.sh "$dir" 2>&1); then
+              printf '%s\n' "$out"
+              echo "::error title=Plugin lint::${dir} failed"
+              status=1
+            fi
+            for field in quality ramMb category icon; do
+              if ! jq -e "has(\"$field\")" "${dir}plugin.json" >/dev/null; then
+                echo "::error title=Plugin store metadata::${dir}plugin.json is missing \"$field\" (the store lists only plugins that carry quality, ramMb, category and icon)"
+                status=1
+              fi
+            done
+            if [ ! -f "${dir}README.md" ]; then
+              echo "::error title=Plugin store metadata::${dir}README.md is missing"
+              status=1
+            fi
+          done
+          exit "$status"

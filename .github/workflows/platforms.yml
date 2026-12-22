@@ -1,7 +1,7 @@
 name: Platforms
 
 # Windows and Linux gates. The shared crate must format, lint and pass its tests on both, the
-# same bar the macOS `CI` workflow sets. Linux needs the WebKitGTK and appindicator packages that
+# same bar the `macOS` workflow sets. Linux needs the WebKitGTK and appindicator packages that
 # Tauri links against.
 
 on:
