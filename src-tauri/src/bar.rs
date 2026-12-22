@@ -11,7 +11,6 @@ use crate::{
 };
 use std::{
     borrow::Cow,
-    hash::{DefaultHasher, Hash, Hasher},
     sync::atomic::{AtomicU64, Ordering::Relaxed},
     sync::Arc,
     time::{Duration, Instant},
@@ -988,7 +987,9 @@ pub struct Bar {
     items: Vec<Item>,
 }
 
+#[cfg(any(test, target_os = "macos"))]
 fn hash(bytes: &[u8]) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
     bytes.hash(&mut h);
     h.finish()
@@ -1188,33 +1189,28 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
     }
 }
 
-/// Puts a new picture on a status item. Main thread. On macOS the image goes straight onto the
+/// Puts a new picture on a status item. Main thread. The image goes straight onto the
 /// item's button (no PNG round trip); tray-icon's own path is the fallback.
+#[cfg(target_os = "macos")]
 fn set_picture(tray: &TrayIcon, img: widget::Img) {
-    #[cfg(target_os = "macos")]
-    {
-        use objc2::MainThreadMarker;
-        let done = tray.with_inner_tray_icon(move |t| {
-            let (Some(item), Some(mtm)) = (t.ns_status_item(), MainThreadMarker::new()) else { return Err(img) };
-            match (item.button(mtm), widget::to_nsimage(&img)) {
-                (Some(button), Some(image)) => {
-                    button.setImage(Some(&image));
-                    Ok(())
-                }
-                _ => Err(img),
+    use objc2::MainThreadMarker;
+    let done = tray.with_inner_tray_icon(move |t| {
+        let (Some(item), Some(mtm)) = (t.ns_status_item(), MainThreadMarker::new()) else { return Err(img) };
+        match (item.button(mtm), widget::to_nsimage(&img)) {
+            (Some(button), Some(image)) => {
+                button.setImage(Some(&image));
+                Ok(())
             }
-        });
-        if let Ok(Err(img)) = done {
-            let _ = if img.template {
-                tray.set_icon_templated(Some(Image::new_owned(img.rgba, img.w, img.h)))
-            } else {
-                tray.set_icon(Some(Image::new_owned(img.rgba, img.w, img.h)))
-            };
+            _ => Err(img),
         }
+    });
+    if let Ok(Err(img)) = done {
+        let _ = if img.template {
+            tray.set_icon_templated(Some(Image::new_owned(img.rgba, img.w, img.h)))
+        } else {
+            tray.set_icon(Some(Image::new_owned(img.rgba, img.w, img.h)))
+        };
     }
-    // Windows and Linux draw no picture yet: the tray shows its tooltip text instead.
-    #[cfg(not(target_os = "macos"))]
-    let _ = (tray, img);
 }
 
 /// Windows and Linux: one tray icon that carries the bar as its tooltip. A click opens the
