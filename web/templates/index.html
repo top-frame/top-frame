@@ -1,141 +1,1344 @@
-{% extends "base.html" %}
-{% block head %}
 {%- set v = config.extra.version -%}
-{%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v ~ "-" -%}
-<link rel="preload" as="image" type="image/webp" href="{{ get_url(path='shots/overview-light.webp', cachebust=true) }}" media="(prefers-color-scheme: light)" fetchpriority="high">
-<link rel="preload" as="image" type="image/webp" href="{{ get_url(path='shots/overview-dark.webp', cachebust=true) }}" media="(prefers-color-scheme: dark)" fetchpriority="high">
+{%- set dlbase = config.extra.repo ~ "/releases/download/v" ~ v ~ "/" -%}
+{%- set dl = dlbase ~ "Top-Frame-" ~ v ~ "-" -%}
+{%- set whatsnew = get_url(path='@/whats-new-5.md') -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Top Frame: free menu bar app for Mac to hide icons</title>
+<meta name="description" content="{{ config.description }}">
+<link rel="canonical" href="{{ config.base_url }}/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#c0d6ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d14" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Top Frame">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="{{ config.base_url }}/">
+<meta property="og:title" content="Top Frame: free menu bar app for Mac to hide icons">
+<meta property="og:description" content="Free, open-source menu bar app for Mac: hide menu bar icons, monitor CPU, RAM and battery, and test your network. A free alternative to Bartender and iStat Menus.">
+<meta property="og:image" content="{{ get_url(path='images/social.png') }}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Top Frame menu bar app for Mac on an alpine landscape">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Top Frame: free menu bar app for Mac to hide icons">
+<meta name="twitter:description" content="Free, open-source menu bar app for Mac: hide menu bar icons, monitor your Mac and test your network.">
+<meta name="twitter:image" content="{{ get_url(path='images/social.png') }}">
+<meta name="twitter:image:alt" content="Top Frame menu bar app for Mac on an alpine landscape">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ get_url(path='icons/icon-32.png') }}">
+<link rel="icon" type="image/png" sizes="48x48" href="{{ get_url(path='icons/icon-48.png') }}">
+<link rel="icon" type="image/png" sizes="192x192" href="{{ get_url(path='icons/icon-192.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ get_url(path='icons/icon-180.png') }}">
+<link rel="manifest" href="{{ get_url(path='site.webmanifest') }}">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
 {"@type":"WebSite","@id":"{{ config.base_url }}/#website","name":"Top Frame","url":"{{ config.base_url }}/","inLanguage":"en"},
-{"@type":"SoftwareApplication","@id":"{{ config.base_url }}/#app","name":"Top Frame","description":{{ config.description | json_encode | safe }},"url":"{{ config.base_url }}/","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 12 or later","softwareVersion":"{{ v }}","downloadUrl":"{{ dl }}macOS.dmg","releaseNotes":"{{ config.extra.repo }}/releases/tag/v{{ v }}","license":"https://www.gnu.org/licenses/gpl-3.0.html","isAccessibleForFree":true,"screenshot":"{{ get_url(path='shots/overview-light.webp') }}","image":"{{ get_url(path='images/social.png') }}","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Organization","name":"Top Frame","url":"https://github.com/top-frame"}}
+{"@type":"SoftwareApplication","@id":"{{ config.base_url }}/#app","name":"Top Frame","description":"Free, open-source menu bar app for Mac that hides menu bar icons, monitors CPU, GPU, memory, battery and temperatures, tests your network and manages power.","url":"{{ config.base_url }}/","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 12 or later, Windows 10/11 (preview), Linux x86_64 (preview)","softwareVersion":"{{ v }}","downloadUrl":"{{ dl }}macOS.dmg","installUrl":"{{ config.extra.repo }}","license":"https://www.gnu.org/licenses/gpl-3.0.html","isAccessibleForFree":true,"screenshot":"{{ get_url(path='shots/wide-dark.webp') }}","image":"{{ get_url(path='images/social.png') }}","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Organization","name":"Top Frame","url":"https://github.com/top-frame"},"publisher":{"@type":"Organization","name":"Top Frame","url":"https://github.com/top-frame"},"codeRepository":"{{ config.extra.repo }}"},
+{"@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Will Top Frame work on my Mac, PC or Linux machine?","acceptedAnswer":{"@type":"Answer","text":"The full app runs on macOS 12 and later on Apple silicon and Intel. The project reports testing on Apple silicon. Windows 10/11 x64 and Linux x86_64 have smaller preview builds with a single tray icon. Check the platform comparison before installing."}},
+{"@type":"Question","name":"Which download should I choose?","acceptedAnswer":{"@type":"Answer","text":"On a Mac, use Homebrew for the simplest first launch, the DMG for drag-and-drop installation or the ZIP for an archive. Use the setup EXE or MSI on Windows. Choose the DEB for Debian or Ubuntu and the AppImage for other Linux distributions. See all downloads."}},
+{"@type":"Question","name":"Why does my computer warn me about the installer?","acceptedAnswer":{"@type":"Answer","text":"The Mac app is ad-hoc signed, not notarized by Apple. Homebrew and the install script remove the quarantine flag that macOS adds to downloads. If a direct install is blocked, verify the file against the official release and follow the first-open instructions. Windows packages are unsigned, so SmartScreen may show a warning. Only run a file if you trust its source."}},
+{"@type":"Question","name":"How do I hide and reveal menu bar icons?","acceptedAnswer":{"@type":"Answer","text":"In Settings > Hide icons, turn on hiding and drag apps to Hidden or Always hidden. The clock, Control Center and the other system items have the same choice. Use the chevron to reveal hidden icons or double-click it to reveal all. This is experimental and uses a private macOS 27 API. Results can vary after macOS updates. Read the limitations."}},
+{"@type":"Question","name":"Why are some power controls unavailable?","acceptedAnswer":{"@type":"Answer","text":"Charge limits require a supported Mac laptop on macOS 26.4 or later. Lid actions and Power Bank mode depend on hardware, macOS version and an optional power helper. These controls are not in the Windows or Linux previews."}},
+{"@type":"Question","name":"How much memory does it use?","acceptedAnswer":{"@type":"Answer","text":"The menu bar process uses about 22 MB at idle, measured on an M3 Max MacBook Pro. The separate dashboard and its web helpers use more while open and exit when closed. Your results depend on your Mac, active modules and workload."}},
+{"@type":"Question","name":"Where can I get help or report a problem?","acceptedAnswer":{"@type":"Answer","text":"Search the existing GitHub Issues or the documentation, or open the bug-report or feature-request form. Include the app version, your operating system and steps to reproduce. Ask questions and share ideas in GitHub Discussions. Report vulnerabilities privately via GitHub Security, not in a public issue."}}
+]}
 ]}
 </script>
-{% endblock %}
-{% block main %}
-{%- set v = config.extra.version -%}
-{%- set repo = config.extra.repo -%}
-{%- set files = repo ~ "/releases/download/v" ~ v ~ "/" -%}
-{%- set dl = files ~ "Top-Frame-" ~ v ~ "-" -%}
-{%- set five = v is starting_with(pat="5") -%}
-<div class="wrap">{% include "launch.html" %}</div>
-<section class="hero wrap">
-<div class="say">
-<h1>One small app for your Mac’s menu bar</h1>
-<p class="lead">Hide the icons you never use. See how your Mac and your network are doing. Keep the Mac awake when it matters.</p>
-<p class="act"><a class="button" id="get" href="#download" data-version="{{ v }}" data-files="{{ files }}">Download for Mac</a>
-<a class="quiet" href="{{ get_url(path='app/index.html') }}#mock">Try it in the browser</a></p>
-<p class="small" id="get-note">Free and open source · Version {{ v }} · macOS 12 or later</p>
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" as="image" type="image/avif" href="images/alpine.avif" fetchpriority="high" media="(prefers-color-scheme: light)">
+<link rel="stylesheet" href="{{ get_url(path='css/site.css', cachebust=true) }}">
+<script>
+  // Theme before first paint: saved choice, else the system setting.
+  try {
+    var t = localStorage.getItem('top-frame-theme');
+    if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark';
+  } catch (e) {}
+  document.documentElement.classList.add('js');
+</script>
+<script type="module" src="{{ get_url(path='site.js', cachebust=true) }}"></script>
+<script defer src="{{ get_url(path='launch.js', cachebust=true) }}"></script>
+<noscript><style>.js-only { display: none !important; }</style></noscript>
+</head>
+<body>
+<div class="progress" aria-hidden="true"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="9" width="11" height="6" rx="1" fill="var(--bat-fill, currentColor)"/><path d="M21 10.5v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18Z"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="17.5" cy="16" r="2.5" fill="currentColor"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 5h16v11H9l-5 4Z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3 3 8l9 5 9-5Zm-9 5v8l9 5 9-5V8"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4V2.8h6V4M9 10h6M9 14h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-vpn" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><path d="M7 12h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m6-6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.6 8.4-2 5.2-5.2 2 2-5.2z" fill="currentColor"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.4" cy="10" r="1.6" fill="currentColor"/><path d="m4 17 5.5-5 4 3.5L17 12l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7.5 10 2.6 2.4-2.6 2.4M12.8 15h3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.8v2.4M12 18.8v2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2.8 12h2.4M18.8 12h2.4M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.4" y="5" width="17.2" height="15" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.4 9.5h17.2M8 3.4v3M16 3.4v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M9.6 7V5.2h4.8V7M7.1 7l.8 11.1A2 2 0 0 0 9.9 20h4.2a2 2 0 0 0 2-1.9L17 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M11 6 5 12l6 6M19 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-shieldck" viewBox="0 0 24 24"><path d="M12 3.2 5 6v5.1c0 4.2 3 7.5 7 8.7 4-1.2 7-4.5 7-8.7V6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2.2 2.2 4-4.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3.6" y="5.6" width="16.8" height="4.7" rx="2.35" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="15.3" cy="7.9" r="1.55" fill="currentColor"/><rect x="3.6" y="13.7" width="16.8" height="4.7" rx="2.35" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8.7" cy="16.05" r="1.55" fill="currentColor"/></symbol>
+</svg>
+<div id="top">
+<a href="#main" class="skip-link">Skip to content</a>
+<header class="site-header ">
+<div class="header-content">
+<a class="brand inline-flex items-center" href="#top" aria-label="Top Frame home">
+<img src="images/top-frame.png" alt="" width="36" height="36" class="day-only"/>
+<img src="images/top-frame-light.png" alt="" width="36" height="36" class="night-only" loading="lazy"/>Top Frame</a>
+<nav aria-label="Main" class="desktop-nav">
+<a class="nav-50" href="{{ whatsnew }}"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0<span class="nav-50-new">New</span><span class="nav-50-cd" data-cd-short data-xmas="2026-12-24T00:00:00" aria-hidden="true" hidden></span><span class="sr-only"> — the big 5.0 release: everything it adds</span></a>
+<a href="#agents">Agents</a>
+<a href="#features">Features</a>
+<a href="https://github.com/top-frame/top-frame#screenshots" aria-haspopup="dialog">Screenshots</a>
+<a href="#platforms">Platforms</a>
+<a href="#privacy">Privacy</a>
+<a href="#feedback">Feedback</a>
+<a href="#faq">FAQ</a>
+<a href="https://github.com/top-frame/top-frame#documentation">Docs <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+</nav>
+<div class="header-actions flex items-center">
+<button type="button" class="icon-button palette-open js-only" aria-label="Quick navigation" aria-keyshortcuts="Meta+K Control+K" title="Quick navigation (⌘K)">
+<svg width="20" height="20" aria-hidden="true"><use href="#i-search"></use></svg><span class="palette-key" hidden></span></button>
+<button type="button" class="icon-button theme-toggle js-only">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-moon day-only" aria-hidden="true">
+<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401">
+</path>
+</svg>
+<span class="sr-only day-only">Switch to dark mode</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun night-only" aria-hidden="true">
+<circle cx="12" cy="12" r="4">
+</circle>
+<path d="M12 2v2">
+</path>
+<path d="M12 20v2">
+</path>
+<path d="m4.93 4.93 1.41 1.41">
+</path>
+<path d="m17.66 17.66 1.41 1.41">
+</path>
+<path d="M2 12h2">
+</path>
+<path d="M20 12h2">
+</path>
+<path d="m6.34 17.66-1.41 1.41">
+</path>
+<path d="m19.07 4.93-1.41 1.41">
+</path>
+</svg>
+<span class="sr-only night-only">Switch to light mode</span>
+</button>
+<a class="button button-dark header-download" href="#download">Download <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down" aria-hidden="true">
+<path d="M12 5v14">
+</path>
+<path d="m19 12-7 7-7-7">
+</path>
+</svg>
+</a>
+<details class="disclosure mobile-nav">
+<summary>
+<span class="sr-only">Navigation menu</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-menu menu-icon" aria-hidden="true">
+<path d="M4 5h16">
+</path>
+<path d="M4 12h16">
+</path>
+<path d="M4 19h16">
+</path>
+</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x x-icon" aria-hidden="true">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
+</summary>
+<div class="popover">
+<nav aria-label="Mobile">
+<a class="nav-50" href="{{ whatsnew }}"><span class="nav-50-spark" aria-hidden="true">✦</span>5.0 — the big release</a>
+<a href="#agents">Agents</a>
+<a href="#features">Features</a>
+<a href="https://github.com/top-frame/top-frame#screenshots" aria-haspopup="dialog">Screenshots</a>
+<a href="#platforms">Platforms</a>
+<a href="#privacy">Privacy</a>
+<a href="#feedback">Feedback</a>
+<a href="#faq">FAQ</a>
+<a href="https://github.com/top-frame/top-frame#documentation">Docs <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+<a href="#download">Download <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down" aria-hidden="true">
+<path d="M12 5v14">
+</path>
+<path d="m19 12-7 7-7-7">
+</path>
+</svg>
+</a>
+</nav>
 </div>
-<div class="screen">
-<div class="bar" role="img" aria-label="A real Mac menu bar with Top Frame: an arrow for hidden icons, then CPU 16%, memory 69% and ping 12 ms"></div>
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="{{ get_url(path='shots/overview-dark.webp', cachebust=true) }}">
-<img src="{{ get_url(path='shots/overview-light.webp', cachebust=true) }}" width="440" height="780" fetchpriority="high" alt="The Top Frame dashboard: what needs attention, four switches, and tiles for CPU, memory, network, ping, disk, battery, temperature and Wi-Fi">
+</details>
+</div>
+</div>
+</header>
+<main id="main">
+<section class="hero" aria-labelledby="product-title">
+<div class="hero-landscape" aria-hidden="true">
+<picture class="day-only"><source type="image/avif" srcset="images/alpine.avif"><img src="images/alpine.webp" alt="" width="1280" height="800" fetchpriority="high" loading="lazy"></picture>
+<picture class="night-only"><source type="image/avif" srcset="images/alpine-night.avif"><img src="images/alpine-night.webp" alt="" width="1280" height="800" fetchpriority="high" loading="lazy"></picture>
+<span class="meteor" style="--d:0s;--x:72%;--y:8%"></span><span class="meteor" style="--d:3.2s;--x:38%;--y:4%"></span><span class="meteor" style="--d:6.4s;--x:88%;--y:18%"></span>
+</div>
+<div class="hero-intro">
+<div class="hero-new hero-launch" data-xmas="2026-12-24T00:00:00">
+<div class="hero-launch-top">
+<span class="hero-launch-50" aria-hidden="true">5.0</span>
+<span class="hero-launch-copy"><b>Top Frame 5.0 — the biggest update ever</b><small><span class="hero-launch-pre">Unwrapping on Christmas Eve</span><span class="hero-launch-tail">&nbsp;— in</span><span class="hero-launch-out">🎁 Out now — it’s here</span></small></span>
+</div>
+<div class="hero-launch-bottom">
+<span class="hero-launch-clock" role="timer" aria-label="Time until Top Frame 5.0 lands on Christmas Eve" hidden><span class="hero-launch-u"><b data-cd="d">00</b><i>days</i></span><span class="hero-launch-u"><b data-cd="h">00</b><i>hrs</i></span><span class="hero-launch-u"><b data-cd="m">00</b><i>min</i></span><span class="hero-launch-u"><b data-cd="s">00</b><i>sec</i></span></span>
+<a class="hero-launch-link" href="{{ whatsnew }}">Everything new in 5.0 <span aria-hidden="true">→</span></a>
+</div>
+</div>
+<h1 id="product-title"><span class="sr-only">Top Frame: free, open-source menu bar app for Mac</span><span class="title-letters" aria-hidden="true"><span style="--i:0">T</span><span style="--i:1">o</span><span style="--i:2">p</span><span style="--i:3">&nbsp;</span><span style="--i:4">F</span><span style="--i:5">r</span><span style="--i:6">a</span><span style="--i:7">m</span><span style="--i:8">e</span></span></h1>
+<p>One free, open-source app to organize your menu bar, monitor your Mac, test your network and manage power.</p>
+<div class="hero-actions">
+<p class="phone-note" hidden>Top Frame is a Mac app. Open this page on your Mac to download it.</p>
+<div class="download-split button-dark">
+<a href="{{ dl }}macOS.dmg" class="mac-download" download="" aria-haspopup="dialog">
+<svg class="shrink-0" width="21" height="21" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
+<use href="images/marks.svg#apple">
+</use>
+</svg> Download for macOS<span class="sr-only">DMG, v{{ v }}</span>
+</a>
+<details class="disclosure download-menu js-only">
+<summary>
+<span class="sr-only">Other downloads and installation options</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</summary>
+<div class="popover">
+<a href="#download">
+<svg class="shrink-0" width="19" height="19" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
+<use href="images/marks.svg#apple">
+</use>
+</svg> macOS<span>Full app</span>
+</a>
+<a href="#download">
+<svg class="shrink-0" width="19" height="19" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
+<use href="images/marks.svg#windows">
+</use>
+</svg> Windows<span>Preview</span>
+</a>
+<a href="#download">
+<svg class="shrink-0" width="19" height="19" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
+<use href="images/marks.svg#linux">
+</use>
+</svg> Linux<span>Preview</span>
+</a>
+<a href="#terminal">
+<svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-terminal" aria-hidden="true">
+<path d="M12 19h8">
+</path>
+<path d="m4 17 6-6-6-6">
+</path>
+</svg> Homebrew &amp; script</a>
+</div>
+</details>
+</div>
+<a class="checksum-hint" data-checksum="windows" href="{{ dlbase }}SHA256SUMS-windows.txt" hidden>SHA-256 checksums</a>
+<a class="checksum-hint" data-checksum="linux" href="{{ dlbase }}SHA256SUMS-linux.txt" hidden>SHA-256 checksums</a>
+<a href="https://github.com/top-frame/top-frame" class="button github-button" aria-label="View on GitHub">
+<svg class="shrink-0" width="21" height="21" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
+<use href="images/marks.svg#github">
+</use>
+</svg>
+<span>View on GitHub</span>
+</a>
+<p class="hero-note">Stable v{{ v }} for macOS 12 or later, with Windows and Linux previews below. Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a>.</p>
+</div>
+</div>
+<a class="product-preview" href="shots/settings-dark.webp" aria-haspopup="dialog">
+<figure class="tilt">
+<img class="hero-back" src="shots/network-dark.avif" alt="" width="792" height="1512" decoding="async" aria-hidden="true">
+<span class="hero-chip" aria-hidden="true"><i></i>Menu bar process · about 22 MB at idle</span>
+<picture class="product-window">
+<source type="image/avif" srcset="shots/settings-dark.avif" width="1880" height="1280"/>
+<img src="shots/settings-dark.webp" width="1880" height="1280" fetchpriority="high" alt="Top Frame 5.0 Settings window showing General, Appearance, Dashboard, Menu bar and the other sections in the sidebar"/>
 </picture>
-<ul>
-<li>The arrow brings hidden icons back.</li>
-<li>Your readings, live.</li>
-<li>Click one for the dashboard.</li>
+<figcaption class="shot-caption">
+<span>Settings <span class="middot">·</span> Sample data</span>
+<span class="sr-only">Open screenshot gallery</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize-2" aria-hidden="true">
+<path d="M15 3h6v6">
+</path>
+<path d="m21 3-7 7">
+</path>
+<path d="m3 21 7-7">
+</path>
+<path d="M9 21H3v-6">
+</path>
+</svg>
+</figcaption>
+</figure>
+</a>
+</section>
+<div class="ticker" aria-label="Modules in Top Frame">
+<ul class="ticker-track">
+{%- set modules = ["CPU per core", "GPU", "Memory pressure", "Swap", "Disk I/O", "SMART health", "Network rates", "Ping monitor", "Jitter & loss", "DNS benchmark", "Speed test", "Captive portal", "Wi-Fi signal", "Per-app traffic", "Battery health", "Sensors & fans", "Keep awake", "Charge limit", "Lid action", "Power Bank", "Icon hiding", "Folders", "Display layouts", "Command palette", "topframe CLI", "MCP bridge", "Plugins", "Themes", "Modes", "History", "Alerts", "Wake-on-LAN"] -%}
+{%- for m in modules %}<li>{{ m }}</li>{% endfor -%}
+</ul>
+<ul class="ticker-track" aria-hidden="true">
+{%- for m in modules %}<li>{{ m }}</li>{% endfor -%}
 </ul>
 </div>
-{% if not five %}<p class="small note">Pictured: the 5.0 beta. Version {{ v }}, the current download, does the same jobs with an older design. <a href="{{ repo }}/releases">Get the beta</a></p>{% endif %}
-</section>
 
-<section class="wrap" id="features">
-<h2>What it does</h2>
-<div class="jobs">
-<article class="job big">
+<section class="agents page-section" id="agents" aria-labelledby="agents-title">
+<div class="content-wrap agents-layout">
+<div class="agents-copy">
+<p class="eyebrow"><span class="dot" aria-hidden="true"></span>New · for AI coding agents</p>
+<h2 id="agents-title" class="section-title" style="--i:1">Stays awake while your agent works.</h2>
+<p class="agents-lead" style="--i:2">Coding agents stall when the Mac sleeps. Top Frame watches for <b>Claude Code, Codex, Cursor Agent, Aider, OpenCode, Gemini CLI, Kilo Code, Goose, Amp, Crush and Qwen Code</b>, holds your Mac awake until the agent actually goes quiet, then lets it sleep again. Your display can still dim the whole time.</p>
+<ul class="agents-list" style="--i:3">
+<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>No more dead runs because the machine dozed off at minute twelve.</span></li>
+<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Ends on real idle — a couple of quiet minutes — not a timer you have to babysit.</span></li>
+<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Optional: keep going with the lid closed, and run a command or sleep when it finishes.</span></li>
+</ul>
+<p class="agents-actions" style="--i:4">
+<a class="text-link" href="{{ get_url(path='@/keep-mac-awake-ai-agents.md') }}">How the agent trigger works<span aria-hidden="true"> →</span>
+</a>
+</p>
+</div>
+<div class="agents-shot" style="--i:2">
+<figure>
+<div class="agents-phone">
+<iframe class="agents-app" src="app/index.html#mock" title="Top Frame's dashboard, live in your browser, on sample data" loading="lazy"></iframe>
+</div>
+<figcaption class="shot-caption">
+<span>Keep awake <span class="middot">·</span> Claude Code working</span>
+<span class="sr-only">Live demo, running on sample data</span>
+</figcaption>
+</figure>
+</div>
+</div>
+</section>
+<section class="bar-demo page-section" id="menu-bar" aria-labelledby="bar-title">
+<div class="content-wrap">
+<h2 id="bar-title" class="section-title">Clear the bar.</h2>
+<p class="section-intro" style="--i:1">Tuck the icons you rarely use behind one chevron. Click it, hover it or press a shortcut to bring them back. Live readings stay where you can see them.</p>
+<div class="app-demo" style="--i:2">
+<div class="mac">
+<picture class="mac-wall" aria-hidden="true">
+<source type="image/webp" srcset="images/desk.webp">
+<img src="images/desk.jpg" alt="" width="1280" height="800" loading="lazy" decoding="async">
+</picture>
+<div class="mac-menubar">
+<div class="mb-left" aria-hidden="true">
+<svg class="mb-apple" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><use href="images/marks.svg#apple"></use></svg>
+<b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
+</div>
+<div class="mb-right">
+<button class="mb-topframe" type="button" aria-expanded="false" aria-controls="mac-pop" aria-label="Top Frame — show or hide the menu bar dropdown">
+<span class="mb-chev" aria-hidden="true"><svg><use href="#i-collapse"></use></svg></span>
+<span class="mb-stat"><span>CPU</span><b>14%</b></span>
+<span class="mb-stat"><span>RAM</span><b>68%</b></span>
+<span class="mb-stat"><span>PING</span><b>21ms</b></span>
+</button>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-shieldck"></use></svg></span>
+<span class="mb-ico mb-bat" aria-hidden="true"><svg><use href="#i-battery"></use></svg></span>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-wifi"></use></svg></span>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-search"></use></svg></span>
+<span class="mb-ico" aria-hidden="true"><svg><use href="#i-cc"></use></svg></span>
+<span class="mb-clock" aria-hidden="true">Tue Dec 15 11:37 AM</span>
+</div>
+</div>
+<div class="mac-widgets" aria-hidden="true">
+<div class="mw mw-cal">
+<b>DECEMBER</b>
+<div class="cal">
+<span class="d">S</span><span class="d">M</span><span class="d">T</span><span class="d">W</span><span class="d">T</span><span class="d">F</span><span class="d">S</span>
+<i>0</i><i>0</i><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
+<span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span>
+<span>13</span><span>14</span><span class="today">15</span><span>16</span><span>17</span><span>18</span><span>19</span>
+<span>20</span><span>21</span><span>22</span><span>23</span><span>24</span><span>25</span><span>26</span>
+<span>27</span><span>28</span><span>29</span><span>30</span><span>31</span>
+</div>
+</div>
+<div class="mw mw-weather">
+<b>New York</b>
+<span class="wx">Expect rain in the next hour</span>
+<div class="wx-bars"><i style="--h:22%"></i><i style="--h:40%"></i><i style="--h:58%"></i><i style="--h:47%"></i><i style="--h:72%"></i><i style="--h:88%"></i><i style="--h:64%"></i><i style="--h:35%"></i></div>
+<div class="wx-foot"><span>Now</span><span>60m</span></div>
+</div>
+</div>
+<div class="mac-win is-open" id="mac-win">
+<div class="mac-win-bar">
+<span class="mac-lights">
+<button class="mac-close" type="button" aria-label="Close the window"></button>
+<i></i><i></i>
+</span>
+<span class="mac-win-title" aria-hidden="true">Top Frame</span>
+</div>
+<iframe class="mac-app" src="app/index.html#mock-settings" title="Top Frame's Settings window, live in your browser, on sample data" height="520" loading="lazy"></iframe>
+</div>
+<div class="mac-pop" id="mac-pop">
+<div class="mac-pop-bar" aria-hidden="true">
+<span class="mac-lights"><i></i><i></i><i></i></span>
+<span class="mac-win-title">Top Frame</span>
+</div>
+<iframe class="mac-app" data-src="app/index.html#mock" title="The Top Frame menu bar dropdown, live in your browser, on sample data" height="560"></iframe>
+</div>
+<div class="mac-dock" aria-hidden="true"><i style="--n:0" class=on></i><i style="--n:1"></i><i style="--n:2" class=on></i><i style="--n:3" class=on></i><i style="--n:4" class=on></i><i style="--n:5"></i><i style="--n:6"></i><i style="--n:7"></i><i style="--n:8"></i><i style="--n:9"></i><i style="--n:10"></i><i style="--n:11"></i><i style="--n:12"></i><b></b><i style="--n:13"></i><i style="--n:14"></i></div>
+</div>
+<p class="app-note"><b>Top Frame, live in your browser.</b> This runs the app’s own interface code on sample data, not the Mac app itself. The window opens on <b>Settings</b>: step through the sidebar sections, or click the chevron to open the menu bar dropdown and switch its tabs. Close the window with the red dot, and open Settings again from the dropdown. Nothing leaves your browser.</p>
+</div>
+</div>
+</section>
+<section id="features" class="features page-section" aria-labelledby="features-title">
+<div class="content-wrap feature-layout">
 <div>
-<h3>A tidy menu bar</h3>
-<p>Sort apps into Shown, Hidden and Always hidden. One click, a shortcut or resting the pointer in the menu bar brings them back. Needs macOS 27.</p>
-<p><a href="{{ get_url(path='@/hide-menu-bar-icons.md') }}">How to hide menu bar icons</a></p>
+<h2 id="features-title" class="section-title">Inside Top Frame</h2>
+<div class="feature-list">
+<details class="fold" name="features" data-shot="overview-light" open="">
+<summary>
+<svg xmlns="http://www.w3.org/2000/svg" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-activity feature-symbol" aria-hidden="true">
+<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2">
+</path>
+</svg>
+<span>System monitoring</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Pin CPU, GPU, memory, swap, disk and network readings to the menu bar. Open the dashboard for per-core activity, disk I/O, Wi-Fi signal, battery health, temperatures and other available sensors.</p>
 </div>
-<picture><source media="(prefers-color-scheme: dark)" srcset="{{ get_url(path='shots/settings-hide-dark.webp', cachebust=true) }}"><img src="{{ get_url(path='shots/settings-hide-light.webp', cachebust=true) }}" width="900" height="640" loading="lazy" decoding="async" alt="Settings, Hide icons: switches for hiding and showing icons"></picture>
-</article>
-<article class="job">
-<h3>Your Mac at a glance</h3>
-<p>Processor, memory, disk, battery, temperature and fans next to the clock. See which app is slowing things down, and get an alert at a limit you set.</p>
-<p><a href="{{ get_url(path='@/menu-bar-system-monitor.md') }}">Show CPU and memory in the menu bar</a></p>
-<picture><source media="(prefers-color-scheme: dark)" srcset="{{ get_url(path='shots/processes-dark.webp', cachebust=true) }}"><img src="{{ get_url(path='shots/processes-light.webp', cachebust=true) }}" width="440" height="780" loading="lazy" decoding="async" alt="The Processes tab listing the apps that use the most CPU"></picture>
-</article>
-<article class="job">
-<h3>Is it the Wi-Fi or the internet?</h3>
-<p>Ping, lost packets, DNS speed and a log of outages. The speed test also measures the delay while the line is busy, which is what ruins calls.</p>
-<p><a href="{{ get_url(path='@/network-monitor.md') }}">Watch your network</a></p>
-<picture><source media="(prefers-color-scheme: dark)" srcset="{{ get_url(path='shots/network-dark.webp', cachebust=true) }}"><img src="{{ get_url(path='shots/network-light.webp', cachebust=true) }}" width="440" height="780" loading="lazy" decoding="async" alt="The Network tab with ping graphs for two servers, a speed test and data usage"></picture>
-</article>
-<article class="job">
-<h3>Awake while it matters</h3>
-<p>For an hour, until six, while a download runs or while Claude Code or Codex is working. Also with the lid closed. Then the Mac sleeps as usual.</p>
-<p><a href="{{ get_url(path='@/keep-mac-awake.md') }}">Keep your Mac awake</a></p>
-</article>
-<article class="job">
-<h3>A battery that lasts</h3>
-<p>Stop charging at 80 to 95% and still be full when you leave. Health, cycles and what drains it. The limit needs macOS 26.4.</p>
-<p><a href="{{ get_url(path='@/battery-charge-limit.md') }}">Set a charge limit</a></p>
-</article>
+</details>
+<details class="fold" name="features" data-shot="network-dark">
+<summary>
+<svg xmlns="http://www.w3.org/2000/svg" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe feature-symbol" aria-hidden="true">
+<circle cx="12" cy="12" r="10">
+</circle>
+<path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20">
+</path>
+<path d="M2 12h20">
+</path>
+</svg>
+<span>Network diagnostics</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Ping your hosts to track latency, packet loss and jitter. Compare DNS response times and switch providers. Run speed tests, detect captive portals and check usage by app. Tools include DNS lookup and Wake-on-LAN.</p>
 </div>
-<p class="also"><b>And when you want more:</b> <a href="{{ repo }}/blob/main/docs/PLUGINS.md">34 plugins</a>, rules and webhooks (5.0), <a href="{{ get_url(path='@/pomodoro-timer-menu-bar.md') }}">timers</a>, <a href="{{ repo }}/blob/main/docs/THEMES.md">themes</a>, a <a href="{{ get_url(path='@/cli.md') }}">command line</a> and Shortcuts links. All of it is off until you turn it on.</p>
+</details>
+<details class="fold" name="features" data-shot="tools-dark">
+<summary>
+<svg xmlns="http://www.w3.org/2000/svg" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panel-top feature-symbol" aria-hidden="true">
+<rect width="18" height="18" x="3" y="3" rx="2">
+</rect>
+<path d="M3 9h18">
+</path>
+</svg>
+<span>Menu bar organization <em class="scope">macOS</em></span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Arrange icons, group apps into folders and save layouts that switch when a display connects. Reveal hidden apps with a chevron, a shortcut or a hover.</p>
+<p>
+<strong>Icon hiding is experimental.</strong> It requires macOS 27 and uses a <a href="https://github.com/top-frame/top-frame#transparency-and-limits">private macOS API</a> that may change.</p>
+</div>
+</details>
+<details class="fold" name="features" data-shot="settings-light">
+<summary>
+<svg xmlns="http://www.w3.org/2000/svg" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-battery-charging feature-symbol" aria-hidden="true">
+<path d="m11 7-3 5h4l-3 5">
+</path>
+<path d="M14.856 6H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.935">
+</path>
+<path d="M22 14v-4">
+</path>
+<path d="M5.14 18H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2.936">
+</path>
+</svg>
+<span>Keep awake &amp; power</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Keep your Mac awake on a timer, during a download or while a coding agent like Codex or Claude Code works. The display can still sleep.</p>
+<p>On supported MacBooks running macOS 26.4 or later, set a charge limit of 80–95%. You can also trigger a shutdown on lid close or charge a phone in Power Bank mode.</p>
+</div>
+</details>
+<details class="fold" name="features" data-shot="simple-dark">
+<summary>
+<svg xmlns="http://www.w3.org/2000/svg" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panels-top-left lucide-layout feature-symbol" aria-hidden="true">
+<rect width="18" height="18" x="3" y="3" rx="2">
+</rect>
+<path d="M3 9h18">
+</path>
+<path d="M9 21V9">
+</path>
+</svg>
+<span>Dashboard &amp; customization</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Switch between Simple tiles and Detailed charts, choose a <a href="https://github.com/top-frame/top-frame/blob/main/docs/THEMES.md">theme</a>, record system history and set threshold alerts. Temporary <a href="https://github.com/top-frame/top-frame/blob/main/docs/MODES.md">modes</a> like Meeting and Battery Saver change what you monitor without overwriting your layout.</p>
+</div>
+</details>
+<details class="fold" name="features" data-shot="command-palette-dark">
+<summary>
+<svg xmlns="http://www.w3.org/2000/svg" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-command feature-symbol" aria-hidden="true">
+<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3">
+</path>
+</svg>
+<span>Shortcuts &amp; integrations</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Press ⌘K, or Ctrl+K on Windows and Linux, to open the command palette. Script actions with the <a href="https://github.com/top-frame/top-frame#deep-dives">
+<code>topframe</code> CLI</a>, or let agents read system status through the local MCP bridge. Writes require opt-in and confirmation on your Mac.</p>
+<p>On macOS, add sandboxed <a href="https://github.com/top-frame/top-frame/blob/main/docs/PLUGINS.md">plugins</a> or create bridges to <a href="https://github.com/top-frame/top-frame/blob/main/docs/COMPATIBLE-APPS.md">compatible apps</a> using their app codes.</p>
+</div>
+</details>
+</div>
+<div class="feature-links flex flex-wrap gap-x-7 gap-y-2">
+<a class="text-link" href="https://github.com/top-frame/top-frame#core-modules">All features<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+<a class="text-link" href="{{ get_url(path='@/compare.md') }}">Compare apps<span aria-hidden="true"> →</span></a>
+<a class="text-link" href="{{ get_url(path='@/5.md') }}#playground">Try the 5.0 live demo<span aria-hidden="true"> →</span></a>
+</div>
+</div>
+<div class="feature-preview">
+<a href="shots/overview-light.webp" class="preview-link" aria-haspopup="dialog">
+<figure>
+<img src="shots/overview-light.avif" alt="CPU, memory, disk and battery activity rings and CPU details in light mode" class="capture portrait" loading="lazy" decoding="async" width="792" height="1512"/>
+<figcaption class="shot-caption">
+<span>Overview in light mode <span class="middot">·</span> Sample data</span>
+<span class="sr-only">Open screenshot gallery</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize-2" aria-hidden="true">
+<path d="M15 3h6v6">
+</path>
+<path d="m21 3-7 7">
+</path>
+<path d="m3 21 7-7">
+</path>
+<path d="M9 21H3v-6">
+</path>
+</svg>
+</figcaption>
+</figure>
+</a>
+</div>
+</div>
+</section>
+<section class="stats" aria-label="Top Frame in numbers">
+<div class="content-wrap stats-grid">
+<div class="stat"><p class="stat-num">22 MB</p><p>Menu bar process at idle, measured on an M3 Max. <a href="{{ config.extra.repo }}/blob/main/docs/RAM.md">How it was measured.</a></p></div>
+<div class="stat" style="--i:1"><p class="stat-num">0</p><p>Accounts, subscriptions or telemetry.</p></div>
+<div class="stat" style="--i:2"><p class="stat-num">3</p><p>Platforms. macOS gets the full app; Windows and Linux get previews.</p></div>
+<div class="stat" style="--i:3"><p class="stat-num">$0</p><p>Free and open source under GPL-3.0-or-later.</p></div>
+</div>
 </section>
 
-<section class="wrap" id="download">
-<h2>Download</h2>
-<p class="small">Version {{ v }} · <a href="{{ repo }}/releases/tag/v{{ v }}">release notes</a>{% if not five %} · <a href="{{ repo }}/releases">5.0 beta</a>{% endif %}</p>
-<div class="gets">
-<article>
-<h3>Mac</h3>
-<p>macOS 12 or later, Apple silicon and Intel.</p>
-<p><b>With <a href="https://brew.sh">Homebrew</a></b>, no security warning:</p>
-<pre><code>brew tap top-frame/top-frame https://github.com/top-frame/top-frame
-brew install --cask top-frame/top-frame/top-frame</code></pre>
-<p><b>By hand:</b></p>
-<p><a class="button" href="{{ dl }}macOS.dmg">Download .dmg</a> <a href="{{ dl }}macOS.zip">.zip</a> <a href="{{ files }}SHA256SUMS.txt">Checksums</a></p>
-<p class="small">macOS blocks the first start of a downloaded copy, because the app is not notarized by Apple. <a href="{{ get_url(path='@/help.md') }}#blocked">Open it in one step</a>.</p>
-</article>
-<article>
-<h3>Windows <span class="tag">Preview</span></h3>
-<p>Windows 10 and 11, 64-bit. One tray icon and fewer readings. No icon hiding, no plugins.</p>
-<p><a class="button plain" href="{{ dl }}Windows-x64-setup.exe">Download .exe</a> <a href="{{ dl }}Windows-x64.msi">.msi</a> <a data-checksum="windows" href="{{ files }}SHA256SUMS-windows.txt">Checksums</a></p>
-<p class="small">The installer is not signed, so SmartScreen may warn you.</p>
-</article>
-<article>
-<h3>Linux <span class="tag">Preview</span></h3>
-<p>64-bit Intel and AMD. One tray icon and fewer readings. GNOME needs the AppIndicator extension.</p>
-<p><a class="button plain" href="{{ dl }}Linux-x86_64.AppImage">Download AppImage</a> <a href="{{ dl }}Linux-amd64.deb">.deb</a> <a data-checksum="linux" href="{{ files }}SHA256SUMS-linux.txt">Checksums</a></p>
-</article>
+<section class="platforms page-section" id="platforms" aria-labelledby="platforms-title">
+<div class="content-wrap">
+<h2 id="platforms-title" class="section-title">One core, three platforms.</h2>
+<p class="section-intro" style="--i:1">All three share one small, fast core written in Rust. Windows and Linux previews pass CI. Community desktop testing is welcome, so check what yours gets before installing.</p>
+<div class="matrix-wrap" style="--i:2">
+<table class="matrix">
+<thead><tr><th scope="col"><span class="sr-only">Feature</span></th><th scope="col"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="images/marks.svg#apple"></use></svg> macOS 12+</th><th scope="col"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="images/marks.svg#windows"></use></svg> Windows</th><th scope="col"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="images/marks.svg#linux"></use></svg> Linux</th></tr></thead>
+<tbody>
+{%- set rows = [
+  ["Dashboard, history, alerts, CLI, MCP", "y", "y", "y"],
+  ["CPU, memory, disk and network rates", "y", "y", "y"],
+  ["Battery and power source", "y", "y", "y"],
+  ["Keep awake", "y", "y", "Needs systemd-inhibit"],
+  ["Ping and DNS probes", "y", "y", "y"],
+  ["Sensors, Wi-Fi details, per-app traffic", "y", "n", "n"],
+  ["Hide and reveal menu bar icons", "macOS 27, experimental", "n", "n"],
+  ["Folders and display layouts", "y", "n", "n"],
+  ["Charge limit (macOS 26.4+), lid action, power helper", "y", "n", "n"],
+  ["Sandboxed plugins", "y", "n", "n"],
+  ["Tray", "One menu bar item per module", "One tray icon", "One tray icon; GNOME needs the AppIndicator extension"]
+] -%}
+{%- for r in rows %}
+<tr style="--i:{{ loop.index }}"><th scope="row">{{ r[0] }}</th>
+{%- for c in r -%}{% if not loop.first %}
+<td>{% if c == "y" %}<svg class="ok" aria-label="Yes" role="img"><use href="#i-check"></use></svg>{% elif c == "n" %}<svg class="no" aria-label="Not supported" role="img"><use href="#i-dash"></use></svg>{% else %}<span class="cell-note">{{ c }}</span>{% endif %}</td>{% endif %}
+{%- endfor %}</tr>
+{%- endfor %}
+</tbody>
+</table>
 </div>
-<p class="small">The Windows and Linux builds pass automated checks but have not been tried by hand. <a href="{{ repo }}/blob/main/docs/PLATFORMS.md">What each platform can do</a></p>
+<a class="text-link" href="{{ config.extra.repo }}/blob/main/docs/PLATFORMS.md">Full platform comparison<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10M7 17 17 7"></path></svg></a>
+</div>
 </section>
-
-<section class="wrap split" id="privacy">
+<section class="compare page-section" id="compare" aria-labelledby="compare-title">
+<div class="content-wrap">
+<h2 id="compare-title" class="section-title">One app instead of four.</h2>
+<p class="section-intro" style="--i:1">Bartender to hide icons, iStat Menus to watch the system, Amphetamine to keep it awake, AlDente to cap the charge. Top Frame does that work in one menu bar process — and says plainly where it falls short.</p>
+<div class="matrix-wrap compare-wrap" style="--i:2">
+<table class="matrix compare-table">
+<thead><tr><th scope="col"><span class="sr-only">Compare</span></th><th scope="col">Bartender + iStat Menus +<br>Amphetamine + AlDente</th><th scope="col">Top Frame</th></tr></thead>
+<tbody>
+{%- set rows = [
+  ["Cost", "$35+ in licenses, as of December 2026", "Free, GPL-3.0-or-later open source"],
+  ["Memory", "250+ MB across four apps", "About 22 MB at idle"],
+  ["Privacy", "Separate accounts and telemetry settings", "Zero telemetry, no account"],
+  ["Approach", "Four separate menu bar apps", "One app, one menu bar process"]
+] -%}
+{%- for r in rows %}
+<tr style="--i:{{ loop.index }}"><th scope="row">{{ r[0] }}</th><td data-label="Bartender + iStat Menus + Amphetamine + AlDente">{{ r[1] }}</td><td data-label="Top Frame" class="compare-us">{{ r[2] }}</td></tr>
+{%- endfor %}
+</tbody>
+</table>
+</div>
+<p class="compare-foot">Feature-by-feature tables for Bartender, Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente — including what Top Frame does not do — are in <a class="text-link" href="{{ get_url(path='@/compare.md') }}">the full comparison<span aria-hidden="true"> →</span></a></p>
+</div>
+</section>
+<section class="downloads page-section" id="download" aria-labelledby="download-title">
+<div class="content-wrap split-layout">
 <div>
-<h2>Good to know first</h2>
+<h2 class="section-title" id="download-title">Download Top Frame</h2>
+<p class="section-intro">Stable release: v{{ v }}. Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a> and ships December 24, 2026.</p>
+<p class="release-links">
+<a href="https://github.com/top-frame/top-frame/releases/tag/v{{ v }}">v{{ v }}</a>
+<span aria-hidden="true">·</span>
+<a class="text-link" href="https://github.com/top-frame/top-frame/releases/latest">Latest release<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+</p>
+<fieldset class="platform-options">
+<legend class="sr-only">Choose your platform</legend>
+<span class="platform-pill" aria-hidden="true"></span>
+<label>
+<input type="radio" class="sr-only" aria-controls="macos-install" name="platform" checked="" value="macos"/>
+<svg class="shrink-0" width="22" height="22" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
+<use href="images/marks.svg#apple">
+</use>
+</svg>
+<span>macOS</span>
+<span class="platform-status">Full app</span>
+</label>
+<label>
+<input type="radio" class="sr-only" aria-controls="windows-install" name="platform" value="windows"/>
+<svg class="shrink-0" width="22" height="22" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
+<use href="images/marks.svg#windows">
+</use>
+</svg>
+<span>Windows</span>
+<span class="platform-status">Preview</span>
+</label>
+<label>
+<input type="radio" class="sr-only" aria-controls="linux-install" name="platform" value="linux"/>
+<svg class="shrink-0" width="22" height="22" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
+<use href="images/marks.svg#linux">
+</use>
+</svg>
+<span>Linux</span>
+<span class="platform-status">Preview</span>
+</label>
+</fieldset>
+<div class="platform-docs">
+<a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/docs/PLATFORMS.md">Platform support<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+</div>
+</div>
+<div class="install-panels">
+<section class="install-panel" id="macos-install" aria-labelledby="macos-title">
+<h3 id="macos-title">macOS 12 or later</h3>
+<p class="requirements">A universal binary for Apple silicon and Intel. Experimental icon hiding requires macOS 27. Charge limits require macOS 26.4+ and a supported MacBook.</p>
+<div class="package-links flex flex-wrap items-center gap-3">
+<a class="button button-dark" href="{{ dl }}macOS.dmg" download="">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down-to-line" aria-hidden="true">
+<path d="M12 17V3">
+</path>
+<path d="m6 11 6 6 6-6">
+</path>
+<path d="M19 21H5">
+</path>
+</svg>Download DMG</a>
+<a class="button button-outline" href="{{ dl }}macOS.zip" download="">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down-to-line" aria-hidden="true">
+<path d="M12 17V3">
+</path>
+<path d="m6 11 6 6 6-6">
+</path>
+<path d="M19 21H5">
+</path>
+</svg>ZIP archive</a>
+<a href="{{ dlbase }}SHA256SUMS.txt" class="checksum-link">SHA-256 checksums</a>
+</div>
+<p class="install-note">Top Frame is ad-hoc signed, not notarized. Homebrew and the install script remove the quarantine flag that macOS adds to downloads. A direct DMG may need extra steps at first launch.</p>
+<div id="terminal">
+<details class="fold" open="">
+<summary>
+<span>Homebrew <span class="recommended">(recommended)</span>
+</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down fold-arrow" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Run these commands in Terminal to trust the tap and install the app. The <code>brew trust</code> step needs Homebrew 7 or later.</p>
+<div class="commands">
+<pre>
+<code>brew tap top-frame/top-frame https://github.com/top-frame/top-frame
+brew trust top-frame/top-frame
+brew install --cask top-frame/top-frame/top-frame</code>
+</pre>
+<button type="button" class="icon-button js-only" aria-label="Copy Homebrew commands" title="Copy Homebrew commands">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy" aria-hidden="true">
+<rect width="14" height="14" x="8" y="8" rx="2" ry="2">
+</rect>
+<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2">
+</path>
+</svg><span>Copy</span>
+</button>
+<span class="copy-feedback" role="status">
+</span>
+</div>
+</div>
+</details>
+<details class="fold">
+<summary>
+<span>Install script</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down fold-arrow" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>
+<a href="https://raw.githubusercontent.com/top-frame/top-frame/main/scripts/install.sh">Review the script</a> before running it. It downloads the latest Mac ZIP, verifies its SHA-256 against the published checksum when available, installs Top Frame in Applications and opens it.</p>
+<div class="commands">
+<pre>
+<code>curl -fsSL https://raw.githubusercontent.com/top-frame/top-frame/main/scripts/install.sh | bash</code>
+</pre>
+<button type="button" class="icon-button js-only" aria-label="Copy install script command" title="Copy install script command">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy" aria-hidden="true">
+<rect width="14" height="14" x="8" y="8" rx="2" ry="2">
+</rect>
+<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2">
+</path>
+</svg><span>Copy</span>
+</button>
+<span class="copy-feedback" role="status">
+</span>
+</div>
+</div>
+</details>
+</div>
+<details class="fold">
+<summary>
+<span>Manual install &amp; first open</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down fold-arrow" aria-hidden="true">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Open the DMG or extract the ZIP. Drag the app into Applications and open it from there.</p>
+<p>If macOS blocks the first launch, check your download against the <a href="{{ dlbase }}SHA256SUMS.txt">release checksums</a>. If you trust the file, look for <strong>Open Anyway</strong> in System Settings &gt; Privacy &amp; Security, or see the project’s <a href="https://github.com/top-frame/top-frame#download-the-dmg-manually">manual installation guide</a>.</p>
+</div>
+</details>
+</section>
+<section class="install-panel" id="windows-install" aria-labelledby="windows-title">
+<h3 id="windows-title">Windows 10 or 11</h3>
+<p class="requirements">Preview for x64 systems.</p>
+<div class="package-links flex flex-wrap items-center gap-3">
+<a class="button button-dark" href="{{ dl }}Windows-x64-setup.exe" download="">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down-to-line" aria-hidden="true">
+<path d="M12 17V3">
+</path>
+<path d="m6 11 6 6 6-6">
+</path>
+<path d="M19 21H5">
+</path>
+</svg>Setup EXE</a>
+<a class="button button-outline" href="{{ dl }}Windows-x64.msi" download="">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down-to-line" aria-hidden="true">
+<path d="M12 17V3">
+</path>
+<path d="m6 11 6 6 6-6">
+</path>
+<path d="M19 21H5">
+</path>
+</svg>MSI installer</a>
+<a href="{{ dlbase }}SHA256SUMS-windows.txt" class="checksum-link">SHA-256 checksums</a>
+</div>
+<div class="install-note prose">
+<p>Run the setup EXE for a guided installation, or use the MSI for Windows Installer.</p>
+<p>
+<strong>Windows installers are unsigned.</strong> SmartScreen may display a warning. Check the file against the official checksums and only proceed if you trust the download.</p>
+</div>
+<div class="preview-limits prose">
+<h4>What’s in the preview?</h4>
+<p>One tray icon opens the dashboard. Try CPU, memory, disk and network stats, battery status, keep-awake, ping, DNS probes, history, alerts, the CLI and MCP.</p>
+<p>No icon hiding or layouts, sensors, Wi-Fi details, per-app traffic, charge limits, lid actions or plugins. These builds pass automated tests but haven’t been verified in a desktop session by the project.</p>
+<a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/docs/PLATFORMS.md">Full platform comparison<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+</div>
+</section>
+<section class="install-panel" id="linux-install" aria-labelledby="linux-title">
+<h3 id="linux-title">Linux x86_64</h3>
+<p class="requirements">Preview for 64-bit Intel and AMD systems.</p>
+<div class="package-links flex flex-wrap items-center gap-3">
+<a class="button button-dark" href="{{ dl }}Linux-x86_64.AppImage" download="">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down-to-line" aria-hidden="true">
+<path d="M12 17V3">
+</path>
+<path d="m6 11 6 6 6-6">
+</path>
+<path d="M19 21H5">
+</path>
+</svg>AppImage</a>
+<a class="button button-outline" href="{{ dl }}Linux-amd64.deb" download="">
+<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down-to-line" aria-hidden="true">
+<path d="M12 17V3">
+</path>
+<path d="m6 11 6 6 6-6">
+</path>
+<path d="M19 21H5">
+</path>
+</svg>DEB package</a>
+<a href="{{ dlbase }}SHA256SUMS-linux.txt" class="checksum-link">SHA-256 checksums</a>
+</div>
+<div class="install-note prose">
+<p>On Debian or Ubuntu, open the DEB with your package installer. For other distributions, mark the AppImage as executable in its file permissions and run it.</p>
+<p>The tray icon requires a tray host. On GNOME, enable the AppIndicator extension. Keep-awake requires systemd and <code>systemd-inhibit</code>.</p>
+</div>
+<div class="preview-limits prose">
+<h4>What’s in the preview?</h4>
+<p>One tray icon opens the dashboard. Try CPU, memory, disk and network stats, battery status, keep-awake, ping, DNS probes, history, alerts, the CLI and MCP.</p>
+<p>No icon hiding or layouts, sensors, Wi-Fi details, per-app traffic, charge limits, lid actions or plugins. These builds pass automated tests but haven’t been verified in a desktop session by the project.</p>
+<a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/docs/PLATFORMS.md">Full platform comparison<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+</div>
+</section>
+</div>
+</div>
+</section>
+<section class="privacy page-section" id="privacy" aria-labelledby="privacy-title">
+<picture><source type="image/avif" srcset="images/alpine-night.avif"><img class="privacy-landscape" src="images/alpine-night.webp" loading="lazy" decoding="async" alt="" width="1280" height="800"></picture>
+<div class="content-wrap split-layout">
+<div>
+<h2 id="privacy-title" class="section-title">Privacy &amp; performance</h2>
+<p class="section-intro">No account, subscription or telemetry. The few network requests Top Frame makes are listed below, and most of them can be turned off.</p>
+</div>
+<div class="privacy-body">
+<h3>What goes over the network?</h3>
+<p>No analytics, no account. Every connection Top Frame makes, and how to control it:</p>
+<ul class="ledger">
+<li><span class="ledger-what">ICMP / TCP probes</span><span class="ledger-when">To the targets you configure</span><em>Your settings</em></li>
+<li style="--i:1"><span class="ledger-what">DNS latency probes</span><span class="ledger-when">System resolver plus 1.1.1.1, 8.8.8.8 and 9.9.9.9; every 20 seconds while enabled</span><em>On by default · switch off in Settings</em></li>
+<li style="--i:2"><span class="ledger-what">captive.apple.com</span><span class="ledger-when">Once a minute, to detect captive portals</span><em>Can be off</em></li>
+<li style="--i:3"><span class="ledger-what">GitHub update checks</span><span class="ledger-when">api.github.com every 6 hours and on manual checks; github.com serves a release only if you install an update</span><em>Automatic checks can be off</em></li>
+<li style="--i:4"><span class="ledger-what">raw.githubusercontent.com</span><span class="ledger-when">When you open the plugin gallery or install a gallery item</span><em>On demand · pinned and verified</em></li>
+<li style="--i:5"><span class="ledger-what">api.ipify.org</span><span class="ledger-when">Every 10 minutes, only with Show public IP on</span><em>Opt-in</em></li>
+<li style="--i:6"><span class="ledger-what">ipinfo.io</span><span class="ledger-when">VPN exit IP and approximate location every 15 minutes while connected</span><em>VPN location is on by default · switch off in Settings</em></li>
+<li style="--i:7"><span class="ledger-what">Plugins with network permission</span><span class="ledger-when">May make requests during scheduled or manual runs</span><em>Off by default · permission is declared in each manifest</em></li>
+<li style="--i:8"><span class="ledger-what">Your alert webhook</span><span class="ledger-when">Each shown alert, as JSON (title, text, time), to the https:// address you enter; no metric history</span><em>Off until you enter an address · the one optional outbound connection you set up yourself</em></li>
+</ul>
+<a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/docs/SECURITY_ARCHITECTURE.md">Security architecture<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+<h3>What runs at idle?</h3>
+<p>The Mac menu bar process uses about 22 MB at idle, measured on the Top Frame 5.0 beta. The dashboard runs as its own process only while it is open and quits a few seconds after you close it. Memory use varies with your machine and how you use the app.</p>
+<a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/docs/RAM.md">Memory measurements<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+</div>
+</div>
+</section>
+<section class="feedback page-section" id="feedback" aria-labelledby="feedback-title">
+<div class="content-wrap feedback-layout">
+<p class="eyebrow"><span class="dot" aria-hidden="true"></span>Built in the open</p>
+<h2 id="feedback-title" class="section-title" style="--i:1">Help shape Top Frame.</h2>
+<p class="section-intro feedback-lead" style="--i:2">This is a small app, built from what people actually ask for. A bug report or a feature idea takes about a minute on GitHub.</p>
+<div class="feedback-actions" style="--i:3">
+<a class="button button-outline" href="https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"></path><path d="M14.12 3.88 16 2"></path><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"></path><path d="M12 20v-9"></path><path d="M6.53 9C4.6 8.8 3 7.1 3 5"></path><path d="M6 13H2"></path><path d="M3 21c0-2.1 1.7-3.9 3.8-4"></path><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"></path><path d="M22 13h-4"></path><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"></path></svg> Report a bug</a>
+<a class="button button-dark" href="https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path><path d="M9 18h6"></path><path d="M10 22h4"></path></svg> Suggest a feature</a>
+<a class="button button-outline" href="https://github.com/top-frame/top-frame/discussions"><svg width="20" height="20" aria-hidden="true"><use href="#i-chat"></use></svg> Ask a question</a>
+</div>
+<p class="feedback-note" style="--i:4">Half an idea is plenty: start a thread in <a class="text-link" href="https://github.com/top-frame/top-frame/discussions">Discussions</a>. Want to build it yourself? Browse the <a class="text-link" href="https://github.com/top-frame/top-frame/labels/good%20first%20issue">good first issues</a> or read the <a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/ROADMAP.md">roadmap</a>.</p>
+</div>
+</section>
+<section class="faq page-section" id="faq" aria-labelledby="faq-title">
+<div class="content-wrap split-layout">
+<div>
+<h2 id="faq-title" class="section-title">Frequently asked questions</h2>
+<a class="text-link" href="https://github.com/top-frame/top-frame/issues">Get help on GitHub<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+</div>
+<div>
+<details class="fold">
+<summary>
+<span>Will Top Frame work on my Mac, PC or Linux machine?</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>The full app runs on macOS 12 and later on Apple silicon and Intel. The project reports testing on Apple silicon. Windows 10/11 x64 and Linux x86_64 have smaller preview builds with a single tray icon. Check the <a href="https://github.com/top-frame/top-frame/blob/main/docs/PLATFORMS.md">platform comparison</a> before installing.</p>
+</div>
+</details>
+<details class="fold">
+<summary>
+<span>Which download should I choose?</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>On a Mac, use Homebrew for the simplest first launch, the DMG for drag-and-drop installation or the ZIP for an archive. Use the setup EXE or MSI on Windows. Choose the DEB for Debian or Ubuntu and the AppImage for other Linux distributions. <a href="#download">See all downloads</a>.</p>
+</div>
+</details>
+<details class="fold">
+<summary>
+<span>Why does my computer warn me about the installer?</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>The Mac app is ad-hoc signed, not notarized by Apple. Homebrew and the install script remove the quarantine flag that macOS adds to downloads. If a direct install is blocked, verify the file against the <a href="https://github.com/top-frame/top-frame/releases/latest">official release</a> and follow the <a href="https://github.com/top-frame/top-frame#download-the-dmg-manually">first-open instructions</a>.</p>
+<p>Windows packages are unsigned, so SmartScreen may show a warning. Only run a file if you trust its source.</p>
+</div>
+</details>
+<details class="fold">
+<summary>
+<span>How do I hide and reveal menu bar icons?</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>In Settings &gt; Hide icons, turn on hiding and drag apps to Hidden or Always hidden. The clock, Control Center and the other system items have the same choice. Use the chevron to reveal hidden icons or double-click it to reveal all. This is <strong>experimental</strong> and uses a private macOS 27 API. Results can vary after macOS updates. <a href="https://github.com/top-frame/top-frame#transparency-and-limits">Read the limitations</a>.</p>
+</div>
+</details>
+<details class="fold">
+<summary>
+<span>Why are some power controls unavailable?</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Charge limits require a supported Mac laptop on macOS 26.4 or later. Lid actions and Power Bank mode depend on hardware, macOS version and an optional power helper. These controls are not in the Windows or Linux previews.</p>
+</div>
+</details>
+<details class="fold">
+<summary>
+<span>How much memory does it use?</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>The menu bar process uses <a href="https://github.com/top-frame/top-frame/blob/main/docs/RAM.md">about 22 MB at idle</a>, measured on an M3 Max MacBook Pro. The separate dashboard and its web helpers use more while open and exit when closed. Your results depend on your Mac, active modules and workload.</p>
+</div>
+</details>
+<details class="fold">
+<summary>
+<span>Where can I get help or report a problem?</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus expand-symbol" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="M12 5v14">
+</path>
+</svg>
+</summary>
+<div class="fold-copy prose">
+<p>Search the <a href="https://github.com/top-frame/top-frame/issues">existing issues</a> or the <a href="https://github.com/top-frame/top-frame#documentation">documentation</a> first. Still stuck? <a href="https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml">Report a bug</a> or <a href="https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml">suggest a feature</a> — the forms ask for your app version, macOS version and steps to reproduce. For a looser idea, use <a href="https://github.com/top-frame/top-frame/discussions">Discussions</a>. Report vulnerabilities <a href="https://github.com/top-frame/top-frame/blob/main/SECURITY.md">privately via GitHub Security</a>, not in a public issue.</p>
+</div>
+</details>
+</div>
+</div>
+</section>
+<section class="closing" aria-labelledby="closing-title">
+<picture class="closing-art">
+<source media="(max-width: 40rem)" type="image/avif" srcset="images/alpenglow-portrait.avif">
+<source media="(max-width: 40rem)" srcset="images/alpenglow-portrait.webp">
+<source type="image/avif" srcset="images/alpenglow.avif">
+<img src="images/alpenglow.webp" alt="" width="1280" height="800" loading="lazy" decoding="async">
+</picture>
+<div class="closing-copy">
+<img class="closing-icon" src="images/top-frame-light.png" alt="" width="72" height="72" loading="lazy">
+<h2 id="closing-title" class="section-title" style="--i:1">A calmer menu bar, tonight.</h2>
+<p style="--i:2">Free, about 22 MB at idle, and yours to read on GitHub.</p>
+<div class="hero-actions" style="--i:3">
+<a class="button button-light" href="{{ dl }}macOS.dmg" data-dl download><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="images/marks.svg#apple"></use></svg> <span data-dl-label>Download for macOS</span></a>
+<a class="button button-glass" href="#terminal" data-brew>Homebrew</a>
+</div>
+</div>
+</section>
+<section class="vision page-section" id="top-frame-2" aria-labelledby="vision-title">
+<div class="content-wrap">
+<p class="vision-kicker"><span aria-hidden="true">✦</span> What’s next — Top Frame 2</p>
+<h2 id="vision-title" class="section-title vision-title" style="--i:1">The Mac’s quiet copilot.</h2>
+<p class="vision-lead" style="--i:2">Top Frame 5.0 is the last major release of Top Frame 1. This is the direction we’re exploring for <b>Top Frame 2</b>, expected in early 2027 — still tiny, local-first and free. These are rough prototype screens of ideas, not promises.</p>
+<ul class="vision-principles" style="--i:3">
+<li><b>Still tiny</b><span>About 22 MB idle for the core, as today.</span></li>
+<li><b>Local-first</b><span>Answers and history stay on your Mac; nothing phones home.</span></li>
+<li><b>Opt-in</b><span>Every new surface and flow is off until you ask.</span></li>
+<li><b>Open source</b><span>GPL-3.0-or-later, no account, no telemetry.</span></li>
+</ul>
+<div class="vision-grid">
+<figure class="vision-card">
+<button type="button" class="vision-open" data-vision="vision/01-ask.webp" data-vision-title="Ask Top Frame" data-vision-text="Ask your Mac a question in your own words. It reads Top Frame’s own local history and answers on-device — nothing leaves the Mac.">
+<img src="vision/01-ask.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Ask Top Frame: a glass search panel answering ‘Why is my Mac slow right now?’ with CPU, memory and thermal evidence and an action to pause Claude Code."/>
+<span class="vision-num" aria-hidden="true">01</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Ask Top Frame</b><span>Ask your Mac a question in your own words. It reads Top Frame’s own local history and answers on-device — nothing leaves the Mac.</span></figcaption>
+</figure>
+<figure class="vision-card" style="--i:1">
+<button type="button" class="vision-open" data-vision="vision/02-replay.webp" data-vision-title="System replay" data-vision-text="Scrub the whole Mac back and forth like a video — find out what happened at 14:32, and why.">
+<img src="vision/02-replay.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of System replay: a scrubber over CPU, memory, network and battery lanes with a cursor at 14:32 and an event summary for Claude Code."/>
+<span class="vision-num" aria-hidden="true">02</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>System replay</b><span>Scrub the whole Mac back and forth like a video — find out what happened at 14:32, and why.</span></figcaption>
+</figure>
+<figure class="vision-card" style="--i:2">
+<button type="button" class="vision-open" data-vision="vision/03-agents.webp" data-vision-title="Agent cockpit" data-vision-text="Every coding agent in one lane: CPU, memory, runtime, stay-awake and guardrails so agents never cook the Mac.">
+<img src="vision/03-agents.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of the Agent cockpit: cards for Claude Code, Codex, OpenCode and Gemini CLI with CPU, memory, runtime, tokens and stay-awake switches over a guardrails strip."/>
+<span class="vision-num" aria-hidden="true">03</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Agent cockpit</b><span>Every coding agent in one lane: CPU, memory, runtime, stay-awake and guardrails so agents never cook the Mac.</span></figcaption>
+</figure>
+<figure class="vision-card" style="--i:3">
+<button type="button" class="vision-open" data-vision="vision/04-flows.webp" data-vision-title="Flow studio" data-vision-text="Say the automation in a sentence. Top Frame draws the flow, shows what it will do, and waits for your OK.">
+<img src="vision/04-flows.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Flow studio: a natural-language prompt drawing three connected nodes — when Claude Code is running, if on battery, then hold charge at 80% and pause on lid open."/>
+<span class="vision-num" aria-hidden="true">04</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Flow studio</b><span>Say the automation in a sentence. Top Frame draws the flow, shows what it will do, and waits for your OK.</span></figcaption>
+</figure>
+<figure class="vision-card">
+<button type="button" class="vision-open" data-vision="vision/05-widgets.webp" data-vision-title="Everywhere widgets" data-vision-text="The same tiny engine behind desktop, Lock Screen and Control Center widgets, Standby and a live pill in the notch on notched MacBooks.">
+<img src="vision/05-widgets.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Top Frame everywhere: desktop widgets for vitals, network, charge and agents, plus Control Center tiles, a live notch pill and a Lock Screen card."/>
+<span class="vision-num" aria-hidden="true">05</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Everywhere widgets</b><span>The same tiny engine behind desktop, Lock Screen and Control Center widgets, Standby and a live pill in the notch on notched MacBooks.</span></figcaption>
+</figure>
+<figure class="vision-card" style="--i:1">
+<button type="button" class="vision-open" data-vision="vision/06-pulse.webp" data-vision-title="Pulse" data-vision-text="One gesture for the whole Mac: the menu bar expands into a live HUD of readings, answers and actions. No window needed.">
+<img src="vision/06-pulse.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Pulse: a radial HUD around a 92 ‘All clear’ score with nodes for CPU, memory, battery, network, awake and agents, plus quick action cards."/>
+<span class="vision-num" aria-hidden="true">06</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Pulse</b><span>One gesture for the whole Mac: the menu bar expands into a live HUD of readings, answers and actions. No window needed.</span></figcaption>
+</figure>
+<figure class="vision-card" style="--i:2">
+<button type="button" class="vision-open" data-vision="vision/07-pocket.webp" data-vision-title="In your pocket" data-vision-text="A companion for iPhone, iPad and Apple Watch: live activities for agents, your menu bar modules, and actions from across the room.">
+<img src="vision/07-pocket.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Top Frame in your pocket: an iPhone Live Activity with Mac stats and actions, a pairing QR code, and an Apple Watch battery complication."/>
+<span class="vision-num" aria-hidden="true">07</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>In your pocket</b><span>A companion for iPhone, iPad and Apple Watch: live activities for agents, your menu bar modules, and actions from across the room.</span></figcaption>
+</figure>
+<figure class="vision-card" style="--i:3">
+<button type="button" class="vision-open" data-vision="vision/08-energy.webp" data-vision-title="Energy autopilot" data-vision-text="Charge plans, heat pauses and a wear forecast that learn your routine — and change nothing you didn’t ask for.">
+<img src="vision/08-energy.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Prototype of Energy autopilot: a day-long charge plan with hold and top-up bands, run-out forecast, thermal pause card, wear outlook and an energy budget by app."/>
+<span class="vision-num" aria-hidden="true">08</span><span class="vision-zoom" aria-hidden="true">⤢</span>
+</button>
+<figcaption><b>Energy autopilot</b><span>Charge plans, heat pauses and a wear forecast that learn your routine — and change nothing you didn’t ask for.</span></figcaption>
+</figure>
+</div>
+<div class="vision-cta">
+<a class="button button-light" href="https://github.com/top-frame/top-frame/blob/main/docs/TOP-FRAME-2.md">Read the vision on GitHub <span aria-hidden="true">↗</span></a>
+<a class="button button-light" href="{{ get_url(path='top-frame-2-plan.pdf') }}">The build plan (PDF) <span aria-hidden="true">↗</span></a>
+<a class="button button-glass" href="https://github.com/top-frame/top-frame/discussions">Tell us what to build <span aria-hidden="true">↗</span></a>
+</div>
+<p class="vision-fine">Concept prototypes, not shipping software. None of this is in 5.0.</p>
+</div>
+</section>
+</main>
+<footer class="site-footer">
+<div class="content-wrap footer-layout">
+<div class="footer-brand">
+<a class="brand inline-flex items-center" href="#top" aria-label="Top Frame home">
+<img src="images/top-frame.png" alt="" width="36" height="36" class="day-only"/>
+<img src="images/top-frame-light.png" alt="" width="36" height="36" class="night-only" loading="lazy"/>Top Frame</a>
+<p>Free and open source</p>
+<a href="https://github.com/top-frame/top-frame/blob/main/LICENSE">GPL-3.0-or-later</a>
+<p>© 2026 Top Frame contributors</p>
+<a href="{{ config.extra.repo }}">GitHub</a>
+</div>
+<div>
+<h2>Product</h2>
 <ul>
-<li><b>Hiding icons is experimental.</b> It needs macOS 27 and a private Apple interface that an update can break. Quitting Top Frame always brings every icon back.</li>
-<li><b>It is not notarized.</b> That costs a yearly fee the project does not pay. Homebrew avoids the warning.</li>
-<li><b>It does not control fans,</b> and it is not on the App Store.</li>
-<li><b>Other apps go deeper</b> in their own field. <a href="{{ get_url(path='@/compare.md') }}">See where</a>.</li>
+<li><a href="{{ whatsnew }}">What's new in 5.0</a></li>
+<li>
+<a href="#features">Features</a>
+</li>
+<li>
+<a href="#download">Download</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/blob/main/docs/PLATFORMS.md">Platform support</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame#documentation">Documentation</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/blob/main/CHANGELOG.md">Changelog</a>
+</li>
 </ul>
 </div>
 <div>
-<h2>Your data stays on your Mac</h2>
+<h2>Guides</h2>
 <ul>
-<li>No account, no telemetry, no ads.</li>
-<li>It connects to ping servers, looks for updates and checks for Wi-Fi sign-in pages. You can turn each off. <a href="{{ repo }}#privacy">Every connection, listed</a></li>
-<li>Nothing runs as administrator until a feature needs it, and then macOS asks you.</li>
-<li>The code is public under the GPL-3.0. <a href="{{ repo }}">Read it</a></li>
+<li><a href="{{ get_url(path='@/compare.md') }}">Compare apps</a></li>
+<li><a href="{{ get_url(path='@/bartender-alternative.md') }}">Bartender alternative</a></li>
+<li><a href="{{ get_url(path='@/istat-menus-alternative.md') }}">iStat Menus alternative</a></li>
+<li><a href="{{ get_url(path='@/keep-mac-awake.md') }}">Keep Mac awake</a></li>
+<li><a href="{{ get_url(path='@/battery-charge-limit.md') }}">Battery charge limit</a></li>
+<li><a href="{{ get_url(path='@/network-monitor.md') }}">Network monitor</a></li>
+<li><a href="{{ get_url(path='@/keep-mac-awake-ai-agents.md') }}">Keep awake for agents</a></li>
+<li><a href="{{ get_url(path='@/mac-temperature-monitor.md') }}">Temperature monitor</a></li>
+<li><a href="{{ get_url(path='@/wifi-vpn-menu-bar.md') }}">Wi-Fi and VPN status</a></li>
+<li><a href="{{ get_url(path='@/pomodoro-timer-menu-bar.md') }}">Pomodoro timer</a></li>
+<li><a href="{{ get_url(path='@/guides.md') }}">All guides</a></li>
+<li><a href="{{ get_url(path='@/press.md') }}">Press kit</a></li>
+<li><a href="{{ get_url(path='@/cli.md') }}">CLI reference</a></li>
 </ul>
 </div>
-</section>
-
-<section class="wrap" id="faq">
-<h2>Questions</h2>
-<div class="faq">
-<details><summary>Is it really free?</summary><p>Yes. There is no paid version, no trial and no subscription. The source code is public and you may change it.</p></details>
-<details><summary>Can it replace Bartender or iStat Menus?</summary><p>On macOS 27 it does the everyday part of both: hiding icons and showing readings. Bartender also works on macOS 26 and offers triggers and styling; iStat Menus can control fans. <a href="{{ get_url(path='@/compare.md') }}">The comparison</a> lists the differences.</p></details>
-<details><summary>Does it slow my Mac down?</summary><p>It should not. No browser runs until you open the dashboard, and the dashboard ends when you close it. <a href="{{ repo }}/blob/main/docs/RAM.md">The measurements</a> say how much memory and processor time it used and on which Mac.</p></details>
-<details><summary>Why does it ask for my password?</summary><p>Only when you use something that needs an administrator: staying awake with the lid closed, shutting down when the lid closes, Low Power Mode, or changing DNS servers. For the first three it installs a small helper once. You can remove it in Settings.</p></details>
-<details><summary>Nothing shows up in the menu bar. What now?</summary><p>On macOS 26 and later, allow Top Frame under System Settings › Menu Bar. A full menu bar also leaves items out. <a href="{{ get_url(path='@/help.md') }}#nothing">More on the help page</a>.</p></details>
+<div>
+<h2>Project</h2>
+<ul>
+<li>
+<a href="https://github.com/top-frame/top-frame">Source code</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/releases/latest">Latest release</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/releases">All releases</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/blob/main/ROADMAP.md">Roadmap</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/blob/main/LICENSE">License</a>
+</li>
+</ul>
 </div>
-</section>
-{% endblock %}
+<div>
+<h2>Support</h2>
+<ul>
+<li>
+<a href="#faq">FAQ</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml">Report a bug</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/issues/new?template=feature_request.yml">Suggest a feature</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/discussions">Discussions</a>
+</li>
+<li>
+<a href="#privacy">Privacy</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/blob/main/docs/SECURITY_ARCHITECTURE.md">Security architecture</a>
+</li>
+<li>
+<a href="https://github.com/top-frame/top-frame/blob/main/SECURITY.md">Report a vulnerability</a>
+</li>
+</ul>
+</div>
+<a class="icon-button back-to-top" href="#top" aria-label="Back to top" title="Back to top">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up" aria-hidden="true">
+<path d="m5 12 7-7 7 7">
+</path>
+<path d="M12 19V5">
+</path>
+</svg>
+</a>
+</div>
+<p class="footer-next">Top Frame 5.0 is the last major release of Top Frame 1 — all new development is moving to <b>Top Frame 2</b>, expected in early 2027 (around late January–February). <a href="#top-frame-2">See the Top Frame 2 vision ↑</a></p>
+</footer>
+</div>
+<dialog class="modal gallery vision-dialog" id="vision-dialog" aria-labelledby="vision-dialog-title">
+<div class="dialog-body">
+<button type="button" class="close-btn icon-button" aria-label="Close" data-close><svg width="23" height="23"><use href="#i-x"></use></svg></button>
+<h2 id="vision-dialog-title">Top Frame 2 — concept prototype</h2>
+<div class="gallery-viewport"><img class="capture" alt="" src="data:," decoding="async"></div>
+<div class="vision-dialog-copy" aria-live="polite"><b class="vision-dialog-name"></b><p class="vision-dialog-text"></p></div>
+<p class="vision-dialog-fine">Concept prototype · not shipping software · Top Frame 2 is a direction, not a commitment.</p>
+</div>
+</dialog>
+<dialog class="modal gallery" id="gallery" aria-labelledby="gallery-title">
+<div class="dialog-body">
+<button type="button" class="close-btn icon-button" aria-label="Close" data-close><svg width="23" height="23"><use href="#i-x"></use></svg></button>
+<a class="icon-button full-size" href="shots/settings-dark.webp" target="_blank" rel="noreferrer" aria-label="Open full-size image in a new tab" title="Open full size"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path></svg></a>
+<h2 id="gallery-title">Screenshots</h2>
+<div class="gallery-viewport"><img class="capture wide" alt="" src="data:," decoding="async"></div>
+<div class="gallery-controls">
+<button type="button" class="icon-button" aria-label="Previous screenshot" data-step="-1"><svg width="22" height="22"><use href="#i-left"></use></svg></button>
+<div aria-live="polite" aria-atomic="true"><div class="gallery-name"></div><p class="gallery-count"></p></div>
+<button type="button" class="icon-button" aria-label="Next screenshot" data-step="1"><svg width="22" height="22"><use href="#i-right"></use></svg></button>
+</div>
+<ol class="gallery-dots" aria-hidden="true"></ol>
+</div>
+</dialog>
+
+<dialog class="modal install-help" id="install-help" aria-labelledby="install-help-title">
+<div class="dialog-body">
+<button type="button" class="close-btn icon-button" aria-label="Close" data-close><svg width="23" height="23"><use href="#i-x"></use></svg></button>
+<img src="images/top-frame.png" alt="" width="52" height="52" class="day-only"><img src="images/top-frame-light.png" alt="" width="52" height="52" class="night-only">
+<h2 id="install-help-title">Install Top Frame</h2>
+<p class="help-release">v{{ v }} · macOS 12+ · Apple silicon and Intel</p>
+<div class="prose">
+<p>Open the downloaded DMG, drag <strong>Top Frame</strong> to Applications and open it. The app is ad-hoc signed, not notarized by Apple.</p>
+<p>If macOS blocks the first launch, check the file against the <a href="{{ dlbase }}SHA256SUMS.txt">release checksums</a>. If you trust it, choose <strong>Open Anyway</strong> in System Settings › Privacy &amp; Security, or run <code>xattr -dr com.apple.quarantine "/Applications/Top Frame.app"</code> once.</p>
+<p>Download didn’t start? <a href="{{ dl }}macOS.dmg" download>Retry DMG</a> or visit the <a href="{{ config.extra.repo }}/releases/latest">latest release</a>.</p>
+</div>
+<a href="#download" class="button button-dark" data-close>Other installation options</a>
+</div>
+</dialog>
+
+<dialog class="modal install-help" id="windows-install-help" aria-labelledby="windows-install-help-title">
+<div class="dialog-body">
+<button type="button" class="close-btn icon-button" aria-label="Close" data-close><svg width="23" height="23"><use href="#i-x"></use></svg></button>
+<img src="images/top-frame.png" alt="" width="52" height="52" class="day-only"><img src="images/top-frame-light.png" alt="" width="52" height="52" class="night-only">
+<h2 id="windows-install-help-title">Install Top Frame on Windows</h2>
+<p class="help-release">v{{ v }} · Windows 10/11 · x64 preview</p>
+<div class="prose">
+<p>Run the setup EXE for a guided install, or open the MSI with Windows Installer. Windows installers are unsigned, so SmartScreen may warn before the first launch.</p>
+<p>To check the download first, compare it with the <a href="{{ dlbase }}SHA256SUMS-windows.txt">Windows checksums</a>. Only continue if you trust the file.</p>
+<p>Download didn’t start? <a href="{{ dl }}Windows-x64-setup.exe" download>Retry setup EXE</a> or visit the <a href="{{ config.extra.repo }}/releases/latest">latest release</a>.</p>
+</div>
+<a href="#download" class="button button-dark" data-close>Other installation options</a>
+</div>
+</dialog>
+
+<dialog class="modal install-help" id="linux-install-help" aria-labelledby="linux-install-help-title">
+<div class="dialog-body">
+<button type="button" class="close-btn icon-button" aria-label="Close" data-close><svg width="23" height="23"><use href="#i-x"></use></svg></button>
+<img src="images/top-frame.png" alt="" width="52" height="52" class="day-only"><img src="images/top-frame-light.png" alt="" width="52" height="52" class="night-only">
+<h2 id="linux-install-help-title">Install Top Frame on Linux</h2>
+<p class="help-release">v{{ v }} · Linux x86_64 · preview</p>
+<div class="prose">
+<p>For the AppImage, mark the file as executable first: <code>chmod +x Top-Frame-{{ v }}-Linux-x86_64.AppImage</code>, then run it. On Debian or Ubuntu, open the DEB with your package installer instead.</p>
+<p>The tray icon needs a tray host. On GNOME, enable the AppIndicator extension.</p>
+<p>To check the download first, compare it with the <a href="{{ dlbase }}SHA256SUMS-linux.txt">Linux checksums</a>. Only continue if you trust the file.</p>
+</div>
+<a href="#download" class="button button-dark" data-close>Other installation options</a>
+</div>
+</dialog>
+
+<dialog class="modal palette" id="palette" aria-label="Quick navigation">
+<div class="palette-field"><svg width="20" height="20" aria-hidden="true"><use href="#i-search"></use></svg><input type="text" placeholder="Jump to a section or action…" aria-label="Search" aria-controls="palette-list" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
+<ul id="palette-list" role="listbox" aria-label="Results"></ul>
+</dialog>
+
+<button type="button" class="snow-toggle js-only" aria-pressed="false" aria-label="Let it snow"><span class="snow-toggle-ico" aria-hidden="true">❄</span><span class="snow-toggle-txt">Let it snow</span></button>
+</body>
+</html>

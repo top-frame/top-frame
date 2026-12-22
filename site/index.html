@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Top Frame — the free, open-source macOS menu bar app</title>
+<meta name="description" content="Hide menu bar icons, see every stat, ping your hosts, keep the Mac awake and cap the charge. One tiny native app, about 20 MB. Free and open source, no account, no telemetry.">
+<meta property="og:title" content="Top Frame — the free, open-source macOS menu bar app">
+<meta property="og:description" content="Hide icons, every stat, ping and DNS, keep awake. About 20 MB. Free and open source.">
+<meta property="og:image" content="assets/social.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.png">
+<style>
+  :root{
+    --bg:#08130e; --bg2:#050a08; --panel:#0f1f17; --line:#1d3227;
+    --gold:#e2ba5c; --gold2:#f0d38a; --red:#f26d78; --green:#56be84;
+    --fg:#f5f7f2; --mute:#a9b6ab; --dim:#8fa094;
+    --max:1120px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:radial-gradient(1200px 700px at 80% -10%, #17301f 0%, transparent 60%),
+                linear-gradient(180deg, var(--bg) 0%, var(--bg2) 100%);
+    color:var(--fg); font:16px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--gold); text-decoration:none}
+  a:hover{color:var(--gold2)}
+  .wrap{max-width:var(--max); margin:0 auto; padding:0 24px}
+  header.nav{position:sticky; top:0; z-index:20; backdrop-filter:blur(14px);
+    background:rgba(8,19,14,.72); border-bottom:1px solid var(--line)}
+  header.nav .wrap{display:flex; align-items:center; gap:18px; height:64px}
+  .brand{display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.2px}
+  .brand img{width:30px;height:30px;border-radius:8px}
+  .navlinks{margin-left:auto; display:flex; gap:22px; font-size:14px}
+  .navlinks a{color:var(--mute)} .navlinks a:hover{color:var(--fg)}
+  @media(max-width:760px){ .navlinks{display:none} }
+
+  .hero{padding:72px 0 40px; text-align:center}
+  .pill{display:inline-flex; align-items:center; gap:8px; font-size:13px; font-weight:600;
+    color:var(--gold); border:1px solid #3a4a3c; border-radius:999px; padding:7px 14px; margin-bottom:22px}
+  .pill i{width:7px;height:7px;border-radius:50%;background:var(--green);display:block}
+  h1{font-size:clamp(38px,6vw,72px); line-height:1.02; margin:0 0 18px; letter-spacing:-2px}
+  h1 .r{color:var(--red)}
+  .lede{font-size:clamp(17px,2.2vw,21px); color:var(--mute); max-width:760px; margin:0 auto 30px}
+  .cta{display:flex; gap:14px; justify-content:center; flex-wrap:wrap; margin-bottom:26px}
+  .btn{display:inline-flex; align-items:center; gap:10px; padding:14px 22px; border-radius:14px;
+    font-weight:700; font-size:16px; border:1px solid transparent; cursor:pointer}
+  .btn.primary{background:var(--gold); color:#141006}
+  .btn.primary:hover{background:var(--gold2)}
+  .btn.ghost{background:transparent; color:var(--fg); border-color:#2b3f33}
+  .btn.ghost:hover{border-color:#41574a}
+  .fine{font-size:13px; color:var(--dim)}
+  .hero-media{margin:36px auto 0; max-width:860px; border-radius:20px; overflow:hidden;
+    border:1px solid #2a3d32; box-shadow:0 40px 120px rgba(0,0,0,.6); background:#0b1410}
+  .hero-media img{display:block; width:100%; height:auto}
+
+  section{padding:64px 0; border-top:1px solid rgba(29,50,39,.6)}
+  h2{font-size:clamp(26px,3.6vw,40px); letter-spacing:-1px; margin:0 0 10px}
+  .sub{color:var(--mute); margin:0 0 34px; max-width:720px}
+  .grid{display:grid; grid-template-columns:repeat(3,1fr); gap:16px}
+  @media(max-width:900px){ .grid{grid-template-columns:1fr 1fr} }
+  @media(max-width:560px){ .grid{grid-template-columns:1fr} }
+  .card{background:linear-gradient(180deg,#0f1f17,#0b1711); border:1px solid var(--line);
+    border-radius:16px; padding:20px}
+  .card h3{margin:0 0 6px; font-size:17px}
+  .card p{margin:0; color:var(--mute); font-size:14.5px}
+  .ico{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;margin-bottom:12px;
+    background:#173023; border:1px solid #24422f; font-size:17px}
+
+  table{width:100%; border-collapse:collapse; font-size:15px}
+  th,td{padding:13px 10px; text-align:left; border-bottom:1px solid var(--line)}
+  th{color:var(--dim); font-weight:600; font-size:13px; text-transform:uppercase; letter-spacing:.6px}
+  td:first-child{color:var(--mute)}
+  td.best{color:var(--fg); font-weight:600}
+  .tblwrap{border:1px solid var(--line); border-radius:16px; overflow:hidden; background:#0b1711}
+
+  pre{background:#0a1510; border:1px solid var(--line); border-radius:12px; padding:14px 16px;
+    overflow:auto; font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; color:#d9e6dc; margin:0 0 10px}
+  .copybtn{float:right; margin:-46px 10px 0 0; font-size:12px; padding:6px 10px; border-radius:8px;
+    background:#16271c; color:var(--mute); border:1px solid #264332; cursor:pointer}
+  .copybtn:hover{color:var(--fg)}
+
+  .faq{border:1px solid var(--line); border-radius:14px; background:#0b1711; overflow:hidden}
+  details{border-bottom:1px solid var(--line)}
+  details:last-child{border-bottom:0}
+  summary{padding:16px 20px; cursor:pointer; font-weight:600; list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"+"; float:right; color:var(--gold)}
+  details[open] summary::after{content:"–"}
+  details p{margin:0 20px 18px; color:var(--mute); font-size:15px}
+
+  footer{padding:44px 0 70px; color:var(--dim); font-size:14px}
+  footer .row{display:flex; gap:22px; flex-wrap:wrap; margin-bottom:14px}
+  .kbd{font:12px ui-monospace,Menlo,monospace; border:1px solid #2b3f33; border-radius:6px; padding:2px 6px; color:var(--mute)}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <div class="brand"><img src="assets/icon.png" alt="Top Frame icon">Top Frame</div>
+    <nav class="navlinks">
+      <a href="#features">Features</a>
+      <a href="#compare">Compare</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/top-frame/top-frame">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="wrap hero">
+  <div class="pill"><i></i> Free · open source · ~20 MB</div>
+  <h1>Your menu bar<br>is a <span class="r">mess.</span></h1>
+  <p class="lede">Top Frame hides menu bar icons, shows every stat at a glance, pings your hosts,
+  keeps the Mac awake and caps the charge. One tiny native app instead of four.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/top-frame/top-frame/releases/latest">Download for macOS</a>
+    <a class="btn ghost" href="#install">Install with Homebrew</a>
+  </div>
+  <p class="fine">macOS 12+ · Apple silicon &amp; Intel · no account, no telemetry</p>
+  <div class="hero-media">
+    <img src="assets/demo.gif" alt="Top Frame dashboard with Activity Rings, cards and the command palette">
+  </div>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Everything, one app.</h2>
+    <p class="sub">Hide icons, monitor the Mac, watch the network, keep it awake and look after the
+    battery, without four separate menu bar apps.</p>
+    <div class="grid">
+      <div class="card"><div class="ico">🚫</div><h3>Hide menu bar icons</h3>
+        <p>Visible, Hidden and Always hidden sections per app, with hotkeys, hover reveal and a chevron. macOS 27.</p></div>
+      <div class="card"><div class="ico">📊</div><h3>Every stat at a glance</h3>
+        <p>CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar and a dashboard.</p></div>
+      <div class="card"><div class="ico">📡</div><h3>Ping &amp; DNS</h3>
+        <p>Latency, packet loss, jitter, DNS presets, captive portals, a speed test and per-app data.</p></div>
+      <div class="card"><div class="ico">☕️</div><h3>Keep awake</h3>
+        <p>Timers and triggers, including while an AI coding agent works. Let the display sleep, not the Mac.</p></div>
+      <div class="card"><div class="ico">🔋</div><h3>Charge &amp; lid</h3>
+        <p>Cap the battery at a level, charge to full once, or act when you close the lid.</p></div>
+      <div class="card"><div class="ico">🎄</div><h3>40 themes</h3>
+        <p>40 palettes, from Nord and Dracula to Gingerbread, Frosted and Candy Cane — 15 featured in the grid and the rest under More themes — plus twinkling Christmas lights and snowfall you can toggle.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="compare">
+  <div class="wrap">
+    <h2>Free, and lighter.</h2>
+    <p class="sub">The bundle it replaces costs money and memory. Top Frame is one small open-source app.</p>
+    <div class="tblwrap">
+      <table>
+        <tr><th></th><th>Bartender + iStat + Amphetamine + AlDente</th><th>Top Frame</th></tr>
+        <tr><td>Cost</td><td>~$35+ in licences</td><td class="best">Free, GPL-3.0</td></tr>
+        <tr><td>Memory</td><td>~250+ MB across four apps</td><td class="best">~20 MB idle</td></tr>
+        <tr><td>Privacy</td><td>Separate accounts and telemetry</td><td class="best">No account, no telemetry</td></tr>
+        <tr><td>Web view at idle</td><td>Varies</td><td class="best">None</td></tr>
+      </table>
+    </div>
+    <p class="fine" style="margin-top:14px">Full feature parity: <a href="https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md">docs/COMPARISON.md</a></p>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install in 30 seconds.</h2>
+    <p class="sub">Both options below clear the macOS download quarantine for you, so you never see the
+    “Top Frame is damaged” dialog.</p>
+
+    <h3 style="margin:22px 0 8px">Homebrew (recommended)</h3>
+    <pre id="brew">brew tap top-frame/top-frame https://github.com/top-frame/top-frame
+brew trust top-frame/top-frame
+brew install --cask top-frame/top-frame/top-frame</pre>
+    <button class="copybtn" data-copy="brew">Copy</button>
+
+    <h3 style="margin:26px 0 8px">One-line script (verifies SHA-256)</h3>
+    <pre id="script">curl -fsSL https://raw.githubusercontent.com/top-frame/top-frame/main/scripts/install.sh | bash</pre>
+    <button class="copybtn" data-copy="script">Copy</button>
+
+    <p class="fine" style="margin-top:18px">Prefer the DMG? Grab it from
+      <a href="https://github.com/top-frame/top-frame/releases/latest">Releases</a>.
+      If macOS calls it “damaged”, run
+      <span class="kbd">xattr -dr com.apple.quarantine "/Applications/Top Frame.app"</span> once.</p>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2>Questions.</h2>
+    <div class="faq">
+      <details open><summary>Is it really free?</summary>
+        <p>Yes. GPL-3.0 open source, no paid tier, no account and no telemetry.</p></details>
+      <details><summary>How much memory does it use?</summary>
+        <p>About 20 MB while idle. The menu bar process never opens a web view; the dashboard is a
+        short-lived second process that exits when you close it.</p></details>
+      <details><summary>Does it work on my Mac?</summary>
+        <p>Monitoring works on macOS 12 and later, Apple silicon or Intel. Icon hiding needs macOS 27
+        and is experimental.</p></details>
+      <details><summary>Why does macOS say “damaged”?</summary>
+        <p>The build is ad-hoc signed, not notarized (that needs a paid Apple Developer account).
+        Homebrew and the script clear the quarantine for you; for a raw DMG, run the one-line
+        <span class="kbd">xattr</span> command above once.</p></details>
+      <details><summary>Where is the source?</summary>
+        <p>On GitHub: <a href="https://github.com/top-frame/top-frame">github.com/top-frame/top-frame</a>.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="row">
+      <a href="https://github.com/top-frame/top-frame">GitHub</a>
+      <a href="https://github.com/top-frame/top-frame/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/top-frame/top-frame/blob/main/ROADMAP.md">Roadmap</a>
+      <a href="https://github.com/top-frame/top-frame/blob/main/LICENSE">GPL-3.0</a>
+    </div>
+    <p>Top Frame. Free and open source. No account, no telemetry, no subscription.</p>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll('.copybtn').forEach(function(b){
+  b.addEventListener('click', function(){
+    var el=document.getElementById(b.dataset.copy);
+    if(!el) return;
+    var t=b.textContent;
+    function fail(){
+      b.textContent='Copy failed — select the text'; setTimeout(function(){b.textContent=t},1600);
+      try { var r=document.createRange(); r.selectNodeContents(el); var sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch(_) {}
+    }
+    if(!navigator.clipboard||!navigator.clipboard.writeText){ fail(); return; }
+    navigator.clipboard.writeText(el.innerText.trim()).then(function(){
+      b.textContent='Copied'; setTimeout(function(){b.textContent=t},1200);
+    }).catch(fail);
+  });
+});
+</script>
+</body>
+</html>

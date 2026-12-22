@@ -1,41 +1,46 @@
 +++
-title = "See your Mac's CPU temperature in the menu bar (free)"
-description = "Show CPU temperature and fan speed in the Mac menu bar, understand which values are normal, and get an alert before macOS slows your Mac down."
-updated = 2026-12-22
+title = "Mac CPU temperature in the menu bar: free temperature and fan monitor"
+description = "See your Mac's CPU, GPU and battery temperatures and fan speeds in the menu bar with Top Frame, and get a notification before it runs hot. Free and open source."
+updated = 2026-12-17
 template = "page.html"
 [extra]
-guide = "Watch your Mac"
-short = "Temperature and fans"
-blurb = "CPU temperature and fan speed, what is normal, and an alert."
+short = "Temperature and fan monitor"
+blurb = "CPU, GPU and battery temperatures, fan speeds and heat alerts."
 h1 = "See your Mac's temperature in the menu bar"
-next = ["menu-bar-system-monitor", "istat-menus-alternative", "keep-mac-awake-lid-closed"]
-llms_title = "Mac temperature and fan monitor"
-llms_blurb = "CPU temperature and fan speed in the menu bar, heat alerts"
-llms_order = 4
+llms_title = "Temperature and fan monitor"
+llms_blurb = "CPU, GPU and battery temperatures, fan speeds, heat alerts"
+llms_order = 7
 +++
 
-When a Mac gets too hot, macOS slows it down. The temperature tells you before you notice.
+A Mac that runs hot gets slower before it gets loud: macOS throttles the chip to cool it down. Top Frame puts the CPU temperature next to the clock, so you can see heat build up, and it can tell you when it crosses a line you set.
 
-## Show it
+## What it reads
 
-1. [Install Top Frame](@/help.md#install), a free menu bar app.
-2. In **Settings › Menu bar**, add **Temperature**. You can add **Fans** and **Power** too.
-3. Click it for the dashboard, which also shows the graphics and battery temperature and every other sensor your Mac reports.
+- **CPU temperature**, in the menu bar or on the dashboard's CPU card.
+- **GPU temperature**, where the Mac exposes a GPU sensor.
+- **Battery temperature**, on the Battery page.
+- **Sensors**: every temperature the Mac reports, grouped, on one page.
+- **Power and fans**: fan speeds, whole-Mac power, voltages, currents, and cluster and GPU clocks.
 
-## What is normal?
+Top Frame reads fans; it does not control them. If you want to set fan curves, that is a different kind of app.
 
-It depends on the Mac and the work. A chip at 40 to 60 °C is relaxed. 80 to 100 °C is common under heavy load, and macOS protects the chip by itself. What matters is whether macOS is slowing the Mac down. Top Frame shows that as well.
+## Put it in the menu bar
 
-## Get an alert
+Open **Settings, Menu bar** and add the **Temp** module. **Fan** and **Power** are modules too, so you can show fan speed or watts alongside it. Each module shows its number with a small gauge or graph, or the number alone if you switch graphs off.
 
-In **Settings › Alerts**, switch on alerts and choose **CPU is hot** (above 95 °C to begin with). **Slowed down by heat** tells you when macOS starts to slow the Mac down.
+## Get told before it gets hot
 
-**Cooldown** is a mode that measures less and pauses keep awake. It can switch on by itself when the Mac is hot, if you allow it in **Settings › Automation**.
+Under **Settings, Alerts**:
 
-## It is hot. What helps?
+- **CPU temperature above**: a notification when the CPU passes your limit (40 to 120 °C, 95 °C by default once alerts are on).
+- **Thermal throttling**: a notification when macOS itself starts slowing the Mac down to cool it.
 
-- Look at **Processes** in the dashboard and quit what is busy for no reason.
-- Keep the vents free. A bed or a bag holds the heat.
-- Do not work a closed Mac hard. [More about closed lids](@/keep-mac-awake-lid-closed.md)
+Under **Settings, Alerts, Automatic modes**, **Thermal Cooldown** can switch on by itself at serious or critical thermal pressure. It is reversible and off until you enable it.
 
-Top Frame reads fan speeds and does not change them. Apps that control fans, such as iStat Menus, need full rights over your Mac all the time.
+## In a bag
+
+If you charge a phone from a closed Mac, **Power bank** mode can stop at a CPU temperature you choose, because a bag has no airflow.
+
+## How it compares
+
+iStat Menus and Stats show the same sensors and are the best-known options. Top Frame is free and open source and puts the temperature in the same small app as the rest of your monitoring, icon hiding and keep-awake. The full table is in the [feature comparison](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md).

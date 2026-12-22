@@ -1,41 +1,39 @@
 +++
-title = "Ping and network monitor for the Mac menu bar (free)"
-description = "See ping, lost packets, DNS speed and outages in your Mac's menu bar, and find out whether slow internet is your Wi-Fi or your provider. Free and open source."
-updated = 2026-12-22
+title = "Ping and network monitor in the Mac menu bar: free and open source"
+description = "See ping latency, packet loss, jitter and DNS speed in your Mac menu bar with Top Frame. Free, open source, no root needed. A PingBar-style network monitor."
+updated = 2026-12-15
 template = "page.html"
 [extra]
-guide = "Watch your Mac"
 short = "Ping and network monitor"
-blurb = "Is it the Wi-Fi or the internet? Ping, loss, DNS and a speed test."
-h1 = "A ping and network monitor for your menu bar"
-next = ["wifi-vpn-menu-bar", "menu-bar-system-monitor", "cli"]
+blurb = "Latency, packet loss, DNS speed and a speed test."
+h1 = "A free ping and network monitor for the Mac menu bar"
 llms_title = "Ping and network monitor"
-llms_blurb = "ping, loss, DNS speed, outage log, speed test"
+llms_blurb = "latency, loss, DNS, speed test"
 llms_order = 5
 +++
 
-A call stutters. Is it the Wi-Fi, the internet connection or the other side? [Top Frame](@/_index.md) keeps the answer in the menu bar. It is free and needs no administrator rights.
+When a call stutters or a page hangs, the first question is whether it is the Wi-Fi, the internet line or the site. Top Frame keeps that answer in the menu bar: latency, packet loss and DNS speed at a glance, with more detail one click away.
 
-{{ <shot name="network" alt="The Network tab: ping graphs, speed test and data usage" caption="The Network tab. Sample data." /> }}
+## In the menu bar
 
-## Find the weak spot
+- **Ping** monitoring for the hosts you choose (two by default), with **no root needed**. Hosts that drop ping can be checked with `tcp:host:443` instead.
+- A **status dot**: the centre colour is latency, the ring is packet loss, with amber and red thresholds you set.
+- Network up and down rates next to your other stats.
 
-1. **Ping your router.** Add its address in **Settings › Network**. The dashboard shows the address.
-2. Compare it with **1.1.1.1**, which is there from the start.
-3. If the router answers slowly or not at all, the problem is your **Wi-Fi**. If the router is quick and 1.1.1.1 is not, it is the **internet connection**.
+## In the dashboard
 
-## What it shows
+- Packet loss (passive or active), jitter, min, average and max, a quality grade and a sparkline with loss marks.
+- **DNS latency** for the system resolver and the public resolvers 1.1.1.1, 8.8.8.8 and 9.9.9.9 when resolver probing is on.
+- One-click **DNS presets** (Cloudflare, Google, Quad9, 114DNS, dnscrypt-proxy), custom servers and cache flush.
+- **Captive portal** detection with an Open login button, and an **outage log** that survives restarts.
+- A **speed test** using macOS's `networkQuality`: download and upload, latency under load, a bufferbloat grade and a verdict on whether the Wi-Fi link or the internet line is the bottleneck.
+- **Per-app data usage** for today, 7 or 30 days, with CSV or JSON export.
+- Tools: port check, DNS lookup, Wake-on-LAN, the router and an active VPN.
 
-- **Ping** for up to four hosts, with lost packets, how much the time varies, and a grade. A host that ignores ping can be checked as `tcp:example.com:443` or `https://example.com/`.
-- **DNS speed** for your server and three public ones, and a change of DNS server with one click.
-- **Outages** with time and length, kept after a restart. Useful when you talk to your provider.
-- **A warning** when a hotel or train network wants you to sign in first.
-- **Data usage** per app and per day.
+## Compared with PingBar
 
-## A speed test that tells you more
+Top Frame covers PingBar's features: latency and loss in the menu bar, the loss ring, sparkline, resolver list, DNS presets including dnscrypt-proxy, captive portal detection and HTTP probes of a URL. It adds jitter, a quality grade and resolver latency. The full table is in the [comparison document](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md).
 
-It uses the `networkQuality` tool that comes with macOS. Besides download and upload it measures the **delay while the line is busy**. A fast line with a long delay still ruins calls. A fast line can use more than 1 GB for one test.
+The difference is scope: Top Frame is also a system monitor, can hide menu bar icons on macOS 27, keeps the Mac awake and caps battery charge, all in one app at about 22 MB of memory at idle.
 
-## What it sends
-
-A ping every 2 seconds to 1.1.1.1 and 8.8.8.8, unless you choose other hosts, and a DNS question every 20 seconds. You can turn both off. [Every connection, listed](https://github.com/top-frame/top-frame#privacy)
+Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.

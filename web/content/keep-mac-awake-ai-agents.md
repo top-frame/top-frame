@@ -1,46 +1,47 @@
 +++
-title = "Keep your Mac awake while Claude Code or Codex works"
-description = "Let your Mac stay awake while an AI coding agent is working in the Terminal and sleep when it is done, with a notification. Free and open source."
-updated = 2026-12-22
+title = "Keep your Mac awake while Claude Code, Codex or Aider works"
+description = "Top Frame keeps a Mac awake while an AI coding agent in your terminal is working, then lets it sleep and tells you when the agent is done. Free and open source."
+updated = 2026-12-17
 template = "page.html"
 [extra]
-guide = "Keep awake and timers"
 short = "Keep awake for AI agents"
-blurb = "Awake while Claude Code, Codex or Aider works, asleep when it is done."
-h1 = "Keep your Mac awake while an AI agent works"
-next = ["keep-mac-awake-lid-closed", "keep-mac-awake", "cli"]
+blurb = "Stay awake while Claude Code, Codex or Aider works, then sleep."
+h1 = "Keep your Mac awake while an AI coding agent works"
 llms_title = "Keep your Mac awake for AI agents"
 llms_blurb = "Claude Code, Codex, Aider and others; sleep when done"
-llms_order = 9
+llms_order = 6
 +++
 
-You give Claude Code a long task, walk away, and come back to a sleeping Mac and half a task. `caffeinate` prevents that, but then the Mac stays awake all night. [Top Frame](@/_index.md) watches the agent instead.
-
-## Set it up
-
-1. [Install Top Frame](@/help.md#install).
-2. In **Settings › Keep awake**, switch on the part for AI agents.
-3. Choose what happens when they are done: a notification, display off, or sleep.
+A long agent run is the worst time for a Mac to fall asleep. You start Claude Code or Codex on a refactor, walk away, and come back to a sleeping laptop and a task that stopped halfway. `caffeinate` or a keep-awake app fixes that, but then the Mac stays awake long after the agent finished. Top Frame watches the agent instead: it keeps the Mac awake while the agent works and lets it sleep once it is done.
 
 ## Which agents it knows
 
-Claude Code, Codex, OpenCode, Kilo Code, Gemini CLI, Aider, Cursor Agent, Goose, Amp, Crush and Qwen Code. You can add any other command by its name. Desktop apps, such as the Claude app, do not count.
+Out of the box: **Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider, Cursor Agent, Goose, Amp, Crush and Qwen Code**. The list is a set of command names under **Settings, Keep awake, AI agents**, so you can add any other command-line agent by its process name. The desktop Claude app is not the `claude` command, and it does not count.
 
-## How it knows an agent is working
+## How it decides an agent is working
 
-- Its Terminal output changes. These agents show a moving indicator while they work and stand still while they wait for you.
-- Or the agent, or something it started, uses the processor.
+- **Terminal output.** Every one of these agents animates a spinner while it works and sits still at its prompt, so fresh output on the agent's terminal counts as working.
+- **CPU.** The agent and everything it started (tool runs, builds, tests) using 2 % of a core or more also counts. That catches agents without a terminal.
+- **Done.** Once the agent has been quiet for the time you pick (1, 2, 5, 10 or 30 minutes; 2 by default), the session ends and you get a notification.
 
-When neither has happened for 2 minutes (you can choose 1 to 30), the agent counts as done. An agent waiting for your answer counts as done too, so the notification also tells you when you are needed.
+The process table is read with `libproc` every few seconds, without spawning anything. The screen may sleep while the agent works; only system sleep is held off.
+
+## What happens when it is done
+
+Choose one under **When the agents are done**:
+
+1. **Notify only** (the default).
+2. **Sleep the display.**
+3. **Sleep the Mac**, but only when nothing else is keeping it awake.
 
 ## With the lid closed
 
-Switch on the lid option for agents in the same place. It uses Top Frame's helper and asks for your password once. Normal sleep returns when the agents are done. [Mind the heat in a bag](@/keep-mac-awake-lid-closed.md).
+Turn on **Keep agents working with the lid closed** and a long run can continue in a bag or on a shelf. It uses Top Frame's power helper, which asks for your password once; normal sleep comes back as soon as the agents are done. Mind the heat on a closed laptop.
 
-## Let the agent ask about your Mac
+## Also useful for agents
 
-`topframe mcp` is a local [MCP](https://modelcontextprotocol.io) server. With it an agent can read how busy, hot or full the Mac is. Changing anything is off by default, needs a token, and asks you every time.
+- **Agent sessions.** Turn on **Track agent sessions** under **Settings, Dashboard** to keep a local timeline of each run with its CPU and GPU peaks.
+- **A shortcut.** Option-Command-A starts or stops a keep-awake session by hand; `topframe awake 30` does the same from a terminal.
+- **A local MCP bridge.** `topframe mcp` gives an agent five read-only tools for your Mac's status over stdio. Writes are off unless you enable them, need a token, and ask for confirmation on the Mac every time.
 
-```
-claude mcp add topframe -- "/Applications/Top Frame.app/Contents/MacOS/barwatch" mcp
-```
+Everything runs locally. There is no account and no telemetry, and the menu bar process uses about 22 MB at idle in the project's measurements.

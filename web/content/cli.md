@@ -1,28 +1,19 @@
 +++
-title = "The topframe command: every command with an example"
-description = "All commands of the topframe command line: hide icons, keep the Mac awake, timers, charge limit, status as JSON, plugins and more, with examples."
-updated = 2026-12-22
+title = "topframe command line reference: every command with an example"
+description = "Every topframe command: toggle and hide menu bar icons, awake, timer, pomodoro, power bank, lid, schedule, charge limit, status and more, each with an example and what it prints."
 template = "page.html"
 [extra]
-guide = "Command line and comparisons"
-next = ["keep-mac-awake", "pomodoro-timer-menu-bar", "hide-menu-bar-icons"]
 short = "Command line"
 blurb = "Every topframe command, with an example."
 h1 = "The topframe command line"
 llms_title = "topframe command line reference"
 llms_blurb = "every command with an example"
-llms_order = 12
+llms_order = 10
 +++
 
 `topframe` is the command line client for the menu bar app. Each command sends a request to the running Top Frame and prints its reply, so start the app first. A command that needs no app (`help`, `version`, `guide`, `platform`) works without it. Run `topframe help` for the same list on your Mac.
 
-The program is inside the app. Give it its short name once, then open a new Terminal window:
-
-```
-echo "alias topframe='\"/Applications/Top Frame.app/Contents/MacOS/barwatch\"'" >> ~/.zshrc
-```
-
-Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Applications/Top Frame.app/Contents/MacOS/barwatch"` there.
+Examples below use the `topframe` name on the path. Run the binary from the app bundle if the name is not on your path: `"/Applications/Top Frame.app/Contents/MacOS/barwatch"`.
 
 ## Menu bar icons
 
@@ -38,7 +29,7 @@ Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Ap
 
 ## Windows and the dashboard
 
-- `topframe open` (aliases `topframe dashboard`): open the dashboard. Example: `$ topframe open`. It appears under the menu bar.
+- `topframe open` (aliases `topframe dashboard`): open the dashboard. Example: `$ topframe open`. The popover window appears under the menu bar.
 - `topframe settings`: open the settings window. Example: `$ topframe settings`.
 - `topframe search <text>`: open the menu bar app finder with the text typed in. Example: `$ topframe search wifi`.
 - `topframe theme install ID|URL`: apply a built-in or validated color theme. Example: `$ topframe theme install ID`, with `ID` replaced by a theme's name. Expected output: the app's reply; an unknown theme is an error.
@@ -49,9 +40,9 @@ Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Ap
 - `topframe stats`: print CPU, memory, disk, network, battery and ping as plain text. Example: `$ topframe stats`.
 - `topframe pause` and `topframe resume`: stop or restart monitoring. Example: `$ topframe pause`.
 - `topframe doctor`: inspect the live sampler and the config. Example: `$ topframe doctor`. Expected output: JSON diagnostics, useful when a reading looks stuck.
-- `topframe dvr [minutes]`: read the recorded history. Example: `$ topframe dvr 10`.
-- `topframe insights`: print the system report (disk forecast, disk health, heat, memory leaks, crashes, open ports) as JSON. Example: `$ topframe insights`. Off until you turn it on in Settings.
-- `topframe battery-insights`: print the battery report (charger, charging speed, sleep, overnight drain, ageing) as JSON. Example: `$ topframe battery-insights`.
+- `topframe dvr [minutes]`: read the local history of samples. Example: `$ topframe dvr 10`.
+- `topframe insights`: print the system insight pack (disk fill forecast, SMART verdict, thermal history, memory leaks, crash digest, listening ports) as JSON. Example: `$ topframe insights`. Needs the insight pack switched on in Settings.
+- `topframe battery-insights`: print the battery insight pack (charger, charge-rate graph, sleep/wake, overnight drain, aging forecast) as JSON. Example: `$ topframe battery-insights`.
 
 ## Keep awake, timers and modes
 
@@ -59,13 +50,13 @@ Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Ap
 - `topframe timer <minutes>`: start a timer for 1 to 1440 minutes. Example: `$ topframe timer 25`. `topframe timer stop` cancels it.
 - `topframe pomodoro [work [break [rounds]]]`: focus rounds with breaks, in minutes. The default is 25 / 5 / 4. Example: `$ topframe pomodoro 50 10 3`. `topframe pomodoro off` stops it.
 - `topframe powerbank [on|off]`: power bank mode, which keeps the Mac awake with the lid closed and stops before the battery is drained or the Mac gets too hot. Example: `$ topframe powerbank on`.
-- `topframe mode [name|off|status|list]`: show or choose a mode. Example: `$ topframe mode list`. `topframe mode off` turns the current mode off.
-- `topframe helper install`: install the power helper again (asks for your password once). Example: `$ topframe helper install`.
+- `topframe mode [name|off|status|list]`: inspect or select a runtime mode. Example: `$ topframe mode list`. `topframe mode off` turns the current mode off.
+- `topframe helper install`: reinstall the root power helper (asks for your password once). Needed to pick up Low Power Mode support after an update. Example: `$ topframe helper install`.
 
 ## Lid, schedule and charge limit
 
-- `topframe lid [on|off|min]`: turn on *Shut down when the lid closes* for `<min>` minutes (it is off unless you turn it on), or run `topframe lid skip`, `cancel`, `status`, `preview`, `report` or `test [seconds]`. Example: `$ topframe lid 60`.
-- `topframe schedule [HH:MM|on|off|cancel|postpone [min]|skip|status]`: shut down or restart at a clock time, every day by default. Example: `$ topframe schedule 23:30 restart`. `topframe schedule status` reports the schedule.
+- `topframe lid [on|off|min]`: arm the lid action (power off on lid close) for `<min>` minutes, or run `topframe lid skip`, `cancel`, `status`, `preview`, `report` or `test [seconds]`. Example: `$ topframe lid 60`.
+- `topframe schedule [HH:MM|on|off|cancel|skip|status]`: shut down or restart at a clock time, every day by default. Example: `$ topframe schedule 23:30 restart`. `topframe schedule status` reports the schedule.
 - `topframe charge [80-100|off|full]`: battery charge limit on macOS 26.4 and later. It stops charging at that level, switches the limit off, or charges to 100% once. Example: `$ topframe charge 80`. With no argument it prints the current limit.
 
 ## Plugins, updates and the app
@@ -82,7 +73,7 @@ Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Ap
 
 - `topframe rules`: print the automation rules and their conditions as JSON. Example: `$ topframe rules`.
 - `topframe webhooks`: print the configured outgoing webhooks as JSON. Example: `$ topframe webhooks`. Secrets are never printed.
-- `topframe mcp`: serve local MCP over stdio, for an AI agent to call. `topframe mcp token` prints a token; put it in `TOPFRAME_MCP_TOKEN` to let the agent use the tools that change things. Example: `$ topframe mcp token`. [Setting it up with an agent](@/keep-mac-awake-ai-agents.md)
+- `topframe mcp`: serve local MCP over stdio, for an AI agent to call. `topframe mcp token` prints a token; put it in `TOPFRAME_MCP_TOKEN` to let the agent use the tools that change things. Example: `$ topframe mcp token`. The keep-awake guide covers agent setup.
 - `topframe help` (or `topframe --help`): print the command list. Example: `$ topframe help`. Expected output: the usage text.
 - `topframe version` (or `topframe --version`): print the version. Example: `$ topframe version`. Expected output: `topframe` followed by the version number.
 

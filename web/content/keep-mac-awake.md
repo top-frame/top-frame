@@ -1,62 +1,38 @@
 +++
-title = "Keep your Mac awake: timers, triggers and the caffeinate command"
-description = "Stop your Mac from sleeping for an hour, until a clock time, or while an app, a download or a call runs. Free, with Top Frame or with Apple's caffeinate."
-updated = 2026-12-22
+title = "Keep your Mac awake: free menu bar app with timers and triggers"
+description = "Top Frame can keep a Mac awake for a set time, until a clock time or when an app runs, even with the lid closed. Free and open source, an Amphetamine-style option."
+updated = 2026-12-15
 template = "page.html"
 [extra]
-guide = "Keep awake and timers"
 short = "Keep your Mac awake"
-blurb = "For a time, until a clock time, or while something runs."
-h1 = "Keep your Mac awake"
-next = ["keep-mac-awake-lid-closed", "keep-mac-awake-ai-agents", "pomodoro-timer-menu-bar"]
+blurb = "Timers, triggers, AI agents and closed-lid sessions."
+h1 = "Keep your Mac awake with a free menu bar app"
 llms_title = "Keep your Mac awake"
-llms_blurb = "timers, triggers and caffeinate"
-llms_order = 7
+llms_blurb = "timers, triggers, AI agents, lid closed"
+llms_order = 3
 +++
 
-## Once, without an app
+Macs sleep to save power, which is a problem during a long download, a build, a presentation or a task running in the background. macOS ships a `caffeinate` command, and many people use an app such as Amphetamine. Top Frame has a keep-awake feature of its own, built into the same small menu bar app.
 
-Apple's own command keeps the Mac awake for an hour:
+## Start a session
 
-```
-caffeinate -dt 3600
-```
+- From the dashboard or the menu bar menu, choose a length up to 24 hours, type a clock time such as `18:30`, or leave it open-ended.
+- From the command line: `topframe awake 30` for 30 minutes, `topframe awake off` to stop.
+- From a link or a Shortcut: `topframe://awake?minutes=30`.
+- Optionally let the display sleep while the Mac stays awake.
 
-`-d` keeps the display on too. Close the Terminal window to stop. For more than that, a menu bar app is easier.
+## Let it decide for you
 
-## With Top Frame
+Triggers keep the Mac awake automatically: while on the power adapter, above a battery level, while the CPU is busy, while chosen apps run, on chosen Wi-Fi networks, with an external display, during a download, on a call, while audio plays, or on a weekly schedule.
 
-[Top Frame](@/_index.md) is a free menu bar app. Click a reading, then **Keep awake**, and choose a length up to 24 hours, a clock time such as 18:30, or until you stop it. <kbd>⌥⌘A</kbd> starts and stops it from anywhere.
+It can also watch **AI coding agents**. It stays awake while Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI or Aider is working, then lets the Mac sleep when the agent is done and sends a notification.
 
-{{ <shot name="settings-awake" alt="Top Frame Settings, Keep awake" /> }}
+## Lid closed and power bank mode
 
-You choose whether the display stays on, what happens at the end (nothing, display off, or sleep), and at which battery level and temperature it stops.
+Keeping a Mac awake with the lid closed goes through the power helper, with no password per session. **Power bank mode** is for charging a phone from a Mac in a bag: it keeps the ports powered, sleeps the screen, turns on Low Power Mode, and stops at a battery floor or a CPU-temperature limit. Treat any closed-lid use with care for heat, and use the temperature limit.
 
-## Automatically
+## Compared with Amphetamine
 
-Under **Settings › Keep awake**, a session can start by itself and end when the reason is gone:
+The project's [comparison table](@/compare.md) lists timed and open-ended sessions, triggers, closed-lid use, power bank mode, display-only sleep and session notifications as covered. Amphetamine is a dedicated, long-established app that does only this; Top Frame is the better fit if you also want a system monitor, network view or a battery charge limit (80 to 95 percent, using macOS's native limit on macOS 26.4 and later) in the same app.
 
-- a chosen app runs, or an app fills the screen
-- a download or upload is running
-- a call is on, or sound plays
-- an [AI coding agent](@/keep-mac-awake-ai-agents.md) is working
-- power is connected, the battery is above a level, or the processor is busy
-- an external display, a chosen Wi-Fi network or a Bluetooth device is connected
-- on weekdays and hours you set
-
-## With the lid closed
-
-Works too, also on battery. It needs your password once. [How it works, and what to watch out for](@/keep-mac-awake-lid-closed.md)
-
-## From a script or a Shortcut
-
-```
-topframe awake 30
-topframe awake off
-```
-
-The link `topframe://awake?minutes=30` does the same.
-
-## Top Frame or Amphetamine?
-
-[Amphetamine](https://apps.apple.com/us/app/amphetamine/id937984704) is free, too, and has more triggers, for example for USB devices, drives and VPN. Take it if keeping the Mac awake is all you need. Top Frame fits if you also want readings, network checks or a charge limit in the same app.
+Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.

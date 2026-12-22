@@ -15,22 +15,18 @@ Hiding menu bar icons is experimental and uses a private macOS API, so results c
 
 ## Guides
 
-- [Hide menu bar icons on a Mac](https://top-frame.github.io/top-frame/hide-menu-bar-icons/): what macOS does alone, and hiding icons until you need them with Top Frame on macOS 27
-- [Install Top Frame, first steps and help](https://top-frame.github.io/top-frame/help/): installing, the unsigned-app warning, permissions, troubleshooting, uninstalling
-- [CPU, memory and network in the Mac menu bar](https://top-frame.github.io/top-frame/menu-bar-system-monitor/): choose readings, understand them, and find what slows the Mac down
-- [Mac temperature and fan monitor](https://top-frame.github.io/top-frame/mac-temperature-monitor/): CPU temperature and fan speed in the menu bar, heat alerts
-- [Ping and network monitor](https://top-frame.github.io/top-frame/network-monitor/): ping, loss, DNS speed, outage log, speed test
-- [Wi-Fi signal and VPN status](https://top-frame.github.io/top-frame/wifi-vpn-menu-bar/): signal, channel, link speed, and whether traffic uses the VPN
-- [Keep your Mac awake](https://top-frame.github.io/top-frame/keep-mac-awake/): timers, triggers and caffeinate
-- [Keep a Mac awake with the lid closed](https://top-frame.github.io/top-frame/keep-mac-awake-lid-closed/): what macOS allows alone, closed-lid sessions without a display or on battery, and the heat risk
+- [Free Bartender alternative](https://top-frame.github.io/top-frame/bartender-alternative/): hide menu bar icons on macOS 27
+- [Free iStat Menus and Stats alternative](https://top-frame.github.io/top-frame/istat-menus-alternative/): system monitor in the menu bar
+- [Keep your Mac awake](https://top-frame.github.io/top-frame/keep-mac-awake/): timers, triggers, AI agents, lid closed
+- [Mac battery charge limit](https://top-frame.github.io/top-frame/battery-charge-limit/): 80 to 95 percent, macOS 26.4+
+- [Ping and network monitor](https://top-frame.github.io/top-frame/network-monitor/): latency, loss, DNS, speed test
 - [Keep your Mac awake for AI agents](https://top-frame.github.io/top-frame/keep-mac-awake-ai-agents/): Claude Code, Codex, Aider and others; sleep when done
-- [Mac battery charge limit](https://top-frame.github.io/top-frame/battery-charge-limit/): 80 to 95 percent on macOS 26.4 or later, full by a time
-- [Focus and Pomodoro timer](https://top-frame.github.io/top-frame/pomodoro-timer-menu-bar/): countdown and rounds from the menu bar, a shortcut or the command line
-- [Top Frame 5.0 showcase](https://top-frame.github.io/top-frame/5/): every 5.0 feature plus the interactive live demo: themes, plugin store and dashboard demos
+- [Temperature and fan monitor](https://top-frame.github.io/top-frame/mac-temperature-monitor/): CPU, GPU and battery temperatures, fan speeds, heat alerts
+- [Wi-Fi and VPN status](https://top-frame.github.io/top-frame/wifi-vpn-menu-bar/): signal, channel, link speed, VPN on the default route
+- [Pomodoro and focus timer](https://top-frame.github.io/top-frame/pomodoro-timer-menu-bar/): menu bar countdown, rounds, CLI and URL
 - [topframe command line reference](https://top-frame.github.io/top-frame/cli/): every command with an example
-- [Top Frame vs Bartender, Ice, iStat Menus, Stats, Amphetamine and AlDente](https://top-frame.github.io/top-frame/compare/): where Top Frame is enough and where the other app is better
-- [Free Bartender alternative](https://top-frame.github.io/top-frame/bartender-alternative/): honest comparison with Bartender 7, and what to use before macOS 27
-- [Free iStat Menus and Stats alternative](https://top-frame.github.io/top-frame/istat-menus-alternative/): Top Frame, Stats and iStat Menus side by side
 - [All guides](https://top-frame.github.io/top-frame/guides/): every Top Frame guide in one place
-- [What's new in Top Frame 5.0](https://top-frame.github.io/top-frame/whats-new-5/): simpler dashboard, new menu bar readings, rules, webhooks, plugins, charging, less memory
-- [Press kit](https://top-frame.github.io/top-frame/press/): facts, descriptions, icon and screenshots
+- [Top Frame 5.0 showcase](https://top-frame.github.io/top-frame/5/): every 5.0 feature plus the interactive live demo: themes, plugin store and dashboard demos
+- [Press kit](https://top-frame.github.io/top-frame/press/): facts, description, icon and screenshots
+- [What's new in Top Frame 5.0](https://top-frame.github.io/top-frame/whats-new-5/): every feature 5.0 adds: modules, insight packs, rules, webhooks, the plugin store, themes, and the live demo
+- [Top Frame vs Bartender, iStat Menus, Stats and more](https://top-frame.github.io/top-frame/compare/): feature-by-feature comparison with Bartender, Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente

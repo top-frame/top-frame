@@ -1,11 +1,11 @@
 base_url = "https://top-frame.github.io/top-frame"
 title = "Top Frame"
-description = "Free, open-source menu bar app for Mac. Hide menu bar icons, see CPU, memory, network and battery, and keep your Mac awake. No account, no telemetry."
+description = "Top Frame — lightweight macOS menu bar monitor and manager. Hide menu bar icons, monitor CPU, RAM and battery, test your network and keep your Mac awake."
 compile_sass = false
 minify_html = true
 build_search_index = false
 
 [extra]
 # Fallback to the current published release; Pages refreshes this from GitHub before each build.
-version = "2.9.1"
+version = "2.7.0"
 repo = "https://github.com/top-frame/top-frame"
