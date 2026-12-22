@@ -10,122 +10,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One macOS job on purpose: GitHub cancels a job that waits too long for a macOS runner ("not
-  # acquired by Runner"), and every extra macOS job is one more chance of that.
+  # Nothing here needs a Mac. The Rust checks are in macos.yml and platforms.yml.
   check:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - name: Format
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - name: Clippy
-        run: |
-          set +e
-          cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.jsonl" 2>&1
-          result=$?
-          python3 - "$RUNNER_TEMP/clippy.jsonl" <<'PY'
-          import json, sys
-          escape = lambda value: str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          for line in open(sys.argv[1], encoding="utf-8"):
-              try:
-                  event = json.loads(line)
-              except json.JSONDecodeError:
-                  text = line.strip()
-                  if text and any(word in text.lower() for word in ("error:", "failed", "cannot", "could not")):
-                      print(f"::error title=Clippy process::{escape(text)}")
-                  continue
-              if event.get("reason") != "compiler-message":
-                  continue
-              diagnostic = event.get("message", {})
-              if diagnostic.get("level") not in ("warning", "error"):
-                  continue
-              span = next((s for s in diagnostic.get("spans", []) if s.get("is_primary")), {})
-              props = []
-              if span.get("file_name"):
-                  props.append("file=" + escape(span["file_name"]))
-              if span.get("line_start"):
-                  props.append("line=" + str(span["line_start"]))
-              code = diagnostic.get("code") or {}
-              props.append("title=" + escape(code.get("code", "Rust diagnostic")))
-              print(f"::error {','.join(props)}::{escape(diagnostic.get('message', ''))}")
-          PY
-          cat "$RUNNER_TEMP/clippy.jsonl"
-          exit "$result"
-      - name: Tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
-      # The declared minimum (rust-version in src-tauri/Cargo.toml), not the stable used above.
-      - name: Check on the minimum Rust version
-        run: |
-          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
-          rustup toolchain install "$version" --profile minimal
-          cargo "+$version" check --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
-      - name: Plugin lint (every bundled plugin is verified)
-        run: |
-          status=0
-          for dir in plugins/*/; do
-            if ! out=$(scripts/plugin-lint.sh "$dir" 2>&1); then
-              printf '%s\n' "$out"
-              echo "::error title=Plugin lint::${dir} failed"
-              status=1
-            fi
-            for field in quality ramMb category icon; do
-              if ! jq -e "has(\"$field\")" "${dir}plugin.json" >/dev/null; then
-                echo "::error title=Plugin store metadata::${dir}plugin.json is missing \"$field\" (the store lists only plugins that carry quality, ramMb, category and icon)"
-                status=1
-              fi
-            done
-            if [ ! -f "${dir}README.md" ]; then
-              echo "::error title=Plugin store metadata::${dir}README.md is missing"
-              status=1
-            fi
-          done
-          exit "$status"
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
       - name: UI syntax
         run: for file in ui/*.js; do node --check "$file" || exit; done
       - name: Pages and release metadata tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Lint Homebrew cask and workflows
         run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew install actionlint
           brew style Casks/top-frame.rb
-          actionlint
+          actionlint -shellcheck=
       - name: Check Homebrew cask against latest published release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > "$RUNNER_TEMP/latest-release.json"
           python3 scripts/pages_release.py --release-json "$RUNNER_TEMP/latest-release.json" --check-cask Casks/top-frame.rb
+
+  # The dashboard and the website demos. WebKit is the engine the Mac app uses.
+  ui:
+    name: ui (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    # Comes with the browsers installed. Keep the version equal to @playwright/test in package.json.
+    container: mcr.microsoft.com/playwright:v1.66.0-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Python (serves the test pages; the image has none)
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
       - name: Dashboard dependencies
         run: npm ci --ignore-scripts
-      - name: Playwright version
-        id: playwright
-        run: node -p "'version=' + require('./package.json').devDependencies['@playwright/test']" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers
-        id: browser-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - name: Install Playwright browsers
-        if: steps.browser-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium webkit
-      - name: Playwright browser cache status
-        run: |
-          echo "Playwright browser cache hit: ${{ steps.browser-cache.outputs.cache-hit == 'true' }}"
       - name: Dashboard regression tests
         run: |
           set +e
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/playwright.json" npm run test:ui -- --reporter=json
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/playwright.json" npm run test:ui -- --project=${{ matrix.browser }} --reporter=json
           result=$?
           python3 - "$RUNNER_TEMP/playwright.json" "$result" <<'PY'
           import json, sys
