@@ -12,7 +12,7 @@ llms_blurb = "what macOS does alone, and hiding icons until you need them with T
 llms_order = 1
 +++
 
-You may not need an app. Start with what your Mac can do, and use one when you want icons out of sight but still a click away.
+To hide menu bar icons on a Mac, first remove the ones you do not use with Command-drag, or switch off some system items in System Settings. Top Frame can tuck other icons away on macOS 27, where the feature is experimental. You may not need an app: start with what your Mac can do, and use one when you want icons out of sight but still a click away.
 
 ## Without an app
 
@@ -53,3 +53,5 @@ On an older macOS, a dedicated app is the better choice: [Ice](https://github.co
 ## An icon is missing and you did not hide it?
 
 The menu bar is probably full. On a Mac with a notch, icons that do not fit are left out without a message. Quit an app you do not need, or hide some icons to make room.
+
+See also: [icons hidden by the MacBook notch](@/menu-bar-icons-hidden-behind-notch.md) and [a free Ice alternative](@/ice-alternative.md).

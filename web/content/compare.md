@@ -12,7 +12,7 @@ llms_blurb = "feature-by-feature comparison with Bartender, Dimble, PingBar, Sta
 llms_order = 18
 +++
 
-Top Frame merges the ideas of three open-source menu bar apps into one small native tool, and adds keep-awake, a charge limit, a lid action and more. This page compares it feature by feature with the apps people use to hide menu bar icons (Bartender, Dimble) and watch the system (Stats, iStat Menus), plus the network (PingBar), keep-awake (Amphetamine) and battery (AlDente) tools it overlaps with.
+Top Frame is compared below with Bartender, iStat Menus, Stats, Amphetamine and AlDente, feature by feature, including where it falls short. It merges the ideas of three open-source menu bar apps into one small native tool, and adds keep-awake, a charge limit, a lid action and more. This page compares it feature by feature with the apps people use to hide menu bar icons (Bartender, Dimble) and watch the system (Stats, iStat Menus), plus the network (PingBar), keep-awake (Amphetamine) and battery (AlDente) tools it overlaps with.
 
 Top Frame's icon hiding is still experimental and needs macOS 27, while Bartender's is mature. The tables below say where Top Frame matches an app, where it only partly does, and where it does not try.
 
@@ -125,4 +125,4 @@ If you need icon hiding that works on an older macOS today, or fan control, a de
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later. Longer reads: [a free Bartender alternative](@/bartender-alternative.md) and [a free iStat Menus and Stats alternative](@/istat-menus-alternative.md).
 
-More alternatives with their own pages: [Ice](@/ice-alternative.md), [Stats](@/stats-alternative.md), [AlDente](@/aldente-alternative.md) and [Amphetamine, KeepingYouAwake and caffeinate](@/amphetamine-alternative.md). For a short, sourced description of the app to quote, see the [press kit](@/press.md).
+More alternatives with their own pages: [Ice](@/ice-alternative.md), [Stats](@/stats-alternative.md), [icons hidden by the MacBook notch](@/menu-bar-icons-hidden-behind-notch.md), [AlDente](@/aldente-alternative.md) and [Amphetamine, KeepingYouAwake and caffeinate](@/amphetamine-alternative.md). For a short, sourced description of the app to quote, see the [press kit](@/press.md).

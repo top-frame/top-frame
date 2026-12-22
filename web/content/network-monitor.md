@@ -12,7 +12,7 @@ llms_blurb = "latency, loss, DNS, speed test"
 llms_order = 8
 +++
 
-When a call stutters or a page hangs, the first question is whether it is the Wi-Fi, the internet line or the site. Top Frame keeps that answer in the menu bar: latency, packet loss and DNS speed at a glance, with more detail one click away.
+Top Frame shows ping latency, packet loss and DNS speed in the Mac menu bar, for free and with no account. When a call stutters or a page hangs, the first question is whether it is the Wi-Fi, the internet line or the site. Top Frame keeps that answer in the menu bar: latency, packet loss and DNS speed at a glance, with more detail one click away.
 
 ## In the menu bar
 

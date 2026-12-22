@@ -12,7 +12,7 @@ llms_blurb = "signal, channel, link speed, VPN on the default route"
 llms_order = 11
 +++
 
-The Wi-Fi icon tells you that you are connected, not how well. Top Frame shows the numbers behind it, and whether your traffic is really going through the VPN you think is on.
+Top Frame shows your Wi-Fi signal, noise, channel and link speed, and whether your VPN is on the default route, in the Mac menu bar. The Wi-Fi icon tells you that you are connected, not how well. Top Frame shows the numbers behind it, and whether your traffic is really going through the VPN you think is on.
 
 ## Wi-Fi
 

@@ -12,7 +12,7 @@ llms_blurb = "Amphetamine, KeepingYouAwake, caffeinate and Top Frame compared fo
 llms_order = 23
 +++
 
-To keep a Mac awake without an app, use the `caffeinate` command that ships with macOS. For a menu bar switch, KeepingYouAwake is a free, MIT-licensed app that wraps `caffeinate`. Amphetamine is free too and sits in the Mac App Store. Top Frame adds timers, triggers and a closed-lid option to the same menu bar app as its monitors. All of them prevent sleep only while the Mac is on, and none of them keep a closed laptop running on battery unless you say so.
+To keep a Mac awake without an app, use the `caffeinate` command that ships with macOS. For a menu bar switch, KeepingYouAwake is a free, MIT-licensed app that wraps `caffeinate`. Amphetamine is free too and sits in the Mac App Store. Top Frame adds timers, triggers and a closed-lid option to the same menu bar app as its monitors. The tools differ on closed laptops. `caffeinate` prevents sleep for a time you set and does not manage the lid. KeepingYouAwake prevents sleep on desktop Macs, and on a laptop only while its lid is open. Amphetamine's listing does not say how it handles a closed lid, so check its own documentation. Top Frame can keep a laptop awake with the lid closed, on battery, within the limits set in the app.
 
 Facts about other apps come from their App Store pages and GitHub repositories. Checked 22 December 2026.
 
@@ -39,7 +39,7 @@ Limits: it has no menu bar switch and no schedule. Its `-w` option keeps it awak
 - **Latest release:** 1.6.8, published 12 September 2025. The repository was last updated on 15 August 2026.
 - **Limits:** it prevents sleep only on desktop Macs and on portable Macs with the lid open. The README says this is for macOS limits and thermal reasons, so a closed laptop is not kept awake.
 
-The README also says the original Caffeine, by Lighthead Software, is no longer updated, and that KeepingYouAwake was written as a replacement. Caffeine, as far as this page checks, is not a current option.
+The README also says the original Caffeine, by Lighthead Software, is no longer updated, and that KeepingYouAwake was written as a replacement. KeepingYouAwake's README says Caffeine has not been updated in a while, so this page does not treat it as a live option.
 
 ## Amphetamine
 

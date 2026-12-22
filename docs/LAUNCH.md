@@ -85,7 +85,9 @@ do not hand the copy to a personal account. The owner-only steps are in section 
 
 ---
 
-## 4. Ready-to-paste copy
+## 4. Ready-to-paste copy (5.0 launch, 24 December 2026)
+
+Post only after 5.0 is the latest release on GitHub. Until then, the copy says "beta". Every post says who is posting.
 
 ### Show HN
 
@@ -93,39 +95,33 @@ do not hand the copy to a personal account. The owner-only steps are in section 
 **Title:**
 
 ```
-Show HN: Top Frame, a free open-source macOS menu bar app in Rust
+Show HN: Top Frame 5.0, a free open-source macOS menu bar app in Rust
 ```
 
 **URL:** `https://github.com/top-frame/top-frame`
 
-**Text, optional:**
+**Text:**
 
 ```
-I maintain Top Frame, a free and open-source macOS menu bar app written in Rust with native
-AppKit status items. It hides menu bar icons on macOS 27 (experimental, private API), shows CPU,
-GPU, memory, disk, network, Wi-Fi, battery and temperatures, pings hosts, measures DNS and packet
-loss, keeps the Mac awake, limits the charge and can shut down when you close the lid.
+I maintain Top Frame. It is a free, open-source (GPL-3.0) macOS menu bar app. 5.0 is the release we plan for 24 December 2026, and it is in beta until then.
 
-The menu bar process never creates a web view. The dashboard is a short-lived second process that
-exits when you close it. docs/RAM.md has the memory numbers and how they were measured.
+The problem: a crowded menu bar, and several apps just to see CPU, memory and network, ping a host, keep the Mac awake and limit the charge. Top Frame does those jobs in one small app.
 
-It is GPL-3.0, no account, no telemetry. Monitoring works on macOS 12 and later; icon hiding needs
-macOS 27. Install with Homebrew or the one-command script, both clear the quarantine.
+What is new in 5.0: weather, meetings and reminders in the menu bar, automation rules, webhooks, energy profiles and 34 plugins. Everything is opt-in: nothing starts sampling, notifying or sending until you switch it on.
 
-https://github.com/top-frame/top-frame
+The technical part: two processes. The menu bar process is Rust with native AppKit status items, and it never creates a web view. The dashboard is a Tauri window in a second process that exits when you close it. On one Mac (M3 Max, macOS 27.3), the menu bar process used 13 MB in everyday use over 12 hours, about 0.35% of one core. docs/RAM.md has the method and the commands, so you can check it.
 
-I would like feedback on the memory numbers, the macOS 27 icon hiding, and anything that feels
-wrong on your Mac.
+Two limits. Hiding icons needs macOS 27 and uses a private Apple interface, so it is experimental and a macOS update can break it. The app is ad-hoc signed, not notarized, so Homebrew or the install script clears the quarantine. Monitoring works on macOS 12 and later.
+
+Disclosure: I maintain it. No account, no telemetry. I would like feedback on the memory numbers, the private interface, and anything that breaks on your Mac.
 ```
 
-**Notes:** Use the repo URL, not the website. Show HN asks for something people can try, and the
-guidelines rule out landing pages. Post when you can stay in the thread for at least three hours.
-Do not ask anyone to upvote. Do not mention this file.
+**Notes:** Show HN asks for something people can try, so the repository is the link. Be around for at least three hours. Do not ask for upvotes. Do not post on the same day as Product Hunt.
 
 ### Product Hunt
 
-**Where:** https://www.producthunt.com/launch
-**Tagline:**
+**Where:** https://www.producthunt.com/launch. Read the current launch rules before you book a date.
+**Tagline (40 characters):**
 
 ```
 The free, open-source macOS menu bar app
@@ -134,168 +130,81 @@ The free, open-source macOS menu bar app
 **Description:**
 
 ```
-Hide menu bar icons (macOS 27, experimental), see CPU, GPU, memory, disk, network, battery and
-temperatures at a glance, ping and DNS, keep the Mac awake, limit the charge and shut down when you close the lid.
-One small native app instead of four. GPL-3.0, no account, no telemetry.
+Top Frame 5.0 adds weather, meetings and reminders to the Mac menu bar, automation rules and 34 plugins. It also does icon hiding (macOS 27, experimental), CPU, GPU, memory, network, ping, keep-awake and a charge limit. GPL-3.0, no account, no telemetry.
 ```
 
-**Maker comment, post immediately:**
+**First comment, post right after launch:**
 
 ```
-Hi Product Hunt. I maintain Top Frame. It does the everyday jobs of several menu bar apps in one small
-Rust app, with no web view until you open the dashboard.
+Hi Product Hunt. I maintain Top Frame. 5.0 is the big update: weather, meetings and reminders in the menu bar, automation rules, and 34 plugins with a store.
 
-It is free and open source (GPL-3.0). No account, no telemetry, no subscription. If it is useful,
-tell me what is missing. I am here for questions.
+It is free and open source (GPL-3.0). No account, no telemetry, no subscription. The menu bar part is native Rust and AppKit with no web view, so it stays small. Ask me anything about it, and I will answer every comment.
 ```
 
-**Notes:** Read the current launch rules before booking a date. Do not run Product Hunt and Show
-HN on the same day; you cannot answer both threads well. Do not ask for upvotes. Reply to every
-comment.
+**Notes:** Do not run Product Hunt and Show HN on the same day. Do not ask for upvotes. Reply to every comment.
 
-### Reddit
+### r/macapps
 
-Rules vary by subreddit. Read the current rules and pinned thread before posting. Use one sub at
-a time, one post per sub, and do not copy the same text across subs. If a sub's rules do not
-expressly allow app promotion, do not post there.
-
-**r/SideProject**
+Read the subreddit's current rules and its pinned thread first. If the rules do not allow app promotion, or they need account age, karma or a monthly thread you do not meet, skip it. Attach a current 5.0 screenshot.
 
 ```
-Title: I maintain a free, open-source macOS menu bar app that does the jobs of several
+Title: Top Frame 5.0 (beta): free, open-source menu bar app for stats, icons, keep-awake and charge limit
 
 Body:
-I maintain Top Frame. It covers the everyday jobs of apps like Bartender, iStat Menus, Amphetamine and
-AlDente in one small app. Each of them goes deeper in its own field; docs/COMPARISON.md says where.
+Disclosure: I maintain Top Frame.
 
-Top Frame hides menu bar icons on macOS 27 (experimental), shows CPU/GPU/memory/disk/network/
-battery/temperatures, pings and does DNS, keeps the Mac awake, limits the charge and can shut down when you close the lid. Rust plus native AppKit, no web view until you open the dashboard.
+Problem: a crowded menu bar, and several apps just to see stats, ping, keep the Mac awake and limit charging.
 
-GPL-3.0, no account, no telemetry.
+What it does: hides icons on macOS 27 (experimental), shows CPU, GPU, memory, disk, network, battery and temperatures, ping and DNS, keeps the Mac awake, and caps the battery charge. 5.0 (beta, planned for 24 December 2026) adds weather, meetings and reminders in the menu bar, automation rules and 34 plugins.
 
-Install: https://github.com/top-frame/top-frame (Homebrew or the one-command script, both clear
-the quarantine).
-
-Feedback welcome, especially on memory and the experimental icon hiding.
-```
-
-**r/macOS**
-
-```
-Title: Free, open-source menu bar app: hide icons, stats, ping, keep awake
-
-Body:
-I maintain Top Frame, a free and open-source macOS menu bar app. It does icon hiding on macOS 27
-(experimental), a system monitor (CPU, GPU, memory, disk, network, Wi-Fi, battery, temperatures),
-ping and DNS, keep awake, a charge limit and shutting down when the lid closes in one native app.
-
-GPL-3.0, no account, no telemetry. Homebrew or the one-command installer, so you do not hit the
-"damaged" dialog.
-
-https://github.com/top-frame/top-frame
-```
-
-**r/rust**
-
-```
-Title: Top Frame: a macOS menu bar app in Rust and Tauri with no web view at idle
-
-Body:
-I maintain Top Frame. Two processes: a tray process in Rust with native AppKit status items and
-no web view, and a short-lived Tauri dashboard that exits when you close it. docs/RAM.md has the
-memory and CPU numbers with the commands that produced them.
-
-It also does icon hiding through a private macOS 27 API, ping over ICMP and TCP, and SMC sensors.
-
-Code and numbers: https://github.com/top-frame/top-frame (docs/RAM.md has the measurements).
-Feedback on the architecture welcome.
-```
-
-**r/opensource**
-
-```
-Title: Top Frame, a GPL-3.0 macOS menu bar app (hide icons, stats, ping, keep awake)
-
-Body:
-I maintain Top Frame, a free and open menu bar app that does the everyday jobs of several others. Rust and
-Tauri. No account, no telemetry.
-
-https://github.com/top-frame/top-frame
-```
-
-**r/macapps, only if the current rules allow it**
-
-Read the subreddit rules and the pinned monthly thread first. If the sub requires account age,
-karma, a pricing flair or a monthly thread, meet it or skip the sub. Do not create an account to
-get around a limit. If there is a monthly "App List" thread, use the PCP shape below and attach a
-current screenshot.
-
-```
-Top Frame
-
-[screenshot attached]
-
-Problem: A crowded Mac menu bar means running several apps just to see stats, ping, stay awake
-and limit charging.
-
-Comparison: Versus Bartender and Ice for hiding icons, Top Frame is free and open source, but its
-hiding is experimental on macOS 27 and uses macOS's own animation rather than configurable styles.
-Versus iStat Menus and Stats for monitoring, it adds ping, DNS, icon hiding and keep awake, but has no fan
-control.
-
-Pricing: Free. No paid tier, no account, no telemetry. GPL-3.0.
+Price: free. GPL-3.0, no account, no telemetry.
 
 Link: https://github.com/top-frame/top-frame
 ```
 
-### X, Bluesky and Mastodon: four-post thread
+### Four-post thread: X, Bluesky and Mastodon
 
-**Where:** https://x.com/compose/post, https://bsky.app/, or the project's Mastodon account.
-**Use:** post the four posts below as one thread, from the project account only. Each post stays under 280 characters.
-Post the 5.0 posts on 24 December, after the release is live. Before that, post only the stable 2.9.1 posts.
+**Where:** https://x.com/compose/post, https://bsky.app/, or the project's Mastodon account. Use the project account only.
+**Use:** post the four posts as one thread. The first post leads with the problem and includes the disclosure. Post 5.0 copy on 24 December, after the release is live.
 
 **Post 1 of 4**
 
 ```
-Top Frame is a free, open-source macOS menu bar app. I maintain it. It hides icons (macOS 27, experimental), shows CPU, GPU, memory, network, battery and temperatures, pings hosts and keeps the Mac awake. No account, no telemetry. GPL-3.0. https://github.com/top-frame/top-frame
+A crowded Mac menu bar often means several apps: one for stats, one for ping, one to keep the Mac awake, one for the battery. I maintain Top Frame, which does those jobs in one small app. Free, open source, no account, no telemetry. https://github.com/top-frame/top-frame
 ```
 
 **Post 2 of 4**
 
 ```
-Monitoring works on macOS 12 and later. Hiding icons needs macOS 27 and uses a private Apple interface, so a macOS update can break it. Quitting Top Frame brings every icon back.
+5.0 is the big update, planned for 24 December 2026 and in beta until then. It adds weather, meetings and reminders in the menu bar, automation rules, webhooks, energy profiles and 34 plugins.
 ```
 
 **Post 3 of 4**
 
 ```
-The menu bar process has no web view. The dashboard is a separate process that exits when you close it. The memory and CPU numbers, and how they were measured, are in docs/RAM.md in the repository.
+The menu bar process has no web view. The dashboard is a second process that exits when you close it. On one Mac, the menu bar process used 13 MB in everyday use over 12 hours. docs/RAM.md has the method and the commands.
 ```
 
 **Post 4 of 4**
 
 ```
-5.0 is in beta and planned for 24 December 2026. It adds weather, meetings and reminders in the menu bar, automation rules, webhooks and 34 plugins. Feedback welcome. https://top-frame.github.io/top-frame/whats-new-5/
+Hiding icons needs macOS 27 and uses a private Apple interface, so it is experimental. Quitting Top Frame brings every icon back. A short film about 5.0 is on the release page: https://top-frame.github.io/top-frame/whats-new-5/#watch
 ```
 
 **Notes:** One thread, one account. No tags of media accounts, influencers or large accounts. No automatic cross-posting.
-Do not repost the same text to other accounts on the same day.
 
-### Newsletters and creators
+### Newsletter pitch
 
-Only send to publications that publish a tips address and say they accept pitches. One email per
-publication. No list, no bcc, no follow-up unless they reply. Examples that have covered Mac apps
-include MacStories, One Thing Well, Dense Discovery and macOS Weekly; check each site's current
-submission page before sending.
+**Where:** the publication's published tips address only. One email, no list, no follow-up unless they reply.
 
 ```
-Subject: Top Frame, a free open-source macOS menu bar app
+Subject: Top Frame 5.0, a free open-source macOS menu bar app
 
 Hi [name],
 
-I maintain Top Frame, a free and open-source macOS menu bar app in Rust. It hides menu bar icons
-on macOS 27 (experimental), shows CPU, GPU, memory, disk, network, battery and temperatures,
-pings and does DNS, keeps the Mac awake and limits the charge. GPL-3.0, no account, no telemetry.
+I maintain Top Frame, a free and open-source macOS menu bar app. 5.0 is planned for 24 December 2026 and is in beta now. It adds weather, meetings and reminders in the menu bar, automation rules and 34 plugins, on top of icon hiding (macOS 27, experimental), monitoring, ping and DNS, keep-awake and a charge limit. GPL-3.0, no account, no telemetry.
+
+The technical angle, if it fits: the menu bar process is Rust with native AppKit and no web view, and the dashboard is a second process that exits when closed. The memory numbers and the method are in the repository.
 
 Repo: https://github.com/top-frame/top-frame
 Site: https://top-frame.github.io/top-frame/

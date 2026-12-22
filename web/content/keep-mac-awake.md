@@ -12,7 +12,7 @@ llms_blurb = "timers, triggers, AI agents, lid closed"
 llms_order = 5
 +++
 
-Macs sleep to save power, which is a problem during a long download, a build, a presentation or a task running in the background. macOS ships a `caffeinate` command, and many people use an app such as Amphetamine. Top Frame has a keep-awake feature of its own, built into the same small menu bar app.
+To keep a Mac awake, Top Frame's keep awake holds it for a set time, until a clock time, or while an app runs, and it is free and open source. Macs sleep to save power, which is a problem during a long download, a build or a presentation. macOS ships a `caffeinate` command, and many people use an app such as Amphetamine. Top Frame has a keep-awake feature of its own, built into the same small menu bar app.
 
 ## Start a session
 
@@ -36,3 +36,5 @@ Keeping a Mac awake with the lid closed goes through the power helper, which ask
 The project's [comparison table](@/compare.md) lists timed and open-ended sessions, triggers, closed-lid use, power bank mode, display-only sleep and session notifications as covered. Amphetamine is a dedicated, long-established app that does only this; Top Frame is the better fit if you also want a system monitor, network view or a battery charge limit (80 to 95 percent, using macOS's native limit on macOS 26.4 and later) in the same app.
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.
+
+See also: [free Amphetamine, KeepingYouAwake and caffeinate alternatives](@/amphetamine-alternative.md).

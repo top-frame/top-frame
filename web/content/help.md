@@ -26,7 +26,7 @@ brew install --cask top-frame/top-frame/top-frame
 
 ## macOS says it is damaged or cannot be opened {#blocked}
 
-The file is fine. macOS says this about apps that Apple has not checked in advance, which needs a paid developer account the project does not have.
+If macOS says Top Frame is damaged or blocked, the file is fine: Top Frame is ad-hoc signed and not notarized by Apple, so macOS blocks it until you allow it. macOS says this about apps that Apple has not checked in advance, which needs a paid developer account the project does not have.
 
 Run this once in the Terminal, then open Top Frame again:
 
