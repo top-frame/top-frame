@@ -61,6 +61,7 @@ a:hover { color: var(--accent-hover); }
 /* A piece of the Mac's screen: the photographed menu bar (its colours continue below it) and the rendered window. */
 .screen { position: relative; overflow: hidden; border-radius: var(--radius); background: linear-gradient(200deg, #55719d 0, #3c4f7c 45%, #2c2f52 100%); height: clamp(27rem, 56vw, 36rem); }
 .bar { height: 32px; background: url(../shots/menubar.webp) right / auto 32px no-repeat; }
+@media (max-width: 44rem) { .bar { background-position: right -11rem top; } } /* keep Top Frame's own readings in view */
 .screen img { position: absolute; left: clamp(.75rem, 4%, 2rem); top: 44px; width: min(74%, 23rem); border-radius: 14px; box-shadow: 0 0 0 1px rgb(0 0 0 / .18), 0 24px 60px rgb(10 12 40 / .45); }
 .screen ul { display: none; }
 .note { margin-top: -1rem; }
