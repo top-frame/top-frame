@@ -27,7 +27,7 @@ your machine" until you have run it.
 | Temperatures and fans | yes | no (no hwmon-style reader yet) | yes, from `/sys/class/hwmon`; the card stays empty when the kernel exposes none |
 | Power rails and clocks | yes | no | no |
 | Hide and reveal menu bar icons | yes | not applicable | not applicable |
-| Charge limit, lid action, power helper | yes | no | no |
+| Charge limit, shut down when the lid closes, power helper | yes | no | no |
 | Menu bar folders, layouts | yes | no | no |
 | App icons for launchers | yes | no (needs the shell icon API; not done) | yes, for an id that names an installed desktop entry (`org.gnome.Calculator` for `org.gnome.Calculator.desktop`); the PNG from the icon theme, so SVG-only icons show none |
 | Plugins | yes (in `sandbox-exec`) | no: plugins refuse to run without the macOS sandbox | no, same reason |
@@ -44,7 +44,7 @@ your machine" until you have run it.
   Linux reads fans and temperatures from `/sys/class/hwmon`; Windows has no sensor reader yet. The
   Wi-Fi name and signal and the per-app traffic table have no reader on these platforms yet. Those
   dashboard cards stay empty.
-- **Power control.** The charge limit, the lid action and the power helper are macOS only.
+- **Power control.** The charge limit, shutting down when the lid closes and the power helper are macOS only.
 - **Mac actions.** Dark mode, Finder toggles, Now Playing and Time Machine status are macOS only.
   The dashboard does not offer them on other platforms.
 - **Plugins.** Plugin commands run only inside macOS's `sandbox-exec`. With no equivalent sandbox
@@ -82,7 +82,7 @@ shows both.
   socket filename because `/tmp` is shared. Windows listens on `127.0.0.1` on a random port and
   writes the port and a random 256-bit token to an endpoint file in the per-user temp folder. Every
   connection must send the token first. See
-  `docs/SECURITY_ARCHITECTURE.md`.
+  [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md).
 - **Keep awake.** On Windows the sleep block is held by a copy of the app started with
   `--keep-awake`, which ends when the app stops it. On Linux it is `systemd-inhibit` around `sleep`. Linux
   keeps the display on only when `gnome-session-inhibit` is on the PATH (GNOME); there the session is
