@@ -12,7 +12,7 @@ llms_blurb = "facts, description, icon and screenshots"
 llms_order = 16
 +++
 
-Top Frame is a free, open-source macOS menu bar app. This page has its facts, a short description, the icon and screenshots for writing about it. Writing about Top Frame, adding it to a list or making a video? Use anything on this page. No permission needed, and no need to credit beyond the app's name and a link.
+Top Frame is a free, open-source macOS menu bar app. This page has the facts, a short description, the icon and screenshots. Writing about Top Frame, adding it to a list or making a video? Use anything on this page. No permission needed, and no need to credit beyond the app's name and a link.
 
 ## In one sentence
 

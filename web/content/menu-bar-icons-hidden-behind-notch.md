@@ -12,7 +12,7 @@ llms_blurb = "why icons disappear behind the MacBook notch, Command-drag, Scale 
 llms_order = 19
 +++
 
-On a MacBook with a notch, icons that do not fit beside it are left out of the menu bar without a message. To get them back, remove or quit the items you do not need, and make the icons closer together. Top Frame's **Icon spacing** setting packs them tighter, and on macOS 27 the app can also hide the icons you choose. Hiding is not the same as making room: the setting is what makes more icons fit.
+On a MacBook with a notch, icons that do not fit beside it are left out of the menu bar without a message. To get them back, remove or quit the items you do not need, and make the icons closer together. Top Frame's **Icon spacing** setting packs them tighter, and on macOS 27 the app can also hide the icons you choose. Hiding takes icons out of the row; spacing lets more of them fit in it.
 
 ## Why icons disappear
 
@@ -41,7 +41,7 @@ Top Frame has an **Icon spacing** setting. Open **Settings › Menu bar › Look
 - **Roomy**: 12 px
 - **macOS default**
 
-Picking a value applies it at once. Top Frame restarts the system's menu bar items so the change shows straight away. The app writes two keys, `NSStatusItemSpacing` and `NSStatusItemSelectionPadding`, and it caps the value at 24 px. Choosing **macOS default** removes both keys. The code does not check the macOS version before showing this setting, so it appears on every macOS version the app supports. How much room it gives on a notched Mac depends on how many items you have, and it has not been measured on a notched Mac for this page.
+Picking a value applies it at once. Top Frame restarts the system's menu bar items so the change shows straight away. The app writes two keys, `NSStatusItemSpacing` and `NSStatusItemSelectionPadding`, and it caps the value at 24 px. Choosing **macOS default** removes both keys. How much room you gain depends on how many items you have.
 
 ## The same change from Terminal, without Top Frame
 
@@ -67,7 +67,7 @@ The values match what Top Frame writes for Compact. If you change one key withou
 
 Top Frame hides the icons you pick so they stay out of the bar until you need them. On macOS 27 it does this through an interface Apple does not document, and the feature is marked experimental.
 
-- **Hiding needs macOS 27.** On macOS 12 to 26 Top Frame runs its monitors and tools but cannot hide other apps' icons. The spacing setting is not limited to macOS 27 in the code, but this page has not tested it on every version.
+- **Hiding needs macOS 27.** On macOS 12 to 26 Top Frame runs its monitors and tools but cannot hide other apps' icons. The spacing setting does not need macOS 27.
 - **Quitting Top Frame brings every icon back.** Nothing is removed from macOS, so the fallback is simply to quit.
 
 See [how to hide menu bar icons](@/hide-menu-bar-icons.md) for the setup on macOS 27.

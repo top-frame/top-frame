@@ -12,7 +12,7 @@ llms_blurb = "timers, triggers, AI agents, lid closed"
 llms_order = 5
 +++
 
-To keep a Mac awake, Top Frame's keep awake holds it for a set time, until a clock time, or while an app runs, and it is free and open source. Macs sleep to save power, which is a problem during a long download, a build or a presentation. macOS ships a `caffeinate` command, and many people use an app such as Amphetamine. Top Frame has a keep-awake feature of its own, built into the same small menu bar app.
+To keep a Mac awake, Top Frame's keep awake holds it for a set time, until a clock time, or while an app runs, and it is free and open source. Macs sleep to save power, which is a problem during a long download, a build or a presentation. macOS ships a `caffeinate` command, and many people use an app such as Amphetamine. Top Frame does the same job from the menu bar app that already shows your stats.
 
 ## Start a session
 

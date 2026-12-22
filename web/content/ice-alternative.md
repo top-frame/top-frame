@@ -5,7 +5,7 @@ updated = 2026-12-22
 template = "page.html"
 [extra]
 short = "Ice alternative"
-blurb = "Ice on macOS 14 and 15; on macOS 26 only pre-releases, with open crash reports. Top Frame hides icons on macOS 27."
+blurb = "Ice for macOS 14 and 15, Top Frame for hiding icons on macOS 27."
 h1 = "A free Ice alternative for your Mac menu bar"
 llms_title = "Free Ice alternative for Mac menu bar"
 llms_blurb = "Ice (macOS 14+, best on 14 and 15) compared with Top Frame (hides icons on macOS 27): license, versions, limits"

@@ -12,7 +12,7 @@ llms_blurb = "feature-by-feature comparison with Bartender, Dimble, PingBar, Sta
 llms_order = 18
 +++
 
-Top Frame is compared below with Bartender, iStat Menus, Stats, Amphetamine and AlDente, feature by feature, including where it falls short. It merges the ideas of three open-source menu bar apps into one small native tool, and adds keep-awake, a charge limit, a lid action and more. This page compares it feature by feature with the apps people use to hide menu bar icons (Bartender, Dimble) and watch the system (Stats, iStat Menus), plus the network (PingBar), keep-awake (Amphetamine) and battery (AlDente) tools it overlaps with.
+This page compares Top Frame feature by feature with the apps people use to hide menu bar icons (Bartender, Dimble) and watch the system (Stats, iStat Menus), plus the network (PingBar), keep-awake (Amphetamine) and battery (AlDente) tools it overlaps with, including where it falls short. Top Frame merges the ideas of three open-source menu bar apps into one small native tool, and adds keep-awake, a charge limit, a lid action and more.
 
 Top Frame's icon hiding is still experimental and needs macOS 27, while Bartender's is mature. The tables below say where Top Frame matches an app, where it only partly does, and where it does not try.
 

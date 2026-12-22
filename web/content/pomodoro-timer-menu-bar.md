@@ -12,7 +12,7 @@ llms_blurb = "menu bar countdown, rounds, CLI and URL"
 llms_order = 12
 +++
 
-Top Frame has a free focus timer and pomodoro in the Mac menu bar. Start it from the menu, a shortcut or the terminal, and watch it count down next to the clock. A timer is one of those things you want one click away and never in a separate window. Top Frame has a focus timer and a pomodoro built into the same menu bar app that shows your stats, so there is nothing extra to install.
+Top Frame has a free focus timer and pomodoro in the Mac menu bar. Start it from the menu, a shortcut or the terminal, and watch it count down next to the clock. A timer is one of those things you want one click away and never in a separate window. These are part of the same app that shows your stats, so there is nothing extra to install.
 
 ## Start a timer
 

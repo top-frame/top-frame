@@ -12,7 +12,7 @@ llms_blurb = "Claude Code, Codex, Aider and others; sleep when done"
 llms_order = 9
 +++
 
-Top Frame keeps a Mac awake while an AI coding agent such as Claude Code or Codex is working, then lets it sleep when the agent finishes. A long agent run is the worst time for a Mac to fall asleep. You start Claude Code or Codex on a refactor, walk away, and come back to a sleeping laptop and a task that stopped halfway. `caffeinate` or a keep-awake app fixes that, but then the Mac stays awake long after the agent finished. Top Frame watches the agent instead: it keeps the Mac awake while the agent works and lets it sleep once it is done.
+Top Frame keeps a Mac awake while an AI coding agent such as Claude Code or Codex is working, then lets it sleep when the agent finishes. A long agent run is the worst time for a Mac to fall asleep. You start Claude Code or Codex on a refactor, walk away, and come back to a sleeping laptop and a task that stopped halfway. `caffeinate` or a keep-awake app fixes that, but then the Mac stays awake long after the agent finished. Top Frame watches the agent itself, so the Mac sleeps as soon as the work is done.
 
 ## Which agents it knows
 

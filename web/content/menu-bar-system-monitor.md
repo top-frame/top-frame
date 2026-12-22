@@ -12,7 +12,7 @@ llms_blurb = "choose readings, understand them, and find what slows the Mac down
 llms_order = 4
 +++
 
-Top Frame shows CPU, memory, network speed, ping and temperature in the Mac menu bar, for free and as open source. macOS has no menu bar readings for CPU or memory; Activity Monitor is a window you open. Top Frame works on macOS 12 and later.
+Top Frame shows CPU, memory, network speed, ping and temperature in the Mac menu bar, for free and as open source. macOS shows these numbers in Activity Monitor, which is a window you have to open. Top Frame works on macOS 12 and later.
 
 ## Set it up
 

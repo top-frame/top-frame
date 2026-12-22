@@ -12,7 +12,7 @@ llms_blurb = "CPU, GPU and battery temperatures, fan speeds, heat alerts"
 llms_order = 10
 +++
 
-Top Frame shows your Mac's CPU, GPU and battery temperatures and fan speeds in the menu bar, for free, and can alert you when a temperature crosses a limit you set. A Mac that runs hot gets slower before it gets loud: macOS throttles the chip to cool it down. Top Frame puts the CPU temperature next to the clock, so you can see heat build up, and it can tell you when it crosses a line you set.
+Top Frame shows your Mac's CPU, GPU and battery temperatures and fan speeds in the menu bar, for free, and can alert you when a temperature crosses a limit you set. A Mac that runs hot gets slower before it gets loud: macOS throttles the chip to cool it down. With the CPU temperature next to the clock, you see the heat build up before that happens.
 
 ## What it reads
 

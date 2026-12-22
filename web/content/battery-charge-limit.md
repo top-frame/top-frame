@@ -12,7 +12,7 @@ llms_blurb = "80 to 95 percent, macOS 26.4+"
 llms_order = 7
 +++
 
-Top Frame stops your MacBook charging at 80, 85, 90 or 95 percent, using macOS's own charge limit. It needs macOS 26.4 or later and a Mac laptop with Apple silicon. A MacBook that sits on the charger all day spends hours at 100 percent, which wears the battery faster. A charge limit stops charging at a lower level and runs the Mac from the adapter instead. Top Frame has one built in, in the same small menu bar app that monitors your Mac.
+Top Frame stops your MacBook charging at 80, 85, 90 or 95 percent, using macOS's own charge limit. It needs macOS 26.4 or later and a Mac laptop with Apple silicon. A MacBook that sits on the charger all day spends hours at 100 percent, which wears the battery faster. With a limit set, the Mac stops charging earlier and runs from the adapter instead.
 
 **Requirement up front:** the charge limit needs a Mac laptop on **macOS 26.4 or later**. It uses macOS's own charge limit, so it holds while the Mac sleeps and asks for no password. On older macOS versions Top Frame still runs, without this feature.
 
