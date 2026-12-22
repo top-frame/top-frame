@@ -10,22 +10,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Builds on the declared minimum (rust-version in src-tauri/Cargo.toml), not on stable.
-  msrv:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Read declared minimum Rust version
-        id: msrv
-        run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ steps.msrv.outputs.version }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - name: Check on the minimum Rust version
-        run: cargo check --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+  # One macOS job on purpose: GitHub cancels a job that waits too long for a macOS runner ("not
+  # acquired by Runner"), and every extra macOS job is one more chance of that.
   check:
     runs-on: macos-latest
     steps:
@@ -73,6 +59,12 @@ jobs:
           exit "$result"
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+      # The declared minimum (rust-version in src-tauri/Cargo.toml), not the stable used above.
+      - name: Check on the minimum Rust version
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" check --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
       - name: Plugin lint (every bundled plugin is verified)
         run: |
           status=0
