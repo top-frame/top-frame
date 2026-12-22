@@ -13,7 +13,7 @@ llms_order = 13
 
 `topframe` is the command line client for the menu bar app. Each command sends a request to the running Top Frame and prints its reply, so start the app first. A command that needs no app (`help`, `version`, `guide`, `platform`) works without it. Run `topframe help` for the same list on your Mac.
 
-The program is inside the app. Give it its short name once, then open a new Terminal window:
+`topframe` is the command-line tool that comes with Top Frame. It runs the app's features from Terminal, including hiding icons, keep-awake, timers, the power bank mode, the charge limit and status. The program is inside the app. Give it its short name once, then open a new Terminal window:
 
 ```
 echo "alias topframe='\"/Applications/Top Frame.app/Contents/MacOS/barwatch\"'" >> ~/.zshrc

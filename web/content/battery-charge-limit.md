@@ -12,7 +12,7 @@ llms_blurb = "80 to 95 percent, macOS 26.4+"
 llms_order = 7
 +++
 
-A MacBook that sits on the charger all day spends hours at 100 percent, which wears the battery faster. A charge limit stops charging at a lower level and runs the Mac from the adapter instead. Top Frame has one built in, in the same small menu bar app that monitors your Mac.
+Top Frame stops your MacBook charging at 80, 85, 90 or 95 percent, using macOS's own charge limit. It needs macOS 26.4 or later and a Mac laptop with Apple silicon. A MacBook that sits on the charger all day spends hours at 100 percent, which wears the battery faster. With a limit set, the Mac stops charging earlier and runs from the adapter instead.
 
 **Requirement up front:** the charge limit needs a Mac laptop on **macOS 26.4 or later**. It uses macOS's own charge limit, so it holds while the Mac sleeps and asks for no password. On older macOS versions Top Frame still runs, without this feature.
 
@@ -43,3 +43,5 @@ Web links cannot change the charge limit, so a page you visit cannot change it b
 AlDente is a dedicated, mature charging app and covers older macOS versions. Top Frame fits if you are on macOS 26.4 or later and want the charge limit in the same app as your system monitor. Feature tables are in the [full comparison](@/compare.md).
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.
+
+See also: [a free AlDente alternative](@/aldente-alternative.md), which compares Apple's limit with AlDente's free and Pro versions.

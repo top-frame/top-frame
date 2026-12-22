@@ -12,7 +12,7 @@ llms_blurb = "choose readings, understand them, and find what slows the Mac down
 llms_order = 4
 +++
 
-macOS has Activity Monitor, but it is a window you have to open. Top Frame puts the numbers next to the clock. It is free, open source and works on macOS 12 and later.
+Top Frame shows CPU, memory, network speed, ping and temperature in the Mac menu bar, for free and as open source. macOS shows these numbers in Activity Monitor, which is a window you have to open. Top Frame works on macOS 12 and later.
 
 ## Set it up
 
@@ -36,3 +36,5 @@ To be told without looking, open **Settings › Alerts** and set a limit, such a
 ## What it costs
 
 A monitor should not be the thing that slows your Mac down. Top Frame's menu bar part is a small native program. The dashboard is a separate one that ends when you close it. The [measurements](https://github.com/top-frame/top-frame/blob/main/docs/RAM.md) list memory and processor time, and the Mac they were taken on.
+
+See also: [a free Stats alternative](@/stats-alternative.md), with the license and macOS versions of each.

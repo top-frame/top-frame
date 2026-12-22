@@ -2,7 +2,7 @@
 {%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v ~ "-macOS.dmg" -%}
 {%- set url = page.permalink -%}
 {%- set home = get_url(path='/') -%}
-{%- set guides = ["hide-menu-bar-icons.md", "menu-bar-system-monitor.md", "bartender-alternative.md", "istat-menus-alternative.md", "keep-mac-awake.md", "keep-mac-awake-ai-agents.md", "keep-mac-awake-lid-closed.md", "battery-charge-limit.md", "network-monitor.md", "wifi-vpn-menu-bar.md", "mac-temperature-monitor.md", "pomodoro-timer-menu-bar.md", "cli.md"] -%}
+{%- set guides = ["hide-menu-bar-icons.md", "menu-bar-system-monitor.md", "bartender-alternative.md", "istat-menus-alternative.md", "keep-mac-awake.md", "keep-mac-awake-ai-agents.md", "keep-mac-awake-lid-closed.md", "battery-charge-limit.md", "network-monitor.md", "wifi-vpn-menu-bar.md", "mac-temperature-monitor.md", "pomodoro-timer-menu-bar.md", "cli.md", "menu-bar-icons-hidden-behind-notch.md", "ice-alternative.md", "stats-alternative.md", "aldente-alternative.md", "amphetamine-alternative.md"] -%}
 {%- set kind = page.extra.kind | default(value="guide") -%}
 {%- set social = get_url(path=page.extra.image | default(value="images/social.png")) -%}
 {%- set hub = get_url(path='@/guides.md') -%}

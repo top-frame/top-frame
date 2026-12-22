@@ -1,5 +1,5 @@
 +++
-title = "Keep a Mac awake with the lid closed, with or without a display"
+title = "Keep a Mac awake with the lid closed, without a display"
 description = "When a MacBook stays awake with its lid closed, when it does not, and how to keep it running on battery or without an external display. Free, with the risks."
 updated = 2026-12-22
 template = "page.html"
@@ -12,7 +12,7 @@ llms_blurb = "what macOS allows alone, closed-lid sessions without a display or 
 llms_order = 6
 +++
 
-A MacBook sleeps when you close it. There is one exception built into macOS, and a way around it for everything else.
+A MacBook stays awake with its lid closed only when power is connected, an external display is attached, and a keyboard and mouse are connected. Otherwise it sleeps. Top Frame's keep awake can hold it awake with the lid closed, on battery and without a display, within the limits you set.
 
 ## What macOS does by itself
 

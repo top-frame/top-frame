@@ -35,6 +35,6 @@ If you want CPU, memory and temperatures in the menu bar without a license, the 
 | Remote dashboard, desktop widgets | Varies by app | Not covered | None by design: no account, no server |
 | Also in the app | System monitoring | System monitoring | Ping and DNS, keep-awake, charge limit, icon hiding on macOS 27 |
 
-Top Frame is built to stay light. The menu bar process has no web view, the dashboard is a separate process that exits when closed, and the project measured about 22 MB at idle. Method and caveats are in [RAM.md](https://github.com/top-frame/top-frame/blob/main/docs/RAM.md). Monitoring works on macOS 12 and later, on Apple Silicon and Intel.
+Top Frame is built to stay light. The menu bar process has no web view, the dashboard is a separate process that exits when closed, and the project measured 13 MB in everyday use on the 5.0 beta, and 19 to 22 MB at idle in the 1.0 measurement. Method and caveats are in [RAM.md](https://github.com/top-frame/top-frame/blob/main/docs/RAM.md). Monitoring works on macOS 12 and later, on Apple Silicon and Intel.
 
 If you rely on other iStat Menus extras, or need fan control, Top Frame is not a replacement for those parts. For plain system telemetry in the menu bar, it is a free option that also gives you a network view with latency, packet loss and DNS resolver timing. See the [detailed iStat Menus and Stats tables](@/compare.md).
