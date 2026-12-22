@@ -18,6 +18,8 @@ switch it on.
   drag through a sample day, ask what happened, test a rule against that day, and pause coding agents
   at a temperature limit. They are ideas with made-up data, not features of 5.0. Settings › About has
   a link to the page.
+- **The 5.0 page has a new scroll scene:** big letters fall into a heap, then fly up and arrange
+  themselves into a macOS menu bar.
 
 ### Fixed in beta.13
 

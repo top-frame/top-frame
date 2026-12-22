@@ -49,3 +49,27 @@ test("Top Frame 2 concepts: the temperature limit pauses the heaviest agent firs
   await expect(page.locator("[data-cpu='22'] small")).toHaveText("Paused by you");
   await expect(page.locator("[data-cpu='31'] small")).toContainText("Running");
 });
+
+test("5.0 page: every falling letter lands on its place in the menu bar", async ({ page }) => {
+  const scene = web("templates/whatsnew.html").match(/<section class="fall"[\s\S]*?<\/section>/)[0].replace(/\{\{.*?\}\}/g, "#");
+  await page.setContent(`<style>*{margin:0;box-sizing:border-box}${web("static/release.css")}</style>${scene}<div style="height:100vh"></div>`);
+  await page.addScriptTag({ content: web("static/fall.js") });
+  const at = (p) => page.evaluate((q) => {
+    const s = document.querySelector(".fall");
+    scrollTo(0, s.offsetTop - 64 + q * (s.offsetHeight - s.querySelector(".fall-stage").offsetHeight));
+  }, p);
+  // Farthest distance, in px, between a letter and its glyph in the bar.
+  const off = () => page.evaluate(() => {
+    const glyphs = [...document.querySelectorAll(".fall-bar [data-w]")].filter((n) => n.getClientRects().length).flatMap((n) => [...n.firstChild.data].map((_, i) => {
+      const r = document.createRange(); r.setStart(n.firstChild, i); r.setEnd(n.firstChild, i + 1); return r.getBoundingClientRect();
+    }));
+    const mid = (r) => [r.x + r.width / 2, r.y + r.height / 2];
+    return Math.max(...[...document.querySelectorAll(".fall-big i")].map((l, i) => { const a = mid(l.getBoundingClientRect()), b = mid(glyphs[i]); return Math.hypot(a[0] - b[0], a[1] - b[1]); }));
+  });
+  await at(0.4);
+  await expect.poll(off).toBeGreaterThan(200);
+  await at(0.9);
+  await expect.poll(off).toBeLessThan(1);
+  await at(1);
+  await expect(page.locator(".fall-bar")).toHaveCSS("opacity", "1");
+});
