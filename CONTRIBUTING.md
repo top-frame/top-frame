@@ -6,8 +6,8 @@ CPU.** Ideas are welcome; the smallest version of an idea is the one that ships.
 ## Setup
 
 You need **Rust (stable)** and the **Xcode command line tools** on macOS. The oldest supported Rust is the
-`rust-version` in `src-tauri/Cargo.toml` (1.92); CI runs `cargo check` on that toolchain, so code that
-needs a newer compiler fails the `msrv` job. Windows and Linux build
+`rust-version` in `src-tauri/Cargo.toml` (1.92); CI also checks the code on that toolchain, so code that
+needs a newer compiler fails the step "Check on the minimum Rust version". Windows and Linux build
 from the same tree; see [docs/PLATFORMS.md](docs/PLATFORMS.md) for what each one supports.
 
 ```bash
@@ -58,7 +58,7 @@ zola --root web serve
 zola --root web build        # the same build CI runs; output goes to web/public
 ```
 
-Guide and page text lives in [`web/content/`](../web/content/), and templates in `web/templates/`.
+Guide and page text lives in [`web/content/`](web/content/), and templates in `web/templates/`.
 The `/app` demo is not part of `zola serve`: the Pages job copies `ui/` into `web/public/app` after the
 build. To see it locally, run `mkdir -p web/public/app && cp -r ui/. web/public/app/` after `build`.
 Do not commit `web/public`.
@@ -100,8 +100,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, and
 
 ## Releasing (maintainers)
 
-The website is built only from `web/` (Zola, deployed by `pages.yml`). Edit its copy there; there is no
-second landing page to update. Merge the version bump, then run the Release workflow on `main`:
+The website is built only from `web/` (Zola, deployed by `pages.yml`). Merge the version bump, then run the Release workflow on `main`:
 
 ```sh
 gh workflow run release.yml --ref main
@@ -112,6 +111,7 @@ It builds the universal `.dmg`, creates the `v<version>` tag and the GitHub rele
 to the release a few minutes later. Running it on `main` (rather than pushing a tag) also saves the
 compiled dependencies, so the next release builds faster; pushing a tag that matches the version
 in `src-tauri/tauri.conf.json` (for example `v2.7.0`) still works.
+
 ### Matching a crash to its symbols
 
 The shipped binaries are stripped. Each release also attaches the debug symbols of exactly that
@@ -125,3 +125,8 @@ build, and the Release workflow fails if they are missing:
   `barwatch.exe` or add its folder to the symbol path in WinDbg or Visual Studio.
 - **Linux:** `Top-Frame-<version>-Linux-x86_64-symbols.tar.gz` holds the `.dwp` file; resolve
   addresses with `llvm-symbolizer --obj=barwatch --dwp=<file>.dwp <address>` or load it in `gdb`.
+
+### Telling people about it
+
+[docs/LAUNCH.md](docs/LAUNCH.md) has checked facts, channel rules and ready posts.
+[docs/OUTREACH-SETUP.md](docs/OUTREACH-SETUP.md) covers the first official social profile.

@@ -1,7 +1,7 @@
 {
   "id": "firewall-state",
-  "name": "Firewall state",
-  "description": "macOS application firewall state: global on/off, stealth mode and block-all, read without root.",
+  "name": "Firewall",
+  "description": "Whether the macOS firewall, stealth mode and block-all are on.",
   "entry": "firewall-state.sh",
   "refreshSeconds": 300,
   "timeoutSeconds": 5,

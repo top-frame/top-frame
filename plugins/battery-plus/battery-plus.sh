@@ -10,9 +10,9 @@
 raw=$(/usr/sbin/ioreg -r -c AppleSmartBattery -l 2>/dev/null || true)
 
 if [ -z "$raw" ]; then
-  printf 'Batt n/a\n'
+  printf 'No battery\n'
   printf -- '---\n'
-  printf 'No battery on this Mac\n'
+  printf 'This Mac has no battery\n'
   exit 0
 fi
 
@@ -96,14 +96,12 @@ if [ -n "$pct" ] && [ -n "$temp_whole" ]; then
 elif [ -n "$pct" ]; then
   printf '%s%% %s\n' "$pct" "$glyph"
 else
-  printf 'Batt n/a\n'
+  printf 'Battery ?\n'
 fi
 
 # ---------------------------------------------------------------- the app's own recordings
-# The app gives the plugin a fixed PATH and no readable localtime, so `date` here answers in UTC.
-# Every day boundary is therefore taken from the recordings themselves, never from a guessed clock.
 dir=${TOPFRAME_CONFIG_DIR:-}
-nohist='history not available yet - Top Frame needs to have recorded some'
+nohist='nothing recorded yet (Settings › System history)'
 now=$(date +%s 2>/dev/null || true)
 
 # Time on battery today: battery_cycles.json keeps the measured seconds per local day, and the app
@@ -119,7 +117,7 @@ if [ -n "$dir" ] && [ -f "$dir/battery_cycles.json" ]; then
   fi
 fi
 
-# Charge samples, `ts charge` per DVR bucket, plus the busiest process in each bucket. `latest` is
+# Charge samples, `ts charge` per sample, plus the busiest process in each bucket. `latest` is
 # the newest segment, the app's current day, used for the time-at-95% row.
 samples=''
 tops=''
@@ -152,7 +150,7 @@ overnight=$nohist
 at95=$nohist
 topline='not recorded'
 
-# Time at 95%+ "today": the newest DVR segment is the app's current day, so count only its samples.
+# Time at 95%+ "today": the newest file is the app's current day, so count only its samples.
 if [ -n "$latest" ]; then
   s95=$(sed -n 's/.*"ts":\([0-9][0-9]*\).*"battery":\([0-9][0-9]*\)\([.][0-9]*\)\{0,1\}.*/\1 \2\3/p' "$latest" 2>/dev/null | awk '
     NF >= 2 { n++; T[n] = $1 + 0; C[n] = $2 + 0 }
@@ -161,13 +159,11 @@ if [ -n "$latest" ]; then
 fi
 
 if [ -n "$samples" ]; then
-  # Prefer the last night, 23:00 -> 07:00 local, but only when the sandbox actually exposes local
-  # time (`date` answers in UTC otherwise). Fall back to the longest gap-free stretch that really
-  # lost charge. Either way the number comes from recorded samples.
+  # Prefer the last night, 23:00 to 07:00. Without samples from it, use the longest gap-free stretch
+  # that lost charge.
   today=$(date +%Y-%m-%d 2>/dev/null || true)
   localmid=$(date -j -f "%Y-%m-%d %H:%M:%S" "$today 00:00:00" "+%s" 2>/dev/null || true)
-  utcmid=$(date -u -j -f "%Y-%m-%d %H:%M:%S" "$today 00:00:00" "+%s" 2>/dev/null || true)
-  if [ -n "$localmid" ] && [ "$localmid" != "$utcmid" ]; then
+  if [ -n "$localmid" ]; then
     wstart=$((localmid - 3600)); wend=$((localmid + 25200)); win=night
     [ -n "$now" ] && [ "$now" -lt "$wend" ] && wend=$now
   else
@@ -204,9 +200,9 @@ if [ -n "$samples" ]; then
     rate=$(awk -v a="$wa" -v b="$wb" -v x="$ca" -v y="$cb" 'BEGIN{printf "%.1f", (x - y) / ((b - a) / 3600)}')
     if [ "$kind" = night ]; then
       span=$(printf '%s-%s' "$(date -r "$wa" +%H:%M 2>/dev/null)" "$(date -r "$wb" +%H:%M 2>/dev/null)")
-      overnight="$rate %/h (overnight, $span)"
+      overnight="$rate% per hour ($span)"
     else
-      overnight="$rate %/h over $(hm "$((wb - wa))")"
+      overnight="$rate% per hour over $(hm "$((wb - wa))")"
     fi
     if [ -n "$tops" ]; then
       top=$(printf '%s\n' "$tops" | awk -F'|' -v a="$wa" -v b="$wb" '
@@ -239,7 +235,7 @@ fi
 if [ -n "$temp" ]; then
   printf 'Battery temperature: %s °C\n' "$temp"
 else
-  printf 'Battery temperature: not reported - this Mac exposes no pack sensor to a plugin\n'
+  printf 'Battery temperature: not reported\n'
 fi
 if [ "$plugged" = Yes ]; then
   if [ -n "$watts" ]; then
@@ -250,9 +246,9 @@ if [ "$plugged" = Yes ]; then
 elif [ -n "$plugged" ]; then
   printf 'Charger: no adapter\n'
 else
-  printf 'Charger: not reported - no adapter state from the IO Registry\n'
+  printf 'Charger: not reported\n'
 fi
 printf 'On battery today: %s\n' "$batt_txt"
-printf 'At 95%%+ today: %s\n' "$at95"
+printf 'At 95%% or more today: %s\n' "$at95"
 printf 'Overnight drain: %s\n' "$overnight"
-printf 'Top drainer: %s\n' "$topline"
+printf 'Busiest app then: %s\n' "$topline"

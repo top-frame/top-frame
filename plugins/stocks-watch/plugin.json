@@ -1,11 +1,14 @@
 {
   "id": "stocks-watch",
-  "name": "Stocks watch",
-  "description": "A watchlist of tickers with price and day change; the first ticker's move is the bar. Yahoo chart JSON, no key.",
+  "name": "Stocks",
+  "description": "Prices and today's change for up to eight ticker symbols. From Yahoo Finance, no key needed.",
   "entry": "stocks-watch.sh",
   "refreshSeconds": 300,
   "timeoutSeconds": 10,
   "environment": [
+    "STOCKS_TICKERS"
+  ],
+  "plainSettings": [
     "STOCKS_TICKERS"
   ],
   "permissions": {

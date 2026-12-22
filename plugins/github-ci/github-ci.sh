@@ -1,86 +1,40 @@
 #!/bin/sh
-# Latest GitHub Actions run for one repo. Needs "permissions": {"network": true}.
-# A missing or bad token is a normal state: it prints a row, and the token itself is never printed.
-#
-# The API body stays in a shell variable: a plugin may write $TOPFRAME_CACHE but the sandbox does
-# not let it read the cache back, and "no runs" must never be shown when the real answer was there.
+# The latest GitHub Actions run of one repository. Needs "permissions": {"network": true}.
+#   GITHUB_REPO   owner/name
+#   GITHUB_TOKEN  optional for public repositories, needed for private ones. It is only sent to
+#                 api.github.com, on standard input so it never shows up in the process list.
 set -u
 
+say() { printf '%s\n---\n' "$1"; shift; printf '%s\n' "$@"; exit 0; }
+command -v jq >/dev/null 2>&1 || say 'CI ?' 'jq is missing. On macOS 14 and older run: brew install jq'
+
 repo=${GITHUB_REPO:-top-frame/top-frame}
+case "$repo" in */*/* | *[!A-Za-z0-9._/-]* | /* | */) say 'CI ?' 'GITHUB_REPO must look like owner/name' ;; */*) ;; *) say 'CI ?' 'GITHUB_REPO must look like owner/name' ;; esac
 
-if [ -z "${GITHUB_TOKEN:-}" ]; then
-  printf 'CI ?\n'
-  printf -- '---\n'
-  printf 'set GITHUB_TOKEN in plugin settings\n'
-  exit 0
-fi
-case "$repo" in
-  */*) ;;
-  *) printf 'CI ?\n'; printf -- '---\n'; printf 'GITHUB_REPO must look like owner/repo, not "%s"\n' "$repo"; exit 0 ;;
-esac
-
-if [ ! -x /usr/bin/jq ]; then
-  printf 'CI ?\n'
-  printf -- '---\n'
-  printf 'jq is missing, so the API response cannot be read\n'
-  exit 0
-fi
-
-resp=$(/usr/bin/curl -q -sS --max-time 8 -w '\n%{http_code}' \
-  -H "Authorization: Bearer $GITHUB_TOKEN" \
-  -H 'Accept: application/vnd.github+json' \
-  -H 'X-GitHub-Api-Version: 2022-11-28' \
-  "https://api.github.com/repos/$repo/actions/runs?per_page=1" 2>/dev/null) || resp=""
+resp=$({
+  [ -n "${GITHUB_TOKEN:-}" ] && printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN"
+  printf 'url = "https://api.github.com/repos/%s/actions/runs?per_page=1"\n' "$repo"
+} | /usr/bin/curl -q -sS --connect-timeout 3 --max-time 8 -w '\n%{http_code}' -A top-frame-plugin \
+  -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -K - 2>/dev/null)
 code=$(printf '%s' "$resp" | /usr/bin/tail -n 1)
-json=$(printf '%s' "$resp" | /usr/bin/sed '$d')
-case "$code" in ''|*[!0-9]*) code=000 ;; esac
-
-if [ "$code" != "200" ]; then
-  printf 'CI ?\n'
-  printf -- '---\n'
-  printf 'Repo: %s\n' "$repo"
-  if [ "$code" = "000" ]; then
-    printf 'GitHub API did not answer (offline, or DNS blocked)\n'
-  else
-    printf 'GitHub API answered %s (check the token, the repo name, or your rate limit)\n' "$code"
-  fi
-  exit 0
-fi
-
-field() { printf '%s' "$json" | /usr/bin/jq -r "$1" 2>/dev/null; }
-name=$(field '.workflow_runs[0].name // ""')
-status=$(field '.workflow_runs[0].status // ""')
-conclusion=$(field '.workflow_runs[0].conclusion // ""')
-branch=$(field '.workflow_runs[0].head_branch // ""')
-url=$(field '.workflow_runs[0].html_url // ""')
-updated=$(field '.workflow_runs[0].updated_at // ""')
-
-if [ -z "$name" ]; then
-  printf 'CI none\n'
-  printf -- '---\n'
-  printf 'Repo: %s\n' "$repo"
-  printf 'No workflow runs found\n'
-  exit 0
-fi
-
-if [ "$status" = "completed" ]; then
-  case "$conclusion" in
-    success) printf 'CI ok\n' ;;
-    failure|timed_out|startup_failure) printf 'CI failed\n' ;;
-    cancelled|skipped) printf 'CI %s\n' "$conclusion" ;;
-    *) printf 'CI done\n' ;;
-  esac
-else
-  printf 'CI %s\n' "${status:-unknown}"
-fi
-printf -- '---\n'
-printf 'Repo: %s\n' "$repo"
-printf 'Workflow: %s\n' "$name"
-printf 'Status: %s%s\n' "$status" "${conclusion:+ ($conclusion)}"
-printf 'Branch: %s\n' "$branch"
-[ -n "$updated" ] && printf 'Updated: %s\n' "$updated"
-case "$conclusion" in
-  failure|timed_out|startup_failure) printf 'Latest run %s | color=red\n' "$conclusion" ;;
+case "$code" in
+  200) ;;
+  401) say 'CI ?' 'GitHub refused GITHUB_TOKEN' ;;
+  403 | 429) say 'CI ?' 'Too many requests, or the token may not read Actions' ;;
+  404) say 'CI ?' "$repo was not found" 'A private repository needs GITHUB_TOKEN in Settings › Plugins' ;;
+  '' | 000) say 'CI offline' 'GitHub did not answer' ;;
+  *) say 'CI ?' "GitHub answered with error $code" ;;
 esac
-[ -n "$url" ] && printf 'Open run | href=%s\n' "$url"
+printf '%s' "$resp" | sed '$d' | jq -r --arg repo "$repo" '
+  def flat: tostring | gsub("[[:cntrl:]]"; " ") | gsub(" [|] "; " · ");
+  .workflow_runs[0] as $r
+  | if $r == null then "CI none", "---", "\($repo) has no workflow runs" else
+      (if $r.status != "completed" then ["running", "Running", ""]
+       elif $r.conclusion == "success" then ["ok", "Passed", ""]
+       elif ($r.conclusion | IN("failure", "timed_out", "startup_failure")) then ["failed", "Failed", " | color=red"]
+       else [$r.conclusion // "done", ($r.conclusion // "Done" | gsub("_"; " ")), ""] end) as $s
+      | "CI \($s[0] | .[:20])", "---", "\($s[1]): \($r.name | flat) on \($r.head_branch // "?" | flat)\($s[2])",
+        ($r.display_title // "" | flat | select(. != "" and . != $r.name)), "\($repo) · \($r.updated_at | fromdate | strflocaltime("%d %b, %H:%M"))",
+        "Open this run | href=\($r.html_url)"
+    end' 2>/dev/null || say 'CI ?' 'GitHub sent an answer this plugin does not understand'
 exit 0

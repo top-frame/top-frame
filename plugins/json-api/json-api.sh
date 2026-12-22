@@ -6,9 +6,7 @@
 #                array index, so items.0.name works too. Keys containing a dot are not addressable.
 # JSON_API_UNIT  optional, appended to the menu-bar title and the Value row
 #
-# Parsing uses /usr/bin/jq, which is on the plugin PATH and readable inside the sandbox. python3 is
-# NOT usable here: /usr/bin/python3 is an xcrun shim that the sandbox blocks, and node is not on the
-# plugin PATH. When jq is missing the script says so instead of guessing.
+# Parsing uses jq. python3 is not usable in a plugin: /usr/bin/python3 is a shim the sandbox blocks.
 set -u
 
 url=${JSON_API_URL:-}
@@ -21,13 +19,13 @@ degraded() { # title  hint
   exit 0
 }
 
-[ -n "$url" ] || degraded 'json-api ?' 'set JSON_API_URL (an http or https JSON endpoint) in plugin settings'
+[ -n "$url" ] || degraded 'Set up JSON value' 'Set JSON_API_URL and JSON_API_PATH in Settings › Plugins'
 case "$url" in
   http://*|https://*) ;;
-  *) degraded 'json-api ?' 'JSON_API_URL must start with http:// or https://' ;;
+  *) degraded 'JSON ?' 'JSON_API_URL must start with http:// or https://' ;;
 esac
-[ -n "$path" ] || degraded 'json-api ?' 'set JSON_API_PATH (for example data.metrics.temperature) in plugin settings'
-[ -x /usr/bin/jq ] || degraded 'json-api ?' 'jq is missing, so the JSON reply cannot be read'
+[ -n "$path" ] || degraded 'Set up JSON value' 'Set JSON_API_PATH in Settings › Plugins, for example data.temperature'
+command -v jq >/dev/null 2>&1 || degraded 'JSON ?' 'jq is missing. On macOS 14 and older run: brew install jq'
 
 resp=$(/usr/bin/curl -q -sS --connect-timeout 3 --max-time 8 -w '\n%{http_code}' "$url" 2>/dev/null) || resp=""
 code=$(printf '%s' "$resp" | /usr/bin/tail -n 1)
@@ -39,16 +37,16 @@ disp=${url%%\?*}
 
 if [ "$code" != "200" ]; then
   if [ "$code" = "000" ]; then
-    degraded 'json-api ?' "$disp did not answer (offline, DNS blocked, or not reachable)"
+    degraded 'JSON ?' "$disp did not answer"
   else
-    degraded 'json-api ?' "$disp answered HTTP $code (not a JSON 200)"
+    degraded 'JSON ?' "$disp answered with error $code"
   fi
 fi
 
 # Render the value: scalars as-is, arrays/objects as a short summary, a missing path as a marker.
 # Anything that lands in a row is flattened first, so a " | " or a newline inside a string cannot
 # break the row grammar.
-rendered=$(printf '%s' "$body" | /usr/bin/jq -r --arg p "$path" '
+rendered=$(printf '%s' "$body" | jq -r --arg p "$path" '
   ($p | split(".") | map(if test("^[0-9]+$") then tonumber else . end)) as $path
   | (try getpath($path) catch null) as $v
   | (if $v == null then "(no value at this path)"
@@ -66,11 +64,11 @@ rendered=$(printf '%s' "$body" | /usr/bin/jq -r --arg p "$path" '
 ' 2>/dev/null) || rendered=""
 
 if [ -z "$rendered" ]; then
-  degraded 'json-api ?' "$disp answered, but its body is not JSON this jq can read"
+  degraded 'JSON ?' "$disp did not send JSON"
 fi
 
 if [ "$rendered" = "(no value at this path)" ]; then
-  printf 'json-api ?\n'
+  printf 'JSON ?\n'
   printf -- '---\n'
   printf 'Path: %s\n' "$path"
   printf 'No value at that path in %s\n' "$disp"

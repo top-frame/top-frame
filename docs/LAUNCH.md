@@ -12,8 +12,8 @@ accounts; in that case the owner decides and posts, and an agent does not.
 
 > Disclosure: I maintain Top Frame. It is free and open source (GPL-3.0), with no account and no telemetry.
 
-**Last verified:** 2026-12-16, against `v2.7.1` (`package.json`, the GitHub release and the
-README at that tag). Re-check the facts before every launch; the numbers and OS requirements move.
+**Last verified:** 2026-12-22, against `v2.9.1` (stable) and the 5.0 beta. Re-check the facts before every
+launch; the numbers and OS requirements move.
 
 ---
 
@@ -21,11 +21,11 @@ README at that tag). Re-check the facts before every launch; the numbers and OS 
 
 | Fact | Value | Source |
 | --- | --- | --- |
-| What it is | A free, open-source macOS menu bar app: hide menu bar icons, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping and DNS, keep the Mac awake, cap the charge and act on lid close | README |
+| What it is | A free, open-source macOS menu bar app: hide menu bar icons, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping and DNS, keep the Mac awake, limit the charge and shut down when you close the lid | README |
 | License | GPL-3.0-or-later | `LICENSE`, README badge |
-| Current version | 2.7.1 | `package.json`, release `v2.7.1` |
-| Memory | 19 to 22 MB idle footprint with the dashboard closed; 5.3 MB binary in the published measurement | `docs/RAM.md` |
-| CPU | About 2% of one core with three live graph items; about 0.3% with one text item. The idle run used 0.30 CPU seconds over 33 seconds | README, `docs/RAM.md` |
+| Current version | 2.9.1 stable; 5.0 in beta | GitHub releases |
+| Memory | 13 MB in everyday use (5.0 beta, one Mac, 12 hours); 19 to 22 MB idle in the 1.0 measurement | `docs/RAM.md` |
+| CPU | About 0.35% of one core over 12 hours of everyday use (5.0 beta, one Mac) | `docs/RAM.md` |
 | macOS | Monitoring on macOS 12 and later; icon hiding on macOS 27, experimental, uses a private API | README, FAQ |
 | Build | Universal (arm64 and x86_64); release builds tested on arm64 only | README FAQ |
 | Signing | Ad-hoc signed, not notarized. Homebrew and the install script clear the quarantine; a raw DMG needs one `xattr` command | README, Install |
@@ -33,21 +33,20 @@ README at that tag). Re-check the facts before every launch; the numbers and OS 
 | Platforms | macOS first; Windows and Linux preview builds with a smaller feature set | `docs/PLATFORMS.md` |
 | Links | Repo: https://github.com/top-frame/top-frame · Site: https://top-frame.github.io/top-frame/ · Releases: https://github.com/top-frame/top-frame/releases | README |
 
-**What is new in 2.7.** 2.7.0 rolled the 2.3 to 2.6 builds into one version and added no features
-of its own. 2.7.1 is an accessibility fix for the command palette and shortcut sheet. Do not
-describe 2.7 as a feature launch; describe the app.
+**What is new in 5.0.** Weather, meetings, reminders and countdowns in the menu bar, automation rules, webhooks,
+energy profiles and 34 plugins with a store. Say "beta" until 5.0 is the latest release on GitHub.
 
 **Positioning line, short:**
 
 > Top Frame is a free, open-source macOS menu bar app: hide icons (macOS 27), see every stat, ping
-> and DNS, keep the Mac awake. 19 to 22 MB idle, no account, no telemetry.
+> and DNS, keep the Mac awake. No account, no telemetry.
 
 **Positioning line, long:**
 
 > Top Frame is a free, open-source macOS menu bar app that hides menu bar icons on macOS 27
 > (experimental), monitors CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, pings
-> hosts and measures DNS, keeps the Mac awake, caps the charge and can act on lid close. It is
-> GPL-3.0, uses 19 to 22 MB idle with the dashboard closed, and needs no account or telemetry.
+> hosts and measures DNS, keeps the Mac awake, limits the charge and can shut down when you close the lid. It is
+> GPL-3.0 and needs no account or telemetry.
 
 ---
 
@@ -75,7 +74,7 @@ do not hand the copy to a personal account. The owner-only steps are in section 
 
 - [ ] Confirm the version, memory numbers and macOS requirements against the latest release. Update the copy if they moved.
 - [ ] Check the repo description, topics, homepage and social preview are current before you send traffic to it.
-- [ ] Have current screenshots ready: overview, network, settings and command palette. Use the images in `docs/screenshots`, not old exports.
+- [ ] Have current screenshots ready. Run `node web/shots.cjs` and use the images in `web/static/shots`, not old exports.
 - [ ] Run the install path on a clean Mac: Homebrew first, then the curl script. Check the DMG note only if you link the DMG.
 - [ ] Read the channel's current rules and pinned thread. Note the date you checked.
 - [ ] Use the official account. Do not create a new account to get around age or karma limits.
@@ -105,10 +104,10 @@ Show HN: Top Frame, a free open-source macOS menu bar app in Rust
 I maintain Top Frame, a free and open-source macOS menu bar app written in Rust with native
 AppKit status items. It hides menu bar icons on macOS 27 (experimental, private API), shows CPU,
 GPU, memory, disk, network, Wi-Fi, battery and temperatures, pings hosts, measures DNS and packet
-loss, keeps the Mac awake, caps the charge and can act on lid close.
+loss, keeps the Mac awake, limits the charge and can shut down when you close the lid.
 
 The menu bar process never creates a web view. The dashboard is a short-lived second process that
-exits when you close it. The published measurement is 19 to 22 MB idle with the dashboard closed.
+exits when you close it. docs/RAM.md has the memory numbers and how they were measured.
 
 It is GPL-3.0, no account, no telemetry. Monitoring works on macOS 12 and later; icon hiding needs
 macOS 27. Install with Homebrew or the one-command script, both clear the quarantine.
@@ -136,16 +135,15 @@ The free, open-source macOS menu bar app
 
 ```
 Hide menu bar icons (macOS 27, experimental), see CPU, GPU, memory, disk, network, battery and
-temperatures at a glance, ping and DNS, keep the Mac awake, cap the charge and act on lid close.
-One small native app instead of four. 19 to 22 MB idle, GPL-3.0, no account, no telemetry.
+temperatures at a glance, ping and DNS, keep the Mac awake, limit the charge and shut down when you close the lid.
+One small native app instead of four. GPL-3.0, no account, no telemetry.
 ```
 
 **Maker comment, post immediately:**
 
 ```
-Hi Product Hunt. I maintain Top Frame. I built it because I was paying for several menu bar apps
-that each did one thing, and none of them was light. Top Frame does the lot in one Rust app at 19
-to 22 MB idle, with no web view until you open the dashboard.
+Hi Product Hunt. I maintain Top Frame. It does the everyday jobs of several menu bar apps in one small
+Rust app, with no web view until you open the dashboard.
 
 It is free and open source (GPL-3.0). No account, no telemetry, no subscription. If it is useful,
 tell me what is missing. I am here for questions.
@@ -164,15 +162,14 @@ expressly allow app promotion, do not post there.
 **r/SideProject**
 
 ```
-Title: I built a free, open-source macOS menu bar app instead of four paid ones
+Title: I maintain a free, open-source macOS menu bar app that does the jobs of several
 
 Body:
-I maintain Top Frame. I kept paying for Bartender, iStat Menus, Amphetamine and AlDente, and I
-wanted one small app instead.
+I maintain Top Frame. It covers the everyday jobs of apps like Bartender, iStat Menus, Amphetamine and
+AlDente in one small app. Each of them goes deeper in its own field; docs/COMPARISON.md says where.
 
 Top Frame hides menu bar icons on macOS 27 (experimental), shows CPU/GPU/memory/disk/network/
-battery/temperatures, pings and does DNS, keeps the Mac awake, caps the charge and can act on lid
-close. Rust plus native AppKit, 19 to 22 MB idle, no web view until you open the dashboard.
+battery/temperatures, pings and does DNS, keeps the Mac awake, limits the charge and can shut down when you close the lid. Rust plus native AppKit, no web view until you open the dashboard.
 
 GPL-3.0, no account, no telemetry.
 
@@ -185,12 +182,12 @@ Feedback welcome, especially on memory and the experimental icon hiding.
 **r/macOS**
 
 ```
-Title: Free, open-source menu bar app: hide icons, stats, ping, keep awake (19 to 22 MB idle)
+Title: Free, open-source menu bar app: hide icons, stats, ping, keep awake
 
 Body:
 I maintain Top Frame, a free and open-source macOS menu bar app. It does icon hiding on macOS 27
 (experimental), a system monitor (CPU, GPU, memory, disk, network, Wi-Fi, battery, temperatures),
-ping and DNS, keep awake, charge limit and a lid action in one native app.
+ping and DNS, keep awake, a charge limit and shutting down when the lid closes in one native app.
 
 GPL-3.0, no account, no telemetry. Homebrew or the one-command installer, so you do not hit the
 "damaged" dialog.
@@ -201,15 +198,14 @@ https://github.com/top-frame/top-frame
 **r/rust**
 
 ```
-Title: Top Frame: a 19 to 22 MB macOS menu bar app in Rust and Tauri
+Title: Top Frame: a macOS menu bar app in Rust and Tauri with no web view at idle
 
 Body:
 I maintain Top Frame. Two processes: a tray process in Rust with native AppKit status items and
-no web view, and a short-lived Tauri dashboard that exits when you close it. The published
-measurement is 19 to 22 MB idle, about 2% of one core with three live graph items and about 0.3%
-with one text item.
+no web view, and a short-lived Tauri dashboard that exits when you close it. docs/RAM.md has the
+memory and CPU numbers with the commands that produced them.
 
-It also does icon hiding through a private macOS 27 API, ping over UDP and TCP, and SMC sensors.
+It also does icon hiding through a private macOS 27 API, ping over ICMP and TCP, and SMC sensors.
 
 Code and numbers: https://github.com/top-frame/top-frame (docs/RAM.md has the measurements).
 Feedback on the architecture welcome.
@@ -221,8 +217,8 @@ Feedback on the architecture welcome.
 Title: Top Frame, a GPL-3.0 macOS menu bar app (hide icons, stats, ping, keep awake)
 
 Body:
-I maintain Top Frame, a free and open replacement for several paid menu bar apps. Rust and Tauri,
-19 to 22 MB idle. No account, no telemetry.
+I maintain Top Frame, a free and open menu bar app that does the everyday jobs of several others. Rust and
+Tauri. No account, no telemetry.
 
 https://github.com/top-frame/top-frame
 ```
@@ -244,8 +240,8 @@ and limit charging.
 
 Comparison: Versus Bartender and Ice for hiding icons, Top Frame is free and open source, but its
 hiding is experimental on macOS 27 and uses macOS's own animation rather than configurable styles.
-Versus iStat Menus and Stats for monitoring, it runs at 19 to 22 MB idle with no web view, but has
-no fan control and no remote dashboard or desktop widgets.
+Versus iStat Menus and Stats for monitoring, it adds ping, DNS, icon hiding and keep awake, but has no fan
+control.
 
 Pricing: Free. No paid tier, no account, no telemetry. GPL-3.0.
 
@@ -258,9 +254,8 @@ Link: https://github.com/top-frame/top-frame
 **Post, 280 characters or fewer:**
 
 ```
-Top Frame 2.7.1: a free, open-source macOS menu bar app in Rust. Hide icons (macOS 27,
-experimental), watch CPU/GPU/RAM/battery/temps, ping and DNS, keep awake. 19-22 MB idle, no
-account, no telemetry. GPL-3.0. https://github.com/top-frame/top-frame I maintain it.
+Top Frame: a free, open-source macOS menu bar app in Rust. Hide icons (macOS 27,
+experimental), watch CPU/GPU/RAM/battery/temps, ping and DNS, keep awake. No account, no telemetry. GPL-3.0. https://github.com/top-frame/top-frame I maintain it.
 ```
 
 **Notes:** One post. No thread unless you have a specific technical point to add. Do not tag media
@@ -280,8 +275,7 @@ Hi [name],
 
 I maintain Top Frame, a free and open-source macOS menu bar app in Rust. It hides menu bar icons
 on macOS 27 (experimental), shows CPU, GPU, memory, disk, network, battery and temperatures,
-pings and does DNS, keeps the Mac awake and caps the charge. 19 to 22 MB idle, GPL-3.0, no account,
-no telemetry.
+pings and does DNS, keeps the Mac awake and limits the charge. GPL-3.0, no account, no telemetry.
 
 Repo: https://github.com/top-frame/top-frame
 Site: https://top-frame.github.io/top-frame/
@@ -430,7 +424,7 @@ private analytics in this repo.
 
 ## 9. Re-verify
 
-Facts checked on 2026-12-16 against `v2.7.1`. Before the next launch, check:
+Facts checked on 2026-12-22 against `v2.9.1` and the 5.0 beta. Before the next launch, check:
 
 1. The latest release tag and `package.json` version.
 2. `docs/RAM.md` for the current memory and CPU numbers.

@@ -1,7 +1,7 @@
 {
   "id": "tailscale-status",
   "name": "Tailscale",
-  "description": "Whether Tailscale is up, with online and offline peer counts and the tailnet name.",
+  "description": "Whether Tailscale is connected, and how many of your devices are online.",
   "entry": "tailscale-status.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 8,

@@ -17,7 +17,7 @@
 # no readings unless it asked, whole run killed at timeoutSeconds.
 set -u
 
-# Declared in plugin.json's "environment"; unset until the user fills it in Settings → Plugins.
+# Declared in plugin.json's "environment"; unset until the user fills it in Settings › Plugins.
 TARGET="${MY_PLUGIN_TARGET:-}"
 
 # Never invent a value. If you cannot read the real one, say so.
@@ -31,7 +31,7 @@ printf '%s\n' "My Plugin"
 printf -- '---\n'
 
 if [ -z "$TARGET" ]; then
-  printf '%s\n' "Set MY_PLUGIN_TARGET in Settings → Plugins"
+  printf '%s\n' "Set MY_PLUGIN_TARGET in Settings › Plugins"
 else
   printf '%s\n' "Target: ${value}"
 fi

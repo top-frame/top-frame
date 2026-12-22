@@ -1,23 +1,15 @@
 #!/bin/sh
 # Top Frame Detect (https://github.com/top-frame/topframe-detect): is it installed, and where to get it.
-# The plugin sandbox only allows folder metadata outside its own files: no process list (pgrep and
-# ps need services it blocks), no clipboard and no reading other apps' files. So this checks the app
-# folder and links out; scanning stays inside Detect itself.
-# $HOME is the plugin's cache inside the sandbox, so the real home is the part before /Library/.
-home="${TOPFRAME_CACHE:-$HOME}"
-home="${home%%/Library/*}"
-where=''
-for d in "/Applications/Top Frame Detect.app" "$home/Applications/Top Frame Detect.app"; do
-  [ -d "$d" ] && where="$d" && break
-done
-if [ -n "$where" ]; then
+# The sandbox cannot run or read other apps, so this only looks whether the app folder exists;
+# scanning stays inside Detect itself.
+home=${TOPFRAME_CACHE:-$HOME}
+home=${home%%/Library/*}   # $HOME is the plugin's cache; the real home is the part before /Library/
+if [ -d '/Applications/Top Frame Detect.app' ] || [ -d "$home/Applications/Top Frame Detect.app" ]; then
   printf 'Detect\n---\n'
-  printf 'Top Frame Detect is installed\n'
-  printf 'Open it from Applications to scan the clipboard and watched folders, offline\n'
+  printf 'Installed. Open it from Applications to check text and images, offline\n'
 else
   printf 'Get Detect\n---\n'
-  printf 'Top Frame Detect is not installed\n'
-  printf 'A free, offline detector for AI-written text and AI images\n'
+  printf 'Not installed. A free, offline detector for AI-written text and AI images\n'
 fi
 printf 'Latest release | href=https://github.com/top-frame/topframe-detect/releases/latest\n'
 printf 'How it works | href=https://github.com/top-frame/topframe-detect#readme\n'

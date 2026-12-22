@@ -1,55 +1,22 @@
 #!/bin/sh
-# Moon phase, illumination and the next new/full moon dates. Pure local arithmetic, no network.
-#
-# The phase is the mean synodic cycle from a known new moon (2000-01-06 18:14 UTC). That is
-# accurate to within a few hours over the years this runs; it is not an ephemeris. Times are the
-# Mac's local time (the sandbox exposes the timezone database), so the next-moon dates match the
-# calendar on the wall.
+# Tonight's moon, computed on this Mac from the mean lunar month. No network.
+# Dates can be off by up to about half a day: this is the average cycle, not an ephemeris.
 set -u
 
-now=$(/bin/date +%s 2>/dev/null || true)
-if [ -z "$now" ]; then
-  printf 'Moon ?\n'
-  printf -- '---\n'
-  printf 'the clock is not readable\n'
-  exit 0
-fi
-
-vals=$(/usr/bin/awk -v now="$now" 'BEGIN{
-  e = 947182440; p = 29.530588853          # known new moon; mean synodic month in days
-  cyc = (now - e) / 86400 / p
-  age = (cyc - int(cyc)) * p
-  if (age < 0) age += p
-  illum = (1 - cos(6.283185307179586 * age / p)) / 2 * 100
-  idx = int(age / p * 8 + 0.5) % 8          # nearest of eight named phases
-  nn = e + (int(cyc) + 1) * p * 86400
-  nf = e + (int(cyc - 0.5) + 1.5) * p * 86400
-  if (nf <= now) nf += p * 86400
-  printf "%.2f %.0f %d %d %d\n", age, illum, idx, nn, nf
+now=$(/bin/date +%s)
+set -- $(awk -v now="$now" 'BEGIN {
+  month = 29.530588853 * 86400
+  new = 947182440                              # the new moon of 2000-01-06 18:14 UTC
+  pos = (now - new) / month; pos -= int(pos)   # 0 = new, 0.5 = full
+  lit = (1 - cos(2 * 3.14159265358979 * pos)) / 2 * 100
+  printf "%d %.0f %d %d", int(pos * 8 + 0.5) % 8, lit, now + (1 - pos) * month, now + (pos < 0.5 ? 0.5 - pos : 1.5 - pos) * month
 }')
-age=$(printf '%s' "$vals" | awk '{print $1}')
-illum=$(printf '%s' "$vals" | awk '{print $2}')
-idx=$(printf '%s' "$vals" | awk '{print $3}')
-nextnew=$(printf '%s' "$vals" | awk '{print $4}')
-nextfull=$(printf '%s' "$vals" | awk '{print $5}')
-
-case "$idx" in
-  0) name='New moon' ;;
-  1) name='Waxing crescent' ;;
-  2) name='First quarter' ;;
-  3) name='Waxing gibbous' ;;
-  4) name='Full moon' ;;
-  5) name='Waning gibbous' ;;
-  6) name='Last quarter' ;;
-  7) name='Waning crescent' ;;
-  *) name='not reported' ;;
+case "$1" in
+  0) name='New moon' ;; 1) name='Waxing crescent' ;; 2) name='First quarter' ;; 3) name='Waxing gibbous' ;;
+  4) name='Full moon' ;; 5) name='Waning gibbous' ;; 6) name='Last quarter' ;; *) name='Waning crescent' ;;
 esac
-
-printf 'Moon %s%%\n' "$illum"
-printf -- '---\n'
-printf 'Phase: %s\n' "$name"
-printf 'Illumination: %s%%\n' "$illum"
-printf 'Moon age: %s days\n' "$age"
-printf 'Next new moon: %s\n' "$(/bin/date -r "$nextnew" '+%b %d, %Y' 2>/dev/null || printf 'not reported')"
-printf 'Next full moon: %s\n' "$(/bin/date -r "$nextfull" '+%b %d, %Y' 2>/dev/null || printf 'not reported')"
+printf '%s\n---\n' "$name"
+printf '%s%% lit\n' "$2"
+printf 'Next full moon: %s\n' "$(/bin/date -r "$4" '+%a %d %b')"
+printf 'Next new moon: %s\n' "$(/bin/date -r "$3" '+%a %d %b')"
 exit 0

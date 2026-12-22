@@ -1,7 +1,7 @@
 +++
-title = "Mac CPU temperature in the menu bar: free temperature and fan monitor"
-description = "See your Mac's CPU, GPU and battery temperatures and fan speeds in the menu bar with Top Frame, and get a notification before it runs hot. Free and open source."
-updated = 2026-12-17
+title = "Mac CPU temperature in the menu bar: free monitor"
+description = "See your Mac's CPU, GPU and battery temperatures and fan speeds in the menu bar, and get a notification before it runs hot. Free and open source."
+updated = 2026-12-22
 template = "page.html"
 [extra]
 short = "Temperature and fan monitor"
@@ -9,7 +9,7 @@ blurb = "CPU, GPU and battery temperatures, fan speeds and heat alerts."
 h1 = "See your Mac's temperature in the menu bar"
 llms_title = "Temperature and fan monitor"
 llms_blurb = "CPU, GPU and battery temperatures, fan speeds, heat alerts"
-llms_order = 7
+llms_order = 10
 +++
 
 A Mac that runs hot gets slower before it gets loud: macOS throttles the chip to cool it down. Top Frame puts the CPU temperature next to the clock, so you can see heat build up, and it can tell you when it crosses a line you set.
@@ -43,4 +43,4 @@ If you charge a phone from a closed Mac, **Power bank** mode can stop at a CPU t
 
 ## How it compares
 
-iStat Menus and Stats show the same sensors and are the best-known options. Top Frame is free and open source and puts the temperature in the same small app as the rest of your monitoring, icon hiding and keep-awake. The full table is in the [feature comparison](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md).
+iStat Menus and Stats show the same sensors and are the best-known options. Top Frame is free and open source and puts the temperature in the same small app as the rest of your monitoring, icon hiding and keep-awake. The full table is in the [feature comparison](@/compare.md).

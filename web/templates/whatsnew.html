@@ -174,7 +174,7 @@
 <span class="rel-demo-url"><span class="rel-demo-live" aria-hidden="true"></span>Top Frame 5.0 · live demo</span>
 <a class="rel-demo-open" href="../app/index.html#mock" target="_blank" rel="noopener">Open full page ↗</a>
 </div>
-<iframe id="live-frame" src="../app/index.html#mock" title="Top Frame 5.0's menu bar popover, live in your browser, on sample data" loading="lazy" height="720"></iframe>
+<iframe id="live-frame" data-near data-src="../app/index.html#mock" title="Top Frame 5.0's menu bar popover, live in your browser, on sample data" height="720"></iframe>
 </div>
 <p class="rel-demo-note">This is the real menu bar popover at its true size, 440 × 720 px: the drop-down the app shows under its menu bar icon. Its <b>Settings</b> button opens the 5.0 Settings window in place, with a button back to the popover.</p>
 </section>
@@ -251,7 +251,7 @@
 <div class="rel-feat-copy">
 <p class="rel-eyebrow">Plugins</p>
 <h2 id="f-plug-title">34 plugins, verified, <span class="rel-hl">one click</span></h2>
-<p class="rel-lead">A built-in plugin gallery in Settings: search, install, enable, run, remove and clear cache. Every bundled plugin is sandboxed, local and verified — checked by the plugin lint in CI, run under the app’s sandbox, with a read-only <code>data</code> permission and no idle memory cost. A little authoring kit lets you make your own.</p>
+<p class="rel-lead">A built-in plugin gallery in Settings: search, install, enable, run, remove and clear cache. Every bundled plugin is sandboxed and verified — checked by the plugin lint in CI, run under the app’s sandbox, with a read-only <code>data</code> permission and no idle memory cost. A little authoring kit lets you make your own.</p>
 <ul class="rel-pills">
 <li>34 bundled plugins</li><li>Verified badge</li><li>Search &amp; categories</li><li>Detail page with README</li><li>Cache cap 16 MiB</li><li>Authoring kit + lint</li>
 </ul>
@@ -263,7 +263,7 @@
 <span class="plug"><svg class="li" aria-hidden="true"><use href="#li-cpu"/></svg><small>memory</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-shield"/></svg><small>firewall</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-globe"/></svg><small>public ip</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-lock"/></svg><small>tls expiry</small></span>
 <span class="plug"><svg class="li" aria-hidden="true"><use href="#li-news"/></svg><small>hackernews</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-box"/></svg><small>brew</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-coin"/></svg><small>crypto</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-chat"/></svg><small>ask my mac</small></span>
 </div>
-<p class="plug-more">+ 22 more · all verified · all local</p>
+<p class="plug-more">+ 22 more · all verified · all sandboxed</p>
 </div>
 </section>
 
@@ -384,15 +384,14 @@
 <a class="rel-share-btn" href="https://news.ycombinator.com/submitlink?u={{ url | urlencode }}&amp;t=Top%20Frame%205.0" target="_blank" rel="noopener">Share on Hacker News</a>
 <span class="rel-share-feedback copy-feedback" role="status"></span>
 </div>
-<p class="small">Or install with Homebrew. Add the project tap first; Homebrew 7 also asks you to trust a third-party tap once:</p>
+<p class="small">Or install with Homebrew. Add the project tap first:</p>
 <div class="commands">
 <pre><code>brew tap top-frame/top-frame https://github.com/top-frame/top-frame
-brew trust top-frame/top-frame
 brew install --cask top-frame/top-frame/top-frame</code></pre>
 <button type="button" class="icon-button copy-brew" aria-label="Copy Homebrew commands" title="Copy Homebrew commands" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
 <span class="copy-feedback" role="status"></span>
 </div>
-<p class="small">The cask clears the download quarantine. Prefer not to trust the tap? <a href="{{ config.extra.repo }}/releases/latest">Download and verify the DMG from Releases</a>.</p>
+<p class="small">The cask clears the download quarantine. Prefer not to use Homebrew? <a href="{{ config.extra.repo }}/releases/latest">Download and verify the DMG from Releases</a>.</p>
 </section>
 </main>
 
@@ -408,7 +407,7 @@ brew install --cask top-frame/top-frame/top-frame</code></pre>
 <li><a href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Changelog</a></li>
 <li><a href="{{ config.extra.repo }}/issues/new/choose">Report a bug</a></li>
 </ul>
-Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ config.extra.repo }}/blob/main/docs/COMPARISON.md">feature&nbsp;comparison</a>.
+Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ get_url(path='@/compare.md') }}">feature&nbsp;comparison</a>.
 </div>
 </footer>
 <button type="button" class="snow-toggle" aria-pressed="false"><span class="snow-toggle-ico" aria-hidden="true">❄</span><span class="snow-toggle-txt">Let it snow</span></button>

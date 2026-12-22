@@ -1,9 +1,9 @@
 {
   "id": "topframe-detect",
   "name": "Top Frame Detect",
-  "description": "Whether Top Frame Detect, the offline AI text and image detector, is installed, with links to get it and read how it works.",
+  "description": "Whether Top Frame Detect, our free offline checker for AI-written text and AI images, is installed, and where to get it.",
   "entry": "topframe-detect.sh",
-  "refreshSeconds": 60,
+  "refreshSeconds": 3600,
   "timeoutSeconds": 5,
   "environment": [],
   "permissions": {

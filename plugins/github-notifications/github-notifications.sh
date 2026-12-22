@@ -1,77 +1,33 @@
 #!/bin/sh
-# Unread GitHub notification count. Needs "permissions": {"network": true}.
-#
-# One request: /notifications?per_page=1. With one item per page, the page number in the Link
-# header's rel="last" entry *is* the unread count, so no pagination walk is needed. If GitHub sends
-# no Link header (zero notifications) the returned array is counted instead.
-#
-# The token is only ever put in the Authorization header: never printed, never written anywhere.
-# A missing token is a normal state that prints a row and exits 0.
+# Unread GitHub notifications, with the latest ones. Needs "permissions": {"network": true}.
+# GITHUB_TOKEN must be a classic token with the "notifications" scope: GitHub does not offer this
+# list to fine-grained tokens. It is only sent to api.github.com, on standard input so it never
+# shows up in the process list.
 set -u
 
-token=${GITHUB_TOKEN:-}
+say() { printf '%s\n---\n' "$1"; shift; printf '%s\n' "$@"; exit 0; }
+command -v jq >/dev/null 2>&1 || say 'GitHub ?' 'jq is missing. On macOS 14 and older run: brew install jq'
 
-if [ -z "$token" ]; then
-  printf 'GH ?\n'
-  printf -- '---\n'
-  printf 'set GITHUB_TOKEN in plugin settings\n'
-  exit 0
-fi
+[ -n "${GITHUB_TOKEN:-}" ] || say 'Set up GitHub' 'Set GITHUB_TOKEN in Settings › Plugins' \
+  'It needs a classic token with the notifications scope | href=https://github.com/settings/tokens'
 
-raw=$(/usr/bin/curl -q -sS --connect-timeout 3 --max-time 8 -D - \
-  -H "Authorization: Bearer $token" \
-  -H 'Accept: application/vnd.github+json' \
-  -H 'X-GitHub-Api-Version: 2022-11-28' \
-  -A 'topframe-plugin' \
-  'https://api.github.com/notifications?per_page=1' 2>/dev/null) || raw=""
-
-raw=$(printf '%s' "$raw" | /usr/bin/tr -d '\r')
-headers=$(printf '%s\n' "$raw" | /usr/bin/awk 'BEGIN{h=1} h && $0 == "" {h=0; next} h {print}')
-body=$(printf '%s\n' "$raw" | /usr/bin/awk 'BEGIN{h=1} h && $0 == "" {h=0; next} !h {print}')
-status=$(printf '%s' "$headers" | /usr/bin/awk 'NR == 1 {print $2}')
-case "$status" in ''|*[!0-9]*) status=000 ;; esac
-
-count=""
-source=""
-if [ "$status" = "200" ]; then
-  last=$(printf '%s' "$headers" | /usr/bin/tr ',' '\n' | /usr/bin/grep 'rel="last"' \
-    | /usr/bin/sed -n 's/.*[?&]page=\([0-9][0-9]*\).*/\1/p' | /usr/bin/head -n 1)
-  case "$last" in ''|*[!0-9]*) last="" ;; esac
-  if [ -n "$last" ]; then
-    count=$last
-    source='Link header rel="last"'
-  elif [ -x /usr/bin/jq ]; then
-    count=$(printf '%s' "$body" | /usr/bin/jq 'if type == "array" then length else empty end' 2>/dev/null)
-    source='the returned array'
-  else
-    count=$(printf '%s' "$body" | /usr/bin/grep -o '"id"' | /usr/bin/grep -c .)
-    source='the returned array'
-  fi
-  case "$count" in ''|*[!0-9]*) count="" ;; esac
-fi
-
-if [ "$status" = "200" ] && [ -n "$count" ]; then
-  if [ "$count" = "0" ]; then
-    printf 'GH none\n'
-  else
-    printf 'GH %s\n' "$count"
-  fi
-  printf -- '---\n'
-  printf 'Unread notifications: %s\n' "$count"
-  printf 'Read from %s (per_page=1)\n' "$source"
-  printf 'Open notifications | href=https://github.com/notifications\n'
-elif [ "$status" = "200" ]; then
-  printf 'GH ?\n'
-  printf -- '---\n'
-  printf 'GitHub answered 200, but the count could not be read from it\n'
-else
-  printf 'GH ?\n'
-  printf -- '---\n'
-  case "$status" in
-    000) printf 'GitHub API did not answer (offline, or DNS blocked)\n' ;;
-    401) printf 'GitHub answered 401: the token is invalid, or it lacks the notifications scope\n' ;;
-    403) printf 'GitHub answered 403: the token lacks notifications access, or the rate limit is spent\n' ;;
-    *) printf 'GitHub API answered %s\n' "$status" ;;
-  esac
-fi
+resp=$(printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" |
+  /usr/bin/curl -q -sS --connect-timeout 3 --max-time 8 -w '\n%{http_code}' -A top-frame-plugin \
+    -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -K - \
+    'https://api.github.com/notifications?per_page=50' 2>/dev/null)
+code=$(printf '%s' "$resp" | /usr/bin/tail -n 1)
+case "$code" in
+  200) ;;
+  401) say 'GitHub ?' 'GitHub refused GITHUB_TOKEN' ;;
+  403 | 404 | 429) say 'GitHub ?' 'The token may not read this, or made too many requests' 'Use a classic token with the notifications scope' ;;
+  '' | 000) say 'GitHub offline' 'GitHub did not answer' ;;
+  *) say 'GitHub ?' "GitHub answered with error $code" ;;
+esac
+printf '%s' "$resp" | sed '$d' | jq -r '
+  def flat: tostring | gsub("[[:cntrl:]]"; " ") | gsub(" [|] "; " · ");
+  (if length == 0 then "GitHub 0", "---", "Nothing unread"
+   else "GitHub \(length)\(if length == 50 then "+" else "" end)", "---",
+     (.[:10][] | "\(.subject.title | flat | if length > 80 then .[:79] + "…" else . end) · \(.repository.name | flat)") end)' 2>/dev/null ||
+  say 'GitHub ?' 'GitHub sent an answer this plugin does not understand'
+printf 'Open notifications | href=https://github.com/notifications\n'
 exit 0

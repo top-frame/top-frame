@@ -1,32 +1,20 @@
-# Public IP
+# Public IP address
 
-Shows your public IP address in the menu bar and on the dashboard, plus whether a VPN or tunnel
-interface is up.
+The address the internet sees, and whether a VPN is on.
 
-## What it shows
+Turn it on in **Settings › Plugins**. It refreshes every 5 minutes.
+
+## Sample output
 
 ```text
-IP 203.0.113.5
+203.0.113.7
 ---
-Public IP: 203.0.113.5
-VPN: utun3 is up
+Public IP: 203.0.113.7
+VPN: on (utun4)
 ```
 
-- The address comes from `curl -s --max-time 5 https://api.ipify.org`.
-- A tunnel (`utun*`, `ipsec*`, `ppp*`, `tun*`, `tap*`) only counts as a VPN when it is up **and**
-  holds an IPv4 address. Plain `utun0` on a Mac with no VPN configured is normal and is reported as
-  "no VPN address".
-- Offline is a normal result, not an error: you get `IP offline` and a row saying the service did
-  not answer.
+## Good to know
 
-## Permissions and settings
-
-- `"permissions": { "network": true }` — required, for `api.ipify.org`.
-- No environment keys.
-- Refresh 300 s, timeout 10 s. Each run makes exactly one request.
-
-## What it cannot do
-
-- It cannot tell you *which* VPN it is: the interface name is all `ifconfig` gives.
-- It cannot reach ipify without network permission, and a sandboxed plugin cannot read any local
-  VPN client's config, so there is no fallback address source.
+- Network: `api.ipify.org` every 5 minutes. It sees your address, as every website does.
+- A VPN counts as on when a tunnel has an IPv4 address. It does not prove that all traffic goes through it.
+- While this is visible, so is your address: turn it off before you share your screen.

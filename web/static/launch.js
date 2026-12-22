@@ -7,12 +7,12 @@
 
   // --- the Christmas Eve countdown -------------------------------------------------------------
   const pad = (n) => String(n).padStart(2, "0");
-  function tickCountdowns() {
-    const boxes = document.querySelectorAll("[data-xmas]");
-    if (!boxes.length) return false;
+  function tickCountdowns(boxes) {
+    let running = false;
     const now = Date.now();
     for (const box of boxes) {
       const ms = new Date(box.dataset.xmas).getTime() - now;
+      if (ms > 0) running = true;
       if (box.hasAttribute("data-cd-short")) { // the little chip inside the 5.0 nav tab
         if (ms > 0) {
           const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24;
@@ -31,9 +31,35 @@
       box.classList.add("is-ready");
       if (clock) clock.hidden = false;
     }
-    return true;
+    return running;
   }
-  ready(() => { if (tickCountdowns()) setInterval(tickCountdowns, 1000); });
+  // Every second while a big clock is on screen, once a minute for the chip, not at all in a hidden tab or after launch.
+  ready(() => {
+    const boxes = document.querySelectorAll("[data-xmas]"), seen = new Set();
+    let timer;
+    const run = () => {
+      clearTimeout(timer);
+      if (document.hidden || !tickCountdowns(boxes)) return;
+      const step = seen.size || !window.IntersectionObserver ? 1000 : 60000;
+      timer = setTimeout(run, step - Date.now() % step);
+    };
+    run();
+    document.addEventListener("visibilitychange", run);
+    if (window.IntersectionObserver) {
+      const io = new IntersectionObserver((es) => { es.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target))); run(); });
+      boxes.forEach((b) => { if (!b.hasAttribute("data-cd-short")) io.observe(b); });
+    }
+  });
+
+  // --- live demos: the app starts when its frame is about to scroll into view. The browser's own
+  // loading="lazy" starts it up to 2500px early, which cost phones a full copy of the app on page load.
+  ready(() => {
+    const load = (f) => { if (!f.getAttribute("src")) f.src = f.dataset.src; };
+    const frames = document.querySelectorAll("iframe[data-near]");
+    if (!window.IntersectionObserver) { frames.forEach(load); return; }
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); load(e.target); } }), { rootMargin: "500px 0px" });
+    frames.forEach((f) => io.observe(f));
+  });
 
   // --- Let it snow: full-page snowfall, remembered between pages and visits ---------------------
   const KEY = "top-frame-snow";

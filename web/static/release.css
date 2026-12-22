@@ -497,7 +497,7 @@
 .rel-head .icon-button[hidden] { display: none; }
 .rel-head nav a[aria-current="page"]:not(.button) { opacity: 1; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .32em; }
 @media (max-width: 40rem) { .rel-head .rel-head-nav a.hide-sm { display: none; } }
-@media (max-width: 22rem) {
+@media (max-width: 30rem) {
   .rel-head .lp-head-in { gap: .5rem; }
   .rel-head .rel-head-nav, .rel-head .palette-key { display: none; }
   .rel-head .rel-tools { gap: .25rem; }

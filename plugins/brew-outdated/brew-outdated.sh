@@ -1,64 +1,57 @@
 #!/bin/sh
-# Count outdated Homebrew formulae, with a 6-hour cache because `brew outdated` is slow.
-# No network permission: HOMEBREW_NO_AUTO_UPDATE stops brew from trying to fetch anything.
+# Homebrew formulae you installed that have a newer version. Needs "permissions": {"network": true}.
+#
+# `brew` itself cannot run in the plugin sandbox (its Library folder is not readable), so this reads
+# the installed versions from the Cellar and the current ones from Homebrew's public JSON API.
+# Only formulae installed on request are checked; dependencies update together with them.
 set -u
 
-ttl=21600
-cache="${TOPFRAME_CACHE:-${HOME:-.}}/brew-outdated.txt"
-now=$(/bin/date +%s)
-count=""
-age=""
+say() { printf '%s\n---\n' "$1"; shift; printf '%s\n' "$@"; exit 0; }
 
-# shortcut: the app's sandbox allows writing $TOPFRAME_CACHE but not reading it back (its read
-# allowlist covers the plugin folder, not the cache). Where the read fails we re-measure instead of
-# showing a stale number; the manifest refresh is 6h, the same cadence as the TTL.
-if [ -f "$cache" ]; then
-  at=$(cut -d' ' -f1 "$cache" 2>/dev/null)
-  n=$(cut -d' ' -f2 "$cache" 2>/dev/null)
-  case "${at:-x}${n:-x}" in
-    *[!0-9]*) : ;;                    # absent, corrupted or half-written: re-measure
-    *) if [ "$((now - at))" -lt "$ttl" ]; then
-         count=$n
-         age=$(( (now - at) / 3600 ))
-       fi ;;
+command -v jq >/dev/null 2>&1 || say 'Brew ?' 'jq is missing. On macOS 14 and older run: brew install jq'
+prefix=""
+for p in /opt/homebrew /usr/local; do [ -d "$p/Cellar" ] && prefix=$p && break; done
+[ -n "$prefix" ] || say 'No Homebrew' 'Homebrew is not installed'
+
+# "name version" for every linked formula whose receipt says it was installed on request.
+installed=$(cd "$prefix/opt" && for f in *; do
+  target=$(/usr/bin/readlink "$f") || continue
+  # opt also links aliases (python3 -> python@3.13); the real name is the Cellar folder.
+  name=${target%/*}; name=${name##*/}; ver=${target##*/}
+  receipt="$prefix/Cellar/$name/$ver/INSTALL_RECEIPT.json"
+  /usr/bin/grep -Eqs '"installed_on_request": *true' "$receipt" || continue
+  /usr/bin/grep -Eqs '"tap": *"homebrew/core"' "$receipt" || continue
+  printf '%s %s\n' "$name" "$ver"
+done | /usr/bin/sort -u)
+[ -n "$installed" ] || say 'Brew ok' 'No formulae from homebrew/core are installed on request'
+
+# One curl for all of them. Each answer overwrites its own small file in the cache, so when the
+# network is down the last answers still stand. One "200" is printed per answer that arrived.
+cd "${TOPFRAME_CACHE:-$HOME}" || exit 1
+answers=$(printf '%s\n' "$installed" | while read -r name _; do
+  printf 'url = "https://formulae.brew.sh/api/formula/%s.json"\noutput = "%s.json"\n' "$name" "$name"
+done | /usr/bin/curl -q -sS -f -Z --parallel-max 50 --connect-timeout 4 --max-time 8 -w '%{http_code}\n' -K - 2>/dev/null | grep -c '^200')
+
+rows=$(printf '%s\n' "$installed" | while read -r name have; do
+  want=""
+  [ -s "$name.json" ] && want=$(jq -r '(.versions.stable // "") + (if (.revision // 0) > 0 then "_\(.revision)" else "" end)' "$name.json" 2>/dev/null)
+  case "$have" in
+    ("$want" | HEAD*) printf 'current\n' ;;
+    (*) if [ -n "$want" ]; then printf 'old %s %s → %s\n' "$name" "$have" "$want"; else printf 'unknown\n'; fi ;;
   esac
-fi
+done)
+count() { printf '%s\n' "$rows" | grep -c "^$1"; }
+old=$(count old)
+known=$(( old + $(count current) ))
+[ "$known" -gt 0 ] || say 'Brew offline' 'formulae.brew.sh did not answer'
 
-why=""
-if [ -z "$count" ]; then
-  brew=$(command -v brew 2>/dev/null) || brew=""
-  if [ -z "$brew" ]; then
-    why="Homebrew is not installed"
-  else
-    out=$(HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$brew" outdated --quiet 2>/dev/null)
-    rc=$?
-    if [ "$rc" -eq 0 ]; then
-      count=$(printf '%s\n' "$out" | grep -c .)
-      printf '%s %s\n' "$now" "$count" > "$cache"
-    else
-      # A second, cheap run with stderr only, so the reason never mixes with a count.
-      why=$(HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$brew" outdated --quiet 2>&1 >/dev/null | grep -m1 .)
-      why=$(printf '%s' "$why" | cut -c1-140)
-      [ -n "$why" ] || why="brew outdated exited $rc"
-    fi
-  fi
-fi
-
-if [ -n "$count" ]; then
-  if [ "$count" = "0" ]; then
-    printf 'Brew ok\n'
-  else
-    printf 'Brew %s\n' "$count"
-  fi
-  printf -- '---\n'
-  printf 'Outdated formulae: %s\n' "$count"
-  if [ -n "$age" ]; then
-    printf 'Cached %sh ago (re-measured every 6h)\n' "$age"
-  fi
+if [ "$old" = 0 ]; then
+  printf 'Brew ok\n---\nAll %s formulae you installed are up to date\n' "$known"
 else
-  printf 'Brew ?\n'
-  printf -- '---\n'
-  printf 'Could not count outdated formulae\n'
-  printf '%s\n' "$why"
+  printf 'Brew %s\n---\n%s of %s formulae have an update\n' "$old" "$old" "$known"
+  printf '%s\n' "$rows" | sed -n 's/^old //p' | /usr/bin/head -n 15
+  printf 'Update them in Terminal with: brew upgrade\n'
 fi
+[ "$answers" = 0 ] && printf 'Offline: compared with the last answers from formulae.brew.sh\n'
+printf 'Casks and pinned formulae are not checked\n'
 exit 0

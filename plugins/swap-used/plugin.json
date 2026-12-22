@@ -1,7 +1,7 @@
 {
   "id": "swap-used",
   "name": "Swap used",
-  "description": "Swap file usage from sysctl, with cumulative swap-in and swap-out counters from vm_stat.",
+  "description": "Memory macOS moved to the disk because RAM was full.",
   "entry": "swap-used.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 5,

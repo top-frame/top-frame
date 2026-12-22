@@ -1,39 +1,24 @@
-# Outdated Homebrew formulae
+# Homebrew updates
 
-Shows how many Homebrew formulae are behind, in the menu bar and on the dashboard.
+Counts the Homebrew formulae you installed that have a newer version.
 
-## What it shows
+Turn it on in **Settings › Plugins**. It refreshes every 6 hours.
+
+## Sample output
 
 ```text
 Brew 3
 ---
-Outdated formulae: 3
+3 of 3 formulae have an update
+ollama 0.20.2 → 0.40.25
+poppler 26.04.0 → 26.12.0
+Update them in Terminal with: brew upgrade
+Casks and pinned formulae are not checked
 ```
 
-The count comes from `brew outdated --quiet`, counted line by line. `Brew ok` means zero.
+## Good to know
 
-## Why it caches
-
-`brew outdated` thinks for several seconds. The result is written to
-`$TOPFRAME_CACHE/brew-outdated.txt` and served from there for **6 hours**. A cached run adds
-`Cached 2h ago`. Only a successful count is cached, so a failed run never poisons the next one.
-
-**Under the current sandbox the cache cannot be read back.** The app's profile lets a plugin write
-its cache but its read allowlist covers the plugin folder, not the cache, so a re-read fails and the
-plugin simply re-measures. The `refreshSeconds` is 21600 s (6 h) — the same cadence as the TTL — so
-the cache is a shortcut for the day the allowlist includes it, not a promise. A stale number is
-never shown.
-
-`HOMEBREW_NO_AUTO_UPDATE=1` is set: without it brew tries to fetch from GitHub, which this plugin
-has no permission for.
-
-## Permissions and limits
-
-- `"permissions": { "network": false }` — deliberately. With auto-update off, the count is local.
-- No environment keys. Refresh 21600 s, timeout 15 s.
-- **The plugin sandbox can block brew itself.** The allowlist covers `/opt/homebrew/bin`,
-  `/opt/homebrew/lib`, `/opt/homebrew/opt` and `/opt/homebrew/Cellar`, but Homebrew's own scripts
-  live in `/opt/homebrew/Library`, which is not readable. When that happens the rows read
-  `Could not count outdated formulae` and brew's own first line of stderr — never a made-up number,
-  and never a zero.
-- If `brew` is not in the fixed `PATH`, the row says Homebrew is not installed.
+- `brew` cannot run inside the plugin sandbox. The plugin reads the installed versions from Homebrew's folder and asks `formulae.brew.sh` for the current version of each one, every 6 hours.
+- That means formulae.brew.sh, run by the Homebrew project, sees the names of the formulae you installed yourself. Do not turn it on if you do not want that.
+- Only formulae from Homebrew's main collection that you installed yourself are checked. Dependencies, casks and other taps are not.
+- Offline, it compares with the last answers.
