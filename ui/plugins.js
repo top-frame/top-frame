@@ -112,7 +112,7 @@
       const item = el("article", "plugin-card"), name = p.name || p.id;
       // A folder whose plugin.json or entry will not load is still listed, with the reason and only a Remove button.
       if (p.broken) { item.append(row(name, "Cannot be loaded: " + (p.error || "invalid plugin.json"), remove({ id: p.id }))); return item; }
-      const sw = el("input", "sw"); sw.type = "checkbox"; sw.setAttribute("role", "switch"); sw.checked = !!p.enabled; sw.setAttribute("aria-label", `Enable ${name}`);
+      const sw = el("input", "sw"); sw.type = "checkbox"; sw.checked = !!p.enabled; sw.setAttribute("aria-label", `Enable ${name}`);
       sw.addEventListener("change", async () => { if (!(await run("plugin_set_enabled", { id: p.id, enabled: sw.checked }))) sw.checked = !sw.checked; else load(); });
       item.append(row(name, p.description || null, p.updateAvailable ? button("Update", async () => {
         const more = p.newPermissions || [], r = await run("plugin_install", { source: p.id }, more.length ? `${name} updated and switched off: it now asks for ${asks(more)}. Switch it on to allow that.` : `${name} updated. Its settings were kept.`); if (r) load();
