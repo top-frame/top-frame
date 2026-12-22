@@ -12,6 +12,24 @@ conditions and outgoing webhooks, 34 bundled plugins with a plugin gallery, and 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### Changed in beta.14
+
+- **Moving through the app is smooth.** Switching tabs, opening a Settings section and the command
+  palette are now one short fade (about 0.2 seconds) instead of several animations on top of each
+  other that ran for up to 0.9 seconds. The system draws that motion, so it keeps moving while the
+  app is busy and in Low Power Mode, and a switch takes about half the processor time or less.
+- **Calmer controls.** Tiles no longer lift under the pointer and icons no longer pop. Rings and bars
+  show a new value at once instead of redrawing for most of every second.
+- **ProMotion displays** draw drags and other motion at their full rate.
+
+### Fixed in beta.14
+
+- **Windows open with everything in place.** The dashboard and Settings used to appear a moment
+  before their content, which then jumped in.
+- **Scrolling no longer jumps** in the dashboard and Settings.
+- **Website:** five new guides (Ice, Stats, AlDente and Amphetamine alternatives, and icons hidden by
+  the notch), and answers come first on the older ones.
+
 ### New in beta.13
 
 - **A first look at Top Frame 2, on the website.** [Four concepts you can play with](https://top-frame.github.io/top-frame/top-frame-2/):
