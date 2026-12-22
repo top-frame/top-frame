@@ -30,6 +30,6 @@ Battery 2026-12-16 · 91.5% health · 122 cycles
 
 ## Good to know
 
-- Needs Node.js from Homebrew (`brew install node`) and History recording set to *Gauges and apps*.
+- Needs Node.js from Homebrew (`brew install node`) and *Record local system history* switched on (Settings › System history).
 - With Ollama on this Mac nothing leaves it. A hosted service gets your question and a table of hourly numbers, which can name busy apps.
 - A hosted service may charge for every run, so switch the plugin off when you have your answer.

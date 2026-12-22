@@ -10,7 +10,7 @@ claims against the code.
 1. **The menu bar process is unprivileged.** It runs as you, with no root and no helper, and does the
    monitoring, ping, DNS probing, icon hiding and process-scoped keep-awake assertions.
 2. **Nothing asks for a password unless you use a feature that needs it**: a keep-awake session that also
-   covers a closed lid, power bank mode, shutting down when the lid closes, or a DNS change. Monitoring,
+   covers a closed lid, power bank mode, the lid action, scheduled power, or a DNS change. Monitoring,
    ping and icon hiding never do.
 3. **Privilege is one small helper with a fixed allow-list**, installed once, and it can only run a
    handful of commands.
@@ -40,18 +40,18 @@ window closes. It is not the source of truth for anything — it asks the tray.
   daemon: a malicious program already running as you can ask for monitoring data or trigger the same
   actions you could from the menu. It cannot, however, use the socket to gain root.
 - **Actions that need a password are not on the socket's fast path.** For example, a `topframe://`
-  link (which any web page can open) cannot turn on *Shut down when the lid closes* or change the charge limit; those are
+  link (which any web page can open) cannot arm the lid action or change the charge limit; those are
   refused and the menu or the command line are the only ways in. Disarming, skipping and cancelling
   are allowed because they only reduce risk.
 - The **command line** (`topframe …`) is a thin client that uses the same socket.
 
 ## The power helper
 
-Installing the helper switches nothing on. *Shut down when the lid closes* is off by default, and it turns on at
-launch only if you switch on *Turn on when Top Frame starts*.
+Installing the helper switches nothing on. The *lid action* is off by default, and it arms itself at launch
+only if you switch on *Arm again every time Top Frame starts*.
 
 The helper is a small LaunchDaemon that runs as root. It is installed **only** after you enter your
-password for something that needs it: shutting down when the lid closes, power bank mode, Low Power Mode,
+password for something that needs it: the lid action, scheduled power, power bank mode, Low Power Mode,
 or a keep-awake session that should also last with the lid closed.
 
 **Keep awake and the closed lid.** Every session holds a `caffeinate -s` assertion as your own user. macOS

@@ -20,6 +20,6 @@ On battery today: 3h 12m
 ## Good to know
 
 - The title shows the charge, `↑` while charging, `↓` on battery, and the battery temperature.
-- On battery today, At 95% or more today, Overnight drain and Busiest app then come from Top Frame's own recordings. They need History recording (Settings › History) and stay empty until something was recorded.
+- On battery today, At 95% or more today, Overnight drain and Busiest app then come from Top Frame's own recordings. They need *Record local system history* (Settings › System history) and stay empty until something was recorded.
 - Overnight means 23:00 to 07:00. Without recordings from that time, the longest stretch on battery is used.
 - It may read Top Frame's own data folder on this Mac (`data` permission). Nothing is sent anywhere.

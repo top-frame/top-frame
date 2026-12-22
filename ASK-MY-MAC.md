@@ -13,7 +13,7 @@ Below the answer it lists the recordings it used, so you can check it.
 - **Node.js** from Homebrew: `brew install node`.
 - **A model.** Either [Ollama](https://ollama.com) on this Mac, or any service with an OpenAI-compatible
   address and your own key.
-- **History recording** set to *Gauges and apps* in Settings › History. It is off at first. Without it the
+- **Record local system history** switched on in Settings › System history. It is off at first. Without it the
   plugin only knows your battery and disk history, one line per day.
 
 ## Set it up
@@ -47,7 +47,7 @@ Switch the plugin off when you have your answer.
 
 | Recording | Contents | Used for an answer |
 | --- | --- | --- |
-| Samples every 10 seconds | CPU, graphics, memory, disk, network, battery, temperature, power, busiest app, and marks such as *High CPU* or *Network outage* | The last 3 days. Top Frame keeps 2 days unless you set more in Settings › History |
+| Samples every 10 seconds | CPU, graphics, memory, disk, network, battery, temperature, power, busiest app, and marks such as *High CPU* or *Network outage* | The last 3 days. Top Frame keeps 2 days unless you set more in Settings › System history |
 | Battery, one line per day | Health, cycles, charge limit | The last 30 days |
 | Disk, one line per day | Health status, data written | The last 30 days |
 
@@ -61,7 +61,7 @@ So "why was the fan loud last month?" cannot be answered, and the plugin says so
 | Choose a model backend… | Enter `ASK_MODEL`, and `ASK_BASE_URL` for a hosted service |
 | This plugin needs Node.js | `brew install node`. Node from nvm or a download is not found, because plugins see only Homebrew's folders |
 | Recordings not readable | Reinstall the plugin, so that it asks for permission to read your recordings |
-| No recorded samples… | Turn on History recording and wait a while |
+| No recorded samples… | Turn on Record local system history and wait a while |
 | No answer: … Failed to connect | Start Ollama, or check `ASK_BASE_URL` |
 | No answer: the model backend returned no answer | `ollama pull` the model, or check its name |
 

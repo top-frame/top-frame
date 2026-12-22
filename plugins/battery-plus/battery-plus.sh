@@ -101,7 +101,7 @@ fi
 
 # ---------------------------------------------------------------- the app's own recordings
 dir=${TOPFRAME_CONFIG_DIR:-}
-nohist='nothing recorded yet (Settings › History)'
+nohist='nothing recorded yet (Settings › System history)'
 now=$(date +%s 2>/dev/null || true)
 
 # Time on battery today: battery_cycles.json keeps the measured seconds per local day, and the app

@@ -14,8 +14,8 @@ allow-list — is in **[docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTUR
 - The tray and UI processes talk over a **Unix socket in your per-user temp folder (mode 0600)**;
   any process running as you can use it, but it cannot gain root through it.
 - The optional **power helper** (root) is installed only after you enter your password for a feature
-  that needs it: keeping the Mac awake with the lid closed, power bank mode, shutting down when the
-  lid closes, or Low Power Mode. It runs only an allow-list of commands (no arbitrary shell). The optional hook script runs
+  that needs it: keeping the Mac awake with the lid closed, power bank mode, the lid action,
+  scheduled power, or Low Power Mode. It runs only an allow-list of commands (no arbitrary shell). The optional hook script runs
   as **you**, never as root, with ownership and time checks.
 - DNS changes and cache flushes go through **macOS's own administrator dialog**, with the service name
   and addresses validated first.

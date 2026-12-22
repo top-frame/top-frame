@@ -265,7 +265,7 @@ function setup(missing, cfg) {
   }
   if (missing.data) {
     line(`Recordings not readable ${MID} ${missing.data}`);
-    line("Turn on History recording in Settings › History, then press Run now");
+    line("Turn on the recording in Settings › System history, then press Run now");
   }
   if (missing.backend || missing.data) line("Privacy: nothing is sent anywhere until you set a backend");
   sep();

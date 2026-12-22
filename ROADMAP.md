@@ -6,7 +6,7 @@ fits an app that stays small. Last updated: 22 December 2026.
 ## Now: 5.0
 
 5.0 is in beta. It brings weather, meetings, reminders and countdowns to the menu bar, automation rules,
-webhooks, a plugin store, and a simpler dashboard and Settings. The [changelog](CHANGELOG.md) has every
+webhooks, energy profiles and a plugin store. The [changelog](CHANGELOG.md) has every
 change, the [releases page](https://github.com/top-frame/top-frame/releases) has the beta. The stable
 version is 2.9.
 

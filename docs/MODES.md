@@ -8,7 +8,7 @@ Choose one in the menu under **Modes**, in the dashboard under **Tools**, with t
 (Settings › Shortcuts), or with `topframe mode gaming|work|meeting|battery-saver|cooldown|off`.
 `topframe mode status` shows what is active.
 
-Power bank mode and an armed *Shut down when the lid closes* come first: while one of them is active, the
+Power bank mode and an armed lid action come first: while one of them is active, the
 mode waits.
 
 | Mode | Menu bar | Monitoring | Other effects |
@@ -17,14 +17,14 @@ mode waits.
 | Work | Clock, timer, ping, CPU, memory, battery | Normal | Uses the normal alerts and keep-awake settings |
 | Meeting | Clock | Reduced | Mutes alerts, keeps the display on, and hides other apps' menu bar icons on macOS 27 |
 | Battery Saver | Clock, battery | Minimal | Reads the battery less often, pauses keep awake, and turns Low Power Mode on if the power helper is installed |
-| Cooldown | Temperature, battery | Minimal | Pauses keep awake and lets only battery and temperature alerts through |
+| Thermal Cooldown | Temperature, battery | Minimal | Pauses keep awake and lets only battery and temperature alerts through |
 
 *Reduced* sends fewer pings and stops the DNS, public address and sign-in page checks. *Minimal* also stops
 ping. Reduced monitoring is also used on Wi-Fi networks you marked as metered, where updates and scheduled
 speed tests wait too.
 
-**Automatic modes.** Meeting (camera or microphone in use), Battery Saver and Cooldown can switch on by
-themselves. This is off until you turn it on in Settings › Automation. Top Frame tells you before it
+**Automatic modes.** Meeting (camera or microphone in use), Battery Saver and Thermal Cooldown can switch on by
+themselves. This is off until you turn it on in Settings › Alerts, under *Automatic modes*. Top Frame tells you before it
 switches. **Modes › Undo automatic switch** or `topframe mode undo` cancels it until the cause is gone.
 
 A web link can only choose the harmless ones: `topframe://mode?name=work` and `off`.

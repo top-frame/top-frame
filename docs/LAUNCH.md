@@ -21,7 +21,7 @@ launch; the numbers and OS requirements move.
 
 | Fact | Value | Source |
 | --- | --- | --- |
-| What it is | A free, open-source macOS menu bar app: hide menu bar icons, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping and DNS, keep the Mac awake, limit the charge and shut down when the lid closes | README |
+| What it is | A free, open-source macOS menu bar app: hide menu bar icons, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping and DNS, keep the Mac awake, limit the charge and shut down when you close the lid | README |
 | License | GPL-3.0-or-later | `LICENSE`, README badge |
 | Current version | 2.9.1 stable; 5.0 in beta | GitHub releases |
 | Memory | 13 MB in everyday use (5.0 beta, one Mac, 12 hours); 19 to 22 MB idle in the 1.0 measurement | `docs/RAM.md` |
@@ -34,7 +34,7 @@ launch; the numbers and OS requirements move.
 | Links | Repo: https://github.com/top-frame/top-frame · Site: https://top-frame.github.io/top-frame/ · Releases: https://github.com/top-frame/top-frame/releases | README |
 
 **What is new in 5.0.** Weather, meetings, reminders and countdowns in the menu bar, automation rules, webhooks,
-34 plugins with a store, and a simpler dashboard. Say "beta" until 5.0 is the latest release on GitHub.
+energy profiles and 34 plugins with a store. Say "beta" until 5.0 is the latest release on GitHub.
 
 **Positioning line, short:**
 
@@ -45,7 +45,7 @@ launch; the numbers and OS requirements move.
 
 > Top Frame is a free, open-source macOS menu bar app that hides menu bar icons on macOS 27
 > (experimental), monitors CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, pings
-> hosts and measures DNS, keeps the Mac awake, limits the charge and can shut down when the lid closes. It is
+> hosts and measures DNS, keeps the Mac awake, limits the charge and can shut down when you close the lid. It is
 > GPL-3.0 and needs no account or telemetry.
 
 ---
@@ -104,7 +104,7 @@ Show HN: Top Frame, a free open-source macOS menu bar app in Rust
 I maintain Top Frame, a free and open-source macOS menu bar app written in Rust with native
 AppKit status items. It hides menu bar icons on macOS 27 (experimental, private API), shows CPU,
 GPU, memory, disk, network, Wi-Fi, battery and temperatures, pings hosts, measures DNS and packet
-loss, keeps the Mac awake, limits the charge and can shut down when the lid closes.
+loss, keeps the Mac awake, limits the charge and can shut down when you close the lid.
 
 The menu bar process never creates a web view. The dashboard is a short-lived second process that
 exits when you close it. docs/RAM.md has the memory numbers and how they were measured.
@@ -135,7 +135,7 @@ The free, open-source macOS menu bar app
 
 ```
 Hide menu bar icons (macOS 27, experimental), see CPU, GPU, memory, disk, network, battery and
-temperatures at a glance, ping and DNS, keep the Mac awake, limit the charge and shut down when the lid closes.
+temperatures at a glance, ping and DNS, keep the Mac awake, limit the charge and shut down when you close the lid.
 One small native app instead of four. GPL-3.0, no account, no telemetry.
 ```
 
@@ -169,7 +169,7 @@ I maintain Top Frame. It covers the everyday jobs of apps like Bartender, iStat 
 AlDente in one small app. Each of them goes deeper in its own field; docs/COMPARISON.md says where.
 
 Top Frame hides menu bar icons on macOS 27 (experimental), shows CPU/GPU/memory/disk/network/
-battery/temperatures, pings and does DNS, keeps the Mac awake, limits the charge and can shut down when the lid closes. Rust plus native AppKit, no web view until you open the dashboard.
+battery/temperatures, pings and does DNS, keeps the Mac awake, limits the charge and can shut down when you close the lid. Rust plus native AppKit, no web view until you open the dashboard.
 
 GPL-3.0, no account, no telemetry.
 

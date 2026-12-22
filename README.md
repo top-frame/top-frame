@@ -24,6 +24,7 @@
   <a href="#install">Install</a> ·
   <a href="#set-up-in-two-minutes">Set up</a> ·
   <a href="#what-it-does">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="#documentation">Docs</a> ·
@@ -31,14 +32,7 @@
 </p>
 
 <p align="center">
-  <img src="web/static/shots/menubar.webp" width="720" alt="A Mac menu bar with Top Frame running: the chevron for hidden icons, then live CPU, memory and ping readings">
-</p>
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="web/static/shots/overview-dark.webp">
-    <img src="web/static/shots/overview-light.webp" width="380" alt="The Top Frame dashboard: what needs attention, four switches, and tiles for CPU, memory, network, ping, disk, battery, temperature and Wi-Fi">
-  </picture><br>
-  <sub>The dashboard of the 5.0 beta, with sample data. 2.9 does the same jobs with an older design.</sub>
+  <img src="docs/screenshots/demo.gif" width="620" alt="Top Frame menu bar app for Mac: menu bar items, Activity Rings, spring animations, the command palette and the simple view, on macOS">
 </p>
 
 Top Frame does the everyday jobs of four menu bar apps: hiding icons, showing system and network readings, keeping the
@@ -85,7 +79,7 @@ Everything else is off until you want it.
 
 ### Hide menu bar icons
 
-- Sort apps into **Shown**, **Hidden** and **Always hidden**. New apps stay visible until you move them.
+- Sort apps into **Visible**, **Hidden** and **Always hidden**. New apps stay visible until you move them.
 - Show hidden icons with the chevron, the shortcut <kbd>⌥⌘,</kbd> or a middle click, or by resting the pointer in the menu bar.
 - System icons such as the clock and Control Center can be hidden too.
 - It needs **macOS 27** and uses a private Apple interface, so a macOS update can break it. See [Limits](#limits).
@@ -112,18 +106,66 @@ Everything else is off until you want it.
 
 ### Look after the battery
 
-- Stop charging at 80, 85, 90 or 95% (macOS 26.4 or later, using macOS's own limit), and top up to be full by a time.
+- Stop charging at 80, 85, 90 or 95% (macOS 26.4 or later, using macOS's own limit). *5.0:* top up to be full by a time.
+- *5.0:* energy profiles (Performance, Silent, Battery) that restore your settings afterwards.
 - Health, charge cycles, charger power and what drains the battery.
 
 ### Shut down and automate
 
-- Shut down or restart when the lid closes, or at a set time, with a countdown you can cancel. Both are off until you
-  turn them on.
+- **Lid action** shuts down or restarts the Mac when you close it, **Scheduled power** does it at a set time. Both have a
+  countdown you can cancel, and both are off until you turn them on.
 - **Modes** for gaming, work, meetings and saving battery change several things at once. [More about modes](docs/MODES.md)
 - Everything works from the [command line](https://top-frame.github.io/top-frame/cli/) and `topframe://` links, so it
   fits Shortcuts and Raycast. The `topframe` command [has to be set up once](https://top-frame.github.io/top-frame/cli/). A local [MCP](https://modelcontextprotocol.io) server lets AI tools read the status.
 - *5.0:* rules ("when the CPU stays above 90%, notify me"), webhooks, and 34 [plugins](docs/PLUGINS.md) such as Docker,
   GitHub, Pi-hole and stocks. Plugins run in a sandbox.
+
+## Screenshots
+
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/overview-light.png" width="380" alt="Top Frame Overview in light mode: Activity Rings, CPU and memory cards">
+      <br><sub><b>Dashboard · Light</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/overview-dark.png" width="380" alt="Top Frame Overview in dark mode: Activity Rings, CPU and memory cards">
+      <br><sub><b>Dashboard · Dark</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/command-palette-dark.png" width="380" alt="Top Frame command palette (⌘K) searching for keep awake">
+      <br><sub><b>Command palette (⌘K)</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/network-dark.png" width="380" alt="Top Frame Network tab: ping latency, packet loss, jitter and DNS latency">
+      <br><sub><b>Network tab</b></sub>
+    </td>
+  </tr>
+</table>
+
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings-light.png" width="380" alt="Top Frame Settings in light mode, with line icons and an accent-tinted selection in the sidebar">
+      <br><sub><b>Settings · Light</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings-dark.png" width="380" alt="Top Frame Settings in dark mode">
+      <br><sub><b>Settings · Dark</b></sub>
+    </td>
+  </tr>
+</table>
+
+### The menu bar, up close
+
+<p align="center">
+  <img src="docs/screenshots/menubar-real.png" width="720" alt="A real macOS menu bar with Top Frame running: the chevron that reveals hidden icons, live CPU, memory and ping readings, the battery and Wi-Fi icons, and the clock">
+  <br><sub><b>A real menu bar capture</b> — the chevron, live CPU / memory / ping readings and the clock, with Top Frame running.</sub>
+</p>
+
+<p align="center"><em>Sample data. The menu bar follows your wallpaper and system theme.</em></p>
 
 ## Troubleshooting
 
@@ -167,10 +209,10 @@ Top Frame works without any of these. macOS asks when you turn on the feature th
 | Location Services | The name of your Wi-Fi network. macOS ties the two together; your location is never read |
 | Calendars, Reminders *(5.0)* | The Next meeting and Reminders readings. Read only |
 | Full Disk Access *(5.0)* | Only the Focus reading |
-| Your password, once | Installing the **power helper**: closed lid, shutting down, Low Power Mode. Changing DNS asks every time |
+| Your password, once | Installing the **power helper**: closed lid, Lid action, Scheduled power, Low Power Mode. Changing DNS asks every time |
 
 The power helper is a small background service that runs as administrator and accepts only a
-[fixed list of commands](docs/SECURITY_ARCHITECTURE.md). Remove it in Settings › Shut down.
+[fixed list of commands](docs/SECURITY_ARCHITECTURE.md). Remove it in Settings › General.
 
 ## Privacy
 
@@ -224,6 +266,32 @@ Build it yourself (needs [Rust](https://rustup.rs), Node and the Xcode command l
 git clone https://github.com/top-frame/top-frame && cd top-frame
 npm install && npm run tauri build
 ```
+
+## Top Frame 2 — what could come next
+
+Top Frame 5.0 is the last major release of Top Frame 1. Here is the direction we are exploring for
+**Top Frame 2**, the next generation expected in early 2027 — still tiny (about 20 MB idle for the
+core), local-first, opt-in and GPL-3.0. **These are rough concept prototypes drawn for the concept,
+not shipping software and not a commitment.**
+
+<p align="center">
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/01-ask.png" width="410" alt="Concept prototype: Ask Top Frame answers 'Why is my Mac slow right now?' on-device"></a>
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/02-replay.png" width="410" alt="Concept prototype: System replay scrubs CPU, memory, network and battery back to 14:32"></a>
+</p>
+<p align="center">
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/03-agents.png" width="410" alt="Concept prototype: Agent cockpit for Claude Code, Codex, OpenCode and Gemini CLI"></a>
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/06-pulse.png" width="410" alt="Concept prototype: Pulse, a one-gesture HUD around the menu bar"></a>
+</p>
+
+**The eight prototypes:** Ask Top Frame (local answers) · System replay (scrub the past) ·
+Agent cockpit (every coding agent in one lane) · Flow studio (automations that draw themselves) ·
+Everywhere widgets (desktop, Lock Screen, Control Center, notch) · Pulse (one gesture for the whole Mac) ·
+In your pocket (iPhone, iPad, Apple Watch) · Energy autopilot (charge plans and a wear forecast).
+
+**[Read the full vision and all eight prototypes → docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md)** ·
+[see it on the website](https://top-frame.github.io/top-frame/#top-frame-2) ·
+[the build plan — 25 prototypes, 62 more ideas, 36 mockups (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf) ·
+[tell us what to build](https://github.com/top-frame/top-frame/discussions).
 
 ## License and credits
 
