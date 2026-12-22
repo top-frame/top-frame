@@ -1104,6 +1104,7 @@ body.settings-body { background: var(--panel); }
    transitioning height/top, which re-laid out the whole dashboard every frame (~30 layouts a
    second; 30+ ms a tick in the wide column layout, where containment cannot isolate them).
    They now step with the data, like Activity Monitor; the sparkline beside them already did. */
+.cores i { transition: none !important; }
 .sparkwrap .dot { transition: none; }
 /* Each core is a full-height track; the load is its background, so the meter reads at 0% too
    (the bars shrank to dots) and a change repaints the bar without laying anything out. */
@@ -1150,3 +1151,50 @@ body.settings-body { background: var(--panel); }
 /* Folder editor chips carry a name only (no tile): compact pills. The Hide icons tile style made
    them a 76 px column that wrapped one word per line. */
 .lane > .achip { flex-direction: row; align-self: flex-start; width: auto; max-width: 100%; padding: 5px 11px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: var(--hair); font-size: 12.5px; text-align: left; }
+
+/* ---------- 5.0 beta 12: small graphs, states and alignment ---------- */
+/* Simple view: each number has its last 90 samples (or how full it is) beside it. */
+.tile .tline { position: absolute; right: 14px; top: 32px; width: 36%; height: 26px; color: var(--c); overflow: visible; }
+.tile .tline path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.tile .tfill { position: absolute; right: 14px; top: 43px; width: 36%; height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; contain: strict; }
+.tile .tfill > i { display: block; height: 100%; border-radius: 99px; background: var(--c); }
+.tile:has(.tline, .tfill) b { max-width: 60%; }
+.tiles.compact .tile :is(.tline, .tfill) { width: 32%; right: 10px; }
+.tiles.compact .tile .tline { top: 24px; height: 20px; }
+.tiles.compact .tile .tfill { top: 32px; }
+.tiles.compact .tile:has(.tline, .tfill) b { max-width: 66%; }
+/* An odd last tile fills its row instead of leaving a hole (two-column size only). */
+.tiles:not(.compact) > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (min-width: 720px) { .tiles:not(.compact) > .tile:last-child:nth-child(odd) { grid-column: auto; } }
+/* Quick actions: the name, and what it is doing now. */
+.qbtn { padding: 7px 10px 7px 8px; }
+.qbtn .qt { min-width: 0; line-height: 1.25; }
+.qbtn small { display: block; font-size: 11px; color: var(--fg2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Values line up with the card's right edge; the drag grip sits in the padding beside them. */
+.card .ch > .drag-grip { margin: 0 -12px 0 -6px; }
+.ch .link, .hfoot .link { padding: 0; }
+#p-net .btn + div > .sub, .mac + .sub, .grid2 + .sub, .card > .btn + .sub { margin-top: 10px; }
+.hero .sub + .stack, .hero .sub + div > .stack { margin-top: 5px; }
+.vol .bar + .btn, .vol .bar + .sub, .card .kv + .sub, .card .list + .sub, .card div > .bar + .kv { margin-top: 10px; }
+.plugin-update { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 12.5px; }
+.plugin-update span { flex: 1 1 180px; color: var(--fg2); }
+/* Accent-coloured words keep the accent but read well on the wash behind them, light and dark. */
+.link, .search-sec, .modified-mark, .set select, .content select, .nav.on, .nav.on:hover, .qbtn.on .ql, .optcard.on { color: color-mix(in srgb, var(--accent) 72%, var(--fg)); }
+/* The module list: the icon box is small, so a module's name fits on its line. */
+.set .modrow input.iconin { width: 64px; }
+/* A row whose control needs the width drops it below the text instead of squeezing the text. */
+.set:not(.col) { flex-wrap: wrap; row-gap: 8px; }
+.set:not(.col) > .t { flex: 1 1 130px; }
+.set:not(.col) > .t ~ * { max-width: 100%; }
+/* Date, time and password boxes look like the other fields. */
+input[type=date], input[type=time], input[type=password], input:not([type]) { border: 0; border-radius: 9px; padding: 6px 10px; background: var(--well); color: var(--fg); font: inherit; font-size: 12.5px; box-shadow: var(--hair); outline: none; }
+input[type=date]:focus-visible, input[type=time]:focus-visible, input[type=password]:focus-visible, input:not([type]):focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 42%, transparent); }
+.group > .msg:last-child:not(:empty) { padding-bottom: 8px; }
+.pill > .label:has(> .sw) { display: inline-flex; align-items: center; gap: 8px; }
+#p-tools .togs + .sub { margin-top: 10px; }
+/* The smallest settings window: long values wrap instead of running out of the box. */
+.content .list .li > span:last-child { flex: 0 1 auto; white-space: normal; overflow-wrap: anywhere; text-align: right; }
+.content .list .li > span:first-child { flex-shrink: 0; max-width: 60%; }
+.plugin-list > *, .plugin-actions { min-width: 0; }
+.plugin-actions, .plugin-head { flex-wrap: wrap; }
+.plugin-list .btn { white-space: nowrap; }

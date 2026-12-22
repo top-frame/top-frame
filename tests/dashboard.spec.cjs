@@ -1102,3 +1102,96 @@ test("the tab lens lands without lingering: slide and stretch share one duration
   const t = await thumb.evaluate((el) => { const cs = getComputedStyle(el); return { tr: cs.transitionDuration, an: cs.animationDuration }; });
   expect(t.an).toBe(t.tr);
 });
+
+test("Simple tiles show a small graph and quick actions their state", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-view", "simple"));
+  await page.goto("/index.html#mock");
+  await expect(page.locator('.tile[data-id="cpu"] .tline path')).toHaveAttribute("d", /^M[\d. ]+L/);
+  await expect(page.locator('.tile[data-id="disk"] .tfill > i')).toHaveAttribute("style", /width: \d+%/);
+  await expect(page.locator('.tile[data-id="vpn"] .tline')).toHaveCount(0);
+  const awake = page.locator('.qbtn[data-q="awake"]');
+  await expect(awake).toContainText("Keep awakeOff");
+  await awake.click();
+  await expect(awake).toContainText("Keep awakeOn");
+  await expect(awake).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Network cards stay in place while their numbers change", async ({ page }) => {
+  await page.goto("/index.html#mock-net");
+  await expect(page.locator("#net-live .card")).toHaveCount(6);
+  const moved = await page.evaluate(async () => {
+    let n = 0; const o = new MutationObserver((l) => l.forEach((m) => (n += m.addedNodes.length))); o.observe(document.querySelector("#net-live"), { childList: true });
+    await new Promise((r) => setTimeout(r, 2500)); return n;
+  });
+  expect(moved).toBe(0);
+});
+
+test("the per-app network monitor starts with the Network tab, not with the dashboard", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__cmds = [];
+    let t; Object.defineProperty(window, "__TAURI__", { configurable: true, get: () => t, set: (v) => { const inner = v.core.invoke; v.core.invoke = (c, a) => { window.__cmds.push(a && a.cmd); return inner(c, a); }; t = v; } });
+  });
+  await page.goto("/index.html#mock");
+  await expect(page.locator(".qbtn").first()).toBeVisible();
+  const asked = () => page.evaluate(() => window.__cmds.includes("net_mon"));
+  expect(await asked()).toBe(false);
+  await page.getByRole("tab", { name: "Network" }).click();
+  await expect.poll(asked).toBe(true);
+});
+
+test("a webhook address may carry what Power Automate needs", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  const url = page.getByRole("textbox", { name: "Webhook 1 URL" }), saved = () => page.evaluate(async () => (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).webhooks[0].url);
+  const long = "https://prod.example.com/workflows/a(b)/run?sp=%2Ftriggers&sv=1.0&sig=$x;y'z" + "a".repeat(600);
+  await url.fill(long); await url.blur();
+  await expect.poll(saved).toBe(long);
+  for (const bad of ["https://a.example/`x`", 'https://a.example/"', "https://a.example/\\", "https://a.example/<x>", "https://a.example/" + "a".repeat(2048), "https:///x"]) {
+    await url.fill(bad); await url.blur();
+    await expect(url).toHaveValue(long);
+  }
+});
+
+test("a plugin update names what it newly asks for, and plain settings are readable", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const card = page.locator(".plugin-card", { hasText: "Humanizer" });
+  await expect(card.locator(".plugin-update")).toContainText("It also asks for network access.");
+  await expect(card.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+  await card.getByText("Environment variables").click();
+  await expect(card.getByLabel("HUMANIZER_TONE", { exact: true })).toHaveAttribute("type", "text");
+  await expect(card.getByLabel("HUMANIZER_TONE", { exact: true })).toHaveValue("plain");
+  await expect(card.getByLabel("HUMANIZER_KEY", { exact: true })).toHaveAttribute("type", "password");
+  await expect(card.getByLabel("HUMANIZER_KEY", { exact: true })).toHaveValue("");
+});
+
+test("the lid action stays off until it is armed, also after installing the power helper", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-adv", "1"));
+  await page.goto("/index.html#mock-settings");
+  const rpc = (cmd) => page.evaluate((c) => window.__TAURI__.core.invoke("rpc", { cmd: c }), cmd);
+  await rpc("lid_helper_install");
+  await page.locator('.nav[data-s="lid"], .nav', { hasText: "Lid action" }).first().click();
+  await expect(page.getByRole("checkbox", { name: "Arm again every time Top Frame starts" })).not.toBeChecked();
+  await expect(page.getByText(/^Off\. Closing the lid sleeps the Mac as usual\./)).toBeVisible();
+  expect((await rpc("settings_get")).lid.arm_at_launch).toBe(false);
+});
+
+test("opening every section and changing one switch leaves all other settings as they were", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.waitForSelector(".nav");
+  const get = () => page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }));
+  // No value is the default, some are not among the offered choices, and one key is from a newer version.
+  const odd = (v) => (typeof v === "boolean" ? !v : typeof v === "number" ? v + 1 : v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, odd(x)])) : v);
+  const before = { ...odd(await get()), from_a_newer_version: { keep: "me" } };
+  await page.addInitScript((s) => {
+    let t; Object.defineProperty(window, "__TAURI__", { configurable: true, get: () => t, set: (v) => { t = v; v.core.invoke("rpc", { cmd: "settings_set", args: { settings: structuredClone(s) } }); } });
+  }, before);
+  await page.reload(); await page.waitForSelector(".nav");
+  for (const nav of await page.locator(".nav").all()) { await nav.evaluate((b) => b.click()); await page.waitForTimeout(60); }
+  await page.locator(".nav", { hasText: "Alerts" }).click();
+  const sw = page.getByRole("checkbox", { name: "Memory pressure critical" }), was = await sw.isChecked();
+  await sw.click();
+  await expect.poll(async () => (await get()).alerts.mem_critical).toBe(!was);
+  const after = await get(); after.alerts.mem_critical = was;
+  expect(after).toEqual(before);
+});

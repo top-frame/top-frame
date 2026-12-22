@@ -6,6 +6,7 @@
   // Commands that return nothing on success answer null; only an explicit __error is a failure.
   const callDone = (v) => !(v && v.__error);
   const size = (b) => { let v = Math.max(0, b || 0), i = 0; while (v >= 1023.5 && i < 4) { v /= 1024; i++; } return v.toFixed(i > 2 ? 1 : v >= 100 || i === 0 ? 0 : 1) + " " + ["B", "KB", "MB", "GB", "TB"][i]; };
+  const ASKS = { network: "network access", data: "your Top Frame readings" };
   const err = (v) => v && v.__error ? v.__error : "Request failed";
   // The record's `openTarget` is the rule the backend applies on Open (plugins.rs open_url): the button
   // is drawn only when that target exists. Shared with the dashboard surfaces.
@@ -23,7 +24,7 @@
   async function render(container, call) {
     container.replaceChildren();
     const heading = el("div", "plugin-head");
-    const intro = el("p", "muted", "Type an app's code (e.g. kiosk) to write its menu-bar bridge locally — nothing is downloaded. Or install from a local folder, the gallery, or pasted JSON. Plugins stay off until enabled. Enabling schedules runs at the configured interval, even with the dashboard closed; Run now triggers an extra immediate run. Network-enabled plugins can make requests during those runs.");
+    const intro = el("p", "muted", "Type an app's code (e.g. kiosk), or install from a folder, the gallery or pasted JSON. Plugins stay off until enabled, then run on their schedule even with the dashboard closed. Those with network permission can make requests.");
     const refresh = button("Refresh", load);
     const browse = button("Gallery", loadGallery);
     // The developer guide for wrapping your own app lives on GitHub; open it in the browser.
@@ -165,6 +166,16 @@
       if (plugin.render) meta.push(`Display: ${plugin.render}`);
       meta.push(plugin.permissions && plugin.permissions.network ? "Network permission granted" : "Network blocked");
       item.append(el("p", "plugin-meta", meta.join(" · ")));
+      // The copy that ships with Top Frame differs from the installed one: say what it newly asks for.
+      if (plugin.updateAvailable) {
+        const asks = (plugin.newPermissions || []).map((n) => ASKS[n] || n).join(" and ");
+        const u = el("p", "plugin-update"); u.append(el("strong", "", "Update available"), el("span", "", asks ? `It also asks for ${asks}. You switch it on again yourself afterwards.` : "Your settings are kept."),
+          button("Update", async () => {
+            const r = await call("plugin_install", { source: plugin.id });
+            message.className = callOk(r) ? "msg" : "msg err"; message.textContent = callOk(r) ? `${plugin.name} updated` : err(r); if (callOk(r)) load();
+          }));
+        item.append(u);
+      }
       if (plugin.cacheBytes != null) {
         const cacheRow = el("p", "plugin-meta", `Cache: ${size(plugin.cacheBytes)}`);
         if (plugin.cacheBytes > 0) cacheRow.append(" ", button("Clear cache", async () => {
@@ -190,15 +201,18 @@
       if (Array.isArray(plugin.envKeys) && plugin.envKeys.length) {
         const details = el("details", "plugin-env"); details.append(el("summary", "", "Environment variables"));
         const fields = el("div", "plugin-env-fields"), values = {}, savedKeys = new Set(plugin.envSaved || []);
+        // Names in plainSettings are not secret (a city, a host): their field and value are readable.
+        const plain = new Set(plugin.plainSettings || []);
         plugin.envKeys.forEach((key) => {
           const label = el("label", "", key), input = el("input", "input"), clear = el("input"); input.type = "password"; input.autocomplete = "new-password"; input.placeholder = savedKeys.has(key) ? "Saved: leave blank to keep it" : "Leave blank to keep saved value"; input.setAttribute("aria-label", key);
+          if (plain.has(key)) { input.type = "text"; input.autocomplete = "off"; input.value = input.dataset.saved = (plugin.settings || {})[key] || ""; if (!savedKeys.has(key)) input.placeholder = "Not set"; }
           // The record names the keys that hold a value; the value itself never reaches the page.
           if (savedKeys.has(key)) label.append(el("span", "modified-mark", "Saved"));
           clear.type = "checkbox"; clear.setAttribute("aria-label", `Clear ${key}`); clear.addEventListener("change", () => { input.disabled = clear.checked; input.placeholder = clear.checked ? "Will be cleared" : savedKeys.has(key) ? "Saved: leave blank to keep it" : "Leave blank to keep saved value"; });
           const c = el("span", "plugin-env-clear"); c.append(clear, document.createTextNode("Clear"));
           label.append(input, c); fields.append(label); values[key] = input; values[key].clear = clear;
         });
-        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || input.value !== "").map(([key,input]) => [key, input.clear.checked ? null : input.value])); const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); load(); } })); item.append(details);
+        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || (input.value !== "" && input.value !== input.dataset.saved)).map(([key,input]) => [key, input.clear.checked ? null : input.value])); const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); load(); } })); item.append(details);
       }
       const actions = el("div", "plugin-actions");
       // Preview runs a disabled plugin once, in the same sandbox, and shows the result here only.
