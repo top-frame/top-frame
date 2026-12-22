@@ -12,6 +12,39 @@ conditions and outgoing webhooks, 34 bundled plugins with a plugin gallery, and 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### Changed in beta.12
+
+- **"Shut down when the lid closes" is off until you switch it on.** Betas 9 to 11 armed the lid
+  action at every launch for everyone. The first start of beta.12 switches *Settings › Lid action ▸
+  Arm again every time Top Frame starts* off once; switch it on again if you want it. Installing the
+  power helper no longer arms anything.
+- **Small graphs in the Simple view.** CPU, memory, GPU, ping and network tiles show their recent
+  history, disk and battery how full they are. The Detailed view is unchanged.
+- **Quick actions say what they are doing:** Off, Shown, 25 min, or your last speed test.
+- **Shorter texts in Settings.** Same sections, order, names and switches.
+- **Clearer plugin names, and an Update button** for an installed plugin when Top Frame ships a newer
+  copy. If the new copy asks for a permission the old one did not have, it stays off until you
+  switch it on.
+- **Plugin settings that are not secret** (a city, a host) are readable in Settings.
+
+### Fixed in beta.12
+
+- **Less work while nobody looks.** Nothing is drawn while the display sleeps or the screen is
+  locked, DNS is measured only while you view it, and per-app network use only from the Network tab.
+- **Network tab:** cards no longer rebuild every second, which restarted their icons and dropped the
+  keyboard focus.
+- **Per-app network use counts HTTP/3** (QUIC) traffic.
+- **Smart charging:** holding a hot battery no longer cancels a planned top-up.
+- **Webhook addresses** with `&`, brackets and `$`, up to 2048 characters, are accepted (Teams and
+  Power Automate need them).
+- **Several bundled plugins** that could never show a value on current macOS work again.
+- **Damaged files are kept.** An unreadable history, rules, schedule or speed file is put aside
+  instead of being overwritten.
+- **The beta channel** always offers the highest version.
+- **⌘K** works again right after closing it; Settings rows no longer squeeze their text.
+- **Website:** the live demo works on phones, pages no longer scroll sideways and load less data; new
+  help page and three guides.
+
 ### Fixed in beta.10
 
 - **The Plugins switches on the dashboard work.** Settings › Plugins ▸ *Plugins on the Overview* /
