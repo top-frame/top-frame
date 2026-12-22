@@ -38,6 +38,7 @@ mod extras;
 mod fmt;
 mod hide;
 mod history;
+mod hotspot;
 mod insights;
 #[cfg(target_os = "macos")]
 mod iokit;

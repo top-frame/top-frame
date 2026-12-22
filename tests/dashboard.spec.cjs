@@ -195,6 +195,32 @@ test("the Settings switch for plugins on the Overview turns the card on", async 
   await expect(page.locator('#p-ov [data-m="plugins"]')).toBeVisible();
 });
 
+test("the phone hotspot card shows the data, speed, time, signal and Mac drain", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  const card = page.locator('#p-ov [data-m="hotspot"]');
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("heading", { name: "Phone hotspot" })).toBeVisible();
+  await expect(card.getByText("Phone hotspot via en0 · 172.20.10.2")).toBeVisible();
+  await expect(card.getByText("Data used")).toBeVisible();
+  await expect(card.getByText("↓ 1.0 GB · ↑ 240 MB")).toBeVisible();
+  await expect(card.getByText("↓ 2.2M/s · ↑ 80K/s")).toBeVisible();
+  await expect(card.getByText(/1h 2m/)).toBeVisible();
+  await expect(card.getByText("-63 dBm · 288 Mbit/s · ch 44 (5 GHz)")).toBeVisible();
+  await expect(card.getByText("6.4 W average · 83%")).toBeVisible();
+});
+
+test("the Overview plugin card shows a dashboard plugin's output rows", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-ov-plugins", "1"));
+  await page.goto("/index.html#mock");
+  const card = page.locator('#p-ov [data-m="plugins"]');
+  await expect(card).toBeVisible();
+  const out = card.locator(".plugin-output");
+  await expect(out).toHaveCount(1);
+  await expect(out.getByText("Draft · 41 words shorter")).toBeVisible();
+  await expect(out.getByText("Tone · friendly, plain")).toBeVisible();
+  await expect(out.getByText("Refreshed 12 s ago")).toBeVisible();
+});
+
 test("clipboard search pins and copies the entry it shows, not the store index", async ({ page }) => {
   await page.goto("/index.html#mock");
   await page.getByRole("tab", { name: "Tools" }).click();

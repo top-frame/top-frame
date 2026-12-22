@@ -1,0 +1,17 @@
+{
+  "id": "charging",
+  "name": "Charging a device",
+  "description": "Shows when the Mac is charging a phone or other USB-C device: how fast, the device's battery, and what it draws from the Mac's own battery.",
+  "entry": "charging.sh",
+  "refreshSeconds": 15,
+  "timeoutSeconds": 5,
+  "environment": [],
+  "permissions": {
+    "network": false
+  },
+  "render": "dashboard",
+  "quality": 5,
+  "ramMb": 3,
+  "icon": "bolt",
+  "category": "battery"
+}

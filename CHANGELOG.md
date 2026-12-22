@@ -8,9 +8,27 @@ features of its own.**
 ## 5.0.0
 
 **The biggest update yet: new menu bar modules, two insight packs (battery and system), automation with
-conditions and outgoing webhooks, 34 bundled plugins with a plugin gallery, and a long list of bug fixes and
+conditions and outgoing webhooks, 35 bundled plugins with a plugin gallery, and a long list of bug fixes and
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
+
+### New in beta.15
+
+- **Phone hotspot statistics, built in and on by default.** A new menu-bar module (`hotspot`) appears
+  only while the Mac's internet goes through an iPhone or iPad Personal Hotspot (Wi-Fi or USB; the
+  `172.20.10.2–14` address Apple's hotspot hands out). It shows the data used on the hotspot, the live
+  download/upload speed, how long it has been connected, and the menu bar tooltip adds the Wi-Fi
+  signal, link rate, channel and the Mac's average battery drain while on it. The dashboard gets a
+  **Phone hotspot** card with the same readings and the battery drain in watts and %/h. Older
+  settings files get the module once (schema 4); it can be unticked like any other module.
+- **New bundled plugin: Charging a device** (35 in all). A dashboard plugin that shows when the Mac
+  is charging a phone or other USB-C device: total watts, per-port volts and amps, the device's
+  reported battery level and capacities when it reports them over USB Power Delivery, and what that
+  costs the Mac's own battery (state, drain in W and %/h, time left). It says `Nothing charging` when no port is outputting
+  power, and `Charging not reported` when the Mac exposes no USB-PD state.
+- **Dashboard plugin output.** The Overview's optional Plugins card now shows a dashboard plugin's
+  latest rows (up to eight) under its name — the same preview the Settings plugin list has — so a
+  plugin like Charging a device reads its readings right on the Overview.
 
 ### Changed in beta.14
 

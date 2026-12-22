@@ -3,7 +3,7 @@
 //! Memory discipline: fixed-size ring buffers, selective sysinfo refreshes, and the heavy
 //! parts (sensors, Wi-Fi, Bluetooth, process list) are only read while the UI is open.
 
-use crate::{audio, btbatt, cycles, history, mach, wifi::Wifi};
+use crate::{audio, btbatt, cycles, history, hotspot, mach, wifi::Wifi};
 use serde::Serialize;
 use std::{
     cmp::Reverse,
@@ -191,6 +191,8 @@ pub struct Snapshot {
     pub apps_total: (u64, u64),
     pub ifaces: Vec<Iface>,
     pub wifi: Option<Wifi>,
+    /// The phone Personal Hotspot the Mac's internet goes through, and what crossed it since it was seen.
+    pub hotspot: Option<hotspot::Reading>,
     pub battery: Option<iokit::Battery>,
     /// Battery cycle count and modelled cycles saved on AC.
     pub cycles: Option<cycles::Report>,
@@ -266,6 +268,8 @@ pub struct Want {
     /// Default audio output for the `audio` module; `audio_s` is its refresh.
     pub audio: bool,
     pub audio_s: u32,
+    /// Phone Personal Hotspot traffic and the Mac's drain while on it (the `hotspot` module).
+    pub hotspot: bool,
 }
 
 /// Seconds before a failed usage save is tried again.
@@ -339,6 +343,7 @@ pub struct Sampler {
     comps: Option<Components>,
     /// Last Wi-Fi reading: about 4 ms each, for a name and signal that change slowly.
     wifi: Option<Wifi>,
+    hotspot: hotspot::Tracker,
     sensors: SensorReader,
     /// The last sensor reading and whether it was taken with `detail`: one IOReport sample plus
     /// ~20 SMC round trips, so the dashboard's 1 s tick reuses it between refreshes.
@@ -622,6 +627,7 @@ impl Sampler {
             temps: vec![],
             comps: None,
             wifi: None,
+            hotspot: hotspot::Tracker::default(),
             sensors: SensorReader::default(),
             sensors_cache: None,
             sensors_detail: false,
@@ -942,12 +948,15 @@ impl Sampler {
         {
             (s.thermal, s.low_power) = crate::system::thermal();
         }
-        if want.detail || want.ifaces {
+        if want.detail || want.ifaces || want.hotspot {
             s.ifaces = ifaces();
             #[cfg(target_os = "macos")]
             {
                 s.vpn = crate::system::vpn(&s.ifaces);
             }
+        }
+        if want.hotspot {
+            s.hotspot = self.hotspot.observe(history::unix_now(), &s.ifaces, &self.net_bytes.per_iface, dt, s.battery.as_ref());
         }
         if want.detail {
             s.cores =

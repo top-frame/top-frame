@@ -36,7 +36,7 @@ const MAIN: &str = "main";
 /// The hide/reveal chevron.
 pub const CHEVRON: &str = "chevron";
 
-const LABELS: [(&str, &str); 27] = [
+const LABELS: [(&str, &str); 28] = [
     ("cpu", "CPU"),
     ("mem", "RAM"),
     ("gpu", "GPU"),
@@ -64,6 +64,7 @@ const LABELS: [(&str, &str); 27] = [
     ("weather", "WX"),
     ("timemachine", "TM"),
     ("countdown", "DUE"),
+    ("hotspot", "HOTSPOT"),
 ];
 
 /// Everything besides the samples that a face can depend on.
@@ -770,6 +771,25 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 parts: vec![block(cfg, label, crate::countdown::bar_text(days), "9999d")],
                 tip: format!("{} · {} ({})", c.label, c.date, crate::countdown::bar_text(days)),
             },
+            None => Face { parts: vec![], tip: String::new() },
+        },
+        // Phone hotspot: the data used on it, hidden whenever the Mac is not on one.
+        "hotspot" => match &s.hotspot {
+            Some(h) => {
+                let up = crate::timemachine::age_short(crate::history::unix_now().saturating_sub(h.since));
+                let mut tip = format!(
+                    "Phone hotspot via {} ({up}) · ↓ {} ↑ {} · ↓ {}/s ↑ {}/s",
+                    h.iface,
+                    fmt::rate(h.down as f64),
+                    fmt::rate(h.up as f64),
+                    fmt::rate(h.rate_down),
+                    fmt::rate(h.rate_up)
+                );
+                if let Some(w) = h.drain_w {
+                    tip += &format!(" · Mac −{w:.1} W");
+                }
+                Face { parts: vec![block(cfg, label, short_size(h.down + h.up), "99.9G")], tip }
+            }
             None => Face { parts: vec![], tip: String::new() },
         },
         "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "".into() }], tip: "Open AirDrop".into() },
@@ -1761,7 +1781,7 @@ mod tests {
     #[test]
     fn item_layout_by_mode() {
         let mut cfg = Settings::default();
-        assert_eq!(item_modules(&cfg), vec!["cpu", "mem", "ping"]);
+        assert_eq!(item_modules(&cfg), vec!["cpu", "mem", "ping", "hotspot"]);
         cfg.bar_mode = "single".into();
         assert_eq!(item_modules(&cfg), vec![MAIN]);
         cfg.bar_mode = "items".into();
@@ -1920,7 +1940,7 @@ mod tests {
         assert!(display_bar(&cfg, "DELL U2720Q").is_empty(), "an empty list means no stat items");
         // A display that is not named (a new screen) follows the global `bar`.
         assert_eq!(display_bar(&cfg, "Some New Monitor").to_vec(), ["cpu", "mem", "ping"]);
-        assert_eq!(display_bar(&Settings::default(), "Anything").to_vec(), ["cpu", "mem", "ping"]);
+        assert_eq!(display_bar(&Settings::default(), "Anything").to_vec(), ["cpu", "mem", "ping", "hotspot"]);
         // The item layout is built from the display's list, so `item_modules` agrees.
         let per = Settings { bar: display_bar(&cfg, "Built-in Retina Display").to_vec(), ..cfg.clone() };
         assert_eq!(item_modules(&per), ["cpu", "mem"]);

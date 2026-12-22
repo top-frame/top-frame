@@ -44,7 +44,7 @@ set of separate apps. **Install in one line:** `brew tap top-frame/top-frame htt
 and [what 5.0 adds](https://top-frame.github.io/top-frame/whats-new-5/), which is in beta until 24 December 2026.
 
 **Two versions.** The download is the stable **2.9**. **5.0** is in [beta](https://github.com/top-frame/top-frame/releases)
-and adds weather, meetings, automation rules and 34 plugins. What needs 5.0 is marked below.
+and adds weather, meetings, automation rules and 35 plugins. What needs 5.0 is marked below.
 
 ## Install
 
@@ -101,6 +101,7 @@ Everything else is off until you want it.
 - Ping up to four hosts with loss, jitter and a quality grade. No administrator rights needed.
 - DNS response times, one-click DNS servers, captive portal warning and a log of outages.
 - Speed test with delay under load, so you can tell a slow line from bad Wi-Fi.
+- *5.0:* **phone hotspot** (on by default): data used, speed, time connected and the Mac's drain while the internet comes from an iPhone or iPad Personal Hotspot, with a dashboard card; hidden when not on one.
 
 ### Keep the Mac awake
 
@@ -122,7 +123,7 @@ Everything else is off until you want it.
 - **Modes** for gaming, work, meetings and saving battery change several things at once. [More about modes](docs/MODES.md)
 - Everything works from the [command line](https://top-frame.github.io/top-frame/cli/) and `topframe://` links, so it
   fits Shortcuts and Raycast. The `topframe` command [has to be set up once](https://top-frame.github.io/top-frame/cli/). A local [MCP](https://modelcontextprotocol.io) server lets AI tools read the status.
-- *5.0:* rules ("when the CPU stays above 90%, notify me"), webhooks, and 34 [plugins](docs/PLUGINS.md) such as Docker,
+- *5.0:* rules ("when the CPU stays above 90%, notify me"), webhooks, and 35 [plugins](docs/PLUGINS.md) such as Docker, Charging a device,
   GitHub, Pi-hole and stocks. Plugins run in a sandbox.
 
 ## Screenshots

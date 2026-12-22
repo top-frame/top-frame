@@ -9,7 +9,7 @@ use std::{
 };
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
-pub const MODULES: [&str; 27] = [
+pub const MODULES: [&str; 28] = [
     "cpu",
     "mem",
     "gpu",
@@ -37,6 +37,7 @@ pub const MODULES: [&str; 27] = [
     "weather",
     "timemachine",
     "countdown",
+    "hotspot",
 ];
 /// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
@@ -45,7 +46,7 @@ pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line"
 /// Version of the settings file layout this build writes. A file without `schema` is version 0.
 /// New migrations go in `Settings::migrate`, and each one is covered by a test that starts from a
 /// fixture of the release it came from.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 /// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
 static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
@@ -908,7 +909,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            bar: vec!["cpu".into(), "mem".into(), "ping".into()],
+            bar: vec!["cpu".into(), "mem".into(), "ping".into(), "hotspot".into()],
             bar_mode: "items".into(),
             bar_labels: true,
             bar_text_only: false,
@@ -1219,6 +1220,12 @@ impl Settings {
             // Betas 9 to 11 switched this on for everyone and saved it, so a saved `true` is no proof that
             // anybody chose it. Shutting down when the lid closes is opt-in: off once, for every older file.
             self.lid.arm_at_launch = false;
+        }
+        if self.schema < 4 {
+            // The phone hotspot module is on by default; older files get it once, and can untick it.
+            if !self.bar.iter().any(|m| m == "hotspot") {
+                self.bar.push("hotspot".into());
+            }
         }
         self.schema = SCHEMA_VERSION;
     }
@@ -1959,7 +1966,7 @@ mod tests {
         s.powerbank.min_battery = 500;
         s.powerbank.max_temp_c = 500;
         s.sanitize();
-        assert_eq!(s.bar, vec!["cpu"]);
+        assert_eq!(s.bar, vec!["cpu", "hotspot"], "unknowns and duplicates dropped; the schema migration adds hotspot once");
         assert_eq!((s.bar_interval_s, s.ping_interval_s, s.loss_window), (1, 60, 10));
         assert_eq!(s.ping_hosts, Settings::default().ping_hosts);
         // `status` is PingBar's dot and loss ring: kept for ping only.
@@ -2162,6 +2169,21 @@ mod tests {
         fs::write(&path, format!(r#"{{"schema":{SCHEMA_VERSION},"awake":{{"lid":false}}}}"#)).unwrap();
         assert!(!Settings::load(&path).awake.lid);
         assert!(Settings::default().awake.lid, "new installs keep the Mac awake with the lid closed");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_hotspot_module_is_added_once_to_older_files_and_can_be_removed_after() {
+        let dir = scratch_settings("schema-hotspot");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"schema":2,"bar":["cpu","mem"]}"#).unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(s.bar, vec!["cpu", "mem", "hotspot"], "a schema-2 file gets the hotspot module on by default");
+        s.save(&path).unwrap();
+        // Unticked on a current file: it stays off.
+        fs::write(&path, format!(r#"{{"schema":{SCHEMA_VERSION},"bar":["cpu","mem"]}}"#)).unwrap();
+        assert_eq!(Settings::load(&path).bar, vec!["cpu", "mem"]);
+        assert!(Settings::default().bar.contains(&"hotspot".to_string()), "new installs show the hotspot module");
         let _ = fs::remove_dir_all(dir);
     }
 

@@ -3334,7 +3334,8 @@ fn spawn_sampler(app: AppHandle) {
                             // need a fresh sample even when nothing else asks for the battery.
                             || battery_day_due
                             || cfg.charge_smart
-                            || rule_batt,
+                            || rule_batt
+                            || has("hotspot"),
                         // The "running hot" alert too: without it the alert never saw a temperature.
                         // Power bank mode reads it even when quiet: its safety stop needs it.
                         temps: mode == Some(modes::Mode::Cooldown)
@@ -3349,6 +3350,7 @@ fn spawn_sampler(app: AppHandle) {
                         wifi: rule_wifi
                             || !quiet
                                 && (has("wifi")
+                                    || has("hotspot")
                                     || !aw.wifi.is_empty()
                                     || !cfg.metered_wifi.is_empty()
                                     || cfg.alerts.enabled && cfg.alerts.wifi_change),
@@ -3377,6 +3379,8 @@ fn spawn_sampler(app: AppHandle) {
                         btbatt_s: cfg.bt_interval_s,
                         audio: has("audio"),
                         audio_s: cfg.audio_interval_s,
+                        // The module, or the dashboard's hotspot card while it is open.
+                        hotspot: has("hotspot") || (!quiet && ui),
                     };
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
                     let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));

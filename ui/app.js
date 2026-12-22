@@ -366,6 +366,7 @@
     disk: '<rect x="3" y="4.5" width="18" height="15" rx="3.2"/><path d="M3 14h18"/><circle cx="17.2" cy="16.9" r=".8"/>',
     net: '<path d="M8 20V5M8 5L4.8 8.2M8 5l3.2 3.2M16 4v15M16 19l-3.2-3.2M16 19l3.2-3.2"/>',
     wifi: '<path d="M2.6 9.2a14 14 0 0 1 18.8 0M5.7 12.6a9.4 9.4 0 0 1 12.6 0M8.9 16a4.8 4.8 0 0 1 6.2 0"/><circle cx="12" cy="19.2" r="1.1"/>',
+    hotspot: '<circle cx="12" cy="17.2" r="1.4"/><path d="M8.4 13.6a5.1 5.1 0 0 1 7.2 0M5.6 10.8a9.1 9.1 0 0 1 12.8 0M2.8 8a13.1 13.1 0 0 1 18.4 0"/>',
     batt: '<rect x="2.5" y="7" width="17" height="10" rx="2.6"/><path d="M22 10.4v3.2M6 10.5v3"/>',
     temp: '<path d="M10 14.4V5.2a2 2 0 0 1 4 0v9.2a4 4 0 1 1-4 0z"/>',
     bt: '<path d="M7 7.5l10 9-5 4.2V3.3L17 7.5l-10 9"/>',
@@ -724,7 +725,7 @@
   // Cards of the detailed view, by menu bar module id (the first word of data-m).
   /** Cards hidden until you pick them in Customize: a first look shows only what most people check. */
   const CARDS_OFF = "rings,timeline,gpu,temp,power,bt,audio,clock,vpn,weather,timemachine,countdown,personal,battin,wifi";
-  const CARDS = [["health", "Health check"], ["quick", "Quick actions"], ["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["audio", "Audio output"], ["clock", "Clocks"], ["vpn", "VPN"], ["weather", "Weather"], ["timemachine", "Time Machine"], ["countdown", "Countdowns"], ["personal", "Calendar & Focus"], ["battin", "Battery insights"]];
+  const CARDS = [["health", "Health check"], ["quick", "Quick actions"], ["rings", "Activity rings"], ["timeline", "Timeline"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["audio", "Audio output"], ["clock", "Clocks"], ["vpn", "VPN"], ["weather", "Weather"], ["timemachine", "Time Machine"], ["countdown", "Countdowns"], ["personal", "Calendar & Focus"], ["battin", "Battery insights"], ["hotspot", "Phone hotspot"]];
 
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = pref("sensors", "grouped") === "all", procsMoreBuilt = false, focusWasOn = false;
@@ -1133,6 +1134,8 @@
     ov.weather = glanceCard("Weather", "globe", "--net-a", "--misc-b", "weather", drawWeatherCard);
     ov.tm = glanceCard("Time Machine", "archive", "--misc-a", "--misc-b", "timemachine", drawTmCard);
     ov.countdown = glanceCard("Countdowns", "clock", "--temp-a", "--misc-b", "countdown", drawCountdownCard);
+    // Phone hotspot: only while the Mac's internet goes through one.
+    ov.hotspot = glanceCard("Phone hotspot", "hotspot", "--net-a", "--net-b", "hotspot", drawHotspotCard);
     // Battery insights (F15-F19): the charger flow, charge-rate graph, sleep/wake, overnight drain
     // and the aging forecast, in one RPC. Fetched at most every 15 s and only while the card is on.
     ov.battin = glanceCard("Battery insights", "bolt", "--batt-a", "--misc-a", "battin", drawBattInsightsCard);
@@ -1252,7 +1255,7 @@
       presetBox.append(el("div", "t", "Layout presets"), wrapEl("pill", pIn, savePreset), pChips);
       box.append(head, tilesRow, cardsRow, hint, wrapEl("pill", reset, btn("Open Dashboard settings", () => call("open_settings", { section: "dashboard" }), "link")), presetBox);
       return box;
-    })(), ov.health, ov.tiles, ov.quick, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.battin, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.personal, ov.plugins);
+    })(), ov.health, ov.tiles, ov.quick, ov.rings, ov.timeline, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.battin, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.audio, ov.clk, ov.weather, ov.tm, ov.countdown, ov.hotspot, ov.personal, ov.plugins);
     {
       // Open/close the Customize panel; its chips are rebuilt from the stored list when it opens,
       // so a change made in Settings while it was closed shows up ticked.
@@ -1632,6 +1635,36 @@
     const up = rows.find((r) => r.days >= 0);
     set(ov.countdown.cv, up ? (up.days === 0 ? "today" : up.days + "d") : "");
     swap(ov.countdown.body, JSON.stringify(rows), () => [listEl(rows.map((r) => [`${r.label} — ${r.date}`, r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"}` : r.days === 0 ? "today" : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]))]);
+  }
+
+  // Phone hotspot: the Mac's internet through an iPhone or iPad Personal Hotspot (Wi-Fi or USB).
+  // Counted on the hotspot interface since Top Frame first saw it; the card hides when there is none.
+  function drawHotspotCard(d) {
+    const h = d.snap && d.snap.hotspot;
+    hide(ov.hotspot, !h);
+    if (!h) return;
+    const now = Math.floor(Date.now() / 1000), w = d.snap.wifi, b = d.snap.battery;
+    set(ov.hotspot.cv, size(h.down + h.up));
+    swap(ov.hotspot.body, JSON.stringify([h, w, b && b.percent, b && b.plugged]) + "|" + Math.floor(now / 5), () => {
+      const out = [el("div", "sub", `Phone hotspot via ${h.iface} · ${h.ip}`)];
+      const rows = [
+        ["Connected", dur(Math.max(0, now - h.since))],
+        ["Data used", `↓ ${size(h.down)} · ↑ ${size(h.up)}`],
+        ["Speed now", `↓ ${rate(h.rate_down)}/s · ↑ ${rate(h.rate_up)}/s`],
+      ];
+      if (w && w.rssi) {
+        const parts = [`${w.rssi} dBm`];
+        if (w.snr) parts.push(`SNR ${w.snr} dB`);
+        if (w.tx_rate > 0) parts.push(`${w.tx_rate.toFixed(0)} Mbit/s`);
+        if (w.channel) parts.push(`ch ${w.channel}${bandText(w.band) ? ` (${bandText(w.band)})` : ""}`);
+        rows.push(["Signal", parts.join(" · ")]);
+      }
+      if (h.drain_w != null) rows.push(["Mac on battery", `${Number(h.drain_w).toFixed(1)} W average${b && b.percent != null ? ` · ${pct(b.percent)}` : ""}`]);
+      else if (b && b.percent != null) rows.push(["Mac battery", `${pct(b.percent)}${b.plugged ? " · on adapter" : ""}`]);
+      out.push(kvEl(rows));
+      out.push(el("div", "mut small", "Data counted on this Mac since Top Frame first saw the hotspot."));
+      return out;
+    });
   }
 
   // F6 Bluetooth batteries + F7 Audio output: the card reads the fresh RPC on a short throttle and
@@ -2164,6 +2197,7 @@
     if (on(ov.weather)) ov.weather.draw(d);
     if (on(ov.tm)) ov.tm.draw(d);
     if (on(ov.countdown)) drawCountdownCard();
+    if (on(ov.hotspot)) drawHotspotCard(d);
     if (on(ov.disk)) updateDisk(s);
     if (on(ov.batt)) { hide(ov.batt, !s.battery); if (s.battery) updateBatt(s.battery, s.temps); }
     if (on(ov.battin)) drawBattInsightsCard();
@@ -3225,6 +3259,14 @@
     const r = el("div", "li plugin-srow"), info = el("div", "plugin-srow-info");
     info.append(el("b", "", p.name || p.id));
     if (p.description) info.append(el("small", "", p.description));
+    // A dashboard plugin's last output: its rows show right on the card (the same preview the
+    // Settings plugin list gives), capped so one chatty plugin cannot push the buttons away.
+    if (["dashboard", "both"].includes(p.render) && Array.isArray(p.items) && p.items.length) {
+      const outEl = el("div", "plugin-output");
+      p.items.slice(0, 8).forEach((line) => outEl.append(line.separator ? el("hr") : el("div", "", line.title || "")));
+      if (p.items.length > 8) outEl.append(el("div", "", "…"));
+      info.append(outEl);
+    }
     const acts = el("div", "pill");
     if (msg) acts.append(btn("Run now", async (b) => { b.disabled = true; msg.className = "msg"; msg.textContent = `Running ${p.name || p.id}…`; const x = await call("plugin_run", { id: p.id }); b.disabled = false; pluginList(true).then(() => drawPluginSurfaces()); if (!ok(x)) { msg.className = "msg err"; msg.textContent = errText(x); } else { msg.className = "msg"; msg.textContent = (x.output || "Ran with no output").slice(0, 2000); } }));
     if (window.TopFramePlugins?.hasOpen?.(p)) acts.append(btn("Open", async (b) => { b.disabled = true; const x = await call("plugin_open", { id: p.id }); b.disabled = false; if (!done(x)) toast(errText(x), true); }));
@@ -3393,7 +3435,7 @@
   }
 
   // ------------------------------------------------------------ settings
-  const MODS = [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"], ["net", "Network speed"], ["batt", "Battery"], ["ping", "Ping"], ["temp", "CPU temperature"], ["wifi", "Wi-Fi signal"], ["clock", "Clock"], ["timer", "Timer"], ["awake", "Keep awake (click toggles)"], ["power", "Power draw (W)"], ["fan", "Fan speed"], ["date", "Date"], ["today", "Data used today"], ["load", "Load average"], ["privacy", "Camera and mic in use"], ["vpn", "VPN status and exit location"], ["meeting", "Next meeting (needs Calendars access)"], ["reminders", "Reminders due (needs Reminders access)"], ["focus", "Focus status (needs Full Disk Access)"], ["btbatt", "Bluetooth batteries"], ["audio", "Audio output"], ["weather", "Weather (set a location below)"], ["timemachine", "Time Machine"], ["countdown", "Countdown"]];
+  const MODS = [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"], ["net", "Network speed"], ["batt", "Battery"], ["ping", "Ping"], ["temp", "CPU temperature"], ["wifi", "Wi-Fi signal"], ["clock", "Clock"], ["timer", "Timer"], ["awake", "Keep awake (click toggles)"], ["power", "Power draw (W)"], ["fan", "Fan speed"], ["date", "Date"], ["today", "Data used today"], ["load", "Load average"], ["privacy", "Camera and mic in use"], ["vpn", "VPN status and exit location"], ["meeting", "Next meeting (needs Calendars access)"], ["reminders", "Reminders due (needs Reminders access)"], ["focus", "Focus status (needs Full Disk Access)"], ["btbatt", "Bluetooth batteries"], ["audio", "Audio output"], ["weather", "Weather (set a location below)"], ["timemachine", "Time Machine"], ["countdown", "Countdown"], ["hotspot", "Phone hotspot (data, speed, time)"]];
   const appNames = {};
   const EXTRA_NAMES = { airdrop: "AirDrop", lock: "Lock screen" };
   const isExtra = (id) => id in EXTRA_NAMES || /^(app|sc|sep):/.test(id);

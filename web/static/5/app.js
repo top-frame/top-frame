@@ -696,7 +696,7 @@ statData.forEach(stat => {
 });
 
 /* ---------------------------------------------------------
-   All 34 bundled plugins
+   All 35 bundled plugins
    --------------------------------------------------------- */
 
 const plugins = [
@@ -704,6 +704,7 @@ const plugins = [
   "backup-age",
   "battery-health",
   "battery-plus",
+  "charging",
   "brew-outdated",
   "cpu-arch",
   "crypto-price",

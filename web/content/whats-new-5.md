@@ -1,6 +1,6 @@
 +++
 title = "What's new in Top Frame 5.0"
-description = "Everything Top Frame 5.0 adds: new menu bar modules, battery and system insights, rules with webhooks, 34 plugins, Overview drag-and-drop, 40 themes and more."
+description = "Everything Top Frame 5.0 adds: new menu bar modules, battery and system insights, rules with webhooks, 35 plugins, Overview drag-and-drop, 40 themes and more."
 updated = 2026-12-22
 template = "whatsnew.html"
 [extra]

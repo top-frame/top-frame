@@ -964,7 +964,7 @@ fn store_entry(m: &Manifest) -> Value {
     })
 }
 
-/// The store's entries are built once per bundled folder (34 manifests + READMEs + 34 SVG
+/// The store's entries are built once per bundled folder (35 manifests + READMEs + 35 SVG
 /// previews takes tens of milliseconds with debug assertions on, and every Plugins open asked for
 /// them again). The folder only changes when the app is updated, so a path-keyed cache is enough.
 static STORE_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, Value)>>> = std::sync::OnceLock::new();
