@@ -11,7 +11,7 @@ the bridge for you, on your Mac.
 | **Kiosk** | `kiosk` | the reference implementation — lock a Mac to one page |
 | _your app_ | _its name_ | open a pull request to add a row |
 
-Type the code in **Settings → Plugins** and press **Install**; it is added disabled. Enable it to
+Type the code in **Settings › Plugins** and press **Install**; it is added disabled. Enable it to
 run the generated bridge every 30 seconds, even with the dashboard closed. **Run now** triggers an
 immediate extra run. Nothing is fetched: the code is just the app's name, and Top Frame already
 knows the shape of the bridge.

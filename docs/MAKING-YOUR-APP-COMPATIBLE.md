@@ -78,6 +78,9 @@ Rules that keep you a good citizen:
 
 - **Read a cached value; never start the GUI.** The bridge's `timeoutSeconds` kills a slow call
   (8 s by default). The state call must read a small file, not launch the app.
+- **Keep that file where the sandbox can read it.** Top Frame runs your command inside a plugin's
+  sandbox. It cannot read the home folder, `HOME` points somewhere else, and there is no network, not
+  even to your own local service. `/usr/local/var/yourapp/` works; `~/.yourapp/` does not.
 - **Print a line even when idle.** A blank first line makes the menu bar item look empty.
 - **Exit 0.** Non-zero output still shows, but the plugin card flags the run in red.
 - **Never print a password, token or secret.** The line is visible next to the clock, and it sits in
@@ -90,8 +93,8 @@ Rules that keep you a good citizen:
 # yourapp state [--json]
 case "$1" in
   state)
-    locked=$(cat "$HOME/.yourapp/locked" 2>/dev/null || echo false)
-    page=$(cat "$HOME/.yourapp/page" 2>/dev/null || echo none)
+    locked=$(cat /usr/local/var/yourapp/locked 2>/dev/null || echo false)
+    page=$(cat /usr/local/var/yourapp/page 2>/dev/null || echo none)
     if [ "$2" = "--json" ]; then
       printf '{"locked":%s,"page":"%s"}\n' "$locked" "$page"
     elif [ "$locked" = "true" ]; then
@@ -113,7 +116,7 @@ import Foundation
 // Answer the command line first, so `yourapp state` never opens a window.
 if CommandLine.arguments.dropFirst().first == "state" {
     let asJSON = CommandLine.arguments.contains("--json")
-    let state = AppState.loadCached()   // reads ~/.yourapp/*.json — no UI, fast
+    let state = AppState.loadCached()   // reads /usr/local/var/yourapp/*.json — no UI, fast
     print(asJSON ? state.json : state.shortLine)
     exit(0)
 }
@@ -121,7 +124,8 @@ if CommandLine.arguments.dropFirst().first == "state" {
 // ... otherwise start the app as usual ...
 ```
 
-Keep the cache file small and readable only by its owner (`chmod 600`). Write it whenever the state
+Your installer creates `/usr/local/var/yourapp` and makes it belong to the user. Keep the file small and
+readable only by its owner (`chmod 600`). Write it whenever the state
 changes; read it in the state command.
 
 ## 4. Step 2 — register a URL scheme
@@ -181,7 +185,7 @@ Top Frame refuses to let a plugin declare `http`, `https`, `file`, `data`, `java
 ## 5. Step 3 — install it: type your code
 
 That is the entire integration. There is **no plugin file to write, host, or ship.** When a user has
-your app, they open **Settings → Plugins** in Top Frame and type your app's name:
+your app, they open **Settings › Plugins** in Top Frame and type your app's name:
 
 ```
 kiosk
@@ -194,13 +198,13 @@ at refresh 30 s, timeout 8 s, `render: menu-bar`, and `urlScheme` set to your co
 #!/bin/sh
 # Top Frame bridge for "kiosk", written on your Mac — nothing was downloaded.
 BIN=""
-for p in /usr/local/bin/kiosk /opt/homebrew/bin/kiosk "$HOME/.local/bin/kiosk"; do
+for p in /usr/local/bin/kiosk /opt/homebrew/bin/kiosk; do
   [ -x "$p" ] && BIN="$p" && break
 done
 if [ -z "$BIN" ]; then
   printf '%s\n' 'Kiosk not installed'
 else
-  line=$("$BIN" state 2>/dev/null)
+  line=$("$BIN" state 2>/dev/null | awk 'NF{print; exit}')
   printf '%s\n' "${line:-Kiosk unavailable}"
 fi
 printf -- '---\n'
@@ -216,8 +220,7 @@ $ topframe plugin run kiosk
 ```
 
 Two things make this work: **name your binary after the code** (`kiosk`), and put it where the
-bridge looks —
-`/usr/local/bin`, `/opt/homebrew/bin` or `~/.local/bin`. The generated bridge searches those three.
+bridge looks: `/usr/local/bin` or `/opt/homebrew/bin`. A plugin cannot see `~/.local/bin`.
 
 ## 6. Step 4 — test
 
@@ -255,7 +258,7 @@ Top Frame generates the bridge itself. Your app keeps updating itself; Top Frame
 | 1 | print one short line for `state` | it becomes the menu bar text |
 | 2 | print one JSON object for `state --json` | scripts and the dashboard read it |
 | 3 | register a URL scheme named after the app | a dropdown click opens your app |
-| 4 | install its binary as that name in `/usr/local/bin`, `/opt/homebrew/bin` or `~/.local/bin` | the generated bridge looks in those three places |
+| 4 | install its binary as that name in `/usr/local/bin` or `/opt/homebrew/bin` | the generated bridge looks in those two places |
 
 ### Output format
 
@@ -296,7 +299,7 @@ The state command — all Top Frame needs from the app:
 # kiosk state [--json]
 case "$1" in
   state)
-    locked=$(cat "$HOME/Library/Application Support/Kiosk/state" 2>/dev/null || echo idle)
+    locked=$(cat /usr/local/var/kiosk/state 2>/dev/null || echo idle)
     if [ "$2" = "--json" ]; then
       printf '{"locked":%s,"mode":"%s"}\n' \
         "$([ "$locked" = idle ] && echo false || echo true)" "$locked"
@@ -334,7 +337,10 @@ The app owns start/stop and its own confirmation; Top Frame owns the one line an
 **The menu bar item is empty.** The first line was blank. Print a line even when idle.
 
 **The row says "*Your App* not installed".** The bridge could not find your binary — check the name
-and that it is on `PATH` (`/usr/local/bin`, `/opt/homebrew/bin`, `~/.local/bin`).
+and that it is on `PATH` (`/usr/local/bin` or `/opt/homebrew/bin`).
+
+**It always says idle.** Your `state` command reads a file the sandbox does not allow, usually in the
+home folder. See Step 1.
 
 **The `Open` row is greyed out.** Your app did not register its URL scheme, or the scheme name does
 not match the code. See Step 2.
