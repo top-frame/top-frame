@@ -106,10 +106,6 @@ html[data-m=solid], html[data-m=solid] body { background: var(--panel); }
 /* a glass capsule with a lens that slides under the selected tab */
 .seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 4px 14px 8px; padding: 4px; border-radius: 99px; background: var(--well); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .10), inset 0 0 0 .5px var(--edge); }
 .seg .thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--tabs, 4)); border-radius: 99px; background: var(--lens); box-shadow: var(--rim), 0 3px 10px rgba(0, 0, 0, .15); transition: transform var(--seg-t) cubic-bezier(.2, .9, .25, 1); }
-/* The lens stretches while it slides and settles as it lands: one duration (--seg-t) for the slide,
-   the stretch and the pane, so nothing keeps wobbling after the lens has stopped. */
-.seg .thumb.go { animation: lens var(--seg-t) cubic-bezier(.3, 0, .3, 1); }
-@keyframes lens { 0% { scale: 1 1; } 45% { scale: 1.07 .95; } 100% { scale: 1 1; } }
 .seg button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 8px 0; border: 0; border-radius: 99px; background: none; font-size: clamp(11px, 2.8vw, 12.5px); font-weight: 600; color: var(--fg2); transition: color .2s; white-space: nowrap; }
 .seg button:hover { color: var(--fg); }
 .seg button.on { color: var(--fg); }
