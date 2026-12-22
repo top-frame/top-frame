@@ -26,8 +26,7 @@ use std::{
 };
 
 /// A ceiling on configured hooks: enough for a homelab, not a way to turn Top Frame into a fan-out.
-/// One more than Settings offers: the old single alert address joined a list that could be full.
-pub const MAX: usize = 9;
+pub const MAX: usize = 8;
 /// Queued deliveries; beyond this a new one is dropped (and counted) rather than growing memory.
 pub const QUEUE: usize = 64;
 /// Total attempts per delivery (the first plus two retries).
@@ -48,13 +47,11 @@ pub struct Webhook {
     pub secret: String,
     /// Events to send; empty means every event in `EVENTS`.
     pub events: Vec<String>,
-    /// `json`: `{event, time, data}`. `simple`: `{title, text, time}`, which chat services show as is.
-    pub format: String,
 }
 
 impl Default for Webhook {
     fn default() -> Self {
-        Self { url: String::new(), enabled: true, secret: String::new(), events: Vec::new(), format: "json".into() }
+        Self { url: String::new(), enabled: true, secret: String::new(), events: Vec::new() }
     }
 }
 
@@ -65,9 +62,6 @@ impl Webhook {
         self.events.retain(|e| EVENTS.contains(&e.as_str()));
         let mut seen = std::collections::HashSet::new();
         self.events.retain(|e| seen.insert(e.clone()));
-        if self.format != "simple" {
-            self.format = "json".into();
-        }
     }
 
     /// Whether this hook wants `event`. An empty list means all of them.
@@ -239,18 +233,9 @@ fn worker(rx: Receiver<Job>) {
     }
 }
 
-/// The JSON body of one event in the hook's `format`.
-pub fn body_json(format: &str, event: &str, time: u64, data: &Value) -> String {
-    if format != "simple" {
-        return json!({ "event": event, "time": time, "data": data }).to_string();
-    }
-    let text = |k: &str| data[k].as_str().unwrap_or("");
-    let (title, text) = match event {
-        "rule" => (format!("Rule: {}", text("name")), text("body").to_string()),
-        "mode" => ("Mode changed".into(), data["to"].as_str().unwrap_or("off").to_string()),
-        _ => (text("title").to_string(), text("body").to_string()),
-    };
-    json!({ "title": title, "text": text, "time": time }).to_string()
+/// The JSON body every webhook receives.
+pub fn body_json(event: &str, time: u64, data: &Value) -> String {
+    serde_json::to_string(&json!({ "event": event, "time": time, "data": data })).unwrap_or_default()
 }
 
 /// Queues one event for every enabled hook that wants it. A no-op — no thread, no channel — when
@@ -260,9 +245,9 @@ pub fn emit(hooks: &[Webhook], event: &str, data: Value) {
     if wanted.is_empty() {
         return;
     }
-    let now = history::unix_now();
+    let body = body_json(event, history::unix_now(), &data);
     for h in wanted {
-        let job = Job { url: h.url.clone(), secret: h.secret.clone(), body: body_json(&h.format, event, now, &data) };
+        let job = Job { url: h.url.clone(), secret: h.secret.clone(), body: body.clone() };
         if let Err(TrySendError::Full(_)) = sender().try_send(job) {
             DROPPED.fetch_add(1, Relaxed);
         }
@@ -299,8 +284,7 @@ pub fn last_for(url: &str) -> Option<Delivery> {
 
 /// Sends one hook synchronously (used by `webhook_test`) with a small test body.
 pub fn test(hook: &Webhook) -> Delivery {
-    let data = json!({ "title": "Top Frame test", "body": "Your webhook works.", "message": "Top Frame webhook test" });
-    let body = body_json(&hook.format, "test", history::unix_now(), &data);
+    let body = body_json("test", history::unix_now(), &json!({ "message": "Top Frame webhook test" }));
     deliver(&hook.url, &hook.secret, &body)
 }
 
@@ -404,7 +388,6 @@ pub fn list_json(hooks: &[Webhook]) -> Value {
                     "url": h.url,
                     "enabled": h.enabled,
                     "events": h.events,
-                    "format": h.format,
                     "has_secret": !h.secret.is_empty(),
                     "last": last_for(&h.url),
                 })
@@ -414,9 +397,9 @@ pub fn list_json(hooks: &[Webhook]) -> Value {
 }
 
 /// A hook from RPC/settings arguments. The caller validates the URL.
-pub fn from_args(url: &str, secret: &str, events: &Value, enabled: bool, format: &str) -> Webhook {
+pub fn from_args(url: &str, secret: &str, events: &Value, enabled: bool) -> Webhook {
     let events = events.as_array().map_or_else(Vec::new, |a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect());
-    let mut h = Webhook { url: url.to_string(), enabled, secret: secret.to_string(), events, format: format.to_string() };
+    let mut h = Webhook { url: url.to_string(), enabled, secret: secret.to_string(), events };
     h.sanitize();
     h
 }
@@ -521,7 +504,7 @@ mod tests {
 
     #[test]
     fn the_body_carries_event_time_and_data() {
-        let body = body_json("json", "mode", 42, &json!({ "mode": "work" }));
+        let body = body_json("mode", 42, &json!({ "mode": "work" }));
         let v: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(v["event"], "mode");
         assert_eq!(v["time"], 42);
@@ -529,18 +512,8 @@ mod tests {
     }
 
     #[test]
-    fn the_simple_body_is_a_title_and_a_text_for_every_event() {
-        let body = |event, data| serde_json::from_str::<Value>(&body_json("simple", event, 42, &data)).unwrap();
-        let v = body("alert", json!({ "key": "cpu", "title": "CPU busy", "body": "95% for a minute" }));
-        assert_eq!(v, json!({ "title": "CPU busy", "text": "95% for a minute", "time": 42 }));
-        assert_eq!(body("rule", json!({ "name": "Hot", "body": "temp > 90" }))["title"], "Rule: Hot");
-        assert_eq!(body("mode", json!({ "from": "work", "to": null }))["text"], "off");
-    }
-
-    #[test]
     fn from_args_sanitizes() {
-        let h = from_args(" https://x.example/h  ", "  secret  ", &json!(["mode", "nope"]), true, "nope");
-        assert_eq!(h.format, "json");
+        let h = from_args(" https://x.example/h  ", "  secret  ", &json!(["mode", "nope"]), true);
         assert_eq!(h.url, "https://x.example/h");
         assert_eq!(h.secret, "secret");
         assert_eq!(h.events, vec!["mode"]);

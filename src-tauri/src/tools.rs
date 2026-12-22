@@ -363,7 +363,7 @@ pub fn speed_refusal(metered: bool, powerbank: bool, force: bool, ssid: Option<&
         return Some("Speed test is off in power bank mode.".into());
     }
     (metered && !force)
-        .then(|| format!("Speed test is off on metered Wi-Fi '{}' — Settings › Network › Metered Wi-Fi", ssid.unwrap_or("this network")))
+        .then(|| format!("Speed test is off on metered Wi-Fi '{}' — Settings › Ping & DNS › Metered Wi-Fi", ssid.unwrap_or("this network")))
 }
 
 /// Reads networkQuality's JSON error payload (`{"error_domain": ..., "error_code": ...}`) as one
