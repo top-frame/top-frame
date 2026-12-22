@@ -48,9 +48,10 @@ The install is one command — [Homebrew](https://brew.sh) is the recommended, d
 
 ```bash
 brew tap top-frame/top-frame https://github.com/top-frame/top-frame
-brew trust top-frame/top-frame          # once; Homebrew 7 requires it for a third-party tap
 brew install --cask top-frame/top-frame/top-frame
 ```
+
+Homebrew installs the fully qualified cask from this tap, so you do not need to trust the whole tap first.
 
 Prefer a raw download? The [releases page](https://github.com/top-frame/top-frame/releases) has the DMG and a ZIP, with the manual first-open steps under [Install](#install).
 
@@ -244,11 +245,10 @@ Top Frame is ad-hoc signed, not notarized, so macOS may warn about a downloaded 
 
 ```bash
 brew tap top-frame/top-frame https://github.com/top-frame/top-frame
-brew trust top-frame/top-frame          # once; Homebrew 7 requires it for a third-party tap
 brew install --cask top-frame/top-frame/top-frame
 ```
 
-The cask clears the download quarantine in a postflight step, so there is no "Open Anyway" detour. Updates keep working after the one-time `brew trust`.
+The cask clears the download quarantine in a postflight step, so there is no "Open Anyway" detour. Installing the fully qualified cask trusts only this cask, so you do not need `brew trust` for the whole tap.
 
 ### Install with one command (curl script, checks the SHA-256)
 
