@@ -16,7 +16,7 @@
   },
   "render": "both",
   "quality": 4,
-  "ramMb": 6,
+  "ramMb": 11,
   "icon": "chart",
   "category": "data"
 }

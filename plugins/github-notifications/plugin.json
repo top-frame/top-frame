@@ -14,7 +14,7 @@
   "render": "both",
   "open": "https://github.com/notifications",
   "quality": 4,
-  "ramMb": 3,
+  "ramMb": 10,
   "icon": "bell",
   "category": "developer"
 }

@@ -19,7 +19,7 @@
   },
   "render": "both",
   "quality": 3,
-  "ramMb": 3,
+  "ramMb": 10,
   "icon": "code",
   "category": "developer"
 }

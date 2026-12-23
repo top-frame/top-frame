@@ -16,7 +16,7 @@
   },
   "render": "both",
   "quality": 4,
-  "ramMb": 3,
+  "ramMb": 10,
   "icon": "sun",
   "category": "data"
 }

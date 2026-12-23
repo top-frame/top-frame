@@ -12,7 +12,7 @@
   "render": "both",
   "open": "https://news.ycombinator.com/",
   "quality": 5,
-  "ramMb": 6,
+  "ramMb": 11,
   "icon": "news",
   "category": "data"
 }

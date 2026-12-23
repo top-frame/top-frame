@@ -17,7 +17,7 @@
   },
   "render": "both",
   "quality": 3,
-  "ramMb": 5,
+  "ramMb": 10,
   "icon": "wrench",
   "category": "developer"
 }

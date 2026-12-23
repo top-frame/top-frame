@@ -17,7 +17,7 @@
   },
   "render": "both",
   "quality": 5,
-  "ramMb": 3,
+  "ramMb": 10,
   "icon": "news",
   "category": "data"
 }

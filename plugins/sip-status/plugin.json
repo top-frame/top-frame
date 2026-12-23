@@ -12,7 +12,7 @@
   },
   "render": "both",
   "quality": 5,
-  "ramMb": 3,
+  "ramMb": 9,
   "icon": "lock",
   "category": "security"
 }
