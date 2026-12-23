@@ -16,17 +16,24 @@ case "$url" in http://* | https://*) ;; *) say 'Feed ?' 'RSS_URL must start with
 
 # The program is a quoted string, not a heredoc: a heredoc needs a temp file the sandbox refuses.
 /usr/bin/curl -q -sS -L --compressed --connect-timeout 3 --max-time 7 --max-filesize 5000000 "$url" 2>/dev/null |
-  /usr/bin/perl -CS -MTime::Local -e '
+  /usr/bin/perl -CO -MTime::Local -MEncode -e '
 use strict; use utf8;
-my $xml = do { local $/; <STDIN> } // "";
+my $raw = do { local $/; <STDIN> } // "";
 sub out { print shift, "\n---\n", map { "$_\n" } @_; exit }
-out("Feed offline", "The feed did not answer") if $xml eq "";
+out("Feed offline", "The feed did not answer") if $raw eq "";
+
+# The first line may name another encoding than UTF-8. What does not fit it is read as the next best;
+# the last one fits anything. As in browsers, "ISO-8859-1" means its Windows variant.
+my ($named) = $raw =~ /^(?:\xff\xfe|\xfe\xff)/ ? "UTF-16" : substr($raw, 0, 200) =~ /encoding=["\x27]([\w.:-]+)/;
+$named = "cp1252" if ($named // "") =~ /^(iso-8859-1|latin-?1|us-ascii)$/i;
+my $xml;
+for ($named // "UTF-8", "UTF-8", "cp1252", "iso-8859-1") { last if defined($xml = eval { decode($_, $raw, Encode::FB_CROAK | Encode::LEAVE_SRC) }) }
 
 sub text {
   my ($t) = @_;
   $t =~ s/<!\[CDATA\[(.*?)\]\]>/$1/gs;
   for (1, 2) {   # titles are often escaped twice
-    $t =~ s/<[^>]*>//g;
+    $t =~ s{</?[a-z][^<>]*>}{}gi;
     $t =~ s/&#x([0-9a-f]+);/chr hex $1/gie; $t =~ s/&#([0-9]+);/chr $1/ge;
     $t =~ s/&lt;/</g; $t =~ s/&gt;/>/g; $t =~ s/&quot;/"/g; $t =~ s/&apos;/\x27/g; $t =~ s/&nbsp;/ /g; $t =~ s/&amp;/&/g;
   }

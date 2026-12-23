@@ -388,13 +388,13 @@ impl Prober {
                 // refuses anything but HTTP(S), and no shell is involved.
                 let out = timeout(
                     Duration::from_secs(7),
-                    tokio::process::Command::new(if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" })
+                    curl()
                         .args([
                             "-q",
                             "-s",
                             "-I",
                             "-o",
-                            if cfg!(windows) { "NUL" } else { "/dev/null" },
+                            crate::tools::NULL_DEVICE,
                             "--proto",
                             "=http,https",
                             "--max-time",
@@ -496,21 +496,36 @@ async fn ping_loop(shared: Arc<Mutex<Shared>>, idx: usize, spec: String, every: 
             t.last_fail = rtt.err();
             t.via_tcp = prober.via_tcp();
         }
-        let (on_battery, low_power) = (stretch && on_battery(), stretch && crate::system::thermal().1);
-        sleep(probe_every(every, stretch, on_battery, low_power).saturating_sub(t0.elapsed())).await;
+        sleep(pace(every, stretch).saturating_sub(t0.elapsed())).await;
     }
 }
 
-/// Not on AC power and not charging (the same test the battery alerts use).
+/// Not on AC power and not charging (the same test the battery alerts use). Every probe asks, so one
+/// reading serves them all for a while.
 fn on_battery() -> bool {
-    crate::iokit::battery().is_some_and(|b| !b.on_ac && !b.charging)
+    const KEEP: Duration = Duration::from_secs(10);
+    static READ: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
+    match *read {
+        Some((at, on)) if at.elapsed() < KEEP => on,
+        _ => {
+            let on = crate::iokit::battery().is_some_and(|b| !b.on_ac && !b.charging);
+            *read = Some((Instant::now(), on));
+            on
+        }
+    }
+}
+
+/// How long to wait between two probes right now.
+fn pace(every: Duration, stretch: bool) -> Duration {
+    probe_every(every, stretch, stretch && on_battery(), stretch && crate::system::thermal().1)
 }
 
 /// PingBar's "active" loss mode: every `every` a quick burst of `n` probes.
-async fn burst_loop(shared: Arc<Mutex<Shared>>, idx: usize, spec: String, every: Duration, n: u32) {
+async fn burst_loop(shared: Arc<Mutex<Shared>>, idx: usize, spec: String, every: Duration, n: u32, stretch: bool) {
     let mut prober = Prober::new(&spec, ident(idx).wrapping_add(100));
     loop {
-        sleep(every).await;
+        sleep(pace(every, stretch)).await;
         for _ in 0..n {
             let ok = prober.probe().await.is_ok();
             if let Some(t) = lock(&shared).targets.get_mut(idx) {
@@ -657,7 +672,9 @@ pub fn want_dns() -> bool {
 async fn dns_loop(shared: Arc<Mutex<Shared>>) {
     loop {
         // The loopback stub answers in under 1 ms: never show it as a latency to the resolver.
-        let system: Vec<Resolver> = system_resolvers().into_iter().filter(|r| !r.0.is_loopback()).collect();
+        // On a thread of its own: it waits for a helper program.
+        let system = tokio::task::spawn_blocking(system_resolvers).await.unwrap_or_default();
+        let system: Vec<Resolver> = system.into_iter().filter(|r| !r.0.is_loopback()).collect();
         let mut servers: Vec<(Resolver, bool)> = system.iter().map(|r| (*r, true)).collect();
         for p in ["1.1.1.1", "8.8.8.8", "9.9.9.9"] {
             let ip: IpAddr = p.parse().expect("static ip");
@@ -709,8 +726,9 @@ pub fn classify_captive(resp: Option<&str>) -> Captive {
     };
     let url = head
         .lines()
-        .find_map(|l| l.strip_prefix("Location:").or_else(|| l.strip_prefix("location:")))
-        .map(|u| u.trim().to_string())
+        .filter_map(|l| l.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("location"))
+        .map(|(_, u)| u.trim().to_string())
         .filter(|u| u.starts_with("http://") || u.starts_with("https://"));
     Captive { state: state.into(), url: url.filter(|_| state == "portal") }
 }
@@ -756,11 +774,18 @@ async fn route_watch(checks: Vec<Arc<Notify>>) {
     }
 }
 
+/// The system's curl, started without a console window on Windows.
+fn curl() -> tokio::process::Command {
+    let mut c = std::process::Command::new(crate::tools::CURL);
+    crate::platform::proc::no_window(&mut c);
+    c.into()
+}
+
 /// The public address over HTTPS (curl, as the web probes use), so a network on the path cannot fake it.
 async fn public_ip() -> Option<String> {
     let out = timeout(
         Duration::from_secs(7),
-        tokio::process::Command::new(if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" })
+        curl()
             .args(["-q", "-s", "--proto", "=https", "--max-time", "6", "-A", "TopFrame", "--", "https://api.ipify.org/"])
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -803,7 +828,8 @@ async fn ip_loop(shared: Arc<Mutex<Shared>>, wake: Arc<Notify>) {
             lock(&shared).public_ip = None;
             due = Instant::now();
         }
-        if Instant::now() >= due {
+        // Without a route there is nobody to ask; one that appears asks at once.
+        if net.is_some() && Instant::now() >= due {
             let ip = public_ip().await;
             due = Instant::now() + Duration::from_secs(if ip.is_some() { 600 } else { 30 });
             apply_ip(&mut lock(&shared).public_ip, ip);
@@ -833,7 +859,7 @@ pub fn start(shared: &Arc<Mutex<Shared>>, cfg: &Settings) -> Vec<JoinHandle<()>>
         let every = Duration::from_secs(cfg.active_interval_s as u64);
         // No bursts at web servers: one HEAD every few seconds is plenty.
         for (i, h) in cfg.ping_hosts.iter().enumerate().filter(|(_, h)| !is_web(h)) {
-            tasks.push(spawn(burst_loop(shared.clone(), i, h.clone(), every, cfg.active_burst)));
+            tasks.push(spawn(burst_loop(shared.clone(), i, h.clone(), every, cfg.active_burst, stretch)));
         }
     }
     if cfg.dns_probe {
@@ -1120,6 +1146,8 @@ DNS configuration (for scoped queries)\n\nresolver #1\n  nameserver[0] : 10.8.0.
         let portal = "HTTP/1.1 302 Found\r\nLocation: http://login.example/x\r\n\r\n";
         let c = classify_captive(Some(portal));
         assert_eq!((c.state.as_str(), c.url.as_deref()), ("portal", Some("http://login.example/x")));
+        let shouting = "HTTP/1.1 302 Found\r\nLOCATION:  https://login.example/\r\n\r\n";
+        assert_eq!(classify_captive(Some(shouting)).url.as_deref(), Some("https://login.example/"), "header names have no case");
         assert_eq!(classify_captive(None).state, "offline");
         assert_eq!(classify_captive(Some("garbage")).state, "offline");
     }

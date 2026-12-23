@@ -12,7 +12,8 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 hours="${1:-12}"
-DIR="${PB_DOCTOR_DIR:-${TMPDIR%/}/topframe-doctor}"
+tmp=${TMPDIR:-/tmp}
+DIR="${PB_DOCTOR_DIR:-${tmp%/}/topframe-doctor}"
 mkdir -p "$DIR"
 
 echo "Power bank test — this window logs the session and prints how it did."

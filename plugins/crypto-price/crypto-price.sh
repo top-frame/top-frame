@@ -26,7 +26,7 @@ printf '%s' "$json" | jq -r --arg coin "$coin" '
   def move: if . == null then "" else (. * 10 | round / 10) as $m | (if $m >= 0 then "+" else "" end) + "\($m)%" end;
   def money: (if . < 10 then . * 100 | round / 100 else round end | tostring) | split(".")
     | (.[0] | [while(length > 0; .[:-3])] | map(.[-3:]) | reverse | join(",")) + (if .[1] then "." + .[1] else "" end);
-  def row($name): "\($name): $\(.usd | money) · \(.usd_24h_change | move)" + (if (.usd_24h_change // 0) < 0 then " | color=red" else "" end);
+  def row($name): "\($name): $\(.usd | money)" + (if .usd_24h_change == null then "" else " · \(.usd_24h_change | move)" end) + (if (.usd_24h_change // 0) < 0 then " | color=red" else "" end);
   "\($coin) \((if $coin == "ETH" then .ethereum else .bitcoin end).usd_24h_change | move)", "---",
   (.bitcoin | row("Bitcoin")), (.ethereum | row("Ether"))'
 if [ -n "$old" ]; then printf 'Offline. Prices from %s | color=red\n' "$(/bin/date -r "$cache" '+%d %b, %H:%M')"

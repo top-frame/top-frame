@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pb_app
+
 _spec = importlib.util.spec_from_file_location("pb_watch", Path(__file__).with_name("pb-watch.py"))
 pb_watch = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pb_watch)
@@ -12,24 +14,7 @@ _spec.loader.exec_module(pb_watch)
 
 def row(t, percent):
     return {"t": t, "powerbank": True, "percent": percent, "watts": 5.0, "cpu_temp": 40.0,
-            "lpm": "0", "sleepdisabled": "0", "caffeinate": 0, "footprint_mb": 100.0}
-
-
-class FootprintTests(unittest.TestCase):
-    def footprint(self, output):
-        def fake_sh(cmd):
-            return "123" if cmd.startswith("ps ") else output
-        with mock.patch.object(pb_watch, "sh", side_effect=fake_sh):
-            return pb_watch.footprint_mb()
-
-    def test_converts_units_to_mb(self):
-        self.assertEqual(self.footprint("phys_footprint: 512 KB"), 0.5)
-        self.assertEqual(self.footprint("phys_footprint: 1.5 GB"), 1536.0)
-        self.assertEqual(self.footprint("phys_footprint: 1048576 B"), 1.0)
-        self.assertEqual(self.footprint("phys_footprint: 64.0 MB"), 64.0)
-
-    def test_none_without_value(self):
-        self.assertIsNone(self.footprint("no footprint here"))
+            "low_power": False, "sleepdisabled": "0", "caffeinate": 0, "footprint_mb": 100.0}
 
 
 class SummaryTests(unittest.TestCase):
@@ -43,6 +28,15 @@ class SummaryTests(unittest.TestCase):
     def test_session_length_uses_sampling_interval(self):
         self.assertIn("~0.19 h", self.summary(90))
         self.assertIn("~0.67 h", self.summary(1800))
+
+    def test_a_timeout_does_not_end_the_session(self):
+        answers = [{"powerbank": False}, {"powerbank": True}, None, {"powerbank": True}, {"powerbank": False}]
+        rows, out = [], io.StringIO()
+        with mock.patch.object(pb_watch, "ask", side_effect=answers), mock.patch.object(pb_watch.time, "sleep"), \
+                mock.patch.object(pb_app, "sh", return_value=""), contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(pb_watch.watch(rows, out, 30, 1))
+        self.assertEqual([r["powerbank"] for r in rows], [True, True, False])
+        self.assertEqual(len(out.getvalue().splitlines()), 3)
 
 
 if __name__ == "__main__":

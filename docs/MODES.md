@@ -20,7 +20,7 @@ mode waits.
 | Thermal Cooldown | Temperature, battery | Minimal | Pauses keep awake and lets only battery and temperature alerts through |
 
 *Reduced* sends fewer pings and stops the DNS, public address and sign-in page checks. *Minimal* also stops
-ping. Reduced monitoring is also used on Wi-Fi networks you marked as metered, where updates and scheduled
+ping. Reduced monitoring is also used on Wi-Fi networks you marked as metered (Settings › Network), where updates and scheduled
 speed tests wait too.
 
 **Automatic modes.** Meeting (camera or microphone in use), Battery Saver and Thermal Cooldown can switch on by

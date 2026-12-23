@@ -34,15 +34,19 @@ window closes. It is not the source of truth for anything — it asks the tray.
 
 - The tray listens on a Unix domain socket created with mode **0600**. macOS uses its per-user
   temp directory; Linux includes your UID in the socket filename (`topframe-<uid>.sock`) because
-  its default temp directory may be shared. Only your user account can connect.
-- Messages are **JSON, one request per connection**. The tray answers and closes the connection.
+  its default temp directory may be shared. Only your user account can connect. Windows has no such
+  socket: there the tray listens on `127.0.0.1` and every connection must first send a random token from
+  a file in your own temp folder.
+- Messages are **JSON, one line per request and per answer**. Every request names the protocol version, and
+  the tray refuses any other.
 - **Any process running as you can talk to it.** That is the same trust boundary as a user-level
   daemon: a malicious program already running as you can ask for monitoring data or trigger the same
   actions you could from the menu. It cannot, however, use the socket to gain root.
 - **Actions that need a password are not on the socket's fast path.** For example, a `topframe://`
-  link (which any web page can open) cannot arm the lid action or change the charge limit; those are
-  refused and the menu or the command line are the only ways in. Disarming, skipping and cancelling
-  are allowed because they only reduce risk.
+  link (which any web page can open) cannot arm the lid action, switch on power bank mode, change the
+  charge limit, choose an energy profile or install the power helper; those are refused and the menu or
+  the command line are the only ways in. Disarming, skipping and cancelling are allowed because they
+  only reduce risk.
 - The **command line** (`topframe …`) is a thin client that uses the same socket.
 
 ## The power helper

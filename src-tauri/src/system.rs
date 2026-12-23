@@ -4,17 +4,10 @@
 //! (CoreAudio, CoreMediaIO) are loaded on first use, so the idle footprint stays the same while
 //! nothing asks for them.
 
-use crate::{
-    ping::lock,
-    tools::{run_ok, run_timeout},
-};
+pub use crate::network_tools::{dns_lookup, port_check, route_iface, vpn, wake_on_lan};
+use crate::tools::{run_ok, run_timeout};
 use serde::Serialize;
-use std::{
-    ffi::c_void,
-    net::{TcpStream, ToSocketAddrs, UdpSocket},
-    sync::{Mutex, OnceLock},
-    time::{Duration, Instant},
-};
+use std::{ffi::c_void, sync::OnceLock};
 
 const fn fourcc(s: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*s)
@@ -173,108 +166,6 @@ pub fn gateway() -> Option<String> {
 
 pub fn parse_gateway(text: &str) -> Option<String> {
     text.lines().find_map(|l| l.trim().strip_prefix("gateway:")).map(|g| g.trim().to_string()).filter(|g| !g.is_empty())
-}
-
-/// The first VPN tunnel with an IPv4 address: (interface, address). macOS keeps a few `utun`
-/// interfaces of its own, but those carry only link-local IPv6 (already filtered out).
-pub fn vpn(ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
-    vpn_on_route(ifaces, route_iface(ifaces).as_deref())
-}
-
-/// The default route's interface for these interfaces (cached; see `default_iface`).
-pub fn route_iface(ifaces: &[crate::stats::Iface]) -> Option<String> {
-    default_iface(ifaces_key(ifaces))
-}
-
-/// A fingerprint of the interfaces and their addresses: a tunnel coming up or going down, or a
-/// switch between Wi-Fi and Ethernet, changes it.
-fn ifaces_key(ifaces: &[crate::stats::Iface]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    for f in ifaces {
-        (&f.name, &f.ips).hash(&mut h);
-    }
-    h.finish()
-}
-
-/// The default route's interface, cached until the interfaces change. `vpn` runs on every
-/// ordinary sampler tick, and each uncached call spawns `/sbin/route` (a fork, an exec and a
-/// wait) for a value that changes only when the network does. Re-reading it when the interface
-/// fingerprint changes, and at least every `TTL` for a route change that keeps the same
-/// addresses, keeps an idle Mac from spawning a process every few seconds.
-fn default_iface(key: u64) -> Option<String> {
-    const TTL: Duration = Duration::from_secs(60);
-    static CACHE: Mutex<Option<(Instant, u64, Option<String>)>> = Mutex::new(None);
-    let mut cache = lock(&CACHE);
-    let stale = cache.as_ref().is_none_or(|(at, k, _)| *k != key || at.elapsed() >= TTL);
-    if stale {
-        let found = run_timeout("/sbin/route", &["-n", "get", "default"], 2).and_then(|s| parse_route_interface(&s));
-        *cache = Some((Instant::now(), key, found.clone()));
-        return found;
-    }
-    cache.as_ref().and_then(|(_, _, v)| v.clone())
-}
-
-/// The tunnel that owns the default route. Picking the first tunnel and then checking the route
-/// missed a VPN listed after another tunnel (Tailscale on utun4, the VPN on utun5).
-fn vpn_on_route(ifaces: &[crate::stats::Iface], route_iface: Option<&str>) -> Option<(String, String)> {
-    ifaces
-        .iter()
-        .filter(|i| route_iface == Some(i.name.as_str()))
-        .filter(|i| ["utun", "ppp", "ipsec", "tun", "tap", "wg"].iter().any(|p| i.name.starts_with(p)))
-        .find_map(|i| i.ips.iter().find(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok()).map(|ip| (i.name.clone(), ip.clone())))
-}
-
-fn parse_route_interface(text: &str) -> Option<String> {
-    text.lines().find_map(|l| l.trim().strip_prefix("interface:")).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
-}
-
-// ------------------------------------------------------------------ network tools
-
-#[derive(Serialize)]
-pub struct Lookup {
-    pub ips: Vec<String>,
-    pub ms: f64,
-}
-
-/// Resolves `host` with the system resolver (the same path apps use).
-pub fn dns_lookup(host: &str) -> Result<Lookup, String> {
-    let t = Instant::now();
-    let mut ips: Vec<String> = (host, 0).to_socket_addrs().map_err(|e| e.to_string())?.map(|a| a.ip().to_string()).collect();
-    ips.dedup();
-    Ok(Lookup { ips, ms: t.elapsed().as_secs_f64() * 1000.0 })
-}
-
-/// Opens a TCP connection to `host:port`: the time it took, or why it failed.
-pub fn port_check(host: &str, port: u16) -> Result<f64, String> {
-    let addr = (host, port).to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no address for that host")?;
-    let t = Instant::now();
-    TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| match e.kind() {
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "no answer within 3 s (filtered)".to_string(),
-        std::io::ErrorKind::ConnectionRefused => "closed (connection refused)".to_string(),
-        _ => e.to_string(),
-    })?;
-    Ok(t.elapsed().as_secs_f64() * 1000.0)
-}
-
-/// `aa:bb:cc:dd:ee:ff` (or with `-`) as six bytes.
-pub fn parse_mac(s: &str) -> Option<[u8; 6]> {
-    let parts: Vec<u8> =
-        s.trim().split([':', '-']).map(|p| u8::from_str_radix(p, 16).ok().filter(|_| p.len() == 2)).collect::<Option<_>>()?;
-    parts.try_into().ok()
-}
-
-/// Wake-on-LAN: the magic packet (six 0xFF, then the address 16 times) to the local broadcast.
-pub fn wake_on_lan(mac: &str) -> Result<(), String> {
-    let mac = parse_mac(mac).ok_or("type the address as aa:bb:cc:dd:ee:ff")?;
-    let mut pkt = vec![0xFFu8; 6];
-    (0..16).for_each(|_| pkt.extend_from_slice(&mac));
-    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-    sock.set_broadcast(true).map_err(|e| e.to_string())?;
-    for port in [9, 7] {
-        sock.send_to(&pkt, ("255.255.255.255", port)).map_err(|e| e.to_string())?;
-    }
-    Ok(())
 }
 
 // ------------------------------------------------------------------ Time Machine, media
@@ -495,15 +386,12 @@ pub fn toggles() -> Toggles {
 mod tests {
     use super::*;
 
+    /// The routing table's own word for it. A Mac without a route has neither.
     #[test]
-    fn route_cache_key_follows_interface_changes() {
-        let en0 = crate::stats::Iface { name: "en0".into(), ips: vec!["192.168.1.2".into()], ..Default::default() };
-        let tun = crate::stats::Iface { name: "utun4".into(), ips: vec!["100.64.0.2".into()], ..Default::default() };
-        let base = ifaces_key(std::slice::from_ref(&en0));
-        assert_eq!(base, ifaces_key(std::slice::from_ref(&en0)), "same interfaces, same key: no new `route` spawn");
-        assert_ne!(base, ifaces_key(&[en0.clone(), tun]), "a tunnel coming up re-reads the route");
-        let moved = crate::stats::Iface { ips: vec!["10.0.0.5".into()], ..en0 };
-        assert_ne!(base, ifaces_key(&[moved]), "a new address re-reads the route");
+    fn the_route_leaves_by_the_interface_the_routing_table_names() {
+        let table = run_timeout("/sbin/route", &["-n", "get", "default"], 5).and_then(|t| crate::dns::parse_default_interface(&t));
+        let found = route_iface(&crate::stats::ifaces());
+        assert!(found == table || table.is_none(), "{found:?} and {table:?}");
     }
 
     #[test]
@@ -518,9 +406,6 @@ mod tests {
     fn parsers() {
         assert_eq!(parse_gateway("   route to: default\n    gateway: 192.168.1.1\n  interface: en0").as_deref(), Some("192.168.1.1"));
         assert_eq!(parse_gateway("route: writing to routing socket: not in table"), None);
-        assert_eq!(parse_mac("AA:bb:0c:dd:ee:ff"), Some([0xaa, 0xbb, 0x0c, 0xdd, 0xee, 0xff]));
-        assert_eq!(parse_mac("aa-bb-cc-dd-ee-ff").map(|m| m[5]), Some(0xff));
-        assert!(parse_mac("aa:bb:cc").is_none() && parse_mac("aaa:bb:cc:dd:ee:ff").is_none() && parse_mac("zz:bb:cc:dd:ee:ff").is_none());
         let tm = parse_tmutil("Backup session status:\n{\n    BackupPhase = Copying;\n    Percent = \"0.42\";\n    Running = 1;\n}");
         assert!(tm.running && tm.phase == "Copying" && tm.percent.is_some_and(|p| (p - 42.0).abs() < 1e-9));
         assert_eq!(parse_tmutil("Percent = \"1\";").percent, Some(100.0));
@@ -528,21 +413,10 @@ mod tests {
         assert_eq!(parse_tmutil("Percent = \"-1\";").percent, None, "tmutil uses -1 while progress is not measurable");
         assert_eq!(parse_tmutil("Percent = \"42\";").percent, Some(42.0));
         assert_eq!(parse_tmutil("Percent = \"101\";").percent, Some(100.0));
-        assert_eq!(parse_route_interface("route to: default\n interface: utun4\n"), Some("utun4".into()));
         assert!(!parse_tmutil("{\n    Running = 0;\n}").running);
         let plist = "<dict><key>AllDisks</key><array><string>disk4</string><string>disk4s1</string></array><key>WholeDisks</key><array><string>disk4</string><string>disk6</string></array></dict>";
         assert_eq!(parse_whole_disks(plist), vec!["disk4", "disk6"]);
         assert!(parse_whole_disks("").is_empty());
-        let ifs = vec![
-            crate::stats::Iface { name: "en0".into(), ips: vec!["192.168.1.2".into()], ..Default::default() },
-            crate::stats::Iface { name: "utun4".into(), ips: vec!["fd7a::1".into(), "100.101.1.2".into()], ..Default::default() },
-        ];
-        assert_eq!(vpn_on_route(&ifs, Some("utun4")), Some(("utun4".into(), "100.101.1.2".into())));
-        assert_eq!(vpn_on_route(&ifs, Some("en0")), None);
-        assert_eq!(vpn_on_route(&ifs[..1], Some("en0")), None);
-        let mut two = ifs.clone();
-        two.push(crate::stats::Iface { name: "utun5".into(), ips: vec!["10.8.0.2".into()], ..Default::default() });
-        assert_eq!(vpn_on_route(&two, Some("utun5")), Some(("utun5".into(), "10.8.0.2".into())), "the tunnel on the route, not the first");
     }
 
     #[test]

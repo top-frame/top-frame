@@ -187,7 +187,7 @@ Top Frame is deliberately small. The menu bar process never loads a web view; it
 | **CPU** | about 0.35% of one core over those 12 hours |
 
 - **Sampling is selective.** Sensors, Wi-Fi, Bluetooth and process data are sampled when a dashboard, menu module, alert or recording requests them. History lives in fixed-size ring buffers, and the heap is trimmed back to the OS after start-up and every close.
-- **Graphs are plain Rust.** Status items are 36 px template images drawn without a chart library, and redrawn at most every 6 s.
+- **Graphs are plain Rust.** Status items are 36 px template images drawn without a chart library, and sent to macOS only when they change.
 
 Details and the measurement method: [docs/RAM.md](docs/RAM.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -372,7 +372,7 @@ Every command with an example: **[command line reference](https://top-frame.gith
 
 `topframe status` prints JSON — the current modes plus a compact system snapshot (`cpu`, `mem_*`, `disk_*`, `net_*`, `battery`, `wifi`, `vpn`, thermal) and the first ping target. It is the `system_snapshot` primitive the local MCP bridge exposes.
 
-Any web page can open a `topframe://` link, so links cannot arm the lid action or change the charge limit (disarming, skipping and cancelling work); use the menu or the command line for those.
+Any web page can open a `topframe://` link, so links cannot arm the lid action, switch on power bank mode, change the charge limit or install the power helper (disarming, skipping and cancelling work); use the menu or the command line for those.
 
 </details>
 
@@ -493,7 +493,7 @@ How the pieces fit together, and what each process is allowed to do: **[docs/SEC
 - **Icon hiding is experimental.** It works per app, needs macOS 27, and uses a private API (`MenuBarClientCore`, the same mechanism Dimble relies on) that Apple may change in any point release. Hotkeys, `topframe reveal` and `topframe://reveal-all` always work, even if the icons are gone.
 - **Not notarized.** The build is ad-hoc signed; see the Gatekeeper note above.
 - **Apple silicon first.** Release builds are universal but have only been tested on arm64.
-- **macOS first; Windows and Linux are previews.** Since 2.0 each release ships a Windows installer (`setup.exe`, `msi`) and Linux packages (`deb`, `AppImage`). They are built and tested in CI but not yet tried by hand, and they have one tray icon, no sensors, no icon hiding, no charge control and no plugins. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
+- **macOS first; Windows and Linux are previews.** Since 2.0 each release ships a Windows installer (`setup.exe`, `msi`) and Linux packages (`deb`, `AppImage`). They are built and tested in CI but not yet tried by hand, and they have one tray icon, no icon hiding, no Wi-Fi details, no charge control and no plugins; temperatures and fans are read on Linux only. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 - **Some Control Center extras** (AirDrop, Focus, a running timer) are removed by macOS itself while hiding is active and return when it ends.
 - **Notifications** are delivered with `osascript`, so macOS attributes them to *Script Editor*.
 - **Wi-Fi network names** need a one-time Location Services permission (macOS rule); Top Frame never reads your location. Fan control is not offered.

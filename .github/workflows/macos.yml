@@ -2,7 +2,9 @@ name: macOS
 
 # The Rust side on a Mac. GitHub's macOS runners are scarce: a job can wait 15 minutes and then be
 # dropped ("not acquired by Runner"). So this is one job, and it runs only when a change can affect
-# it. Everything that does not need a Mac is in ci.yml, on Linux.
+# it. Everything that does not need a Mac is in ci.yml, on Linux. When a job was dropped, run it by hand
+# on an Intel Mac: `gh workflow run macos.yml --ref BRANCH -f runner=macos-26-intel`.
+# One run has to say everything, so a failed step does not stop the ones after it.
 
 on:
   push:
@@ -11,9 +13,17 @@ on:
   pull_request:
     paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, .github/workflows/macos.yml]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac that runs it. macos-26-intel has the same macOS and Xcode; use it when no Apple silicon Mac is free
+        type: choice
+        options: [macos-latest, macos-26-intel]
+        default: macos-latest
+      only:
+        description: Run only the tests with this in their name, and none of the other steps
 
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 permissions:
@@ -21,8 +31,8 @@ permissions:
 
 jobs:
   check:
-    name: check (macos)
-    runs-on: macos-latest
+    name: ${{ inputs.only && format('only {0} (macos)', inputs.only) || 'check (macos)' }}
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -32,8 +42,10 @@ jobs:
         with:
           workspaces: src-tauri
       - name: Format
+        if: ${{ !inputs.only }}
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - name: Clippy
+        if: ${{ !cancelled() && !inputs.only }}
         run: |
           set +e
           cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.jsonl" 2>&1
@@ -66,20 +78,44 @@ jobs:
           PY
           cat "$RUNNER_TEMP/clippy.jsonl"
           exit "$result"
+      # A test that hangs would keep the Mac for hours: after three minutes its stacks are printed and it ends.
       - name: Tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+        if: ${{ !cancelled() }}
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          tests() { cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked "$@"; }
+          tests --no-run
+          (
+            sleep 180
+            pid=$(pgrep -f '/barwatch-[0-9a-f]+' | head -1)
+            echo "Still running after three minutes, so it is stopped here. Its stacks:"
+            sudo sample "$pid" 2 -file "$RUNNER_TEMP/hang.txt" > /dev/null || true
+            sudo sed '/^Total number in stack/,$d' "$RUNNER_TEMP/hang.txt" || true
+            kill -9 "$pid"
+          ) &
+          guard=$!
+          result=0
+          tests -- "$ONLY" || result=$?
+          kill "$guard" 2> /dev/null || true
+          exit "$result"
       # The declared minimum (rust-version in src-tauri/Cargo.toml), not the stable used above.
       - name: Check on the minimum Rust version
+        if: ${{ !cancelled() && !inputs.only }}
         run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
           rustup toolchain install "$version" --profile minimal
           cargo "+$version" check --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
       - name: Plugin lint (every bundled plugin is verified)
+        if: ${{ !cancelled() && !inputs.only }}
         run: |
           status=0
           for dir in plugins/*/; do
-            if ! out=$(scripts/plugin-lint.sh "$dir" 2>&1); then
-              printf '%s\n' "$out"
+            echo "::group::${dir}"
+            failed=
+            scripts/plugin-lint.sh "$dir" 2>&1 || failed=1
+            echo "::endgroup::"
+            if [ -n "$failed" ]; then
               echo "::error title=Plugin lint::${dir} failed"
               status=1
             fi

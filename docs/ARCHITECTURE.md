@@ -9,7 +9,7 @@ Top Frame is one binary that runs in three modes.
                  │ hide (hide.rs, mouse.rs)            alerts, timer, keep-awake, outage log           │
                  │ rpc server on a Unix socket  ◄──────────────────────────────────┐                   │
                  └──────────────────────────────────────────────────────────────────┼───────────────────┘
-                                                                                    │ JSON, one request per connection
+                                                                                    │ JSON, one line per request
         topframe toggle / timer 25 / status ... (command line mode) ────────────────┤
         topframe --ui popover|settings (UI process, short-lived, owns the WebKit view) ─┘
 ```
@@ -30,7 +30,7 @@ Ping, DNS probing, captive-portal checks and the public-IP lookup are async task
 
 ## Status items
 
-`bar.rs` creates one `TrayIcon` per module (newest item is leftmost on macOS, so they are created last to first). A face is a native title plus a 36 px template image drawn in `widget.rs`. The image is redrawn at most every 6 s and only when its pixels changed (measured cost of one status item update: about 7 ms of main-thread time, which is the bar's dominant CPU cost). The first item hosts the native right-click menu.
+`bar.rs` creates one `TrayIcon` per module (newest item is leftmost on macOS, so they are created last to first). A face is a native title plus a 36 px template image drawn in `widget.rs`. The image is sent to macOS only when its pixels changed (measured cost of one status item update: about 7 ms of main-thread time, which is the bar's dominant CPU cost). The first item hosts the native right-click menu.
 
 ## Hide
 
@@ -38,4 +38,4 @@ macOS 27 hides menu bar items per app with a private "assessment mode" assertion
 
 ## RPC
 
-`rpc.rs` serves `{"cmd": ..., "args": ...}` on a Unix socket (mode 0600): `$TMPDIR/topframe.sock` on macOS and a UID-scoped `topframe-<uid>.sock` in the temp directory on Linux. `app::dispatch` is the single place that implements commands; the UI process, the command line and `topframe://` URLs all go through it. The same socket doubles as the single-instance guard.
+`rpc.rs` serves `{"v": 1, "cmd": ..., "args": ...}`, one line per request and per answer, on a Unix socket (mode 0600): `$TMPDIR/topframe.sock` on macOS and a UID-scoped `topframe-<uid>.sock` in the temp directory on Linux. `v` is the protocol version, so an app and a dashboard of different releases never misread each other. `app::dispatch` is the single place that implements commands; the UI process, the command line and `topframe://` URLs all go through it. The same socket doubles as the single-instance guard.

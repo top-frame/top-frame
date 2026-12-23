@@ -76,10 +76,12 @@ test("weather location refuses values the tray would silently clear", async ({ p
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Menu bar" }).click();
   const loc = page.getByRole("textbox", { name: "Weather location" });
-  await loc.fill("New York!");
-  await loc.blur();
-  // The bad text is refused and the last good value (the mock's "Berlin") is put back.
-  await expect(loc).toHaveValue("Berlin");
+  for (const bad of ["New York!", "Berlin/Mitte", "Rome (IT)", "Oslo; Bergen"]) {
+    await loc.fill(bad);
+    await loc.blur();
+    // The bad text is refused and the last good value (the mock's "Berlin") is put back.
+    await expect(loc).toHaveValue("Berlin");
+  }
   await expect(page.getByText(/Use a city name/)).toBeVisible();
   await loc.fill("Vienna");
   await loc.blur();
@@ -444,6 +446,24 @@ test("process actions sit behind More and priority rejects raising", async ({ pa
   await input.fill("-5");
   await page.getByRole("button", { name: "Set priority" }).first().click();
   await expect(page.getByText(/Enter a priority from 0 to 20/)).toBeVisible();
+});
+
+test("recording is switched on where the plugins and the guides say: System history", async ({ page }) => {
+  await answers(page, () => { window.__own = { dvr: () => [] }; });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await expect(page.getByText("Dashboard style")).toBeVisible();
+  await expect(page.getByText("Record local system history")).toHaveCount(0);
+  await page.getByRole("button", { name: "System history" }).click();
+  await expect(page.getByText("Recording is off. Switch it on above to look back at the last 24 hours.")).toBeVisible();
+  const record = page.locator(".set", { hasText: "Record local system history" }).locator("input");
+  await expect(record).not.toBeChecked();
+  await record.click();
+  await expect(page.getByText("No history recorded yet.")).toBeVisible();
+  // The search still finds the switch by its text.
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("record local");
+  await expect(page.getByRole("button", { name: "System history ›" })).toBeVisible();
+  await expect(record).toBeChecked();
 });
 
 test("system history power card has an icon", async ({ page }) => {
@@ -1077,7 +1097,7 @@ test("webhooks can be added, tested and removed from Alerts", async ({ page }) =
 
 test("settings rows name their control from the visible title", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
-  await page.getByRole("button", { name: "Dashboard" }).click();
+  await page.getByRole("button", { name: "System history" }).click();
   const input = page.locator(".set", { hasText: "Memory leak window" }).first().locator("input");
   await expect(input).toHaveAccessibleName(/Memory leak window/);
 });
@@ -1228,15 +1248,27 @@ test("the tab highlight never leaves the tab bar while it slides", async ({ page
 
 // Motion budget: a switch is one composited fade. Every finite animation may only move transform and
 // opacity, use a cubic-bezier (never linear(), which WebKit runs on the main thread), and end within 260 ms.
-const finiteAnimations = (page) => page.evaluate(() => document.getAnimations()
-  .filter((a) => a.effect.getComputedTiming().iterations !== Infinity)
-  .map((a) => ({
-    props: a.effect.getKeyframes().flatMap((k) => Object.keys(k)).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
-    easing: a.effect.getComputedTiming().easing,
-    end: a.effect.getComputedTiming().endTime,
-  })));
-async function expectSwitchMotion(page) {
-  const seen = await finiteAnimations(page);
+// The click (or the key) and the reading both happen in the page, and the reading as soon as the page changes:
+// on a busy machine WebKit's next frame, or a second call from here, can come after the fade is over.
+const animationsAfter = (target, key) => target.evaluate((node, key) => new Promise((resolve) => {
+  const before = new Set(document.getAnimations());
+  const read = () => document.getAnimations()
+    .filter((a) => !before.has(a) && a.effect.getComputedTiming().iterations !== Infinity)
+    .map((a) => ({
+      props: a.effect.getKeyframes().flatMap((k) => Object.keys(k)).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
+      easing: a.effect.getComputedTiming().easing,
+      end: a.effect.getComputedTiming().endTime,
+    }));
+  const finish = (seen) => { changes.disconnect(); clearTimeout(late); resolve(seen); };
+  const look = () => { const seen = read(); if (seen.length) finish(seen); };
+  const changes = new MutationObserver(look), late = setTimeout(() => finish([]), 5000);
+  changes.observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+  if (key) node.dispatchEvent(new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true }));
+  else node.click();
+  look();
+}), key);
+async function expectSwitchMotion(target, key) {
+  const seen = await animationsAfter(target, key);
   expect(seen.length).toBeGreaterThan(0);
   for (const a of seen) {
     expect(a.props.every((p) => p === "transform" || p === "opacity"), JSON.stringify(a)).toBe(true);
@@ -1247,19 +1279,16 @@ async function expectSwitchMotion(page) {
 
 test("tab, settings and palette motion is one transform/opacity fade", async ({ page }) => {
   await page.goto("/index.html#mock");
-  await page.getByRole("tab", { name: "Network" }).click();
-  await expectSwitchMotion(page);
-  await page.getByRole("tab", { name: "Tools" }).click();
-  await expectSwitchMotion(page);
+  await expectSwitchMotion(page.getByRole("tab", { name: "Network" }));
+  await expectSwitchMotion(page.getByRole("tab", { name: "Tools" }));
   const settings = await page.context().newPage(); // a hash-only goto would keep the popover
   await settings.goto("/index.html#mock-settings");
-  await settings.locator(".nav[data-id=battery]").click();
-  await expectSwitchMotion(settings);
+  await expectSwitchMotion(settings.locator(".nav[data-id=battery]"));
   const palette = await page.context().newPage();
   await palette.goto("/index.html#mock");
-  await palette.keyboard.press("Meta+k");
+  await expect(palette.getByRole("tab", { name: "Network" })).toBeVisible();
+  await expectSwitchMotion(palette.locator("body"), { key: "k", metaKey: true });
   await expect(palette.locator(".cmdk")).toBeVisible();
-  await expectSwitchMotion(palette);
 });
 
 test("ten rapid tab clicks end on the last pane with one visible pane and nothing animating", async ({ page }) => {
@@ -1319,3 +1348,348 @@ for (const [view, hash, ready] of [["dashboard", "#mock", ".pane.on .card .big, 
     if (view === "dashboard") expect(await page.evaluate(() => window.__atShow.host)).toBe("MacBook-Pro");
   });
 }
+
+// ---- Own answers in front of the demo backend: `setup` fills `window.__own` in the page, one function
+// `(args, next) => answer` per command, before the app starts. Every command is noted in `window.__cmds`.
+async function answers(page, setup) {
+  if (setup) await page.addInitScript(setup);
+  await page.addInitScript(() => {
+    window.__cmds = [];
+    let t; Object.defineProperty(window, "__TAURI__", { configurable: true, get: () => t, set: (v) => {
+      const inner = v.core.invoke;
+      v.core.invoke = async (name, a) => {
+        const cmd = (a && a.cmd) || name, own = (window.__own || {})[cmd], next = () => inner(name, a);
+        window.__cmds.push(cmd);
+        return own ? own((a && a.args) || {}, next) : next();
+      };
+      t = v;
+    } });
+  });
+}
+const rpcIn = (page) => (cmd, args) => page.evaluate(([c, a]) => window.__TAURI__.core.invoke("rpc", { cmd: c, args: a }), [cmd, args]);
+
+test("the open Settings window keeps what the menu bar and the CLI changed", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const rpc = rpcIn(page);
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Memory pressure critical" })).toBeChecked();
+  // Elsewhere: monitoring is paused, a threshold moves, a module joins the bar and a countdown goes.
+  const other = await rpc("settings_get");
+  other.paused = true; other.alerts.cpu_pct = 77; other.bar = ["batt", ...other.bar]; other.countdowns = [];
+  await rpc("settings_set", { settings: other });
+  await page.getByRole("checkbox", { name: "Memory pressure critical" }).click();
+  await expect.poll(async () => (await rpc("settings_get")).alerts.mem_critical).toBe(false);
+  const after = await rpc("settings_get");
+  expect(after).toEqual({ ...other, alerts: { ...other.alerts, mem_critical: false } });
+});
+
+test("Settings shows a change made elsewhere when it comes back to the front", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const rpc = rpcIn(page);
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  const box = page.getByRole("checkbox", { name: "Memory pressure critical" });
+  await expect(box).toBeChecked();
+  const other = await rpc("settings_get"); other.alerts.mem_critical = false;
+  await rpc("settings_set", { settings: other });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(box).not.toBeChecked();
+});
+
+test("a new empty row stays while other settings are saved, although the app drops it", async ({ page }) => {
+  await answers(page, () => {
+    window.__own = { settings_set: async (args, next) => { args.settings.webhooks = args.settings.webhooks.filter((w) => w.url); return next(); } };
+  });
+  await page.goto("/index.html#mock-settings");
+  const rpc = rpcIn(page);
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Add webhook" }).click();
+  const second = page.getByRole("textbox", { name: "Webhook 2 URL" });
+  await expect(second).toHaveValue("");
+  for (const on of [false, true]) {
+    await page.getByRole("checkbox", { name: "Memory pressure critical" }).click();
+    await expect.poll(async () => (await rpc("settings_get")).alerts.mem_critical).toBe(on);
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await second.fill("https://example.com/second"); await second.blur();
+  await expect.poll(async () => (await rpc("settings_get")).webhooks.map((w) => w.url)).toEqual(["https://example.com/hook", "https://example.com/second"]);
+});
+
+test("the rule form says what is missing", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Add template" }).click();
+  await expect(page.getByText("Choose a template first.")).toBeVisible();
+  await page.getByRole("spinbutton", { name: "Rule value" }).fill("");
+  await page.getByRole("button", { name: "Add rule" }).click();
+  await expect(page.getByText("Enter a number for the value and a hold time in seconds.")).toBeVisible();
+  // A later answer is no error any more.
+  await page.getByRole("button", { name: /Check now/ }).click();
+  await expect(page.locator(".msg:not(.err)", { hasText: /would fire/i })).toBeVisible();
+});
+
+test("the power bank limits can be set before the mode is on", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-adv", "1"));
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav", { hasText: "Power bank" }).click();
+  await expect(page.getByRole("checkbox", { name: "Power bank mode" })).not.toBeChecked();
+  const kids = page.locator(".group .set input:not([aria-label='Power bank mode'])");
+  expect(await kids.count()).toBeGreaterThan(3);
+  expect(await kids.evaluateAll((l) => l.filter((i) => i.disabled).length)).toBe(0);
+});
+
+test("the days and the repeat of the power schedule agree", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-adv", "1"));
+  await page.goto("/index.html#mock-settings");
+  const saved = async () => (await rpcIn(page)("settings_get")).schedule.repeat;
+  await page.locator(".nav", { hasText: "Schedule" }).click();
+  const repeat = page.getByRole("combobox", { name: "Repeat" }), day = (d) => page.locator(".mods label", { hasText: new RegExp(`^${d}$`) }).locator("input");
+  await expect(repeat).toHaveValue("daily");
+  await day("Tue").check(); await day("Mon").check();
+  await expect(repeat).toHaveValue("days");
+  await expect.poll(saved).toBe("mon,tue");
+  await repeat.selectOption("weekdays");
+  await expect(day("Mon")).not.toBeChecked();
+  await expect.poll(saved).toBe("weekdays");
+  await day("Sun").check(); await expect(repeat).toHaveValue("days");
+  await day("Sun").uncheck(); await expect(repeat).toHaveValue("daily");
+  await expect.poll(saved).toBe("daily");
+});
+
+test("Escape closes the open sheet, not the window, also when the focus has left it", async ({ page }) => {
+  await answers(page);
+  await page.goto("/index.html#mock");
+  await page.keyboard.press("Meta+k");
+  await expect(page.getByRole("combobox", { name: "Search commands" })).toBeFocused();
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".cmdk")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__cmds.includes("close_window"))).toBe(false);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.evaluate(() => window.__cmds.includes("close_window"))).toBe(true);
+});
+
+test("the palette opens the keyboard shortcuts, and coming back finds no sheet open", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await page.keyboard.press("Meta+k");
+  const cmd = page.getByRole("combobox", { name: "Search commands" });
+  await cmd.fill("keyboard shortcuts"); await cmd.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  await page.evaluate(() => window.__reopen());
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("dragging a tile does not open its details", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 2200 });
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "simple"); localStorage.setItem("bw-tiles", "cpu,mem"); });
+  await page.goto("/index.html#mock");
+  // The last one, a little to the right: it stays where it is, so the browser still calls it a click.
+  const tile = page.locator("#p-ov .tiles .tile").last();
+  await expect(tile).toBeVisible();
+  const b = await tile.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 12, b.y + b.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  await expect(page.locator(".ov-pop")).toBeHidden();
+  await tile.click();
+  await expect(page.locator(".ov-pop")).toBeVisible();
+});
+
+test("open details follow the readings, also of a card that is off", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 1200 });
+  await answers(page, () => {
+    localStorage.setItem("bw-view", "simple"); localStorage.setItem("bw-tiles", "cpu,mem"); localStorage.setItem("bw-cards", "cpu,mem");
+    window.__own = { dash: async (args, next) => { const d = await next(); d.snap.uptime = window.testUptime || 3600; if (window.testCpu != null) d.snap.cpu = window.testCpu; return d; } };
+  });
+  await page.goto("/index.html#mock");
+  await page.locator('#p-ov .tile[data-id="cpu"]').click();
+  const big = page.locator(".ov-pop-big");
+  for (const v of [12, 87]) { await page.evaluate((n) => (window.testCpu = n), v); await expect(big).toContainText(String(v)); }
+});
+
+test("a status chip keeps its own look beside the plugin store's filter chips", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const look = (l) => l.evaluate((n) => { const s = getComputedStyle(n); return [s.cursor, s.fontSize]; });
+  expect(await look(page.locator(".store-chips .chip").first())).toEqual(["pointer", "12.5px"]);
+  await page.locator(".nav", { hasText: "General" }).click();
+  expect((await look(page.locator("#permissions .chip, .set .chip").first()))[0]).not.toBe("pointer");
+});
+
+test("the core groups carry the names macOS gives them", async ({ page }) => {
+  await answers(page, () => {
+    window.__own = { dash: async (a, next) => { const d = await next(); d.snap.core_names = ["Super", "Performance"]; return d; } };
+  });
+  await page.goto("/index.html#mock");
+  await expect(page.locator(".coregroup small").first()).toHaveText(/^Performance · 4/);
+  await expect(page.locator(".coregroup small").last()).toHaveText(/^Super · 10/);
+});
+
+test("process rows and their open actions survive a new ranking", async ({ page }) => {
+  await answers(page, () => {
+    window.__own = { procs: async (args, next) => { const p = await next(); if (window.testFlip) p.cpu.reverse().forEach((r, i) => (r.cpu = 90 - i * 20)); return p; } };
+  });
+  await page.goto("/index.html#mock-proc");
+  await page.getByRole("button", { name: "More actions for Xcode" }).first().click();
+  const stop = page.locator("#p-proc").getByRole("button", { name: "TERM" }).first();
+  await expect(stop).toBeVisible();
+  const row = await page.locator("#proc-live .proc-row", { hasText: "Xcode" }).first().elementHandle();
+  const first = () => page.locator("#proc-live .proc-row").first().innerText();
+  expect(await first()).toContain("WindowServer");
+  await page.evaluate(() => (window.testFlip = true));
+  await expect.poll(first).toContain("kernel_task");
+  expect(await row.evaluate((n) => n.isConnected)).toBe(true);
+  await expect(stop).toBeVisible();
+});
+
+test("the VPN card names the tunnel's interface once", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "detailed"); localStorage.setItem("bw-cards", "none"); });
+  await page.goto("/index.html#mock");
+  const card = page.locator('#p-ov > .card[data-order-id="vpn"]');
+  await expect(card).toContainText("ProtonVPN");
+  expect((await card.innerText()).match(/utun4/g)).toHaveLength(1);
+});
+
+test("selecting text in a dialog and letting go outside does not close it", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "New folder" }).click();
+  const field = page.getByRole("dialog", { name: "Folder name" }).getByRole("textbox", { name: "Folder name" });
+  await field.fill("Work");
+  const b = await field.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+  await page.mouse.move(4, 4, { steps: 4 }); await page.mouse.up();
+  await expect(field).toHaveValue("Work");
+  await page.mouse.click(4, 4);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("emptying a readable plugin field clears it, a secret left empty stays", async ({ page }) => {
+  await answers(page, () => { window.__own = { plugin_set_env: (args) => { window.testEnv = args; return null; } }; });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const card = page.locator(".plugin-card", { hasText: "Humanizer" });
+  await card.getByText("Environment variables").click();
+  await card.getByLabel("HUMANIZER_TONE", { exact: true }).fill("");
+  await card.getByRole("button", { name: "Save environment" }).click();
+  await expect.poll(() => page.evaluate(() => window.testEnv)).toEqual({ id: "humanizer", values: { HUMANIZER_TONE: null } });
+});
+
+test("Battery insights shows once it is ticked", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 2400 });
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "detailed"); localStorage.setItem("bw-cards", "none"); });
+  await page.goto("/index.html#mock");
+  const c = page.locator('#p-ov > .card[data-order-id="battin"]');
+  await expect(c).toBeVisible();
+  await expect(c).toContainText("Charging");
+});
+
+test("actions that answer nothing are no failure", async ({ page }) => {
+  await answers(page, () => { window.__own = { startup_items: () => [{ name: "com.example.agent", kind: "Agent", path: "/Library/LaunchAgents/com.example.agent.plist", enabled: true }], open_login_settings: () => null, reveal_path: () => (window.testFail ? { __error: "no such file" } : null) }; });
+  await page.goto("/index.html#mock-tools");
+  const c = page.locator("#p-tools .card").filter({ has: page.locator(".ct", { hasText: "Starts at login" }) });
+  await c.getByRole("button", { name: "List launch agents" }).click();
+  await c.getByRole("button", { name: "Reveal" }).click();
+  await c.getByRole("button", { name: "Login Items settings" }).click();
+  await expect.poll(() => page.evaluate(() => ["reveal_path", "open_login_settings"].every((n) => window.__cmds.includes(n)))).toBe(true);
+  await expect(page.locator("#toast-alert")).toHaveText("");
+  await page.evaluate(() => (window.testFail = true));
+  await c.getByRole("button", { name: "Reveal" }).click();
+  await expect(page.locator("#toast-alert")).toHaveText("no such file");
+});
+
+test("a scratchpad that could not be read is not replaced", async ({ page }) => {
+  await answers(page, () => { window.__own = { scratchpad_get: (args, next) => (window.testRead ? next() : { __error: "the disk is busy" }) }; });
+  await page.goto("/index.html#mock-tools");
+  const note = page.getByRole("textbox", { name: "Scratchpad" });
+  await expect(note).not.toBeEditable();
+  await page.evaluate(() => (window.testRead = true));
+  await page.getByRole("tab", { name: "Overview" }).click(); await page.getByRole("tab", { name: "Tools" }).click();
+  await expect(note).toBeEditable();
+  await expect(note).toHaveValue("Cellar keys are in the blue tin.");
+  await note.fill("Moved to the red tin."); await note.blur();
+  await expect.poll(() => rpcIn(page)("scratchpad_get")).toBe("Moved to the red tin.");
+});
+
+test("Windows and Linux leave out what needs macOS and use Ctrl", async ({ page }) => {
+  await answers(page, () => {
+    const platform = { native: false, os: "linux", tray_hosting: true, system_stats: true, sensors: true, battery: true, wifi: true, icon_hiding: false, keep_awake: true, call_audio_triggers: false, charge_limit: false, lid_action: false, scheduled_power: false };
+    window.__own = {}; for (const c of ["dash", "ctx"]) window.__own[c] = async (args, next) => { const d = await next(); return d && typeof d === "object" ? { ...d, platform } : d; };
+  });
+  await page.goto("/index.html#mock");
+  await expect(page.locator("#platform-note")).toContainText("on Linux");
+  await page.keyboard.press("Control+4");
+  await expect(page.getByRole("tab", { name: "Tools" })).toHaveAttribute("aria-selected", "true");
+  for (const name of ["Starts at login", "Charge limit", "Lid action"]) await expect(page.locator("#p-tools .card").filter({ has: page.locator(".ct", { hasText: name }) })).toBeHidden();
+  await page.keyboard.press("Control+k");
+  const cmd = page.getByRole("combobox", { name: "Search commands" });
+  await expect(page.locator(".cmdk-i", { hasText: "Overview" }).locator("kbd").first()).toHaveText("Ctrl+1");
+  await cmd.fill("speed test");
+  await expect(page.locator(".cmdk-i", { hasText: "Run a speed test" })).toHaveCount(0);
+  for (const c of ["top_net", "net_mon", "now_playing", "dns_info", "sys_toggles", "charge_get", "lid_status"]) expect(await page.evaluate((n) => window.__cmds.includes(n), c), c).toBe(false);
+});
+
+test("Settings on Windows and Linux leaves out what needs macOS", async ({ page }) => {
+  await answers(page, () => {
+    localStorage.setItem("bw-adv", "1"); sessionStorage.setItem("bw-section", "hide");
+    const platform = { native: false, os: "windows", icon_hiding: false, call_audio_triggers: false, charge_limit: false, lid_action: false };
+    window.__own = { dash: async (args, next) => ({ ...(await next()), platform }), update_check: () => ({ newer: true, latest: "v9.9.9", url: "https://example.com/v9.9.9" }) };
+  });
+  await page.goto("/index.html#mock-settings");
+  await expect(page.locator(".nav", { hasText: "General" })).toBeVisible();
+  for (const name of ["Hide icons", "Lid action", "Schedule", "Plugins", "Power bank"]) await expect(page.locator(".nav", { hasText: name })).toHaveCount(0);
+  await page.locator(".nav", { hasText: "General" }).click();
+  await expect(page.getByText("Pause monitoring")).toBeVisible();
+  for (const text of ["Show in the Dock", "Install updates automatically", "Also copy screenshots to the clipboard"]) await expect(page.getByText(text)).toBeHidden();
+  // The search finds none of it either, and Ctrl+F reaches it.
+  await page.keyboard.press("Control+f");
+  await expect(page.getByRole("searchbox", { name: /settings/i })).toBeFocused();
+  await page.keyboard.type("dock");
+  await expect(page.getByText("Show in the Dock")).toBeHidden();
+  await page.getByRole("searchbox", { name: /settings/i }).fill("");
+  // Updating itself needs the Mac app bundle: the download page is offered instead.
+  await page.locator(".nav", { hasText: "About" }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page.getByRole("button", { name: "Open the download page" }).click();
+  await expect(page.getByRole("button", { name: "Install now" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.__cmds.includes("open_url"))).toBe(true);
+});
+
+test("moving a menu bar module with the keyboard keeps the focus on it", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Menu bar" }).click();
+  const order = async () => (await rpcIn(page)("settings_get")).bar;
+  const down = page.getByRole("button", { name: "Move CPU down" });
+  await down.focus();
+  await page.keyboard.press("Enter");
+  await expect(down).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(down).toBeFocused();
+  await expect.poll(order).toEqual(["mem", "ping", "cpu"]);
+});
+
+test("a menu bar icon takes long symbol names and one emoji, and nothing else", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Menu bar" }).click();
+  const box = page.getByRole("textbox", { name: "CPU icon", exact: true }), saved = async () => (await rpcIn(page)("settings_get")).bar_icons.cpu;
+  for (const good of ["externaldrive.badge.timemachine", "\u{1F469}\u200D\u{1F4BB}", "\u{1F1E9}\u{1F1EA}"]) { await box.fill(good); await box.blur(); await expect.poll(saved).toBe(good); }
+  for (const bad of ["two words", "\u{1F600}\u{1F600}", "a/b"]) { await box.fill(bad); await box.blur(); await expect(box).toHaveValue("\u{1F1E9}\u{1F1EA}"); }
+});
+
+test("a row's Reset keeps the page where it was", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 500 });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  const box = page.getByRole("checkbox", { name: "Captive portal", exact: false }).first();
+  await box.scrollIntoViewIfNeeded(); await box.click();
+  await expect.poll(async () => (await rpcIn(page)("settings_get")).alerts.captive).toBe(false);
+  await page.getByRole("button", { name: "Menu bar" }).click(); await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  const reset = page.locator(".set", { has: box }).getByRole("button", { name: /^Reset/ });
+  await reset.scrollIntoViewIfNeeded();
+  expect(await page.locator(".content").evaluate((n) => n.scrollTop)).toBeGreaterThan(50);
+  const y = async () => (await box.boundingBox()).y, before = await y();
+  await reset.click();
+  await expect(box).toBeChecked();
+  await page.waitForTimeout(300); // lists that load on their own are back
+  expect(Math.abs((await y()) - before)).toBeLessThan(5);
+});

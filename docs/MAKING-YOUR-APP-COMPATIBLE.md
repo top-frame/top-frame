@@ -180,7 +180,7 @@ MimeType=x-scheme-handler/yourapp;
 ```
 
 Top Frame refuses to let a plugin declare `http`, `https`, `file`, `data`, `javascript`, `blob`,
-`topframe` or `topframe-lid`, so pick a real name.
+`topframe`, `topframe-lid` or `barwatch`, so pick a real name.
 
 ## 5. Step 3 — install it: type your code
 

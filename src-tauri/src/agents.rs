@@ -7,7 +7,7 @@
 //! builds, an agent without a terminal). It is done once it stayed quiet for the idle time.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     ffi::{c_char, CStr},
     time::{Duration, Instant, SystemTime},
 };
@@ -80,8 +80,16 @@ fn interpreter(name: &str) -> bool {
 /// The script a `node`/`python` process runs: `argv[1]`, from `KERN_PROCARGS2`.
 fn script_of(pid: i32) -> Option<String> {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
-    let mut buf = vec![0u8; 8192];
-    let mut len = buf.len();
+    // The size first. Given a buffer smaller than the arguments plus the environment, the kernel
+    // fills it with the END of that area, so a process with a large environment would have its
+    // script looked for among its variables.
+    let mut len = 0usize;
+    // SAFETY: valid MIB; a null buffer only asks for the size.
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } != 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; len.clamp(4, 1 << 20)];
+    len = buf.len();
     // SAFETY: valid MIB and a buffer of `len` bytes.
     let r = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) };
     if r != 0 || len < 4 {
@@ -100,6 +108,11 @@ fn agent_name(p: &Proc, names: &[String]) -> Option<String> {
     if let Some(n) = names.iter().find(|n| **n == p.name) {
         return Some(n.clone());
     }
+    if version_name(&p.name) {
+        let path = crate::netapps::path_of(p.pid)?;
+        let app = versioned_app(&path)?;
+        return names.iter().find(|n| **n == app).cloned();
+    }
     if !interpreter(&p.name) {
         return None;
     }
@@ -108,6 +121,19 @@ fn agent_name(p: &Proc, names: &[String]) -> Option<String> {
     let stem = base.split('.').next().unwrap_or(base);
     let pkgs = packages(&script);
     names.iter().find(|n| stem == n.as_str() || pkgs.iter().any(|p| p == *n)).cloned()
+}
+
+/// Whether an executable is named after its version (`2.1.3`), as installers that keep several
+/// versions side by side do.
+fn version_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_digit()) && name.contains('.') && name.split('.').take(2).all(|p| p.parse::<u32>().is_ok())
+}
+
+/// The program behind a versioned path: Claude Code's own installer runs
+/// `~/.local/share/claude/versions/2.1.3` through a link, and the kernel names the process `2.1.3`.
+fn versioned_app(path: &str) -> Option<&str> {
+    let (dir, _) = path.rsplit_once('/')?;
+    dir.strip_suffix("/versions")?.rsplit('/').next().filter(|n| !n.is_empty())
 }
 
 /// Package names on a script path (`.../node_modules/@kilocode/cli/x.js` → `kilocode`, `cli`).
@@ -166,9 +192,13 @@ fn timebase() -> (u64, u64) {
 /// A process and every process it started, the root first.
 fn tree_of(pid: i32, kids: &HashMap<i32, Vec<i32>>) -> Vec<i32> {
     let (mut tree, mut stack) = (vec![], vec![pid]);
+    let mut seen = HashSet::new();
     while let Some(p) = stack.pop() {
-        tree.push(p);
-        stack.extend(kids.get(&p).into_iter().flatten().copied());
+        // The table is not one instant: a reused pid can make two processes each other's parent.
+        if seen.insert(p) {
+            tree.push(p);
+            stack.extend(kids.get(&p).into_iter().flatten().copied());
+        }
     }
     tree
 }
@@ -397,6 +427,21 @@ mod tests {
         // A wide build: its baselines must cover all of it, or a returning process counts in full.
         let kids: HashMap<i32, Vec<i32>> = HashMap::from([(1, (2..=700).collect())]);
         assert_eq!(tree_of(1, &kids).len(), 700);
+    }
+
+    #[test]
+    fn a_reused_pid_cannot_send_the_tree_walk_in_circles() {
+        let kids: HashMap<i32, Vec<i32>> = HashMap::from([(1, vec![2]), (2, vec![1, 3])]);
+        assert_eq!(tree_of(1, &kids), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_binary_named_after_its_version_is_the_program_above_it() {
+        assert!(version_name("2.1.3") && version_name("2.0.76-beta") && !version_name("claude") && !version_name("7zz"));
+        assert!(!version_name("1Password 7.app"), "only digits around the first dot");
+        assert_eq!(versioned_app("/Users/me/.local/share/claude/versions/2.1.3"), Some("claude"));
+        assert_eq!(versioned_app("/opt/tool/2.1.3"), None);
+        assert_eq!(versioned_app("2.1.3"), None);
     }
 
     #[test]

@@ -17,7 +17,7 @@ db · Up 3 hours
 
 | Setting | What it does |
 | --- | --- |
-| `DOCKER_SOCKET` | Only for an unusual setup: full path of the Docker socket |
+| `DOCKER_SOCKET` | Only for an unusual setup: full path of the Docker socket, with or without `unix://` in front |
 
 ## Good to know
 

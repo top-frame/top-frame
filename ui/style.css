@@ -210,7 +210,8 @@ html[data-m=glass] .app > .ft, html[data-m=frosted] .app > .ft { background: var
 .list { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; font-size: 12.5px; }
 .list .li { display: flex; justify-content: space-between; gap: 12px; }
 .list .li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list .li > span:last-child { color: var(--fg2); font-variant-numeric: tabular-nums; flex: none; }
+.list .li > span:last-child { font-variant-numeric: tabular-nums; flex: none; }
+.list .li > span:last-child:not(.chip) { color: var(--fg2); }
 .sub + .list { margin-top: 8px; }
 .vol + .vol { margin-top: 11px; }
 .vol .top { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 12.5px; }
@@ -702,6 +703,7 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .battb .kv { margin-top: 2px; }
 .group .kv + .sub { margin-top: 8px; }
 .battbar.small { height: 6px; margin-top: 10px; }
+.kv > .battbar { grid-column: 1 / -1; }
 .battbar.small > i { background: var(--batt-b, #ff9f0a); }
 
 /* 4.0: icon designer input (F13), clipboard rows (F10) and the scratchpad (F11). */
@@ -712,10 +714,10 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 /* 5.0: Settings › Plugins is a store, laid out like an app store: category chips, a grid of cards
    with an icon tile, and a detail page with a preview image drawn from the plugin's own README. */
 .store-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
-.chip { border: 0; border-radius: 99px; padding: 5px 13px; font-size: 12.5px; font-weight: 600; color: var(--fg2); background: var(--fill, rgba(127, 127, 127, .14)); cursor: pointer; }
-.chip:hover { color: var(--fg); }
-.chip.on { color: #fff; background: var(--accent); }
-.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.store-chips .chip { border: 0; padding: 5px 13px; font-size: 12.5px; font-weight: 600; color: var(--fg2); background: var(--fill, rgba(127, 127, 127, .14)); box-shadow: none; cursor: pointer; }
+.store-chips .chip:hover { color: var(--fg); }
+.store-chips .chip.on { color: #fff; background: var(--accent); }
+.store-chips .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .store-count { margin: 0 0 8px; }
 .store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(212px, 1fr)); gap: 12px; }
 .store-card { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 14px 14px 12px; border-radius: 18px; background: var(--glass, rgba(127, 127, 127, .08)); box-shadow: var(--rim, 0 0 0 .5px rgba(127, 127, 127, .3)), var(--lift, 0 1px 3px rgba(0, 0, 0, .08)); cursor: pointer; transition: transform .12s cubic-bezier(.3, 1.4, .4, 1), background .15s; }

@@ -10,6 +10,15 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+/// Held from reading the stored history to writing it back: the poll records a copy on its own thread
+/// while the dashboard pins one, and the later save would drop the other's change.
+static EDIT: Mutex<()> = Mutex::new(());
+
+fn editing() -> MutexGuard<'static, ()> {
+    EDIT.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Pasteboard types that mean "do not record this". The conventions are from nspasteboard.org;
 /// password managers, transient drags and generated values set them.
@@ -27,13 +36,22 @@ pub struct Entry {
     pub pinned: bool,
 }
 
-/// One reading of the general pasteboard: its change count, its types, and the plain text.
+/// The largest copy that is kept, in bytes. A log file or a data dump on the clipboard is not
+/// something to pick from a list, and every later copy would read and write it again.
+pub const MAX_TEXT: usize = 256 << 10;
+/// Bytes of unpinned text the history keeps in total; past it the oldest go, whatever the count.
+const MAX_TOTAL: usize = 8 << 20;
+
+/// One reading of the general pasteboard: its types and the plain text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
     pub types: Vec<String>,
     pub text: String,
-    /// `NSPasteboard.changeCount`; -1 when unknown. A poller records only when this moves.
-    pub change: isize,
+}
+
+/// Whether a pasteboard with these types asks not to be recorded.
+fn concealed(types: &[String]) -> bool {
+    types.iter().any(|t| SKIP_TYPES.contains(&t.as_str()))
 }
 
 pub fn path(data_dir: &Path) -> PathBuf {
@@ -43,11 +61,14 @@ pub fn path(data_dir: &Path) -> PathBuf {
 /// Why a reading is not worth storing, or `None` to store it. `top` is the newest stored entry,
 /// for the duplicate check.
 pub fn skip_reason(types: &[String], text: &str, top: Option<&str>) -> Option<&'static str> {
+    if concealed(types) {
+        return Some("concealed");
+    }
     if text.trim().is_empty() {
         return Some("empty");
     }
-    if SKIP_TYPES.iter().any(|t| types.iter().any(|ty| ty == t)) {
-        return Some("concealed");
+    if text.len() > MAX_TEXT {
+        return Some("too large");
     }
     if top == Some(text) {
         return Some("duplicate");
@@ -67,24 +88,24 @@ pub fn save(data_dir: &Path, entries: &[Entry]) -> Result<(), String> {
     crate::history::replace_file(&tmp, &dest, &bytes).map_err(|e| format!("could not save the clipboard history: {e}"))
 }
 
-/// Puts `entry` at the top and drops the oldest unpinned entries past `remember_n`. Pinned
-/// entries are kept no matter how many there are.
+/// Puts `entry` at the top and drops the oldest unpinned entries past `remember_n` (or past
+/// `MAX_TOTAL` bytes). Pinned entries are kept no matter how many there are.
 pub fn insert(entries: &mut Vec<Entry>, entry: Entry, remember_n: usize) {
     entries.insert(0, entry);
-    let mut unpinned = entries.iter().filter(|e| !e.pinned).count();
-    let mut i = entries.len();
-    while unpinned > remember_n && i > 0 {
-        i -= 1;
-        if !entries[i].pinned {
-            entries.remove(i);
-            unpinned -= 1;
+    let (mut unpinned, mut bytes) = (0, 0);
+    entries.retain(|e| {
+        if e.pinned {
+            return true;
         }
-    }
+        (unpinned, bytes) = (unpinned + 1, bytes + e.text.len());
+        unpinned <= remember_n && bytes <= MAX_TOTAL
+    });
 }
 
 /// Stores a reading unless `skip_reason` rejects it. Returns the reason it was skipped, or `None`
 /// when it was stored. The text itself is never logged.
 pub fn record(data_dir: &Path, remember_n: usize, r: &Reading) -> Option<&'static str> {
+    let _edit = editing();
     let mut entries = load(data_dir);
     let top = entries.first().map(|e| e.text.as_str());
     if let Some(reason) = skip_reason(&r.types, &r.text, top) {
@@ -106,24 +127,37 @@ pub fn search(entries: &[Entry], q: &str) -> Vec<Entry> {
     entries.iter().filter(|e| e.text.to_lowercase().contains(&q)).cloned().collect()
 }
 
-/// Pins or unpins entry `index` (newest = 0).
-pub fn set_pin(data_dir: &Path, index: usize, pinned: bool) -> Result<Vec<Entry>, String> {
+/// Where the entry a click was meant for is now. `index` is its place in the list on screen (newest
+/// = 0) and `at` its time: anything copied since has moved it down, so its old place holds another.
+fn find(entries: &[Entry], index: usize, at: Option<u64>) -> Result<usize, String> {
+    let from = index.min(entries.len());
+    let found = match at {
+        None => (index < entries.len()).then_some(index),
+        Some(at) => (from..entries.len()).chain(0..from).find(|&i| entries[i].at == at),
+    };
+    found.ok_or_else(|| "that entry is no longer in the clipboard history".into())
+}
+
+/// Pins or unpins the entry shown at `index`, copied at `at`.
+pub fn set_pin(data_dir: &Path, index: usize, at: Option<u64>, pinned: bool) -> Result<Vec<Entry>, String> {
+    let _edit = editing();
     let mut entries = load(data_dir);
-    let e = entries.get_mut(index).ok_or_else(|| format!("no clipboard entry at {index}"))?;
-    e.pinned = pinned;
+    let i = find(&entries, index, at)?;
+    entries[i].pinned = pinned;
     save(data_dir, &entries)?;
     Ok(entries)
 }
 
-/// Puts entry `index` back on the clipboard and moves it to the top.
-pub fn copy_back(data_dir: &Path, index: usize) -> Result<Vec<Entry>, String> {
+/// Puts the entry shown at `index`, copied at `at`, back on the clipboard and moves it to the top.
+pub fn copy_back(data_dir: &Path, index: usize, at: Option<u64>) -> Result<Vec<Entry>, String> {
+    let _edit = editing();
     let mut entries = load(data_dir);
-    let mut e = entries.get(index).cloned().ok_or_else(|| format!("no clipboard entry at {index}"))?;
-    if !crate::tools::copy_text(&e.text) {
+    let i = find(&entries, index, at)?;
+    if !crate::tools::copy_text(&entries[i].text) {
         return Err("could not put the entry back on the clipboard".into());
     }
+    let mut e = entries.remove(i);
     e.at = crate::history::unix_now();
-    entries.remove(index);
     entries.insert(0, e);
     save(data_dir, &entries)?;
     Ok(entries)
@@ -131,23 +165,38 @@ pub fn copy_back(data_dir: &Path, index: usize) -> Result<Vec<Entry>, String> {
 
 /// Forgets the whole history (the clear-on-quit hook and the Clear button).
 pub fn clear(data_dir: &Path) {
+    let _edit = editing();
     let file = path(data_dir);
     let _ = std::fs::remove_file(file.with_extension("json.bad"));
     let _ = std::fs::remove_file(file);
 }
 
-/// The general pasteboard's current reading (macOS). Off macOS there is nothing to read.
+/// Counts up whenever anything is copied. The poll asks only this: it is a counter, while reading the
+/// content copies all of it. `None` off macOS, where there is nothing to read.
+#[cfg(target_os = "macos")]
+pub fn change_count() -> Option<isize> {
+    crate::platform::proc::autorelease(|| Some(objc2_app_kit::NSPasteboard::generalPasteboard().changeCount()))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn change_count() -> Option<isize> {
+    None
+}
+
+/// The general pasteboard's current reading (macOS). The text of a concealed item is not even read.
 #[cfg(target_os = "macos")]
 pub fn read() -> Option<Reading> {
     use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
     crate::platform::proc::autorelease(|| {
         let pb = NSPasteboard::generalPasteboard();
-        let change = pb.changeCount();
+        let types: Vec<String> = pb.types()?.iter().map(|t| t.to_string()).collect();
+        if concealed(&types) {
+            return Some(Reading { types, ..Reading::default() });
+        }
         // SAFETY: the type constant is AppKit's own string; reading a general pasteboard item does
         // not retain anything past the autorelease pool this call runs in.
-        let types: Vec<String> = pb.types()?.iter().map(|t| t.to_string()).collect();
         let text = unsafe { pb.stringForType(NSPasteboardTypeString) }.map(|s| s.to_string()).unwrap_or_default();
-        Some(Reading { types, text, change })
+        Some(Reading { types, text })
     })
 }
 
@@ -189,7 +238,23 @@ mod tests {
         for marker in SKIP_TYPES {
             let marked = types(&["public.utf8-plain-text", marker]);
             assert_eq!(skip_reason(&marked, "secret", None), Some("concealed"), "{marker}");
+            assert_eq!(skip_reason(&marked, "", None), Some("concealed"), "its text is not read, so it is empty here");
         }
+        assert_eq!(skip_reason(&plain, &"x".repeat(MAX_TEXT), None), None);
+        assert_eq!(skip_reason(&plain, &"x".repeat(MAX_TEXT + 1), None), Some("too large"));
+    }
+
+    #[test]
+    fn the_history_is_capped_in_bytes_as_well_as_in_entries() {
+        let big = |at| Entry { text: "x".repeat(MAX_TEXT), at, pinned: at == 0 };
+        let mut e = Vec::new();
+        for at in 0..60 {
+            insert(&mut e, big(at), 1000);
+        }
+        let unpinned = e.iter().filter(|x| !x.pinned).count();
+        assert_eq!(unpinned, MAX_TOTAL / MAX_TEXT);
+        assert_eq!(e[0].at, 59, "the newest stays");
+        assert!(e.iter().any(|x| x.pinned), "a pinned one stays whatever its age");
     }
 
     #[test]
@@ -237,10 +302,49 @@ mod tests {
     fn pin_flips_and_persists() {
         let d = dir("pin");
         save(&d, &[Entry { text: "a".into(), at: 1, pinned: false }]).unwrap();
-        let after = set_pin(&d, 0, true).unwrap();
+        let after = set_pin(&d, 0, None, true).unwrap();
         assert!(after[0].pinned);
         assert!(load(&d)[0].pinned);
-        assert!(set_pin(&d, 9, true).is_err(), "an out-of-range index is a clear error");
+        assert!(set_pin(&d, 9, None, true).is_err(), "an out-of-range index is a clear error");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_click_reaches_the_entry_it_was_on_after_something_new_is_copied() {
+        let d = dir("moved");
+        let e = |text: &str, at| Entry { text: text.into(), at, pinned: false };
+        // On screen: two lines, "b" first. A new copy arrives before the click on "b" does.
+        save(&d, &[e("new", 30), e("b", 20), e("a", 10)]).unwrap();
+        let after = set_pin(&d, 0, Some(20), true).unwrap();
+        assert_eq!(after.iter().map(|x| x.pinned).collect::<Vec<_>>(), [false, true, false]);
+        // Two entries of the same second: the one at or below the old place is meant.
+        let twins = [e("new", 30), e("b", 20), e("b2", 20), e("a", 10)];
+        assert_eq!((find(&twins, 1, Some(20)), find(&twins, 2, Some(20))), (Ok(1), Ok(2)));
+        assert_eq!(find(&twins, 3, Some(30)), Ok(0), "copied back meanwhile, so it moved up");
+        assert!(find(&twins, 0, Some(99)).is_err(), "pushed out by newer ones");
+        assert!(find(&[], 0, Some(20)).is_err() && find(&[], 0, None).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn copies_and_pins_at_the_same_time_lose_nothing() {
+        let d = dir("race");
+        save(&d, &[Entry { text: "keep".into(), at: 1, pinned: false }]).unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for n in 0..20 {
+                    let r = Reading { types: Vec::new(), text: format!("copy {n}") };
+                    assert_eq!(record(&d, 100, &r), None);
+                }
+            });
+            for n in 0..20 {
+                set_pin(&d, 0, Some(1), n % 2 == 0).unwrap();
+            }
+            set_pin(&d, 0, Some(1), true).unwrap();
+        });
+        let all = load(&d);
+        assert_eq!(all.len(), 21, "every copy is there");
+        assert!(all.last().is_some_and(|x| x.text == "keep" && x.pinned));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

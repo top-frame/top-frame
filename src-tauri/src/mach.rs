@@ -227,6 +227,21 @@ mod imp {
         };
         (read(c"hw.perflevel0.logicalcpu"), read(c"hw.perflevel1.logicalcpu"))
     }
+
+    /// What macOS calls these two groups: "Performance" and "Efficiency", or "Super" and "Performance"
+    /// on the M5 Pro and Max. `None` on Intel Macs.
+    pub fn core_names() -> Option<&'static [String; 2]> {
+        static NAMES: std::sync::OnceLock<Option<[String; 2]>> = std::sync::OnceLock::new();
+        let read = |name: &std::ffi::CStr| -> Option<String> {
+            let mut text = [0u8; 64];
+            let mut len = text.len();
+            // SAFETY: a valid NUL-terminated name, and an out buffer of the length that is passed.
+            let r = unsafe { libc::sysctlbyname(name.as_ptr(), text.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) };
+            let text = std::ffi::CStr::from_bytes_until_nul(&text).ok()?.to_str().ok()?.trim();
+            (r == 0 && !text.is_empty()).then(|| text.to_string())
+        };
+        NAMES.get_or_init(|| Some([read(c"hw.perflevel0.name")?, read(c"hw.perflevel1.name")?])).as_ref()
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -251,9 +266,12 @@ mod imp {
     pub fn perf_cores() -> (u32, u32) {
         (0, 0)
     }
+    pub fn core_names() -> Option<&'static [String; 2]> {
+        None
+    }
 }
 
-pub use imp::{cpu_ticks, memory, perf_cores, NetBytes};
+pub use imp::{core_names, cpu_ticks, memory, perf_cores, NetBytes};
 
 #[cfg(test)]
 mod tests {

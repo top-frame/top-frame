@@ -22,7 +22,7 @@ use std::{
     path::PathBuf,
     process::Child,
     sync::{
-        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering::Relaxed},
         Arc, Mutex, OnceLock,
     },
     thread,
@@ -603,7 +603,7 @@ fn timer_run_for(app: &AppHandle, secs: u64, total: u64) {
                     timer_save(&st);
                 }
                 None => {
-                    alerts::notify_named("Timer finished", &format!("Your {} timer is up.", span(secs)), sound);
+                    alerts::notify_named("Timer finished", &format!("Your {} timer is up.", span(total)), sound);
                     timer_save(&st);
                 }
             }
@@ -645,6 +645,8 @@ fn awake_on(st: &AppState) -> bool {
 struct AwakeRt {
     active: bool,
     by_trigger: bool,
+    /// The session also keeps the display on.
+    display: bool,
     /// Triggers stay quiet after a manual stop or the low-battery limit, until their condition clears.
     blocked: bool,
     /// The block came from the low-battery limit: plugging in lifts it too.
@@ -722,10 +724,8 @@ fn sync_awake_text(st: &AppState) {
         || "Keep Mac awake".to_string(),
         |s| format!("Keep Mac awake · {} left, until {}", span(s), (Local::now() + chrono::TimeDelta::seconds(s as i64)).format("%H:%M")),
     );
-    let mut last = lock(&m.awake_text);
-    if *last != text {
+    if menu_changed(&m.awake_text, &text, false) {
         let _ = m.awake.set_text(&text);
-        *last = text;
     }
 }
 
@@ -858,8 +858,8 @@ fn sync_nosleep(app: &AppHandle) {
         if !due {
             return;
         }
-        let cmd = if want { format!("nosleep {}", std::process::id()) } else { "sleep".to_string() };
-        if tools::helper_send(&cmd) || !want {
+        let sent = if want { tools::helper_send(&format!("nosleep {}", std::process::id())) } else { tools::helper_allow_sleep() };
+        if sent || !want {
             // Nothing listening and nothing to switch off: sleep is already normal.
             *last = Some((want, Instant::now()));
             return;
@@ -971,7 +971,7 @@ fn awake_lid_toggle(app: &AppHandle) {
     let st = app.state::<AppState>();
     let on = !lock(&st.cfg).awake.lid;
     if let Some(m) = st.menu.get() {
-        let _ = m.awake_lid.set_checked(lock(&st.cfg).awake.lid); // a click flips the check; the setting decides
+        let _ = m.awake_lid.set_checked(!on); // a click flips the check; the setting decides
     }
     let a = app.clone();
     thread::spawn(move || {
@@ -1027,6 +1027,18 @@ fn secs_until(t: Instant) -> u64 {
     t.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64
 }
 
+/// Records `now` as what the menu shows and says whether it has to be changed (`force`: always).
+/// The lock ends here, before any menu call: each setter waits for the main thread, which may itself
+/// be waiting for this lock (a menu click), a deadlock that froze the app.
+fn menu_changed<T: PartialEq + Clone>(shown: &Mutex<T>, now: &T, force: bool) -> bool {
+    let mut shown = lock(shown);
+    let changed = force || *shown != *now;
+    if changed {
+        shown.clone_from(now);
+    }
+    changed
+}
+
 /// Updates the "Lid Action" submenu; `force` after a click, because a check item toggles itself.
 fn sync_lid_menu(st: &AppState, force: bool) {
     let Some(m) = st.menu.get() else { return };
@@ -1043,17 +1055,7 @@ fn sync_lid_menu(st: &AppState, force: bool) {
         _ => "Lid Action · armed".to_string(),
     };
     let now = (title, armed, skip, pending.is_some());
-    // Decide under the lock, call the menu after: each setter waits for the main thread, which
-    // may itself be waiting for this lock (a menu click), a deadlock that froze the app.
-    let changed = {
-        let mut shown = lock(&m.lid_shown);
-        let changed = force || *shown != now;
-        if changed {
-            shown.clone_from(&now);
-        }
-        changed
-    };
-    if changed {
+    if menu_changed(&m.lid_shown, &now, force) {
         let _ = m.lid_menu.set_text(&now.0);
         let _ = m.lid_armed.set_checked(armed);
         let _ = m.lid_skip.set_checked(skip);
@@ -1457,17 +1459,22 @@ struct LidView {
 }
 
 fn lid_view(st: &AppState) -> LidView {
-    let action = lid_action_name(&lock(&st.cfg).lid.action);
+    // The settings first and on their own: other code locks `lid` while it holds `cfg`.
+    let (action, at_launch) = {
+        let cfg = lock(&st.cfg);
+        (lid_action_name(&cfg.lid.action), cfg.lid.arm_at_launch)
+    };
+    let helper = tools::helper_status().installed;
     let rt = lock(&st.lid);
     LidView {
         supported: lid::has_lid(),
-        helper: tools::helper_installed(),
+        helper,
         armed: rt.armed,
         armed_left: rt.until.map(secs_until),
         pending_left: rt.pending.map(secs_until),
         skip_next: rt.skip_next,
         action,
-        auto_arm: lock(&st.cfg).lid.arm_at_launch && tools::helper_installed(),
+        auto_arm: at_launch && helper,
         log: rt.log.iter().rev().cloned().collect(),
     }
 }
@@ -1504,6 +1511,14 @@ impl ScheduleRt {
     fn load(path: &std::path::Path) -> Self {
         let saved: ScheduleSaved = history::load_json(path);
         Self { last: saved.last, skipped: saved.skipped, once_at: saved.once_at, ..Self::default() }
+    }
+
+    /// The schedule was switched on or given another time at `now`: nothing about the old one applies,
+    /// and an occurrence from before that moment was not missed.
+    fn restart(&mut self, now: DateTime<Local>) {
+        self.skipped = None;
+        self.once_at = None;
+        self.last = Some(schedule::key(now));
     }
 }
 
@@ -1568,17 +1583,7 @@ fn sync_schedule_menu(st: &AppState, force: bool) {
         None => "Next: no occurrence in the next week".to_string(),
     };
     let now = (title, when, cfg.enabled, skipped, pending.is_some());
-    // Decide under the lock, call the menu after: each setter waits for the main thread, which
-    // may itself be waiting for this lock (a menu click), a deadlock that froze the app.
-    let changed = {
-        let mut shown = lock(&m.schedule_shown);
-        let changed = force || *shown != now;
-        if changed {
-            shown.clone_from(&now);
-        }
-        changed
-    };
-    if changed {
+    if menu_changed(&m.schedule_shown, &now, force) {
         let _ = m.schedule_menu.set_text(&now.0);
         let _ = m.schedule_when.set_text(&now.1);
         let _ = m.schedule_enabled.set_checked(now.2);
@@ -1645,25 +1650,20 @@ fn schedule_settings_changed(st: &AppState, old: &ScheduleSettings, new: &Schedu
     }
     let retimed = old.at != new.at || old.repeat != new.repeat;
     let turned_off = old.enabled && !new.enabled;
-    let once_armed = new.enabled && new.repeat == "once" && (!old.enabled || old.repeat != "once" || old.at != new.at);
+    let started = retimed || !old.enabled && new.enabled;
     if retimed || turned_off {
         schedule_cancel(st, if turned_off { "turned off" } else { "the schedule changed" });
     }
-    if retimed || once_armed {
+    if started {
+        let now = Local::now();
         {
             let mut rt = lock(&st.schedule);
-            rt.skipped = None;
-            // A different time is a different occurrence: nothing about the old one applies.
-            rt.once_at = None;
-            rt.last = None;
+            rt.restart(now);
+            if new.enabled && new.repeat == "once" {
+                rt.once_at = schedule::next(now, new.at, "once").map(schedule::key);
+            }
         }
         schedule_save(st);
-    }
-    if once_armed {
-        if let Some(t) = schedule::next(Local::now(), new.at, "once") {
-            lock(&st.schedule).once_at = Some(schedule::key(t));
-            schedule_save(st);
-        }
     }
     if old.enabled != new.enabled {
         schedule_log(st, if new.enabled { format!("enabled: {}", schedule_describe(new)) } else { "turned off".into() });
@@ -2113,7 +2113,12 @@ fn schedule_cli(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, Stri
             to_json(schedule_view(st))
         }
         ["dry", v] => {
-            let on = matches!(*v, "on" | "true" | "yes" | "1");
+            let on = match *v {
+                "on" | "true" | "yes" | "1" => true,
+                "off" | "false" | "no" | "0" => false,
+                // Never read a typo as "off": the next run would be real.
+                _ => return Err("use: topframe schedule dry on|off".into()),
+            };
             schedule_apply(app, |c| {
                 c.dry_run = on;
                 Ok(())
@@ -2153,44 +2158,54 @@ fn awake_start(app: &AppHandle, secs: Option<u64>, by_trigger: bool) {
     awake_start_with(app, secs, by_trigger, display);
 }
 
-/// `display`: also keep the screen on. Background work (an agent, a download) lets it sleep.
-fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, display: bool) {
-    let st = app.state::<AppState>();
-    let cfg = lock(&st.cfg).awake.clone();
-    let started = tools::keep_awake(display, secs);
-    let failed = started.as_ref().err().map(ToString::to_string);
-    // The new process is up before the old one stops, so the Mac cannot sleep in between.
-    if let Some(mut old) = std::mem::replace(&mut *lock(&st.awake), started.ok()) {
+/// Starts the process that keeps the Mac awake, and only then ends the one before it, so the Mac
+/// cannot sleep in between. When the new one does not start, the old one goes on.
+fn awake_hold(st: &AppState, secs: Option<u64>, display: bool) -> Result<(), String> {
+    let child = tools::keep_awake(display, secs).map_err(|e| e.to_string())?;
+    let old = lock(&st.awake).replace(child);
+    if let Some(mut old) = old {
         let _ = old.kill();
         let _ = old.wait();
     }
-    let on = awake_on(&st);
+    Ok(())
+}
+
+/// `display`: also keep the screen on. Background work (an agent, a download) lets it sleep.
+fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, display: bool) {
+    let st = app.state::<AppState>();
+    let notify = lock(&st.cfg).awake.notify;
+    if let Err(e) = awake_hold(&st, secs, display) {
+        {
+            let mut rt = lock(&st.awake_rt);
+            // A trigger that could not start stays blocked until its condition clears, not retried each tick.
+            rt.blocked |= by_trigger;
+            rt.start_error = Some(e.clone());
+        }
+        alerts::notify("Keep awake could not start", &e);
+        sync_awake_menu(&st);
+        st.wake();
+        return;
+    }
     {
         let mut rt = lock(&st.awake_rt);
-        if on && !rt.active {
+        if !rt.active {
             rt.sessions += 1;
             rt.started = Some(Instant::now());
         }
-        rt.active = on;
-        rt.by_trigger = on && by_trigger;
-        rt.end = secs.filter(|_| on).map(|s| Instant::now() + Duration::from_secs(s));
+        rt.active = true;
+        rt.by_trigger = by_trigger;
+        rt.display = display;
+        rt.end = secs.map(|s| Instant::now() + Duration::from_secs(s));
         if !by_trigger {
             rt.blocked = false;
             rt.blocked_by_battery = false;
         }
-        // A trigger that could not start stays blocked until its condition clears, not retried each tick.
-        rt.blocked |= by_trigger && failed.is_some();
-        rt.start_error = failed.clone();
+        rt.start_error = None;
+        rt.lid_refused = false;
     }
-    if let Some(e) = &failed {
-        alerts::notify("Keep awake could not start", e);
-    }
-    if on {
-        lock(&st.awake_rt).lid_refused = false;
-        sync_nosleep(app);
-    }
+    sync_nosleep(app);
     sync_closed_lid_awake(&st);
-    if on && cfg.notify {
+    if notify {
         alerts::notify("Keeping your Mac awake", &secs.map_or("Until you stop it.".to_string(), |s| format!("For {}.", span(s))));
     }
     sync_awake_menu(&st);
@@ -2205,7 +2220,7 @@ fn awake_finish(st: &AppState, why: &str) {
         if !rt.active {
             return;
         }
-        let reason = if rt.by_trigger { rt.why.clone() } else { "Manual".to_string() };
+        let reason = if rt.by_trigger { std::mem::take(&mut rt.why) } else { "Manual".to_string() };
         rt.active = false;
         rt.by_trigger = false;
         rt.end = None;
@@ -2281,10 +2296,8 @@ fn sync_mute_menu(st: &AppState) {
     } else {
         "Mute notices".to_string()
     };
-    let mut last = lock(&m.mute_text);
-    if *last != text {
+    if menu_changed(&m.mute_text, &text, false) {
         let _ = m.mute_menu.set_text(&text);
-        *last = text;
     }
 }
 
@@ -2337,7 +2350,9 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         *lock(&st.powerbank_prev) = Some(PowerbankPrev { low_power: tools::low_power_state() });
         // While the Mac charges in a bag its only job is watching the battery: stop the network
         // probes and icon scans, and close Top Frame's own windows so WebKit adds no heat.
-        restart_ping(&st, &lock(&st.cfg).clone());
+        // The settings in their own statement: `restart_ping` locks more, so none may still be held.
+        let cfg = lock(&st.cfg).clone();
+        restart_ping(&st, &cfg);
         ui::close_all(app);
         awake_start_with(app, None, false, false); // open-ended session, screen may sleep
         if opts.low_power {
@@ -2374,7 +2389,8 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         }
         st.powerbank.store(false, Relaxed);
         // Back to normal: network probes and icon watching resume on the next tick.
-        restart_ping(&st, &lock(&st.cfg).clone());
+        let cfg = lock(&st.cfg).clone();
+        restart_ping(&st, &cfg);
         // The lid is already shut, so no later close can fire the lid action. Leaving it armed
         // would keep the Mac awake (sleep disabled) until the battery is flat; let it sleep.
         if lid::closed() == Some(true) && lock(&st.lid).armed {
@@ -2577,15 +2593,23 @@ fn personal_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
     });
 }
 
+/// Whether something last done at `at` (unix seconds, 0 = never) is due again. The wall clock, because
+/// `Instant` stands still while the Mac sleeps: a reading from the evening is old in the morning.
+fn due_again(at: u64, every_s: u64, now: u64) -> bool {
+    at == 0 || now < at || now - at >= every_s
+}
+
 /// Weather and air quality: the last good readings, when they were last attempted (which paces
 /// the refresh), and whether a fetch is in flight. A failed refresh keeps the previous reading.
 #[derive(Default)]
 struct WeatherRt {
+    /// The place these are for; empty while the module is off the bar or no place is set.
+    place: String,
     reading: Option<weather::Reading>,
     air: Option<weather::AirQuality>,
-    /// When the last forecast attempt started; `None` = never.
-    at: Option<Instant>,
-    air_at: Option<Instant>,
+    /// Unix time of the last forecast attempt; 0 = never.
+    at: u64,
+    air_at: u64,
     busy: bool,
     air_busy: bool,
     /// Why the last forecast attempt failed, for the popover.
@@ -2593,11 +2617,38 @@ struct WeatherRt {
     air_error: Option<String>,
 }
 
+/// After a failed look (often just the network not being up yet), the next one comes this soon.
+const WEATHER_RETRY_S: u64 = 120;
+
+impl WeatherRt {
+    /// Follows the settings and says which of (forecast, air quality) to fetch now. Another place, or
+    /// none, drops everything about the old one, its clocks included.
+    fn plan(&mut self, place: &str, w: &crate::settings::WeatherSettings, now: u64) -> (bool, bool) {
+        if self.place != place {
+            *self = Self { place: place.to_string(), ..Self::default() };
+        }
+        if place.is_empty() {
+            return (false, false);
+        }
+        if !w.air_quality {
+            (self.air, self.air_error, self.air_at) = (None, None, 0);
+        }
+        let every = |minutes: u32, failed: bool| if failed { WEATHER_RETRY_S } else { u64::from(minutes) * 60 };
+        let due = !self.busy && due_again(self.at, every(w.refresh_min, self.error.is_some()), now);
+        let air_due = w.air_quality && !self.air_busy && due_again(self.air_at, every(w.air_refresh_min, self.air_error.is_some()), now);
+        self.busy |= due;
+        self.air_busy |= air_due;
+        (due, air_due)
+    }
+}
+
 /// Time Machine's last reading and when it was attempted.
 #[derive(Default)]
 struct TmRt {
     reading: Option<timemachine::Reading>,
-    at: Option<Instant>,
+    /// Unix time of the last look, and of the last one that also asked for the newest backup; 0 = never.
+    at: u64,
+    full_at: u64,
     busy: bool,
 }
 
@@ -2615,61 +2666,25 @@ struct VpnDetailRt {
 /// Weather and (when switched on) air quality, fetched off the sampler thread while the module is
 /// in the bar. A disabled module, or one with no location, makes no request at all.
 fn weather_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
-    let w = &cfg.weather;
+    let on = cfg.on_bar("weather");
     // Off the bar means off: no thread, no request, nothing kept.
-    if !cfg.on_bar("weather") {
-        if let Ok(mut rt) = st.weather.try_lock() {
-            rt.reading = None;
-            rt.air = None;
-        }
-        return;
-    }
-    let location = w.location.trim();
-    if location.is_empty() {
-        // No location: nothing to look up, and the popover says so. No request is made, and any
-        // reading from a location that was removed goes away with it.
-        if let Ok(mut rt) = st.weather.try_lock() {
-            rt.reading = None;
-            rt.air = None;
-            rt.error = Some("set a location".into());
-            rt.air_error = None;
-        }
-        return;
-    }
-    let location = location.to_string();
-    // Air quality switched off: drop its reading, so a later switch back on starts fresh.
-    if !w.air_quality {
-        if let Ok(mut rt) = st.weather.try_lock() {
-            rt.air = None;
-            rt.air_error = None;
-        }
-    }
+    let place = if on { cfg.weather.location.trim() } else { "" };
     let now = history::unix_now();
     let (due, air_due) = {
-        let Ok(rt) = st.weather.try_lock() else { return };
-        (
-            !rt.busy && rt.at.is_none_or(|t| t.elapsed() >= Duration::from_secs(u64::from(w.refresh_min) * 60)),
-            w.air_quality
-                && !rt.air_busy
-                && rt.air_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(u64::from(w.air_refresh_min) * 60)),
-        )
+        let Ok(mut rt) = st.weather.try_lock() else { return };
+        let due = rt.plan(place, &cfg.weather, now);
+        if on && place.is_empty() && rt.error.is_none() {
+            rt.error = Some("set a location".into());
+        }
+        due
     };
     if !due && !air_due {
         return;
     }
-    {
-        let Ok(mut rt) = st.weather.try_lock() else { return };
-        if due {
-            rt.busy = true;
-        }
-        if air_due {
-            rt.air_busy = true;
-        }
-    }
-    let a = app.clone();
+    let (a, place) = (app.clone(), place.to_string());
     thread::spawn(move || {
         let st = a.state::<AppState>();
-        let spot = weather::resolve(&location);
+        let spot = weather::resolve(&place);
         let (forecast, air) = match &spot {
             Ok(spot) => {
                 (due.then(|| weather::forecast(spot, now)).transpose(), air_due.then(|| weather::air_quality(spot, now)).transpose())
@@ -2678,10 +2693,13 @@ fn weather_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
         };
         {
             let mut rt = lock(&st.weather);
+            if rt.place != place {
+                return; // another place was picked meanwhile: this is the old one's weather
+            }
             // The attempt clock moves on every try (success or not) so a failure backs off instead
             // of retrying on the next tick.
             if due {
-                rt.at = Some(Instant::now());
+                rt.at = history::unix_now();
                 rt.error = None;
                 match forecast {
                     Ok(Some(r)) => rt.reading = Some(r),
@@ -2691,7 +2709,7 @@ fn weather_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
                 rt.busy = false;
             }
             if air_due {
-                rt.air_at = Some(Instant::now());
+                rt.air_at = history::unix_now();
                 rt.air_error = None;
                 match air {
                     Ok(Some(aq)) => rt.air = Some(aq),
@@ -2708,32 +2726,31 @@ fn weather_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
 /// Time Machine, read off-thread while the module is in the bar. Runs every few seconds while a
 /// backup is in progress, otherwise every few minutes.
 fn tm_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
-    if !cfg.on_bar("timemachine") {
-        if let Ok(mut rt) = st.tm.try_lock() {
-            rt.reading = None;
-        }
-        return;
-    }
-    let due = {
-        let Ok(rt) = st.tm.try_lock() else { return };
-        let every = timemachine::poll_every(rt.reading.as_ref().is_some_and(|r| r.running));
-        !rt.busy && rt.at.is_none_or(|t| t.elapsed() >= every)
-    };
-    if !due {
-        return;
-    }
-    {
+    let now = history::unix_now();
+    let prev = {
         let Ok(mut rt) = st.tm.try_lock() else { return };
+        if !cfg.on_bar("timemachine") {
+            (rt.reading, rt.at) = (None, 0);
+            return;
+        }
+        let every = timemachine::poll_every(rt.reading.as_ref().is_some_and(|r| r.running));
+        if rt.busy || !due_again(rt.at, every.as_secs(), now) {
+            return;
+        }
         rt.busy = true;
-    }
+        rt.reading.clone().filter(|_| !due_again(rt.full_at, timemachine::FULL_EVERY_S, now))
+    };
     let a = app.clone();
     thread::spawn(move || {
-        let reading = timemachine::read();
+        let (reading, full) = timemachine::read(prev.as_ref());
         let st = a.state::<AppState>();
         {
             let mut rt = lock(&st.tm);
             rt.reading = Some(reading);
-            rt.at = Some(Instant::now());
+            rt.at = history::unix_now();
+            if full {
+                rt.full_at = rt.at;
+            }
             rt.busy = false;
         }
         st.wake();
@@ -2748,6 +2765,7 @@ fn vpn_detail_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Sn
             rt.list.clear();
             rt.session = None;
             rt.bytes = None;
+            rt.at = None;
         }
         return;
     }
@@ -2821,8 +2839,14 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     }
     let a = &cfg.awake;
     if lock(&st.awake_rt).active && !awake_on(st) {
-        let end = lock(&st.awake_rt).end;
-        let timed_out = reached_deadline(Instant::now(), end);
+        let timed_out = {
+            let mut rt = lock(&st.awake_rt);
+            let timed_out = reached_deadline(Instant::now(), rt.end);
+            // The holder gave up right after a trigger started it (`systemd-inhibit` without logind):
+            // it would only do so again on every tick, so wait until the trigger clears.
+            rt.blocked |= !timed_out && rt.by_trigger && rt.started.is_some_and(|t| t.elapsed() < Duration::from_secs(10));
+            timed_out
+        };
         awake_finish(st, if timed_out { "The time is up." } else { "The keep-awake process stopped." });
         if timed_out && a.end_action != "none" {
             let _ = tools::power_now(&a.end_action);
@@ -2895,7 +2919,16 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     let bg = [(agents_on, format!("{working} working")), (net_on, "A download or upload is running".to_string())];
     let want = fg.iter().chain(&bg).any(|(on, _)| *on);
     let only_bg = !fg.iter().any(|(on, _)| *on);
-    lock(&st.awake_rt).why = fg.iter().chain(&bg).find(|(on, _)| *on).map(|(_, w)| w.clone()).unwrap_or_default();
+    let display = a.display && !only_bg;
+    {
+        let mut rt = lock(&st.awake_rt);
+        match fg.iter().chain(&bg).find(|(on, _)| *on) {
+            Some((_, why)) => rt.why.clone_from(why),
+            // The trigger just ended: its session is still to be written to the log under this name.
+            None if rt.active && rt.by_trigger => {}
+            None => rt.why.clear(),
+        }
+    }
     let done = (!finished.is_empty()).then(|| format!("{} finished.", join_names(&finished)));
     let (blocked, by_trigger) = {
         let mut rt = lock(&st.awake_rt);
@@ -2913,7 +2946,13 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     let unsafe_start = floor > 0 && batt.is_some_and(|b| !b.plugged && b.percent <= floor as f32)
         || max_temp > 0 && snap.cpu_temp.is_some_and(|t| t >= max_temp as f32);
     if want && !on && !blocked && !unsafe_start {
-        awake_start_with(app, None, true, a.display && !only_bg);
+        awake_start_with(app, None, true, display);
+    } else if want && on && by_trigger && lock(&st.awake_rt).display != display {
+        // A call joined a download (or outlived it): the same session, now with the screen kept on (or not).
+        if awake_hold(st, None, display).is_ok() {
+            lock(&st.awake_rt).display = display;
+            sync_closed_lid_awake(st);
+        }
     } else if !want && on && by_trigger {
         match &done {
             Some(d) => {
@@ -3065,10 +3104,45 @@ fn mode_action(st: &AppState, name: &str) -> Result<Value, String> {
     }))
 }
 
-/// The profile state plus the settings flag, for the UI and the command line.
+/// The profile state plus the settings flag, for the UI and the command line. Blocking: a switch that
+/// waits for the administrator dialog holds the state until the dialog is answered.
 fn profile_json(st: &AppState) -> Result<Value, String> {
     let auto = lock(&st.cfg).profiles.auto;
     to_json(lock(&st.profiles).status(auto))
+}
+
+/// Applies `profile`, or puts everything back for `None`. Blocking for as long as the administrator
+/// dialog is open; never call it on the main thread or an async worker.
+fn profile_switch(st: &AppState, profile: Option<profiles::Profile>) -> profiles::Outcome {
+    let outcome = {
+        let mut rt = lock(&st.profiles);
+        match profile {
+            Some(p) => rt.select(&profiles::Os, p),
+            None => rt.restore(&profiles::Os),
+        }
+    };
+    st.wake();
+    outcome
+}
+
+/// The next step of the profile hotkey: Performance, Silent, Battery, then Restore. Blocking.
+fn profile_cycle(st: &AppState) {
+    use profiles::Profile::{Battery, Performance, Silent};
+    // A second press while the password dialog of the first is open does nothing.
+    let Ok(rt) = st.profiles.try_lock() else { return };
+    let next = match rt.manual {
+        None => Some(Performance),
+        Some(Performance) => Some(Silent),
+        Some(Silent) => Some(Battery),
+        Some(Battery) => None,
+    };
+    drop(rt);
+    let complete = profile_switch(st, next).failed.is_empty();
+    if let Some(profile) = next {
+        alerts::notify("Top Frame profile", &format!("{} profile is on.", profile.label()));
+    } else if complete {
+        alerts::notify("Top Frame profile", "Off. Everything is back as it was.");
+    }
 }
 
 fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
@@ -3146,21 +3220,26 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
 fn sync_clipboard(app: &AppHandle) {
     static RUNNING: AtomicBool = AtomicBool::new(false);
     let on = |a: &AppHandle| lock(&a.state::<AppState>().cfg).clipboard_enabled;
-    if !on(app) || RUNNING.swap(true, Relaxed) {
+    // No change counter: this platform's clipboard is not read, so there is nothing to poll.
+    if clipboard::change_count().is_none() || !on(app) || RUNNING.swap(true, Relaxed) {
         return;
     }
     let a = app.clone();
     let spawned = thread::Builder::new().name("bw-clipboard".into()).stack_size(256 << 10).spawn(move || {
         // Whatever is on the clipboard when the feature is switched on is the first entry.
-        let mut last = -1isize;
+        let mut last = None;
         while on(&a) {
             let st = a.state::<AppState>();
-            if let Some(reading) = clipboard::read().filter(|r| r.change != last) {
-                last = reading.change;
-                let remember = lock(&st.cfg).clipboard_remember_n as usize;
-                let _ = clipboard::record(&st.data_dir, remember, &reading);
+            let change = clipboard::change_count();
+            if change != last {
+                last = change;
+                if let Some(reading) = clipboard::read() {
+                    let remember = lock(&st.cfg).clipboard_remember_n as usize;
+                    let _ = clipboard::record(&st.data_dir, remember, &reading);
+                }
             }
-            thread::sleep(Duration::from_millis(600));
+            // Nobody copies anything while the display is asleep or the screen locked.
+            thread::sleep(Duration::from_millis(if st.dark.load(Relaxed) { 5000 } else { 600 }));
         }
         RUNNING.store(false, Relaxed);
         // Switched on again between the last look and the line above.
@@ -3193,6 +3272,8 @@ fn spawn_sampler(app: AppHandle) {
             let mut disk_health_date: Option<String> = None;
             let mut insight_day: Option<String> = None;
             let mut charge_at: Option<Instant> = None;
+            // macOS's charge limit for the recorder (0 = unknown), read by a helper process on its own thread.
+            let charge_seen = Arc::new(AtomicU8::new(0));
             let mut calib = calibration::Tracker::default();
             let mut calibrate_day: Option<String> = None;
             let mut pending_leaks = BTreeSet::new();
@@ -3209,10 +3290,16 @@ fn spawn_sampler(app: AppHandle) {
             let (mut locked, mut lock_checked) = (false, Instant::now());
             // Icons held back by hiding, and when they were last counted.
             let mut held: (usize, Option<Instant>) = (0, None);
+            let mut clocks = (Instant::now(), SystemTime::now());
             loop {
                 n += 1;
+                let before = std::mem::replace(&mut clocks, (Instant::now(), SystemTime::now()));
+                let woke = hide::slept(clocks.0 - before.0, clocks.1.duration_since(before.1).unwrap_or_default());
                 if debug && n % 5 == 3 {
-                    eprintln!("topframe status items:\n{}", bar::debug_rects(&lock(&st.bar)));
+                    let b = a.clone();
+                    let _ = a.run_on_main_thread(move || {
+                        eprintln!("topframe status items:\n{}", bar::debug_rects(&lock(&b.state::<AppState>().bar)));
+                    });
                 }
                 let base_cfg = lock(&st.cfg).clone();
                 if base_cfg.layouts.has_rule() && n % 3 == 1 {
@@ -3239,7 +3326,13 @@ fn spawn_sampler(app: AppHandle) {
                     locked = system::screen_locked();
                 }
                 let dark = !ui && (locked || system::display_asleep());
-                st.dark.store(dark, Relaxed);
+                if st.dark.swap(dark, Relaxed) && !dark || woke {
+                    PLUGINS_WAKE.notify_one();
+                }
+                if woke {
+                    // The next meeting is what an opened lid is looked at for.
+                    lock(&st.personal).at = None;
+                }
                 let timer = timer_left(&st);
                 let timer_running = lock(&st.timer).is_some();
                 let mut on_battery = false;
@@ -3251,12 +3344,7 @@ fn spawn_sampler(app: AppHandle) {
                     // or keep awake with a battery floor or heat limit) gets a fresh minimal
                     // battery/temperature sample instead of judging safety by a stale snapshot
                     // (Astra A1 F5 / A2 F4).
-                    let guarded = awake_on(&st)
-                        && (powerbank_on(&st)
-                            || cfg.awake.low_battery > 0
-                            || cfg.awake.max_temp_c > 0
-                            || cfg.powerbank.min_battery > 0
-                            || cfg.powerbank.max_temp_c > 0);
+                    let guarded = awake_on(&st) && (powerbank_on(&st) || cfg.awake.low_battery > 0 || cfg.awake.max_temp_c > 0);
                     let snap = if guarded {
                         let want = stats::Want { battery: true, temps: true, quiet: true, ..Default::default() };
                         let fresh = crate::platform::proc::autorelease(|| sampler.tick(&want));
@@ -3267,6 +3355,11 @@ fn spawn_sampler(app: AppHandle) {
                     };
                     awake_tick(&a, &st, &cfg, &snap, timer_running, (false, false));
                     sync_awake_text(&st);
+                    // What the tick may just have ended has to end here too: otherwise the Mac would stay
+                    // awake with its lid closed until monitoring resumes.
+                    sync_mute_menu(&st);
+                    sync_nosleep(&a);
+                    sync_closed_lid_awake(&st);
                     if !dark {
                         // The clock, timer and keep-awake items keep working; the rest reads `paused`.
                         let ctx = bar_ctx(&st, &cfg, history::unix_now(), timer, (false, false), held.0);
@@ -3416,7 +3509,10 @@ fn spawn_sampler(app: AppHandle) {
                     // hand. Only the knobs that need no password move here, so a cable moving never
                     // opens a dialog.
                     let auto = cfg.profiles.auto;
-                    if let Some(outcome) = lock(&st.profiles).observe(&profiles::Os, auto, !on_battery) {
+                    // `try_lock`: a switch by hand holds the state while its password dialog is open, and
+                    // the bar must not stand still for that long. The next tick asks again.
+                    let switched = st.profiles.try_lock().ok().and_then(|mut rt| rt.observe(&profiles::Os, auto, !on_battery));
+                    if let Some(outcome) = switched {
                         if let Some(profile) = outcome.profile {
                             let on = if on_battery { "battery" } else { "power" };
                             alerts::notify("Top Frame profile", &format!("{} profile is on ({on}).", profile.label()));
@@ -3428,18 +3524,21 @@ fn spawn_sampler(app: AppHandle) {
                     // battery or the dashboard is open) and never in the quiet modes, but the
                     // on-battery state is fed every tick so a session still starts and ends on
                     // time and a stale sample clock cannot credit an app with minutes of CPU.
-                    let energy_due = energy_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(energy::SAMPLE_EVERY_SECS));
+                    let energy_every = if ui { energy::SAMPLE_EVERY_SECS } else { energy::BACKGROUND_EVERY_SECS };
+                    let energy_due = energy_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(energy_every));
                     let samples = if !quiet && (on_battery || ui) && energy_due {
                         energy_at = Some(Instant::now());
                         energy::read()
                     } else {
                         Vec::new()
                     };
-                    let pct = snap.battery.as_ref().map(|b| b.percent);
-                    lock(&st.energy).observe(now, on_battery, pct, samples);
-                    // The GPU is not attributed to any app; hand it to the report so a GPU-bound
-                    // app is shown as under-ranked rather than invisible (#B4).
-                    lock(&st.energy).set_gpu(snap.gpu);
+                    {
+                        let mut energy = lock(&st.energy);
+                        energy.observe(now, on_battery, snap.battery.as_ref().map(|b| b.percent), samples);
+                        // The GPU is not attributed to any app; hand it to the report so a GPU-bound
+                        // app is shown as under-ranked rather than invisible (#B4).
+                        energy.set_gpu(snap.gpu);
+                    }
                     if !quiet {
                         let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
                         if st.metered.swap(metered, Relaxed) != metered {
@@ -3494,11 +3593,8 @@ fn spawn_sampler(app: AppHandle) {
                                 if let Some(procs) = recorded_procs.as_mut() {
                                     // Every process feeds the leak trend, not just the top 12: one that slips out of
                                     // the top for a sample would otherwise lose its history and never be flagged.
-                                    let mut top = procs.top(usize::MAX);
+                                    let mut top = procs.top_and_all_memory(12);
                                     let leaks = recorder.leak_tracker.observe(now, cfg.leak_hours, &top.mem);
-                                    for list in [&mut top.cpu, &mut top.mem, &mut top.disk] {
-                                        list.truncate(12);
-                                    }
                                     if cfg.alerts.enabled {
                                         pending_leaks.extend(leaks);
                                     }
@@ -3507,6 +3603,7 @@ fn spawn_sampler(app: AppHandle) {
                                             rt.leaks.observe(now, &top.mem, u64::from(cfg.insights.leak_floor_mb) * 1_048_576);
                                         }
                                     }
+                                    top.mem.truncate(12);
                                     recorder.top = cfg.dvr_enabled.then_some(top);
                                 } else {
                                     recorded_procs = stats::Procs::new().ok();
@@ -3542,8 +3639,13 @@ fn spawn_sampler(app: AppHandle) {
                             }
                             if snap.battery.is_some() && charge_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(3600)) {
                                 charge_at = Some(Instant::now());
-                                recorder.charge_limit = charge::run(&["get"]).ok().filter(|info| info.supported).map(|info| info.limit);
+                                let seen = Arc::clone(&charge_seen);
+                                thread::spawn(move || {
+                                    let limit = charge::run(&["get"]).ok().filter(|info| info.supported).map_or(0, |info| info.limit);
+                                    seen.store(limit, Relaxed);
+                                });
                             }
+                            recorder.charge_limit = Some(charge_seen.load(Relaxed)).filter(|limit| *limit > 0);
                             let outage = matches!(event, Some(history::Event::Started));
                             let _ = recorder.record(&st.data_dir, now, &snap, outage);
                         } else if cfg.timeline_enabled && !quiet {
@@ -3747,7 +3849,7 @@ fn spawn_sampler(app: AppHandle) {
                         }
                         // Rules (#287) are independent of the alert gate; like alerts, they run here
                         // whenever the sampler is not paused and not in power bank mode.
-                        run_rules(&st, &snap, &view, cfg.rules_allow_commands);
+                        run_rules(&a, &st, &snap, &view, cfg.rules_allow_commands);
                         if cfg.dns_auto_revert && cost == modes::Cost::Normal {
                             dns_revert(&st, &prev_captive, &view.captive.state);
                         }
@@ -4146,43 +4248,62 @@ fn spawn_charge_watch(app: &AppHandle) {
 }
 
 /// Sets macOS's charge limit and remembers it, so a later change made elsewhere can be noticed.
-async fn charge_set_json(app: &AppHandle, st: &AppState, p: &str) -> Result<Value, String> {
+async fn charge_set_json(st: &AppState, p: &str) -> Result<Value, String> {
     let mut v = charge_json(&["set", p]).await?;
     let saved = p.parse::<u32>().unwrap_or(0);
-    let mut c = Settings::clone(&lock(&st.cfg));
-    c.charge_limit = saved;
-    apply_settings(app, st, c)?;
+    update_cfg(st, |c| c.charge_limit = saved)?;
     v["saved"] = json!(saved);
     Ok(v)
 }
 
+/// Has the plugin loop look at once: a plugin was switched, or the screen can be seen again.
+static PLUGINS_WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Runs the plugins that are due. Sleeps until the next one is, so with none switched on it costs nothing.
 fn spawn_plugins(app: &AppHandle, path: PathBuf) {
+    const IDLE: Duration = Duration::from_secs(300);
+    // Plugins run in macOS's sandbox only.
+    if !cfg!(target_os = "macos") {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let mut wait = Duration::from_secs(5);
         loop {
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            let _ = tokio::time::timeout(wait, PLUGINS_WAKE.notified()).await;
             let st = app.state::<AppState>();
-            if st.dark.load(Relaxed) || powerbank_on(&st) || active_mode(&st).is_some_and(|m| m.cost() != modes::Cost::Normal) {
+            if st.dark.load(Relaxed) {
+                wait = IDLE;
+                continue;
+            }
+            if powerbank_on(&st) || active_mode(&st).is_some_and(|m| m.cost() != modes::Cost::Normal) {
+                wait = Duration::from_secs(15);
                 continue;
             }
             let path = path.clone();
             // The menu bar items follow only what ran or was switched since the last look.
-            if let Ok(Some(list)) = blocking(move || {
-                let ran = plugins::run_due(&path);
-                (plugins::take_changed() || ran).then(|| plugins::list(&path).ok()).flatten()
-            })
-            .await
-            {
-                let a = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    crate::platform::proc::autorelease(|| {
-                        if let Err(e) = plugins::sync_trays(&a, &list) {
-                            eprintln!("topframe: plugin menu: {e}");
-                        }
-                    })
-                });
+            let looked = blocking(move || {
+                let (ran, next) = plugins::run_due(&path);
+                ((plugins::take_changed() || ran).then(|| plugins::bar_list(&path)), next)
+            });
+            let (list, next) = looked.await.unwrap_or_default();
+            wait = next.unwrap_or(IDLE).clamp(Duration::from_secs(5), IDLE);
+            if let Some(list) = list {
+                sync_plugin_trays(&app, list);
             }
         }
+    });
+}
+
+/// Brings the plugins' menu bar items in line with `list` (`plugins::bar_list`).
+fn sync_plugin_trays(app: &AppHandle, list: Value) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        crate::platform::proc::autorelease(|| {
+            if let Err(e) = plugins::sync_trays(&a, &list) {
+                eprintln!("topframe: plugin menu: {e}");
+            }
+        })
     });
 }
 
@@ -4436,44 +4557,68 @@ fn fill_menu(menu: &Menu<Wry>, all: &[(&'static str, MenuItemKind<Wry>)], hide: 
     }
 }
 
-/// Generation of the running timed pause: any pause change bumps it, so a timed pause that was
-/// cancelled or replaced never resumes monitoring on its own.
-static PAUSE_GEN: AtomicU64 = AtomicU64::new(0);
-
+/// Pauses monitoring until it is switched on again, or resumes it. Ends a timed pause either way.
 fn set_paused(app: &AppHandle, paused: bool) {
+    set_paused_until(app, paused, 0);
+}
+
+/// `until`: the unix time monitoring resumes by itself; 0 = when it is switched on again.
+fn set_paused_until(app: &AppHandle, paused: bool, until: u64) {
     let st = app.state::<AppState>();
-    PAUSE_GEN.fetch_add(1, Relaxed);
-    if let Err(e) = update_cfg(&st, |c| c.paused = paused) {
+    if let Err(e) = update_cfg(&st, |c| (c.paused, c.paused_until) = (paused, until)) {
         alerts::notify("Pause not saved", &e);
     }
-    if let Some(m) = st.menu.get() {
-        let _ = m.pause.set_checked(paused);
-        let _ = m.pause.set_text("Pause monitoring");
-    }
+    sync_pause_menu(&st);
     st.wake();
+}
+
+/// The menu's check and, while a timed pause runs, the time left.
+fn sync_pause_menu(st: &AppState) {
+    let Some(m) = st.menu.get() else { return };
+    let (paused, until) = {
+        let cfg = lock(&st.cfg);
+        (cfg.paused, cfg.paused_until)
+    };
+    let _ = m.pause.set_checked(paused);
+    let _ = m.pause.set_text(match until.saturating_sub(history::unix_now()) {
+        left if paused && left > 0 => format!("Pause monitoring · {} left", span(left)),
+        _ => "Pause monitoring".into(),
+    });
 }
 
 /// Pauses monitoring for `secs`, then resumes it even while the menu is closed. The menu item
 /// shows the time left.
 fn pause_for(app: &AppHandle, secs: u64) {
-    set_paused(app, true);
-    let gen = PAUSE_GEN.load(Relaxed);
-    let end = Instant::now() + Duration::from_secs(secs);
+    set_paused_until(app, true, history::unix_now() + secs);
+    watch_pause(app);
+}
+
+/// Resumes monitoring when a timed pause is over: by the wall clock, so the time the Mac slept counts,
+/// and from the settings file, so a restart in between does not leave it paused for good.
+fn watch_pause(app: &AppHandle) {
+    let until = lock(&app.state::<AppState>().cfg).paused_until;
+    if until == 0 {
+        return;
+    }
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
-            if PAUSE_GEN.load(Relaxed) != gen {
+            let st = a.state::<AppState>();
+            // Resumed by hand, or paused anew: that pause has its own watcher.
+            let ours = {
+                let cfg = lock(&st.cfg);
+                cfg.paused && cfg.paused_until == until
+            };
+            if !ours {
                 return;
             }
-            let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            let left = until.saturating_sub(history::unix_now());
+            if left == 0 {
                 set_paused(&a, false);
                 return;
             }
-            if let Some(m) = a.state::<AppState>().menu.get() {
-                let _ = m.pause.set_text(format!("Pause monitoring · {} left", span(left.as_secs_f64().ceil() as u64)));
-            }
-            tokio::time::sleep(left.min(Duration::from_secs(30))).await;
+            sync_pause_menu(&st);
+            tokio::time::sleep(Duration::from_secs(left.min(30))).await;
         }
     });
 }
@@ -4488,17 +4633,7 @@ fn secs_to_clock(now: DateTime<Local>, hour: u32) -> Option<u64> {
 fn sync_awake_clock(st: &AppState) {
     let Some(m) = st.menu.get() else { return };
     let ahead: Vec<u32> = m.awake_clock.iter().map(|(h, _)| *h).filter(|h| secs_to_clock(Local::now(), *h).is_some()).collect();
-    // Decide under the lock, change the menu after: a menu call may wait for the main thread.
-    let changed = {
-        let mut shown = lock(&m.awake_clock_shown);
-        if *shown == ahead {
-            false
-        } else {
-            shown.clone_from(&ahead);
-            true
-        }
-    };
-    if changed {
+    if menu_changed(&m.awake_clock_shown, &ahead, false) {
         for (_, item) in &m.awake_clock {
             let _ = m.awake_for.remove(item);
         }
@@ -4515,13 +4650,7 @@ fn sync_awake_clock(st: &AppState) {
 fn sync_modes_menu(st: &AppState, force: bool) {
     let Some(m) = st.menu.get() else { return };
     let now = (active_mode(st), lock(&st.modes).automatic());
-    let changed = {
-        let mut shown = lock(&m.mode_shown);
-        let changed = force || *shown != now;
-        *shown = now;
-        changed
-    };
-    if changed {
+    if menu_changed(&m.mode_shown, &now, force) {
         for (mode, item) in &m.mode_checks {
             let _ = item.set_checked(now.0 == Some(*mode));
         }
@@ -4561,7 +4690,8 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "copy_diag" => {
-            if tools::copy_text(&diagnostics(&st)) {
+            let items = bar_report(&lock(&st.bar));
+            if tools::copy_text(&diagnostics(&st, items)) {
                 alerts::notify("Diagnostics copied", "The same report as `topframe doctor`. Paste it into a bug report.");
             } else {
                 alerts::notify("Diagnostics not copied", "The clipboard is unavailable. Try again.");
@@ -4709,7 +4839,11 @@ fn quit_from_menu(app: &AppHandle) {
         let lid = lock(&st.lid);
         (lid.armed, lid.pending.is_some())
     };
-    let Some(warning) = quit_warning(awake_on(&st), timer_left(&st).is_some(), lid_armed || lid_pending) else {
+    // The question is an AppleScript dialog. Without one the answer would always be "no", and Quit
+    // would do nothing on Windows and Linux while a timer runs.
+    let ask = cfg!(target_os = "macos");
+    let warning = quit_warning(awake_on(&st), timer_left(&st).is_some(), lid_armed || lid_pending).filter(|_| ask);
+    let Some(warning) = warning else {
         app.exit(0);
         return;
     };
@@ -4827,24 +4961,10 @@ fn hotkey_action(app: &AppHandle, id: &str) {
             }
         }
         // Cycle the focus / energy profiles: Performance, Silent, Battery, then Restore.
+        // Off the main thread: the switch may wait for the administrator dialog.
         "profile_cycle" => {
-            let st = app.state::<AppState>();
-            let mut rt = lock(&st.profiles);
-            let next = match rt.manual {
-                None => Some(profiles::Profile::Performance),
-                Some(profiles::Profile::Performance) => Some(profiles::Profile::Silent),
-                Some(profiles::Profile::Silent) => Some(profiles::Profile::Battery),
-                Some(profiles::Profile::Battery) => None,
-            };
-            let outcome = match next {
-                Some(profile) => rt.select(&profiles::Os, profile),
-                None => rt.restore(&profiles::Os),
-            };
-            drop(rt);
-            if let Some(profile) = outcome.profile {
-                alerts::notify("Top Frame profile", &format!("{} profile is on.", profile.label()));
-            }
-            st.wake();
+            let a = app.clone();
+            thread::spawn(move || profile_cycle(&a.state::<AppState>()));
         }
         _ => {}
     }
@@ -5002,8 +5122,7 @@ fn watch_apps(app: &AppHandle) {
                 rebuild_bar(&a);
                 return;
             }
-            let wants_mouse = cfg.hide.hover || cfg.hide.click_away || cfg.hide.middle_click || cfg.hide.empty_click;
-            if wants_mouse && !mouse::live() && mouse::input_monitoring() {
+            if wants_mouse(&cfg.hide) && !mouse::live() && mouse::input_monitoring() {
                 sync_mouse(&a, &cfg.hide);
             }
             if meeting {
@@ -5254,12 +5373,16 @@ pub fn hide_to(app: &AppHandle, mode: hide::Mode) {
 
 /// Tells the user how to get the icons back, because Top Frame's own icons may be hidden too.
 /// Once a minute at most; never for the automatic hide after a reveal.
-fn announce_hidden() {
+fn announce_hidden(st: &AppState) {
     static LAST: AtomicU64 = AtomicU64::new(0);
     let now = history::unix_now();
     if now.saturating_sub(LAST.load(Relaxed)) >= 60 {
         LAST.store(now, Relaxed);
-        alerts::notify("Menu bar icons hidden", "Press ⌥⌘, or run `topframe reveal` to bring them back.");
+        let how = match accel_symbols(hotkey_of(&lock(&st.cfg), "toggle")) {
+            keys if keys.is_empty() => "Run `topframe reveal`".to_string(),
+            keys => format!("Press {keys} or run `topframe reveal`"),
+        };
+        alerts::notify("Menu bar icons hidden", &format!("{how} to bring them back."));
     }
 }
 
@@ -5284,12 +5407,12 @@ pub fn hide_toggle(app: &AppHandle) {
     }
     if !rules.enabled {
         hide_enable(app);
-        announce_hidden();
+        announce_hidden(&st);
         return;
     }
     let to = if hide::mode() == hide::Mode::Hidden { hide::Mode::Revealed } else { hide::Mode::Hidden };
     if to == hide::Mode::Hidden {
-        announce_hidden();
+        announce_hidden(&st);
     }
     hide_to(app, to);
 }
@@ -5375,10 +5498,15 @@ fn toggle_on_empty_bar(app: &AppHandle, x: f64, y: f64, frame: [f64; 4]) {
     });
 }
 
+/// A gesture that needs the global mouse monitor is switched on.
+fn wants_mouse(cfg: &HideSettings) -> bool {
+    cfg.hover || cfg.click_away || cfg.middle_click || cfg.empty_click || cfg.empty_right_click
+}
+
 /// Installs or removes the global mouse monitor to match the settings. Main thread only.
 fn sync_mouse(app: &AppHandle, cfg: &HideSettings) {
     mouse::set_hover_width(cfg.hover_width);
-    if hide::supported() && cfg.enabled && (cfg.hover || cfg.click_away || cfg.middle_click || cfg.empty_click || cfg.empty_right_click) {
+    if hide::supported() && cfg.enabled && wants_mouse(cfg) {
         let a = app.clone();
         let ok = mouse::install(cfg.hover, move |ev| on_mouse(&a, ev));
         debug(&format!("mouse monitor installed: {ok}"));
@@ -5397,6 +5525,19 @@ async fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce() -> T + Sen
     })
     .ok()?;
     tokio::time::timeout(Duration::from_secs(5), rx).await.ok()?.ok()
+}
+
+/// Asks the status items something, on the main thread. Where an item sits is only answered there, so
+/// a caller elsewhere would hold the item list while it waits for a main thread that may be waiting
+/// for that list itself (the tick's `refresh`): `topframe doctor` could freeze the app.
+async fn on_bar<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&bar::Bar) -> T + Send + 'static) -> Option<T> {
+    let a = app.clone();
+    on_main(app, move || f(&lock(&a.state::<AppState>().bar))).await
+}
+
+/// What the diagnostics report says about the status items: the list, and those macOS left off.
+fn bar_report(b: &bar::Bar) -> (String, Vec<String>) {
+    (bar::summary(b), bar::unplaced_modules(b))
 }
 
 // ------------------------------------------------------------------ commands (UI process, CLI -> here)
@@ -5533,6 +5674,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     };
     let ping_changed = old.ping_hosts != new.ping_hosts
         || old.ping_interval_s != new.ping_interval_s
+        || old.slow_probes_on_battery != new.slow_probes_on_battery
         || old.loss_window != new.loss_window
         || old.loss_mode != new.loss_mode
         || old.active_interval_s != new.active_interval_s
@@ -5610,7 +5752,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     tools::BETA.store(new.update_beta, Relaxed);
     sync_clipboard(app);
     if let Some(m) = st.menu.get() {
-        let _ = m.pause.set_checked(new.paused);
+        sync_pause_menu(st);
         let _ = m.numbers.set_checked(new.bar_text_only);
         let _ = m.awake_lid.set_checked(new.awake.lid);
     }
@@ -5651,9 +5793,9 @@ fn index_arg(args: &Value, key: &str) -> Result<usize, String> {
     args.get(key).and_then(Value::as_u64).map(|n| n as usize).ok_or_else(|| format!("missing argument `{key}`"))
 }
 
-/// `status`, not `spawn`: `open` returns at once, and a child nobody waits for stays a zombie.
+/// Opens a link, a file or a System Settings page with the user's default app.
 fn open_with_system(arg: &str) -> Result<Value, String> {
-    std::process::Command::new("/usr/bin/open").arg(arg).status().map(|_| Value::Null).map_err(|e| e.to_string())
+    crate::platform::proc::open(arg).map(|_| Value::Null).map_err(|e| e.to_string())
 }
 
 /// Interactive selection saved to Downloads as a timestamped PNG and revealed in Finder; `clipboard`
@@ -5663,21 +5805,24 @@ fn screenshot(clipboard: bool) -> Result<String, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("Screenshot {}.png", Local::now().format("%Y-%m-%d at %H.%M.%S")));
     let file = path.to_str().ok_or("unsupported Downloads folder path")?;
-    let mut args = vec!["-i"];
-    if clipboard {
-        args.push("-c");
-    }
-    args.push(file);
+    // Without `-c`, which fills the clipboard instead of the file: the file is copied afterwards.
     std::process::Command::new("/usr/sbin/screencapture")
-        .args(&args)
+        .args(["-i", file])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
         .map_err(|e| e.to_string())?;
     if path.is_file() {
+        // The path is an argument, not part of the script, so a quote in a folder name cannot break it.
+        let copy = "on run argv\nset the clipboard to (read (POSIX file (item 1 of argv)) as \u{ab}class PNGf\u{bb})\nend run";
+        let copied = clipboard && tools::run_ok("/usr/bin/osascript", &["-e", copy, file], 15).is_some();
         crate::platform::proc::reveal(&path);
-        Ok(format!("Saved {}", path.display()))
+        Ok(match (clipboard, copied) {
+            (true, true) => format!("Saved {} and copied it", path.display()),
+            (true, false) => format!("Saved {}, but the clipboard is unavailable", path.display()),
+            (false, _) => format!("Saved {}", path.display()),
+        })
     } else {
         Ok("Screen capture cancelled".into())
     }
@@ -5712,7 +5857,7 @@ async fn charge_json(args: &[&str]) -> Result<Value, String> {
 /// Runs every rule whose condition just held long enough, off the sampler thread. Each action is
 /// fire-and-forget: a slow shell command or a DNS authorization dialog must not stall sampling.
 /// A blocked command rule still notifies, so a silent non-action is impossible.
-fn run_rules(st: &AppState, snap: &stats::Snapshot, view: &ping::View, allow_commands: bool) {
+fn run_rules(app: &AppHandle, st: &AppState, snap: &stats::Snapshot, view: &ping::View, allow_commands: bool) {
     let env = rules::Env { external_displays: lid::external_displays() as u32 };
     let fired = lock(&st.rules).check(history::unix_now(), snap, view, allow_commands, env);
     for f in fired {
@@ -5725,17 +5870,19 @@ fn run_rules(st: &AppState, snap: &stats::Snapshot, view: &ping::View, allow_com
             "command" => {
                 let cmd = f.arg.clone();
                 thread::spawn(move || {
-                    let _ = std::process::Command::new("/bin/sh").arg("-c").arg(&cmd).status();
+                    let _ = crate::platform::proc::shell(&cmd).status();
                 });
             }
             "charge_limit" => {
-                let arg = f.arg.clone();
-                // Remembered like a limit set by hand, or the drift watch reports it as someone else's.
-                if let Ok(limit) = arg.trim().parse::<u32>() {
-                    let _ = update_cfg(st, |c| c.charge_limit = limit.clamp(80, 100));
-                }
+                let (a, arg) = (app.clone(), f.arg.clone());
                 thread::spawn(move || {
-                    let _ = charge::run(&["set", arg.as_str()]);
+                    if charge::run(&["set", arg.as_str()]).is_err() {
+                        return;
+                    }
+                    // Remembered like a limit set by hand, or the drift watch reports it as someone else's.
+                    if let Ok(limit) = arg.trim().parse::<u32>() {
+                        let _ = update_cfg(&a.state::<AppState>(), |c| c.charge_limit = limit.clamp(80, 100));
+                    }
                 });
             }
             "dns" => {
@@ -5797,7 +5944,7 @@ fn battery_text(percent: f32, cycles: Option<u32>) -> String {
     }
 }
 
-fn diagnostics(st: &AppState) -> String {
+fn diagnostics(st: &AppState, (items, unplaced): (String, Vec<String>)) -> String {
     let (s, cfg) = (st.snapshot(), lock(&st.cfg).clone());
     let v = lock(&st.ping).view();
     let b = s.battery.as_ref().map_or("no battery".to_string(), |b| battery_text(b.percent, b.cycles));
@@ -5811,21 +5958,19 @@ fn diagnostics(st: &AppState) -> String {
         })
         .collect::<Vec<_>>()
         .join("; ");
-    let (items, unplaced) = {
-        let b = lock(&st.bar);
-        (bar::summary(&b), bar::unplaced_modules(&b))
-    };
     let held = hide::hidden_now(&cfg.hide);
     let mut out = format!(
-        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {} P + {} E cores\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}\nHeld back now: {} apps, {} system items\nAlert notices: {}",
+        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {}\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}\nHeld back now: {} apps, {} system items\nAlert notices: {}",
         env!("CARGO_PKG_VERSION"),
         s.os,
         s.host,
         s.cpu,
         s.cpu_user,
         s.cpu_system,
-        s.pcores,
-        s.ecores,
+        s.core_names.map_or_else(
+            || format!("{} P + {} E cores", s.pcores, s.ecores),
+            |[fast, slow]| format!("{} {fast} + {} {slow} cores", s.pcores, s.ecores)
+        ),
         fmt::gb(s.mem_used),
         fmt::gb(s.mem_total),
         fmt::gb(s.mem_app),
@@ -5863,7 +6008,7 @@ fn diagnostics(st: &AppState) -> String {
 async fn bar_fit(app: &AppHandle, st: &AppState) -> Value {
     let cfg = lock(&st.cfg).clone();
     let screen = on_main(app, crate::mouse::screen_frames).await.unwrap_or_default().first().map(|f| f[2]).unwrap_or(0.0);
-    let unplaced = bar::unplaced_modules(&lock(&st.bar));
+    let unplaced = on_bar(app, bar::unplaced_modules).await.unwrap_or_default();
     bar::fit_json(&cfg, screen, &unplaced)
 }
 
@@ -6108,6 +6253,16 @@ fn timer_cmd(arg: &str) -> Result<TimerCmd, String> {
     }
 }
 
+/// `topframe pomodoro` lengths: minutes of work and break, and rounds; 25 / 5 / 4 where left out. A word
+/// that is no number is an error, not a default session.
+fn pomodoro_cmd(arg: &str) -> Result<(u64, u64, u32), String> {
+    let usage = || "use: topframe pomodoro [work 1-240] [break 1-60] [rounds 1-12] | skip | off".to_string();
+    let n = arg.split_whitespace().map(str::parse::<u64>).collect::<Result<Vec<_>, _>>().map_err(|_| usage())?;
+    let (work, rest, rounds) = (n.first().map_or(25, |v| *v), n.get(1).map_or(5, |v| *v), n.get(2).map_or(4, |v| *v));
+    let fits = n.len() <= 3 && (1..=240).contains(&work) && (1..=60).contains(&rest) && (1..=12).contains(&rounds);
+    fits.then_some((work, rest, rounds as u32)).ok_or_else(usage)
+}
+
 /// Applies a layout file. A section the file leaves out keeps its current contents.
 fn apply_layout(hide: &mut HideSettings, v: &Value) {
     let list = |k: &str| {
@@ -6135,7 +6290,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
     match action {
         "toggle" => hide_toggle(app),
         "hide" => {
-            announce_hidden();
+            announce_hidden(&st);
             hide_to(app, hide::Mode::Hidden)
         }
         "reveal" | "show" => hide_to(app, hide::Mode::Revealed),
@@ -6150,7 +6305,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         // Battery insights (F15-F19), the same JSON as the `battery_insights` RPC. Boxed: dispatch
         // reaches cli_action itself, so the future has to be indirect.
         "battery-insights" => return Box::pin(dispatch(app, "battery_insights", Value::Null)).await,
-        "bar-rects" | "bar_rects" => return to_json(bar::rects(&lock(&st.bar))),
+        "bar-rects" | "bar_rects" => return to_json(on_bar(app, bar::rects).await.unwrap_or_default()),
         "plugin-rects" | "plugin_rects" => return to_json(on_main(app, plugins::rects).await.unwrap_or_default()),
         "theme" => {
             let source = arg.strip_prefix("install ").ok_or("use: topframe theme install ID|URL")?;
@@ -6160,7 +6315,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "snapshot" => return snapshot_action(app, &st, arg),
         "doctor" => {
             let start = Instant::now();
-            let report = diagnostics(&st);
+            let report = diagnostics(&st, on_bar(app, bar_report).await.unwrap_or_default());
             let fit = bar_fit(app, &st).await;
             return to_json(json!({
                 "report":report,"query_us":start.elapsed().as_micros(),"pid":std::process::id(),
@@ -6220,16 +6375,13 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         },
         // `pomodoro [work [break [rounds]]]` in minutes; 25 / 5 / 4 by default.
         "pomodoro" => {
-            let n: Vec<u64> = arg.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-            let (work, rest, rounds) = (n.first().copied().unwrap_or(25), n.get(1).copied().unwrap_or(5), n.get(2).copied().unwrap_or(4));
             if arg == "off" || arg == "stop" {
                 timer_stop(&st);
             } else if arg == "skip" {
                 pomo_skip(app)?;
-            } else if (1..=240).contains(&work) && (1..=60).contains(&rest) && (1..=12).contains(&rounds) {
-                pomodoro_start(app, work * 60, rest * 60, rounds as u32);
             } else {
-                return Err("use: topframe pomodoro [work 1-240] [break 1-60] [rounds 1-12] | off".into());
+                let (work, rest, rounds) = pomodoro_cmd(arg)?;
+                pomodoro_start(app, work * 60, rest * 60, rounds);
             }
         }
         // Dimble's `search?q=`: the dashboard's menu bar app finder with the text typed in.
@@ -6287,8 +6439,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             return match arg {
                 "" | "status" => charge_json(&["get"]).await,
                 "full" => charge_json(&["full"]).await,
-                "off" => charge_set_json(app, &st, "100").await,
-                p if p.parse::<u8>().is_ok_and(|p| (80..=100).contains(&p)) => charge_set_json(app, &st, p).await,
+                "off" => charge_set_json(&st, "100").await,
+                p if p.parse::<u8>().is_ok_and(|p| (80..=100).contains(&p)) => charge_set_json(&st, p).await,
                 _ => Err("use: topframe charge <80-100>|off|full|status".into()),
             };
         }
@@ -6345,7 +6497,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             // sees it appear (and places it) instead of leaving a never-placed, invisible item.
             // Never rebuild the built-in items here: a burst of destroy/create is what wedged
             // macOS 27's menu bar agent.
-            if let Ok(list) = plugins::list(&st.data_dir.join("plugins")) {
+            let path = st.data_dir.join("plugins");
+            if let Ok(list) = blocking(move || plugins::bar_list(&path)).await {
                 let found = list.as_array().and_then(|all| {
                     all.iter().find(|p| {
                         p["id"].as_str().is_some_and(|v| v.eq_ignore_ascii_case(who))
@@ -6431,7 +6584,8 @@ fn quit_target(pid: i64) -> Option<i32> {
 }
 
 /// `topframe://` links can be opened by any web page or app. They must not arm the lid action
-/// (it powers the Mac off on lid close) or change the battery charge limit; disarming, skipping
+/// (it powers the Mac off on lid close), start power bank mode (it keeps a closed Mac running in a
+/// bag), ask for the administrator password or change the battery charge limit; disarming, skipping
 /// and cancelling stay allowed.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn url_allowed(action: &str, arg: &str) -> bool {
@@ -6440,6 +6594,9 @@ fn url_allowed(action: &str, arg: &str) -> bool {
         "charge" | "update" | "quit" | "dvr" | "timeline" | "mcp" | "plugin" | "theme" | "snapshot" | "schedule" => false,
         // Profiles change system settings (Spotlight, Time Machine, ...): never from a web page.
         "profiles" | "profile_set" | "profile_restore" => false,
+        // Installs a root helper: the password dialog is only ever answered for something you started.
+        "helper" => false,
+        "powerbank" => powerbank_cmd(arg) == Ok(false),
         "mode" => matches!(arg, "work" | "off" | "status" | "list"),
         "layout" => arg.trim_start_matches("set ").trim_start().starts_with('{') || matches!(arg, "" | "get"),
         "lid" => matches!(arg, "off" | "skip" | "cancel"),
@@ -6550,7 +6707,7 @@ async fn theme_install(app: &AppHandle, st: &AppState, source: &str) -> Result<V
 async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, String> {
     let cmd = cmd.to_owned();
     let root = path.join("plugins");
-    blocking(move || match cmd.as_str() {
+    let done = blocking(move || match cmd.as_str() {
         "plugin_list" => plugins::list(&root),
         "plugin_gallery" => plugins::gallery_status(&root),
         "plugin_store" => Ok(plugins::store_entries()),
@@ -6571,8 +6728,12 @@ async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, S
         "plugin_remove" => plugins::remove(&root, str_arg(&args, "id")?),
         "plugin_clear_cache" => plugins::clear_cache(&root, str_arg(&args, "id")?),
         _ => Err("unknown plugin command".into()),
-    })
-    .await?
+    });
+    let done = done.await?;
+    if plugins::changed() {
+        PLUGINS_WAKE.notify_one();
+    }
+    done
 }
 
 /// Every request from the UI process and the command line lands here.
@@ -6604,39 +6765,30 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let out = plugin_action(st.data_dir.clone(), cmd, args).await?;
             // One sync of the status items, so the new order shows at once rather than on the next tick.
             let path = st.data_dir.join("plugins");
-            if let Ok(Ok(list)) = blocking(move || plugins::list(&path)).await {
-                let a = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    crate::platform::proc::autorelease(|| {
-                        if let Err(e) = plugins::sync_trays(&a, &list) {
-                            eprintln!("topframe: plugin menu: {e}");
-                        }
-                    })
-                });
+            if let Ok(list) = blocking(move || plugins::bar_list(&path)).await {
+                sync_plugin_trays(app, list);
             }
             Ok(out)
         }
         "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
         "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),
         // Focus / energy profiles (#293): list the state, apply one by name, or restore.
-        "profiles" => profile_json(&st),
-        "profile_set" => {
-            let name = str_arg(&args, "name")?.to_string();
-            let outcome = {
-                let mut rt = lock(&st.profiles);
-                match profiles::Profile::parse(&name) {
-                    Some(profile) => rt.select(&profiles::Os, profile),
-                    None if matches!(name.as_str(), "off" | "none" | "restore") => rt.restore(&profiles::Os),
-                    None => return Err(format!("unknown profile `{name}`")),
-                }
-            };
-            st.wake();
-            to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
+        "profiles" => {
+            let a = app.clone();
+            blocking(move || profile_json(&a.state::<AppState>())).await?
         }
-        "profile_restore" => {
-            let outcome = lock(&st.profiles).restore(&profiles::Os);
-            st.wake();
-            to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
+        "profile_set" | "profile_restore" => {
+            let profile = match if cmd == "profile_restore" { "restore" } else { str_arg(&args, "name")? } {
+                "off" | "none" | "restore" => None,
+                name => Some(profiles::Profile::parse(name).ok_or_else(|| format!("unknown profile `{name}`"))?),
+            };
+            let a = app.clone();
+            blocking(move || {
+                let st = a.state::<AppState>();
+                let outcome = profile_switch(&st, profile);
+                to_json(json!({ "outcome": outcome, "status": profile_json(&st)? }))
+            })
+            .await?
         }
         // F3/F4: ask macOS for Calendar or Reminders access. The prompt belongs to the system; the
         // cache is cleared so the next background probe reads the real status.
@@ -6726,8 +6878,9 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if !std::path::Path::new(path).is_absolute() || !std::path::Path::new(path).exists() {
                 return Err("that item no longer exists".into());
             }
-            // `-R` selects the item in Finder rather than opening it.
-            std::process::Command::new("/usr/bin/open").args(["-R", path]).status().map(|_| Value::Null).map_err(|e| e.to_string())
+            // Selects the item in the file manager rather than opening it.
+            crate::platform::proc::reveal(std::path::Path::new(path));
+            Ok(Value::Null)
         }
         "battery_history" => {
             let path = st.data_dir.clone();
@@ -6747,13 +6900,29 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(blocking(move || battins::report(&path, batt, recording, power_log, minutes, eol_pct, now)).await?)
         }
         // Clipboard history (F10). The file is private and holds copied text: never echoed to logs.
-        "clipboard_list" => to_json(clipboard::load(&st.data_dir)),
-        "clipboard_search" => to_json(clipboard::search(&clipboard::load(&st.data_dir), args["q"].as_str().unwrap_or(""))),
-        "clipboard_copy" => to_json(clipboard::copy_back(&st.data_dir, index_arg(&args, "index")?)?),
-        "clipboard_pin" => to_json(clipboard::set_pin(&st.data_dir, index_arg(&args, "index")?, bool_arg(&args, "pinned")?)?),
-        "clipboard_clear" => {
-            clipboard::clear(&st.data_dir);
-            to_json(clipboard::load(&st.data_dir))
+        // It can hold megabytes, so it is read and written off the async workers.
+        "clipboard_list" | "clipboard_search" | "clipboard_clear" => {
+            let (dir, clear) = (st.data_dir.clone(), cmd == "clipboard_clear");
+            let q = args["q"].as_str().unwrap_or("").to_string();
+            to_json(
+                blocking(move || {
+                    if clear {
+                        clipboard::clear(&dir);
+                    }
+                    clipboard::search(&clipboard::load(&dir), &q)
+                })
+                .await?,
+            )
+        }
+        // `at` is the time of the entry on screen, so a copy made since does not shift the click.
+        "clipboard_copy" => {
+            let (dir, index, at) = (st.data_dir.clone(), index_arg(&args, "index")?, args["at"].as_u64());
+            to_json(blocking(move || clipboard::copy_back(&dir, index, at)).await??)
+        }
+        "clipboard_pin" => {
+            let (dir, index, at) = (st.data_dir.clone(), index_arg(&args, "index")?, args["at"].as_u64());
+            let pinned = bool_arg(&args, "pinned")?;
+            to_json(blocking(move || clipboard::set_pin(&dir, index, at, pinned)).await??)
         }
         // Scratchpad (F11): one plain-text note, trimmed and capped on save.
         "scratchpad_get" => to_json(scratchpad::read(&st.data_dir)),
@@ -6905,6 +7074,9 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 bytes: d.bytes,
             });
             let wifi_roam = st.wifi_roam.try_lock().map(|log| log.recent()).unwrap_or_default();
+            let awake_log = lock(&st.awake_log).recent(20);
+            let pomodoro = *lock(&st.pomo);
+            let lid = lid_view(&st);
             to_json(Dash {
                 platform: crate::platform::capabilities(),
                 snap,
@@ -6926,13 +7098,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 agents,
                 awake_stats,
                 timer: timer_left(&st),
-                awake_log: lock(&st.awake_log).recent(20),
+                awake_log,
                 outages,
                 net_up,
                 hide: hide::mode(),
                 hide_on: cfg.hide.enabled,
-                lid: lid_view(&st),
-                pomodoro: *lock(&st.pomo),
+                lid,
+                pomodoro,
                 vpn_geo: vpn_geoplace,
                 vpn_ip,
                 vpn_up_s,
@@ -7348,6 +7520,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(speed)
         }
         "speed_log" => to_json(speed_rows_kept(speed_log_read(&st.cfg_path.with_file_name(SPEED_LOG)), history::unix_now())),
+        "speed_log_clear" => match std::fs::remove_file(st.cfg_path.with_file_name(SPEED_LOG)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("could not clear the speed test history: {e}")),
+            _ => to_json("speed test history cleared"),
+        },
         "speed_test_cancel" => to_json(tools::speed_test_cancel()),
         "wifi_power" => {
             let on = bool_arg(&args, "on")?;
@@ -7397,6 +7573,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "open_privacy_pane" => match str_arg(&args, "pane")? {
             "input" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"),
             "location" => open_with_system(wifi::location::SETTINGS_URL),
+            "calendars" => open_with_system(personal::CALENDAR_SETTINGS),
+            "reminders" => open_with_system(personal::REMINDERS_SETTINGS),
             _ => Err("unknown privacy pane".into()),
         },
         "update_check" => to_json(blocking(|| tools::check_update(env!("CARGO_PKG_VERSION"))).await??),
@@ -7476,7 +7654,6 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let mode = if bool_arg(&args, "on")? { "hidden" } else { "all" };
             Box::pin(dispatch(app, "hide_mode", json!({ "mode": mode }))).await
         }
-        // Icons are drawn with AppKit, so on the main thread.
         "launch_app" => {
             let id = str_arg(&args, "id")?;
             if !crate::settings::valid_bundle_id(id) {
@@ -7488,7 +7665,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "running_apps_light" => to_json(on_main(app, || hide::running_apps(false)).await.ok_or("timed out listing running apps")?),
         "bluetooth_names" => to_json(json!({ "names": bt_connected_names() })),
         "running_apps" => {
-            let apps = on_main(app, || hide::running_apps(true)).await.ok_or("timed out reading the running apps")?;
+            let apps = blocking(|| hide::running_apps(true)).await?;
             st.trim_in.store(2, Relaxed); // the icons are big, short-lived allocations
             to_json(apps)
         }
@@ -7552,7 +7729,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "charge_set" => {
             let p = args.get("limit").and_then(Value::as_u64).filter(|p| (80..=100).contains(p)).ok_or("limit: 80-100")?.to_string();
-            charge_set_json(app, &st, &p).await
+            charge_set_json(&st, &p).await
         }
         "charge_full" => charge_json(&["full"]).await,
         "charge_status" => to_json(charge_status(&st)),
@@ -7665,7 +7842,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             tools::run_timeout("/usr/bin/defaults", &["-currentHost", "read", "-globalDomain", "NSStatusItemSpacing"], 5)
                 .and_then(|s| s.trim().parse::<u32>().ok()),
         ),
-        "diagnostics" => to_json(diagnostics(&st)),
+        "diagnostics" => to_json(diagnostics(&st, on_bar(app, bar_report).await.unwrap_or_default())),
         "autostart_get" => to_json(app.autolaunch().is_enabled().map_err(|e| e.to_string())?),
         "autostart_set" => {
             let on = bool_arg(&args, "on")?;
@@ -7722,7 +7899,7 @@ fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
     if auto.enable().is_err() || std::fs::read(&plist).ok() == before {
         return;
     }
-    let _ = std::process::Command::new("/bin/sh")
+    let relink = std::process::Command::new("/bin/sh")
         .args([
             "-c",
             "uid=$(/usr/bin/id -u); /bin/launchctl bootout gui/$uid/TopFrame; /bin/launchctl bootstrap gui/$uid \"$0\"",
@@ -7730,6 +7907,9 @@ fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
         ])
         .process_group(0)
         .spawn();
+    if let Ok(mut c) = relink {
+        thread::spawn(move || c.wait());
+    }
 }
 
 pub fn run() {
@@ -7846,10 +8026,10 @@ pub fn run() {
             let st = handle.state::<AppState>();
             // Plugin items first: macOS puts each new status item at the left end, so creating
             // them before the built-ins keeps them out of the overflow when the bar is full.
-            if let Ok(list) = plugins::list(&st.data_dir.join("plugins")) {
-                if let Err(e) = plugins::sync_trays(&handle, &list) {
-                    eprintln!("topframe: plugin menu: {e}");
-                }
+            let store = st.data_dir.join("plugins");
+            plugins::tidy(&store);
+            if let Err(e) = plugins::sync_trays(&handle, &plugins::bar_list(&store)) {
+                eprintln!("topframe: plugin menu: {e}");
             }
             bar::rebuild(&handle, &mut lock(&st.bar), &mode_cfg(&st, Arc::new(cfg.clone())), &parts.menu)?;
             layouts::sync_tray(&handle, &cfg.layouts, true)?;
@@ -7865,14 +8045,19 @@ pub fn run() {
                 #[cfg(not(target_os = "macos"))]
                 let _ = auto.enable();
             }
+            // Before the first tick, which tells the helper that sleep is allowed: a timer still running
+            // from before the restart keeps its Low Power Mode through that.
+            #[cfg(target_os = "macos")]
+            tools::resume_low_power_timer(&st.data_dir.join("low-power-timer.json"));
             spawn_sampler(handle.clone());
+            watch_pause(&handle);
             sync_clipboard(&handle);
             spawn_updater(&handle);
             spawn_speed_schedule(&handle);
             spawn_charge_watch(&handle);
             let a = handle.clone();
             let _ = plugins::STATUS.set(Box::new(move || plugin_status(&a.state::<AppState>())));
-            spawn_plugins(&handle, st.data_dir.join("plugins"));
+            spawn_plugins(&handle, store);
             #[cfg(target_os = "macos")]
             if cfg.dock_icon {
                 let _ = handle.set_dock_visibility(true);
@@ -7947,7 +8132,6 @@ pub fn run() {
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         RunEvent::Ready => {
-            tools::resume_low_power_timer(&app.state::<AppState>().data_dir.join("low-power-timer.json"));
             if lock(&app.state::<AppState>().cfg).dock_icon {
                 crate::dock::watch();
             }
@@ -7974,6 +8158,7 @@ pub fn run() {
                 let _ = charge::perform(charge::Act::Release, &charge, lock(&st.cfg).charge_limit);
             }
             let _ = lock(&st.usage_checkpoint).save(&st.data_dir.join("usage.json"));
+            cycles::flush();
             if lock(&st.cfg).clipboard_clear_on_quit {
                 clipboard::clear(&st.data_dir);
             }
@@ -7991,7 +8176,8 @@ pub fn run() {
         // `topframe://toggle`, `topframe://reveal-all`, `topframe://timer?minutes=25`, ...
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
-            for url in urls.iter().filter(|u| matches!(u.scheme(), "topframe")) {
+            // `barwatch://` is the name these links had before Top Frame; both stay registered.
+            for url in urls.iter().filter(|u| matches!(u.scheme(), "topframe" | "barwatch")) {
                 let action = url.host_str().unwrap_or("").to_string();
                 // Every query value, in order: `move?icon=Tailscale&to=hidden` is "Tailscale hidden".
                 let arg = url.query_pairs().map(|(_, v)| v.into_owned()).collect::<Vec<_>>().join(" ");
@@ -8103,6 +8289,59 @@ mod tests {
     }
 
     #[test]
+    fn pomodoro_lengths_are_numbers_or_an_error() {
+        assert_eq!(pomodoro_cmd(""), Ok((25, 5, 4)));
+        assert_eq!(pomodoro_cmd("50"), Ok((50, 5, 4)));
+        assert_eq!(pomodoro_cmd("50 10 2"), Ok((50, 10, 2)));
+        for arg in ["status", "25m", "50 ten", "0", "25 61", "25 5 13", "25 5 4 1", "-5"] {
+            assert!(pomodoro_cmd(arg).is_err(), "{arg}");
+        }
+    }
+
+    #[test]
+    fn a_schedule_switched_on_after_its_time_has_missed_nothing() {
+        use chrono::TimeZone as _;
+        // Monday, 14 December 2026, 10:00 local; the schedule says 09:00 every day.
+        let now = Local.with_ymd_and_hms(2026, 12, 14, 10, 0, 0).single().unwrap();
+        let mut rt = ScheduleRt {
+            last: Some("2026-12-01 09:00".into()),
+            skipped: Some("2026-12-02 09:00".into()),
+            once_at: Some("2026-12-02 09:00".into()),
+            ..ScheduleRt::default()
+        };
+        rt.restart(now);
+        let handled = |t: DateTime<Local>| rt.last.as_deref().is_some_and(|l| schedule::key(t).as_str() <= l);
+        assert!(handled(schedule::today(now, 9 * 60, "daily").unwrap()), "this morning's is not reported as missed");
+        assert!(!handled(schedule::next(now, 9 * 60, "daily").unwrap()), "tomorrow's still runs");
+        assert!(!handled(schedule::next(now, 10 * 60 + 1, "daily").unwrap()), "and so does one a minute away");
+        assert_eq!((rt.skipped, rt.once_at), (None, None));
+    }
+
+    #[test]
+    fn another_place_starts_the_weather_over() {
+        let mut w = crate::settings::WeatherSettings { refresh_min: 30, air_quality: true, air_refresh_min: 60, ..Default::default() };
+        let mut rt = WeatherRt::default();
+        assert_eq!(rt.plan("", &w, 1000), (false, false), "no place: nothing is asked");
+        assert_eq!(rt.plan("Oslo", &w, 1000), (true, true));
+        assert_eq!(rt.plan("Oslo", &w, 1001), (false, false), "both are on their way");
+        (rt.at, rt.air_at, rt.busy, rt.air_busy) = (1000, 1000, false, false);
+        assert_eq!(rt.plan("Oslo", &w, 1000 + 1799), (false, false));
+        assert_eq!(rt.plan("Bergen", &w, 1001), (true, true), "a new place does not wait for the old one's clock");
+        (rt.at, rt.busy, rt.error) = (2000, false, Some("offline".into()));
+        assert_eq!(rt.plan("Bergen", &w, 2000 + WEATHER_RETRY_S), (true, false), "a failed look is repeated soon");
+        w.air_quality = false;
+        rt.plan("Bergen", &w, 2200);
+        assert!(rt.air.is_none() && rt.air_at == 0);
+    }
+
+    #[test]
+    fn a_reading_is_due_by_the_wall_clock() {
+        assert!(due_again(0, 300, 10), "never read");
+        assert!(!due_again(100, 300, 399) && due_again(100, 300, 400));
+        assert!(due_again(5000, 300, 100), "the clock was set back");
+    }
+
+    #[test]
     fn weekly_summary_has_three_lines() {
         assert_eq!(
             weekly_lines(98.6, (2, 754), Some((94.0, 93.0))),
@@ -8151,12 +8390,16 @@ mod tests {
             ("timeline", ""),
             ("layout", "set /dev/zero"),
             ("layout", "/etc/hosts"),
+            ("helper", ""),
+            ("powerbank", ""),
+            ("powerbank", "on"),
         ] {
             assert!(!url_allowed(action, arg), "{action} {arg}");
         }
         for (action, arg) in [
             ("lid", "off"),
             ("lid", "cancel"),
+            ("powerbank", "off"),
             ("toggle", ""),
             ("timer", "25"),
             ("move", "Tailscale hidden"),

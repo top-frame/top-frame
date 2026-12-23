@@ -729,7 +729,11 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 }
                 None => Face {
                     parts: vec![block(cfg, label, "—".into(), "100°F Overcast")],
-                    tip: "Weather: set a location in Settings \u{203a} Menu bar".into(),
+                    tip: if cfg.weather.location.trim().is_empty() {
+                        "Weather: set a location in Settings \u{203a} Menu bar".into()
+                    } else {
+                        "Weather: no reading yet".into()
+                    },
                 },
             }
         }
@@ -1176,6 +1180,9 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
         }
         if f.parts.is_empty() {
             it.parts = f.parts;
+            // Shown again it is a new status item with the first icon it ever had: draw it then,
+            // also when the picture is the one drawn last (the camera light had none the second time).
+            it.picture = 0;
             continue;
         }
         if f.parts != it.parts {
@@ -1212,7 +1219,7 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
 /// Puts a new picture on a status item. Main thread. The image goes straight onto the
 /// item's button (no PNG round trip); tray-icon's own path is the fallback.
 #[cfg(target_os = "macos")]
-fn set_picture(tray: &TrayIcon, img: widget::Img) {
+pub fn set_picture(tray: &TrayIcon, img: widget::Img) {
     use objc2::MainThreadMarker;
     let done = tray.with_inner_tray_icon(move |t| {
         let (Some(item), Some(mtm)) = (t.ns_status_item(), MainThreadMarker::new()) else { return Err(img) };
@@ -1349,8 +1356,17 @@ fn mark_paused(bar: &mut Bar) {
             it.picture = key;
         }
         it.parts = parts;
+        // The tooltip repeats the numbers, so it has to stop too.
+        if it.tip != PAUSED_TIP {
+            let _ = it.tray.set_tooltip(Some(PAUSED_TIP));
+            it.tip = PAUSED_TIP.into();
+            it.tip_at = Instant::now();
+        }
     }
 }
+
+#[cfg(target_os = "macos")]
+const PAUSED_TIP: &str = "Monitoring is paused";
 
 /// Where AppKit actually put each status item, for diagnostics.
 pub fn rects(bar: &Bar) -> Vec<serde_json::Value> {
@@ -1380,9 +1396,18 @@ pub fn summary(bar: &Bar) -> String {
 /// share of the width so the fit estimate warns a little early rather than after macOS drops an item.
 const SYSTEM_BAR_SHARE: f64 = 0.35;
 
+/// What macOS adds around each item's picture, in points: its standard gap between status items.
+const ITEM_GAP: f64 = 16.0;
+
+/// The room an item takes on the bar, in points: a picture is drawn larger than it is shown, at 22
+/// points high.
+fn bar_width(w: u32, h: u32) -> f64 {
+    f64::from(w) * 22.0 / f64::from(h.max(1)) + ITEM_GAP
+}
+
 /// Estimated on-bar width of each item in points, in `item_modules` order (left to right) (#B13).
-/// Drawing the same picture `rebuild` draws and taking its pixel width is the closest estimate
-/// available without a real frame; a hidden item still reserves a separator's width.
+/// Drawing the same picture `rebuild` draws is the closest estimate available without a real frame; a
+/// hidden item still reserves a separator's width.
 pub fn estimated_widths(cfg: &Settings) -> Vec<(String, f64)> {
     let (snap, view) = (Snapshot::default(), ping::View::default());
     let ctx = Ctx { clock: clock(cfg), hide_open: hide::mode() != hide::Mode::Hidden, ..Ctx::default() };
@@ -1391,7 +1416,7 @@ pub fn estimated_widths(cfg: &Settings) -> Vec<(String, f64)> {
         .map(|module| {
             let f = face_for(&module, cfg, &snap, &view, &ctx);
             let img = widget::compose(if f.parts.is_empty() { &[Part::Separator] } else { &f.parts });
-            (module, f64::from(img.w))
+            (module, bar_width(img.w, img.h))
         })
         .collect()
 }
@@ -1437,6 +1462,13 @@ pub fn fit_json(cfg: &Settings, screen_width: f64, unplaced: &[String]) -> serde
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_takes_its_shown_width_and_the_gap() {
+        // 36 pixels high is shown 22 points high, so 72 pixels wide is 44 points, plus the gap.
+        assert_eq!(bar_width(72, 36), 44.0 + ITEM_GAP);
+        assert!(bar_width(10, 0).is_finite());
+    }
 
     #[test]
     fn timer_shows_hours() {
@@ -1668,6 +1700,9 @@ mod tests {
         let f = face("weather", &cfg, &snap(), &view(None), &Ctx::default());
         assert_eq!(f.parts, vec![mini("WX", "—", "100°F Overcast")]);
         assert!(f.tip.contains("location"), "{}", f.tip);
+        cfg.weather.location = "Oslo".into();
+        let f = face("weather", &cfg, &snap(), &view(None), &Ctx::default());
+        assert!(!f.tip.contains("location"), "a location is set, the reading is just not there yet: {}", f.tip);
 
         let reading = weather::Reading {
             place: "Berlin, DE".into(),

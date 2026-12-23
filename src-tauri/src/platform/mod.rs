@@ -1,14 +1,12 @@
 //! The platform boundary.
 //!
 //! Everything Top Frame needs from the operating system is meant to sit behind this module, so the
-//! settings, dashboard, plugins, history, alerts, CLI and MCP code stay platform-neutral. macOS is
-//! the only implementation that ships today: the tray hosting, menu bar icon management, system
-//! sampling, sensors, power and Wi-Fi modules are macOS code and are compiled only there.
+//! settings, dashboard, history, alerts, CLI and MCP code stay platform-neutral. macOS has all of it;
+//! Windows and Linux have the readers in this folder and stand-ins (`stubs`) for the rest.
 //!
-//! What this module gives you right now is the contract. `capabilities()` is the single source of
-//! truth for what the running platform can actually do, it is reported by `topframe status` and
-//! `topframe platform`, and the dashboard reads it to explain what is missing instead of offering
-//! switches that cannot work. See docs/PLATFORMS.md for the status matrix and what 3.0 means.
+//! `capabilities()` is the single source of truth for what the running platform can actually do. It is
+//! reported by `topframe status` and `topframe platform`, and the dashboard reads it to explain what is
+//! missing instead of offering switches that cannot work. See docs/PLATFORMS.md for the status matrix.
 
 /// The operating system this build is running on.
 ///
@@ -71,7 +69,7 @@ pub struct Capabilities {
     pub native: bool,
     /// Hosts a tray / menu bar item and can open the dashboard window.
     pub tray_hosting: bool,
-    /// The portable half: settings, dashboard, plugins, history, alerts, CLI, MCP.
+    /// The portable half: settings, dashboard, history, alerts, CLI, MCP.
     pub shared_core: bool,
     /// CPU, memory, disk, network sampling.
     pub system_stats: bool,

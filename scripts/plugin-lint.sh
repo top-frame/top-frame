@@ -5,8 +5,9 @@
 #
 # Checks the manifest the way src-tauri/src/plugins.rs parses it, the entry's syntax, every
 # stdout row against parse_output(), secret-shaped output, and a rerun under a profile that
-# mirrors the app's sandbox. Prints "OK <id>" or "FAIL <id>: <reason>" and exits non-zero on
-# failure. Works from any cwd; needs only sh, jq (ships with macOS) and mktemp.
+# mirrors the app's sandbox. Shows the rows of that run and the memory it needed. Prints "OK <id>"
+# or "FAIL <id>: <reason>" and exits non-zero on failure. Works from any cwd; needs only sh, jq
+# (ships with macOS) and mktemp.
 set -u
 
 usage() { printf 'usage: %s <plugin-dir>\n' "$0" >&2; exit 2; }
@@ -142,13 +143,17 @@ shebang=$(head -n 1 "$entry_path")
 case "$shebang" in
   *node*) command -v node >/dev/null 2>&1 && { node --check "$entry_path" || fail "entry fails node --check"; ok "entry passes node --check"; } || note "node not on PATH; skipped node --check";;
   *python*) command -v python3 >/dev/null 2>&1 && { python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$entry_path" || fail "entry fails python compile"; ok "entry passes python compile"; } || note "python3 not on PATH; skipped the syntax check";;
-  *sh*|*bash*|*zsh*) sh -n "$entry_path" || fail "entry fails sh -n"; ok "entry passes sh -n";;
+  *sh*)
+    case "$shebang" in *zsh*) shell=zsh;; *bash*) shell=bash;; *) shell="sh";; esac
+    command -v "$shell" >/dev/null 2>&1 && { "$shell" -n "$entry_path" || fail "entry fails $shell -n"; ok "entry passes $shell -n"; } || note "$shell not on PATH; skipped $shell -n";;
   *) note "no syntax check for this entry type";;
 esac
 
 # --- run like the app does ------------------------------------------------------------------
 command -v mktemp >/dev/null 2>&1 || fail "mktemp is required"
 work=$(mktemp -d "${TMPDIR:-/tmp}/topframe-plugin-lint.XXXXXX") || fail "cannot create a temp dir"
+# The sandbox goes by real paths, and a Mac's temporary folder is behind a link (/var is /private/var).
+work=$(cd "$work" && pwd -P) || fail "cannot resolve the temp dir"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 cache="$work/cache"
 mkdir "$cache" || fail "cannot create a cache dir"
@@ -160,10 +165,11 @@ limit=$((timeout + 2))
 # With the data permission the app also hands over its last readings (`plugin_status` in app.rs).
 status='{"version":"0","snapshot":{"uptime":93784,"cpu":12.5,"load":[2.1,1.9,1.7],"mem_used":9000000000,"mem_total":17179869184,"disk_used":300000000000,"disk_total":494384795648,"thermal":0,"low_power":false,"battery":{"percent":81,"charging":false,"plugged":true,"full":false,"minutes":null,"health":93,"cycles":120},"wifi":null,"vpn":null,"cpu_temp":48.2},"ping":null,"fans":[1200,1310],"cpu_temp":48.2}'
 
-# Fixed PATH and cache-shaped HOME, exactly what plugins.rs gives a plugin.
+# Fixed PATH and cache-shaped HOME, exactly what plugins.rs gives a plugin. Takes the place of the
+# subshell it runs in, so the time limit below stops the plugin itself.
 plugin_env() {
   [ "$data" = true ] && set -- TOPFRAME_STATUS="$status" "$@"
-  env -i \
+  exec env -i \
     PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin \
     HOME="$cache" TOPFRAME_CACHE="$cache" \
     TMPDIR="$cache" TMP="$cache" TEMP="$cache" XDG_CACHE_HOME="$cache" \
@@ -172,7 +178,10 @@ plugin_env() {
 
 run_limited() { # seconds stdout stderr command...
   lim=$1; o=$2; e=$3; shift 3
-  "$@" >"$o" 2>"$e" &
+  # The caps of `cap_resources` in plugins.rs: 32 open files, files of 2 MB, a second of CPU time
+  # more than the time limit.
+  # shellcheck disable=SC3045 # both shells macOS uses for sh have these
+  ( ulimit -n 32; ulimit -f 4096; ulimit -t "$((timeout + 1))"; "$@" ) >"$o" 2>"$e" &
   pid=$!
   ( sleep "$lim"; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
   watcher=$!
@@ -274,14 +283,20 @@ if [ -x /usr/bin/sandbox-exec ]; then
   [ "$(j '.environment | length')" -gt 0 ] && note "the sandboxed run has this plugin's env keys unset - test the configured paths by hand"
   sout="$work/sandbox-stdout"
   serr="$work/sandbox-stderr"
-  run_limited "$limit" "$sout" "$serr" plugin_env /usr/bin/sandbox-exec -f "$profile" "$entry_path"
+  run_limited "$limit" "$sout" "$serr" plugin_env /usr/bin/time -l /usr/bin/sandbox-exec -f "$profile" "$entry_path"
   src=$?
   [ "$src" -eq 0 ] || fail "works unsandboxed but not under the app's sandbox (exit $src); stderr: $(head -c 300 "$serr" | tr '\n' ' ')"
   validate_rows "$sout" "sandbox" || fail "the sandboxed run printed rows the app cannot parse"
   check_secrets "$sout" "$serr" || fail "sandboxed output looks like it contains a secret/token"
   ok "runs under the app's sandbox"
+  # What `time -l` adds to the error output: the peak of the largest process.
+  peak=$(sed -n 's/^ *\([0-9][0-9]*\)  *maximum resident set size.*/\1/p' "$serr" | tail -n 1)
+  [ -n "$peak" ] && note "one run needs $(((peak + 1048575) / 1048576)) MB of memory (ramMb: $(j '.ramMb // "not set"'))"
+  out=$sout
 else
   note "sandbox-exec not found; skipped the sandbox check (the app refuses to run plugins without it)"
 fi
 
+printf 'what it shows:\n'
+sed 's/^/  | /' "$out"
 printf 'OK %s\n' "$id"

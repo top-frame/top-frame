@@ -10,6 +10,7 @@
 //! whole Mac; if CoreAudio refuses, the caller shows Sound Settings instead.
 
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Output {
@@ -20,6 +21,15 @@ pub struct Output {
     pub muted: bool,
     /// Output-capable device names, in the order CoreAudio lists them.
     pub devices: Vec<String>,
+}
+
+/// Set by a switch or mute made here, taken by the sampler: it reads the output at once instead of
+/// showing the old one until its next turn (up to a minute away).
+static CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the output was changed from Top Frame since the last call.
+pub fn take_changed() -> bool {
+    CHANGED.swap(false, Ordering::Relaxed)
 }
 
 /// Bar-sized device name: drop a Mac model prefix, then fit within 12 characters.
@@ -80,7 +90,11 @@ mod ca {
         base::TCFType,
         string::{CFString, CFStringRef},
     };
-    use std::{ffi::c_void, sync::OnceLock};
+    use std::{
+        ffi::c_void,
+        sync::{Mutex, OnceLock},
+        time::{Duration, Instant},
+    };
 
     const SYSTEM_OBJECT: u32 = 1;
     const SCOPE_GLOBAL: u32 = fourcc(b"glob");
@@ -237,9 +251,26 @@ mod ca {
             .or_else(|| prop_get(id, MUTE, SCOPE_OUTPUT, 1, &mut v).then_some(v != 0))
     }
 
-    fn osascript_volume() -> Option<(Option<u32>, bool)> {
-        let out = crate::tools::run_ok("/usr/bin/osascript", &["-e", "get volume settings"], 6)?;
-        Some(parse_volume_settings(&out))
+    /// What macOS says about the volume of a device that has no volume property (most HDMI and
+    /// DisplayPort outputs). The answer is nearly always "none", and each question is an `osascript`
+    /// process: it is asked on its own thread, once a minute, and only the last answer is used.
+    fn asked_volume(id: u32) -> (Option<u32>, bool) {
+        /// The device, when it was asked about, and what came back.
+        type Asked = Option<(u32, Instant, (Option<u32>, bool))>;
+        static ASKED: Mutex<Asked> = Mutex::new(None);
+        let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        let known = asked.filter(|(device, ..)| *device == id);
+        if known.is_none_or(|(_, at, _)| at.elapsed() >= Duration::from_secs(60)) {
+            *asked = Some((id, Instant::now(), known.map_or((None, false), |k| k.2)));
+            std::thread::spawn(move || {
+                let Some(out) = crate::tools::run_ok("/usr/bin/osascript", &["-e", "get volume settings"], 6) else { return };
+                let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some((_, _, answer)) = asked.as_mut().filter(|(device, ..)| *device == id) {
+                    *answer = parse_volume_settings(&out);
+                }
+            });
+        }
+        known.map_or((None, false), |k| k.2)
     }
 
     pub fn read() -> Option<Output> {
@@ -249,10 +280,9 @@ mod ca {
         let mut muted = muted(id).unwrap_or(false);
         // Only when the device has no software volume at all: ask macOS itself.
         if volume.is_none() {
-            if let Some((v, m)) = osascript_volume() {
-                volume = v;
-                muted |= m;
-            }
+            let (v, m) = asked_volume(id);
+            volume = v;
+            muted |= m;
         }
         let mut devices = vec![];
         for dev in device_ids().into_iter().filter(|d| is_output(*d)) {
@@ -295,7 +325,7 @@ mod ca {
 }
 
 #[cfg(target_os = "macos")]
-pub use ca::{read, set_mute, set_output};
+pub use ca::read;
 
 #[cfg(not(target_os = "macos"))]
 pub fn read() -> Option<Output> {
@@ -303,13 +333,24 @@ pub fn read() -> Option<Output> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn set_output(_name: &str) -> Result<String, String> {
-    Err("changing the audio output needs macOS".into())
+mod ca {
+    pub fn set_output(_name: &str) -> Result<String, String> {
+        Err("changing the audio output needs macOS".into())
+    }
+
+    pub fn set_mute(_muted: bool) -> Result<(), String> {
+        Err("the audio mute needs macOS".into())
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn set_mute(_muted: bool) -> Result<(), String> {
-    Err("the audio mute needs macOS".into())
+/// Makes `name` the default output and answers with the name CoreAudio then reports.
+pub fn set_output(name: &str) -> Result<String, String> {
+    ca::set_output(name).inspect(|_| CHANGED.store(true, Ordering::Relaxed))
+}
+
+/// Mutes or unmutes the default output.
+pub fn set_mute(muted: bool) -> Result<(), String> {
+    ca::set_mute(muted).inspect(|_| CHANGED.store(true, Ordering::Relaxed))
 }
 
 #[cfg(test)]

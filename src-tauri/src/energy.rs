@@ -26,6 +26,9 @@ use std::time::Instant;
 /// How often to take a fresh `ps`/`top` reading while it matters (see `read`). Fast enough that a
 /// reading still describes the interval since the last one, slow enough to stay invisible.
 pub const SAMPLE_EVERY_SECS: u64 = 10;
+/// The same with no window open: the ranking only has to be right later, and starting `ps` every few
+/// seconds would itself cost battery. Below `MAX_INTERVAL_S`, so no CPU time is lost.
+pub const BACKGROUND_EVERY_SECS: u64 = 30;
 /// Hard ceiling on one sample's interval. A first sample, or a wake from sleep, must not credit an
 /// app with minutes of CPU it never used.
 const MAX_INTERVAL_S: f64 = 60.0;

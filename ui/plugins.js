@@ -28,16 +28,18 @@
     const refresh = button("Refresh", load);
     const browse = button("Gallery", loadGallery);
     // The developer guide for wrapping your own app lives on GitHub; open it in the browser.
-    const guide = button("App guide", () => call("open_url", { url: "https://github.com/top-frame/top-frame/blob/main/docs/MAKING-YOUR-APP-COMPATIBLE.md" }));
+    const openUrl = async (url) => { const r = await call("open_url", { url }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } };
+    const guide = button("App guide", () => openUrl("https://github.com/top-frame/top-frame/blob/main/docs/MAKING-YOUR-APP-COMPATIBLE.md"));
     const pasteToggle = button("Paste plugin", () => { pasteBox.hidden = !pasteBox.hidden; if (!pasteBox.hidden) pasteArea.focus(); });
     const installRow = el("div", "plugin-install");
     const path = el("input", "input"); path.type = "text"; path.placeholder = "App code (e.g. kiosk), or a folder / plugin JSON"; path.setAttribute("aria-label", "Plugin source");
     // A bare app code writes its bridge script on this Mac. Show that exact script first; nothing is written until Install.
     const codeReview = el("div", "plugin-paste"); codeReview.hidden = true;
     const showCodeReview = (p) => {
-      const copy = button("Copy script", () => navigator.clipboard.writeText(p.script).then(
-        () => { message.className = "msg"; message.textContent = "Script copied"; },
-        () => { message.className = "msg err"; message.textContent = "Could not copy the script"; }));
+      const copy = button("Copy script", async () => {
+        const yes = await window.__copyText(p.script);
+        message.className = yes ? "msg" : "msg err"; message.textContent = yes ? "Script copied" : "Could not copy the script";
+      });
       const confirmInstall = button("Install", async () => {
         message.className = "msg"; message.textContent = "Installing…";
         const r = await call("plugin_install", { source: p.id });
@@ -102,7 +104,8 @@
     const gallery = el("section", "plugin-gallery"); gallery.hidden = true; container.append(gallery);
     const cards = el("div", "plugin-list"); container.append(cards);
     async function load() {
-      cards.replaceChildren(el("p", "muted", "Loading plugins…"));
+      // Only the first time: emptying a long list for a moment would scroll the page away from it.
+      if (!cards.children.length) cards.replaceChildren(el("p", "muted", "Loading plugins…"));
       const r = await call("plugin_list");
       if (!callOk(r) || !Array.isArray(r)) { cards.replaceChildren(el("p", "msg err", err(r))); return; }
       if (!r.length) { cards.replaceChildren(el("p", "muted", "No plugins installed")); return; }
@@ -191,7 +194,7 @@
       if (hasGuide(plugin) || canOpen) {
         const links = el("div", "plugin-links");
         if (canOpen) links.append(button("Open", async () => { message.className = "msg"; const r = await call("plugin_open", { id: plugin.id }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } }));
-        if (plugin.guide) links.append(button("Guide", () => call("open_url", { url: plugin.guide })));
+        if (plugin.guide) links.append(button("Guide", () => openUrl(plugin.guide)));
         item.append(links);
       }
       if (plugin.truncated) item.append(el("p", "msg", plugin.droppedLines ? `Output cut at 500 lines: ${plugin.droppedLines} line(s) not shown.` : "Output cut at 32 KiB: the rest is not shown."));
@@ -212,7 +215,7 @@
           const c = el("span", "plugin-env-clear"); c.append(clear, document.createTextNode("Clear"));
           label.append(input, c); fields.append(label); values[key] = input; values[key].clear = clear;
         });
-        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || (input.value !== "" && input.value !== input.dataset.saved)).map(([key,input]) => [key, input.clear.checked ? null : input.value])); const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); load(); } })); item.append(details);
+        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || (input.value !== (input.dataset.saved || ""))).map(([key,input]) => [key, input.clear.checked || input.value === "" ? null : input.value])); /* a readable field that was emptied is cleared */ const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); load(); } })); item.append(details);
       }
       const actions = el("div", "plugin-actions");
       // Preview runs a disabled plugin once, in the same sandbox, and shows the result here only.
@@ -227,11 +230,10 @@
       }), button("Copy as JSON", async () => {
         const r = await call("plugin_export", { id: plugin.id });
         if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
-        try {
-          await navigator.clipboard.writeText(r.json);
+        if (await window.__copyText(r.json)) {
           message.className = "msg";
           message.textContent = r.network ? `${plugin.name} copied. It asks for network access, and pasting refuses that: share the folder instead.` : `${plugin.name} copied as JSON`;
-        } catch (_) { message.className = "msg err"; message.textContent = "Could not copy to the clipboard"; }
+        } else { message.className = "msg err"; message.textContent = "Could not copy to the clipboard"; }
       })];
       if (["menu-bar", "both"].includes(plugin.render)) {
         const move = (up, label) => button(label, async () => {
@@ -244,7 +246,7 @@
       }
       actions.append(button("Run now", async () => { message.className = "msg"; message.textContent = `Running ${plugin.name}…`; const r = await call("plugin_run", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { const out = r.output || "Plugin ran with no output"; message.textContent = out.slice(0, 2000); load(); } }), ...extra, button("Remove", async () => {
         if (!(await window.TopFrameDialogs.confirm(`Remove ${plugin.name}? Its script, saved environment values and history will be permanently deleted.`, { title: "Remove plugin?", confirmLabel: "Remove", danger: true }))) return;
-        const r = await call("plugin_remove", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.textContent = `${plugin.name} removed`; load(); }
+        const r = await call("plugin_remove", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = `${plugin.name} removed`; load(); }
       }, true));
       item.append(actions, previewBox); return item;
     }

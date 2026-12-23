@@ -1,9 +1,8 @@
 //! Bluetooth peripheral battery levels for the menu bar module and its popover, from
 //! `system_profiler SPBluetoothDataType -json`. macOS only; nothing on other platforms.
 //!
-//! The probe is a ~1 s process, so it is run on the sampler thread at the module's own refresh
-//! (default 60 s) and only while the module is shown or a window is open (`stats::Want::btbatt`).
-//! Reading it writes nothing.
+//! The probe is a ~1 s process, so it runs on its own thread at the module's own refresh (default
+//! 60 s) and only while the module is shown (`stats::Want::btbatt`). Reading it writes nothing.
 //!
 //! This Mac's only paired peripherals are a 2.4 GHz dongle mouse and a disconnected pair of
 //! AirPods, so a battery level cannot be captured here; the parser is written against the

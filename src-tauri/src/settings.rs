@@ -212,7 +212,7 @@ impl AwakeSettings {
         self.schedule_days.dedup();
         self.schedule_from = self.schedule_from.min(1439);
         self.schedule_to = self.schedule_to.min(1440);
-        for list in [&mut self.apps, &mut self.wifi, &mut self.agent_names] {
+        for list in [&mut self.apps, &mut self.wifi, &mut self.agent_names, &mut self.bluetooth_devices] {
             list.iter_mut().for_each(|s| clip(s, 60));
             list.retain(|s| !s.is_empty());
             dedupe(list);
@@ -757,6 +757,8 @@ pub struct Settings {
     /// Look up the public IP's approximate city and country for the VPN stat (ipinfo.io).
     pub vpn_geo: bool,
     pub paused: bool,
+    /// Unix time a timed pause ends at; 0 = paused until it is switched on again.
+    pub paused_until: u64,
     /// Show a Dock icon (off by default, like Stats).
     pub dock_icon: bool,
     /// One of `MATERIALS`; read when the dashboard opens.
@@ -929,6 +931,7 @@ impl Default for Settings {
             public_ip: false,
             vpn_geo: true,
             paused: false,
+            paused_until: 0,
             dock_icon: false,
             material: "solid".into(),
             ui_keep_s: 5,
@@ -1130,6 +1133,10 @@ pub(crate) fn valid_bundle_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 255 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
+/// The longest icon name kept. Apple's own go up to about 60 characters
+/// (`arrow.trianglehead.2.clockwise.rotate.90.page.on.clipboard`).
+const ICON_NAME_MAX: usize = 64;
+
 /// A menu bar icon (F13): an SF Symbol name (`bolt.fill`) or one emoji/glyph. A symbol name may be
 /// long; a drawn glyph must be a single character, so a pasted paragraph cannot become an icon.
 pub fn valid_icon(s: &str) -> bool {
@@ -1137,10 +1144,30 @@ pub fn valid_icon(s: &str) -> bool {
         return false;
     }
     if icon_is_symbol(s) {
-        s.chars().count() <= 16
+        s.len() <= ICON_NAME_MAX
     } else {
-        s.chars().count() == 1
+        one_glyph(s)
     }
+}
+
+/// One character as a person sees it. An emoji can be several code points: a variation selector, a skin
+/// tone, parts joined by U+200D, or the two letters of a flag.
+fn one_glyph(s: &str) -> bool {
+    const JOINER: char = '\u{200d}';
+    let flag = |c: char| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c);
+    let extends = |c: char| matches!(c, '\u{fe0e}' | '\u{fe0f}' | '\u{20e3}' | '\u{1f3fb}'..='\u{1f3ff}' | '\u{e0020}'..='\u{e007f}');
+    let mut rest = s.chars().take(ICON_NAME_MAX + 1).peekable();
+    let Some(first) = rest.next().filter(|c| *c != JOINER && !extends(*c)) else { return false };
+    if flag(first) && rest.peek().is_some_and(|c| flag(*c)) {
+        rest.next();
+    }
+    while let Some(c) = rest.next() {
+        // After a joiner comes the next part of the same picture.
+        if !extends(c) && (c != JOINER || rest.next().is_none()) {
+            return false;
+        }
+    }
+    s.chars().count() <= ICON_NAME_MAX
 }
 
 /// Whether an icon string names an SF Symbol (an ASCII symbol name of two or more characters)
@@ -1231,6 +1258,9 @@ impl Settings {
     }
 
     fn sanitize_fields(&mut self) {
+        if !self.paused {
+            self.paused_until = 0;
+        }
         self.dvr_keep_days = self.dvr_keep_days.clamp(1, 30);
         self.webhooks.truncate(crate::webhook::MAX);
         self.webhooks.retain(|h| crate::webhook::valid_url(&h.url));
@@ -1260,7 +1290,6 @@ impl Settings {
         self.weather.sanitize();
         self.timemachine.sanitize();
         self.battery.sanitize();
-        self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
         self.widgets
             .retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto" && (s != "status" || m == "ping"));
         self.bar_interval_s = self.bar_interval_s.clamp(1, 60);
@@ -1625,6 +1654,14 @@ pub fn parse_per_key(text: &str) -> Result<(Settings, Vec<String>, Vec<String>),
     let serde_json::Value::Object(defaults) = serde_json::to_value(Settings::default()).map_err(|e| e.to_string())? else {
         return Err("defaults are not an object".into());
     };
+    // A clean file, which is nearly every one, takes one look. The search below takes one per key.
+    let mut whole = defaults.clone();
+    for (key, value) in file.iter().filter(|(key, _)| defaults.contains_key(*key)) {
+        whole.insert(key.clone(), value.clone());
+    }
+    if let Ok(s) = serde_json::from_value(serde_json::Value::Object(whole)) {
+        return Ok((s, vec![], file.into_iter().map(|(key, _)| key).filter(|key| !defaults.contains_key(key)).collect()));
+    }
     let fails =
         |m: &serde_json::Map<String, serde_json::Value>| serde_json::from_value::<Settings>(serde_json::Value::Object(m.clone())).is_err();
     let mut merged = defaults.clone();
@@ -1982,6 +2019,27 @@ mod tests {
     }
 
     #[test]
+    fn a_timed_pause_ends_with_the_pause() {
+        let mut s = Settings { paused: true, paused_until: 1_800_000_000, ..Default::default() };
+        s.sanitize();
+        assert_eq!(s.paused_until, 1_800_000_000);
+        s.paused = false;
+        s.sanitize();
+        assert_eq!(s.paused_until, 0, "resuming by hand also forgets when it would have resumed");
+    }
+
+    #[test]
+    fn keep_awake_device_names_are_cleaned_like_the_other_lists() {
+        let mut s = Settings::default();
+        s.awake.bluetooth_devices = vec!["Headphones".into(), String::new(), "Headphones".into(), "x".repeat(500)];
+        s.awake.bluetooth_devices.extend((0..40).map(|n| format!("device {n}")));
+        s.sanitize();
+        assert_eq!(s.awake.bluetooth_devices.len(), 20);
+        assert_eq!(s.awake.bluetooth_devices[0], "Headphones");
+        assert_eq!(s.awake.bluetooth_devices[1].chars().count(), 60);
+    }
+
+    #[test]
     fn countdown_icons_and_overflow_settings_are_sanitized() {
         let mut s = Settings {
             clipboard_remember_n: 0,
@@ -2011,7 +2069,15 @@ mod tests {
         assert!(!crate::settings::icon_is_symbol("🔥") && !crate::settings::icon_is_symbol("") && !crate::settings::icon_is_symbol("a"));
         assert!(crate::settings::valid_icon("🔥") && crate::settings::valid_icon("bolt.fill"));
         assert!(!crate::settings::valid_icon("") && !crate::settings::valid_icon("🔥🔥"), "one glyph only");
-        assert!(!crate::settings::valid_icon(&"x".repeat(17)), "a symbol name has a cap");
+        assert!(!crate::settings::valid_icon(&"x".repeat(65)), "a symbol name has a cap");
+        assert!(crate::settings::valid_icon("arrow.trianglehead.2.clockwise.rotate.90.page.on.clipboard"), "Apple's longest names fit");
+        // What an emoji picker inserts is often more than one code point.
+        for icon in ["\u{2764}\u{fe0f}", "\u{1f44d}\u{1f3fd}", "\u{1f469}\u{200d}\u{1f4bb}", "\u{1f1e9}\u{1f1ea}", "1\u{fe0f}\u{20e3}"] {
+            assert!(crate::settings::valid_icon(icon), "{icon:?}");
+        }
+        for icon in ["\u{1f525}x", "\u{1f469}\u{200d}", "\u{200d}", "\u{1f1e9}\u{1f1ea}\u{1f1eb}", "\u{e9}\u{e9}"] {
+            assert!(!crate::settings::valid_icon(icon), "{icon:?}");
+        }
     }
 
     #[test]

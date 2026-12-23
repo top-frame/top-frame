@@ -48,7 +48,7 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Separators, app launchers | ✅ |
 | Menu bar icon styles | ✅ nine chevron styles |
 | Tighter icon spacing | 🟡 one-click Tight / Compact / Roomy / default, with a "Restart menu bar" button to apply it to the system's icons |
-| Update checks | ✅ daily check with a notification (can be switched off), plus a one-line installer |
+| Update checks | ✅ every 6 hours, installs by itself (can be switched off), plus a one-line installer |
 
 ## PingBar
 
@@ -92,7 +92,7 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Per-core CPU, load average, temperatures | ✅ grouped by efficiency / performance cores |
 | Fans, voltages, currents, power draw, clocks | ✅ Power & fans card and menu bar modules |
 | Weather, news and other extras | 🟡 weather and air quality in 5.0, no news |
-| Historical graphs in the menu bar | ✅ history bars and line, at most every 6 s |
+| Historical graphs in the menu bar | ✅ history bars and line |
 
 ## Amphetamine
 

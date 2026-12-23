@@ -13,4 +13,4 @@ llms_blurb = "every feature 5.0 adds: modules, insight packs, rules, webhooks, t
 llms_order = 17
 +++
 
-Top Frame 5.0 is the biggest update yet — 4.0 was skipped on purpose, so all of it lands at once. Everything stays local-first and opt-in: nothing starts sampling, notifying or sending until you switch it on. This page is rendered by the whatsnew.html template (the showcase, the live demo and the full list of features). For the full showcase page with every feature, see the [5.0 showcase](@/5.md).
+Top Frame 5.0 is the biggest update yet — 4.0 was skipped on purpose, so all of it lands at once. Everything stays local-first and opt-in: nothing starts sampling, notifying or sending until you switch it on. This page has the live demo and the full list of features. For the showcase page, see the [5.0 showcase](@/5.md).

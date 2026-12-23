@@ -41,6 +41,9 @@
   /** For actions: many commands answer null on success, so only an error object counts as failure. */
   const done = (v) => !(v && v.__error);
   const failToast = (r) => { if (!done(r)) toast(errText(r), true); };
+  /** On Windows and Linux, where `[data-mac]` parts are hidden: their commands are not asked either. */
+  const portable = () => document.documentElement.classList.contains("portable");
+  const macOnly = (n) => { n.dataset.mac = "1"; return n; };
   /** The backend's message when there is one; otherwise names the action, so "Could not start the timer" beats "Failed". */
   const errText = (v, action) => (v && v.__error) || (action ? `Could not ${action}` : "Failed");
   /** Shows the outcome of an action in a .msg line: `text` when it worked, the error otherwise. */
@@ -231,12 +234,18 @@
   addEventListener("storage", (e) => {
     if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme|lights|snow|schedule-dark|schedule-light|focus-theme)$/.test(e.key)) applyTheme();
     if (!e.key || e.key === "bw-animation") applyMotion();
+    if (!e.key || e.key === "bw-card-order") $("#p-ov")?._reorderApply?.();
+    if (!e.key || e.key === "bw-tile-order") ov.tiles?._reorderApply?.();
     if (!e.key || /^bw-(view|cards|tiles|tile-order|tilesize|units|temp|sensors)$/.test(e.key)) { syncUnits(); sensorsOpen = pref("sensors", "grouped") === "all"; if (typeof lastDash !== "undefined" && lastDash) scheduleRender(lastDash); }
     if (!e.key || e.key === "bw-speed") onSpeedStorage();
   });
   /** "Alt+Cmd+Comma" → "⌥⌘,". */
   const KEYSYM = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`", Space: "Space" };
-  const accelText = (a) => (!a ? "Off" : a.split("+").map((p) => ({ Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" })[p] || KEYSYM[p] || p.replace(/^(Key|Digit)/, "")).join(""));
+  const MAC_MODS = { Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" }, PC_MODS = { Ctrl: "Ctrl+", Alt: "Alt+", Shift: "Shift+", Cmd: "Win+" };
+  const accelText = (a) => (!a ? "Off" : a.split("+").map((p) => (portable() ? PC_MODS : MAC_MODS)[p] || KEYSYM[p] || p.replace(/^(Key|Digit)/, "")).join(""));
+  /** The pages' own shortcuts use ⌘ on a Mac and Ctrl elsewhere: the key itself, and how a hint writes it. */
+  const cmdKey = (e) => (portable() ? e.ctrlKey : e.metaKey);
+  const keyHint = (t) => (portable() ? t.replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+").replace(/⇧/g, "Shift+") : t);
   /** A KeyboardEvent.code Top Frame can bind (the tray checks the same list). */
   const bindable = (c) => /^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|20))$/.test(c) || c in KEYSYM;
   // Local date, not UTC: an export made at 19:00 in California is still the 9th, not the 10th.
@@ -342,8 +351,31 @@
     if (n.firstChild.data !== v) n.firstChild.data = v;
     set(n.lastChild, u);
   };
-  /** Rebuilds `node`'s children only when `key` changed: no DOM churn on quiet ticks. */
-  const swap = (node, key, build) => { if (node.dataset.k !== key) { node.dataset.k = key; node.replaceChildren(...build()); } };
+  // What a held pointer is on: rebuilding that between press and release would lose the click.
+  let pressed = null;
+  const unpress = () => setTimeout(() => { pressed = null; });
+  addEventListener("pointerdown", (e) => { pressed = e.target; }, true);
+  addEventListener("pointerup", unpress, true); addEventListener("pointercancel", unpress, true);
+  addEventListener("blur", unpress); // the window's own: an element's blur is part of every press
+  addEventListener("pointermove", (e) => { if (pressed && !e.buttons) pressed = null; }, { capture: true, passive: true });
+  // The press is over once its handlers run, and those may redraw. A select menu swallows the release.
+  ["click", "change", "keydown"].forEach((t) => addEventListener(t, () => { pressed = null; }, true));
+  const held = (node) => !!pressed && node.contains(pressed);
+  const FOCUSABLE = "button, input, select, textarea, a[href], [tabindex]";
+  /** Rebuilds `node`'s children only when `key` changed: no DOM churn on quiet ticks. A rebuild waits while
+   *  the pointer is held on `node`, and the focus moves on to the control that replaces the focused one. */
+  const swap = (node, key, build) => {
+    if (node.dataset.k === key || held(node)) return;
+    node.dataset.k = key; rebuild(node, build);
+  };
+  const rebuild = (node, build) => {
+    const had = document.activeElement, at = had && had !== node && node.contains(had) ? $$(FOCUSABLE, node).indexOf(had) : -1;
+    node.replaceChildren(...build());
+    if (at < 0) return;
+    const name = (n) => n.dataset.focus || n.getAttribute("aria-label") || n.textContent, all = $$(FOCUSABLE, node);
+    const same = all.map((n, i) => [Math.abs(i - at), n]).filter(([, n]) => name(n) === name(had)).sort((a, b) => a[0] - b[0])[0];
+    (same ? same[1] : all[at])?.focus({ preventScroll: true });
+  };
 
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); return true; } catch (_) { /* fall through */ }
@@ -351,6 +383,8 @@
     let done = false; try { done = document.execCommand("copy"); } catch (_) { /* ignore */ }
     ta.remove(); return done;
   }
+  window.__copyText = copyText; // the plugins page copies the same way
+  const copyToast = async (text, said = "Copied") => { const yes = !!text && (await copyText(text)); toast(yes ? said : "Could not copy", !yes); };
 
   // ------------------------------------------------------------ icons (24px, stroked)
   const ICON = {
@@ -403,7 +437,8 @@
     lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5v-3a4 4 0 0 1 8 0v3"/>',
     chart: '<path d="M3.5 20.5h17M5 16l4.5-4.5 3.5 3 6.5-7M15.5 7.5h4v4"/>',
     link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
-    code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>'
+    code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>',
+    snow: '<path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2 3.8 16.8M9.6 4.2 12 6.4l2.4-2.2M9.6 19.8 12 17.6l2.4 2.2"/>'
   };
   const sprite = document.createElementNS(NS, "svg"); sprite.setAttribute("class", "icon-sprite"); sprite.setAttribute("aria-hidden", "true");
   sprite.innerHTML = `<defs>${Object.entries(ICON).map(([name, paths]) => `<symbol id="tf-icon-${name}" viewBox="0 0 24 24">${paths}</symbol>`).join("")}</defs>`; document.body.prepend(sprite);
@@ -481,7 +516,7 @@
     else if (s.cpu >= 75) add("warn", `CPU busy at ${pct(s.cpu)}`, "See what is using it", "proc");
     const ml = memLevel(s.mem_pressure);
     if (ml) add(ml, ml === "bad" ? "Memory pressure critical" : "Memory is tight", `${gbn(s.mem_used || 0)} of ${gbn(s.mem_total || 0)} GB in use`, "proc");
-    if (s.swap_total && s.swap_used > 0.75 * s.swap_total) add("warn", `Swap at ${size(s.swap_used)}`, "macOS is paging to disk", "proc");
+    if (s.swap_total && s.swap_used > 0.75 * s.swap_total) add("warn", `Swap at ${size(s.swap_used)}`, "Memory is paged to disk, which is slow", "proc");
     if (s.disk_total) {
       const free = s.disk_total - s.disk_used, fp = (100 * free) / s.disk_total;
       if (fp < 5) add("bad", "Startup disk almost full", `${gbn(free)} GB free: updates and swap can fail`, "disk");
@@ -493,13 +528,13 @@
     const b = s.battery;
     if (b) {
       const low = d.battery_low_pct ?? 20;
-      if (!b.on_ac && !b.charging && b.percent <= low) add(b.percent <= Math.max(5, low / 2) ? "bad" : "warn", `Battery at ${b.percent}%`, b.minutes != null ? `About ${hm(b.minutes)} left` : "Plug in soon", "batt");
+      if (!b.on_ac && !b.charging && b.percent <= low) add(b.percent <= Math.max(5, low / 2) ? "bad" : "warn", `Battery at ${pct(b.percent)}`, b.minutes != null ? `About ${hm(b.minutes)} left` : "Plug in soon", "batt");
       if (b.health != null && b.health < 80) add("warn", `Battery health ${b.health.toFixed(0)}%`, "Below 80%: Apple recommends service", "battery");
     }
     (s.bluetooth || []).filter((x) => x.percent != null && x.percent <= 15).forEach((x) => add("warn", `${x.name} at ${x.percent}%`, "Charge it soon", "bt"));
     if (s.uptime > 14 * 86400) add("info", `Up ${uptime(s.uptime)}`, "A restart clears memory leaks and pending updates", "");
     const day = Math.floor(Date.now() / 1000) - 86400, drops = (d.outages || []).filter((o) => o.start >= day).length;
-    if (drops) add("info", `${drops} connection drop${drops === 1 ? "" : "s"} today`, "See the outage log", "net");
+    if (drops) add("info", `${drops} connection drop${drops === 1 ? "" : "s"} in 24 hours`, "See the outage log", "net");
     const rank = { bad: 0, warn: 1, info: 2 };
     out.sort((a, z) => rank[a.lv] - rank[z.lv]);
     const score = Math.max(0, 100 - out.reduce((n, f) => n + (f.lv === "bad" ? 25 : f.lv === "warn" ? 9 : 2), 0));
@@ -529,7 +564,7 @@
       `CPU ${pct(peaks.cpu)} · Memory ${pct(peaks.mem)} · ↓ ${rate(peaks.down)}/s · ↑ ${rate(peaks.up)}/s${peaks.temp ? " · " + tmp(peaks.temp) : ""}`, "",
     ].join("\n");
   }
-  const copyReport = async () => toast(lastDash && (await copyText(reportText(lastDash))) ? "Report copied as Markdown" : "Could not copy");
+  const copyReport = () => copyToast(lastDash && reportText(lastDash), "Report copied as Markdown");
   function healthCard() {
     const c = nameCard(tpl(`<section class="card health-card" style="--a:var(--ok);--b:var(--ping-b)"><div class="ch">${badge("heart", "--ping-a", "--ping-b")}<div class="ct">Health check</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
       <div class="health"><div class="hscore" data-r="score"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="trk" cx="32" cy="32" r="27"/><circle class="prg" data-r="arc" cx="32" cy="32" r="27"/></svg><b data-r="n">—</b></div><div class="hlist" data-r="list"></div></div>
@@ -546,7 +581,7 @@
     c.update = (d) => {
       const h = healthCheck(d), lv = h.score >= 90 ? "" : h.score >= 60 ? "warn" : "bad";
       meter(r.arc, "strokeDashoffset", h.score / 100, (C * (1 - h.score / 100)).toFixed(1));
-      c.style.setProperty("--hc", `var(--${lv || "ok"})`);
+      if (c._hc !== lv) { c._hc = lv; c.style.setProperty("--hc", `var(--${lv || "ok"})`); }
       set(r.n, String(h.score));
       set(r.verdict, HEALTH_VERDICT(h.score)); r.verdict.className = "chip " + lv;
       attr(r.score, "aria-label", `Health score ${h.score} of 100`);
@@ -563,7 +598,7 @@
   /** One-tap actions that otherwise live in menus, Tools or the palette. Each button shows its state. */
   function quickCard() {
     const c = nameCard(tpl(`<section class="card quick-card"><div class="ch">${badge("bolt", "--disk-a", "--disk-b")}<div class="ct">Quick actions</div><div class="grow"></div><button class="link" data-r="more" title="All commands (⌘K)">More</button></div><div class="qgrid" data-r="grid"></div></section>`));
-    const r = refs(c), did = (t) => (x) => toast(x && x.__error ? x.__error : t, !!(x && x.__error));
+    const r = refs(c), did = (t) => (x) => toast(done(x) ? t : errText(x), !done(x));
     r.more.addEventListener("click", (e) => palette(e.currentTarget));
     // [id, icon, colour, name, state, on, action, macOS only]
     const left = (x) => (x == null ? "" : ` · ${hm(Math.max(1, Math.round(x / 60)))} left`);
@@ -571,7 +606,7 @@
       ["awake", "power", "--temp-b", "Keep awake", (d) => (d.awake ? "On" + left(d.awake_left) : "Off"), (d) => !!d.awake, async (d) => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
       ["timer", "clock", "--temp-a", "Focus timer", (d) => (d.timer ? mmss(d.timer[0]) + " left" : "25 min"), (d) => !!d.timer, async (d) => did(d.timer ? "Timer stopped" : "Focus timer started")(await (d.timer ? call("timer_stop") : call("timer_start", { secs: 1500 })))],
       ["hide", "eyeoff", "--gpu-b", "Hide icons", (d) => (d.hide === "hidden" ? "Hidden" : "Shown"), (d) => d.hide === "hidden", async (d) => did(d.hide === "hidden" ? "Icons shown" : "Icons hidden")(await call("hide_mode", { mode: d.hide === "hidden" ? "all" : "hidden" })), true],
-      ["speed", "activity", "--ping-a", "Speed test", () => tools.lastSpeed?.() || "Not run yet", () => false, () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
+      ["speed", "activity", "--ping-a", "Speed test", () => tools.lastSpeed?.() || "Not run yet", () => false, () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }, true],
     ];
     const btns = Q.map(([id, ico, col, name, , , act, mac]) => {
       const b = tpl(`<button class="qbtn" aria-pressed="false"><span class="ib" style="--a:var(${col})">${icon(ico)}</span><span class="qt"><span class="ql">${name}</span><small></small></span></button>`);
@@ -669,16 +704,18 @@
   const updateBtn = (msg, cls) => btn("Check for updates", async (b) => {
     b.disabled = true; msg.className = "msg"; msg.textContent = "Checking…"; const r = await call("update_check"); b.disabled = false;
     say(msg, r, ok(r) && (r.newer ? `New version ${r.latest} is available.` : `You are up to date (${r.latest}).`));
-    if (ok(r) && r.newer) msg.append(" ", btn("Install now", async (b2) => { b2.disabled = true; msg.textContent = "Downloading and installing…"; const u = await call("update_install"); if (!ok(u)) say(msg, u); }, "primary"));
+    if (ok(r) && r.newer) msg.append(" ", portable() ? btn("Open the download page", () => call("open_url", { url: r.url }).then(failToast), "primary")
+      : btn("Install now", async (b2) => { b2.disabled = true; msg.textContent = "Downloading and installing…"; const u = await call("update_install"); say(msg, u, "Nothing to install: you are up to date."); }, "primary"));
   }, cls);
-  const diagBtn = (msg) => btn("Copy diagnostics", async () => { const r = await call("diagnostics"); msg.textContent = !ok(r) ? errText(r) : (await copyText(r)) ? "Copied" : "Could not copy"; });
+  const diagBtn = (msg) => btn("Copy diagnostics", async () => { const r = await call("diagnostics"); const yes = ok(r) && (await copyText(r)); msg.className = yes ? "msg" : "msg err"; msg.textContent = yes ? "Copied" : ok(r) ? "Could not copy" : errText(r); });
   /** Names a card from its title, and makes the title a heading so heading navigation reaches each card. */
   const nameCard = (c) => { const t = $(".ct", c); t.id = "ct" + ++gid; t.setAttribute("role", "heading"); t.setAttribute("aria-level", "3"); c.setAttribute("role", "group"); c.setAttribute("aria-labelledby", t.id); return c; };
+  const MAC_CARDS = new Set(["Charge limit", "Lid action", "Mac", "Now playing", "Starts at login", "Menu bar icons", "Speed test", "Network by app", "App bandwidth history", "Clipboard history", "Plugins"]);
   const card = (title, ico, a, b, right) => {
     const c = tpl(`<section class="card" style="--a:var(${a});--b:var(${b});--c:var(${a})"><div class="ch">${badge(ico, a, b)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
     const ct = $(".ct", c); ct.textContent = title; ct.id = c._ctId = "card-t" + (++gid); ct.setAttribute("role", "heading"); ct.setAttribute("aria-level", "3"); c.setAttribute("role", "group"); c.setAttribute("aria-labelledby", ct.id); const r = refs(c); if (right != null) r.cv.textContent = right; c.cv = r.cv;
     // Cards that only exist on macOS: hidden on a portable build (see `.portable [data-mac]`).
-    if (["Charge limit", "Lid action", "Mac", "Now playing", "Starts at login"].includes(title)) c.dataset.mac = "1";
+    if (MAC_CARDS.has(title)) c.dataset.mac = "1";
     return c;
   };
   /** A card that starts hidden with one empty div as its body (filled by swap()). */
@@ -730,6 +767,7 @@
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = pref("sensors", "grouped") === "all", procsMoreBuilt = false, focusWasOn = false;
   const tools = {}, ov = {};
+  const sheets = new Set(); // how to close each open sheet, the newest last
   const TABS = ["ov", "net", "proc", "tools"];
   const volEls = new Map();
 
@@ -795,14 +833,21 @@
     $("#b-pin").addEventListener("click", () => pin(!$("#b-pin").classList.contains("on")));
     $("#b-quit").addEventListener("click", () => call("quit"));
     $("#b-cmd").addEventListener("click", (e) => palette(e.currentTarget)); // Safari does not focus a clicked button
-    $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (!ok(s)) return toast(errText(s), true); const r = await call("settings_set", { settings: { ...s, paused: !s.paused } }); if (!ok(r)) toast(errText(r)); });
+    $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (!ok(s)) return toast(errText(s), true); const r = await call("settings_set", { settings: { ...s, paused: !s.paused } }); if (!ok(r)) toast(errText(r), true); });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w")) closeWindow();
+      if (cmdKey(e) && e.key.toLowerCase() === "w") { e.preventDefault(); closeWindow(); return; }
       // An open dialog or sheet owns the keys; hidden sheets stay in the DOM (the Overview pop-out), so only visible ones count.
-      if ([...document.querySelectorAll('[aria-modal="true"]')].some((m) => m.getClientRects().length > 0)) return;
-      if ((e.metaKey && e.key >= "1" && e.key <= "4") || (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-4]$/.test(e.key) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || ""))) { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
-      if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "r") { e.preventDefault(); copyReport(); }
-      if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "c") { e.preventDefault(); if (lastDash) copyText(JSON.stringify(lastDash, null, 2)).then((copied) => toast(copied ? "Snapshot copied" : "Could not copy")); }
+      const modal = [...document.querySelectorAll('[aria-modal="true"]')].some((m) => m.getClientRects().length > 0);
+      if (e.key === "Escape") {
+        // The top sheet closes first, also when the focus has left it; then the window.
+        const top = [...sheets].pop();
+        if (top) { e.preventDefault(); top(); } else if (!modal) closeWindow();
+        return;
+      }
+      if (modal) return;
+      if ((cmdKey(e) && e.key >= "1" && e.key <= "4") || (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-4]$/.test(e.key) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || ""))) { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
+      if (cmdKey(e) && e.shiftKey && e.key.toLowerCase() === "r") { e.preventDefault(); copyReport(); }
+      if (cmdKey(e) && e.shiftKey && e.key.toLowerCase() === "c") { e.preventDefault(); if (lastDash) copyToast(JSON.stringify(lastDash, null, 2), "Snapshot copied"); }
       const editable = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
       if (!editable && tab === "proc" && e.key === "/") { e.preventDefault(); tools.procQ?.focus(); }
       if (!editable && (tab === "proc" || tab === "net") && ["j", "k"].includes(e.key)) {
@@ -810,10 +855,10 @@
         const rows = $$(tab === "proc" ? "#proc-live .proc-row" : "#p-net .hostc").filter((r) => r.offsetParent !== null), i = rows.indexOf(document.activeElement), next = Math.max(0, Math.min(rows.length - 1, i + (e.key === "j" ? 1 : -1)));
         rows[next]?.focus();
       }
-      if (e.metaKey && e.key === ",") { e.preventDefault(); call("open_settings"); }
-      if (e.metaKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("#b-pin").click(); }
-      if (e.metaKey && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); }
-      if (e.metaKey && e.key.toLowerCase() === "f" && tab === "ov") { e.preventDefault(); openFinder(); }
+      if (cmdKey(e) && e.key === ",") { e.preventDefault(); call("open_settings"); }
+      if (cmdKey(e) && e.key.toLowerCase() === "p") { e.preventDefault(); $("#b-pin").click(); }
+      if (cmdKey(e) && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); }
+      if (cmdKey(e) && e.key.toLowerCase() === "f" && tab === "ov") { e.preventDefault(); openFinder(); }
       if (e.key === "?" && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "")) { e.preventDefault(); cheats(); }
       // Roving tab stop: arrows, Home and End move focus (and selection) between the tabs.
       const onTab = document.activeElement && document.activeElement.closest("#tabs button[data-t]");
@@ -832,7 +877,7 @@
   /** [icon, colour, label, hint, action]: everything the dashboard can do, one search away. */
   const COMMANDS = (keys = {}) => {
     const kb = (id) => (keys[id] ? accelText(keys[id]) : "");
-    const d = lastDash || {}, did = (t) => (r) => toast(r && r.__error ? r.__error : t); // unit commands answer null on success
+    const d = lastDash || {}, did = (t) => (r) => toast(done(r) ? t : errText(r), !done(r)); // unit commands answer null on success
     const sec = (id, label, ico, c) => [ico, c, "Settings › " + label, "", () => call("open_settings", { section: id })];
     return [
       ["gauge", "--cpu-a", "Overview", "⌘1", () => selectTab("ov"), "cpu memory battery bluetooth sensors fans gpu disk"],
@@ -856,8 +901,8 @@
       ["globe", "--net-b", "Copy IP address", "", async () => { const nx = await call("net_extra"); const ip = primaryIp(d.snap, ok(nx) ? nx.iface : ""); toast(ip && (await copyText(ip)) ? `Copied ${ip}` : "No network address", !ip); }, "ip address local lan copy"],
       ["heart", "--ping-a", "Copy health report (Markdown)", "⌘⇧R", copyReport, "report markdown summary share issue bug"],
       ["heart", "--ping-a", "Health check", "", () => { selectTab("ov"); focusModule("health"); }, "doctor diagnose slow problems score"],
-      ["archive", "--misc-a", "Copy stats as text", "", async () => toast(lastDash && (await copyText(tileText(lastDash))) ? "Copied" : "Could not copy")],
-      ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor")],
+      ["archive", "--misc-a", "Copy stats as text", "", () => copyToast(lastDash && tileText(lastDash))],
+      ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor").then(failToast)],
       ["pin", "--wifi-a", "Pin the dashboard open", "⌘P", () => $("#b-pin").click()],
       ["gauge", "--cpu-b", pref("view", "detailed") === "simple" ? "Show detailed cards" : "Show simple numbers", "", () => { setPref("view", pref("view", "detailed") === "simple" ? "detailed" : "simple"); selectTab("ov"); }],
       ["clock", "--temp-a", d.pomodoro ? "Stop the Pomodoro" : "Pomodoro: 25 min focus, 5 min break", "", async () => did(d.pomodoro ? "Pomodoro stopped" : "Pomodoro started")(await (d.pomodoro ? call("timer_stop") : call("pomodoro_start", { work: 25, rest: 5, rounds: 4 }))), "focus tomato work"],
@@ -872,7 +917,7 @@
         ["gift", "--temp-a", pref("lights", "") === "on" ? "Christmas lights: on" : "Christmas lights: off", "", () => { const on = pref("lights", "") !== "on"; setPref("lights", on ? "on" : ""); applyTheme(); toast(on ? "Christmas lights on" : "Christmas lights off"); }, "twinkle festive holiday xmas string lights"],
         ["snow", "--temp-a", pref("snow", "") === "on" ? "Snow: on" : "Snow: off", "", () => { const on = pref("snow", "") !== "on"; setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Snow on" : "Snow off"); }, "snowfall flakes winter festive holiday xmas"],
         ["gift", "--temp-a", pref("lights", "") === "on" && pref("snow", "") === "on" ? "Festive mode: off" : "Festive mode: on — snow and Christmas lights", "", () => { const on = !(pref("lights", "") === "on" && pref("snow", "") === "on"); setPref("lights", on ? "on" : ""); setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Festive mode on — snow and Christmas lights" : "Festive mode off"); }, "christmas xmas festive holiday snow lights winter"],
-      ["info", "--misc-a", "Show the welcome guide", "", () => call("open_welcome"), "welcome guide intro setup first run help"],
+      ["info", "--misc-a", "Show the welcome guide", "", () => call("open_welcome").then(failToast), "welcome guide intro setup first run help"],
       sec("appearance", "Appearance", "palette", "--gpu-b"), sec("keys", "Shortcuts", "keyboard", "--misc-a"),
       sec("general", "General", "sliders", "--misc-a"), sec("dashboard", "Dashboard", "gauge", "--net-a"), sec("menubar", "Menu bar", "menubar", "--cpu-a"),
       sec("awake", "Keep awake", "power", "--temp-b"), sec("battery", "Battery", "batt", "--batt-a"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),
@@ -901,8 +946,8 @@
     const keys = {}; if (ok(defs)) defs.forEach((h) => (keys[h.id] = ok(s) && s.hotkeys && h.id in s.hotkeys ? s.hotkeys[h.id] : h.default));
     const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" id="cmdk-list" role="listbox" aria-label="Matching commands"></div><div id="cmdk-count" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div></div></div>`);
     // Most used first; a search also matches keywords and aliases, and use breaks ties.
-    const freq = cmdFreq(); const portable = document.documentElement.classList.contains("portable");
-    let all = COMMANDS(keys).filter((c) => !portable || !MAC_ACTIONS.some(([, label]) => label === c[2]) && !/^(Hide menu bar|Reveal hidden|Show every icon|Settings › Lid action)/.test(c[2])).map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
+    const freq = cmdFreq(), mac = !portable();
+    let all = COMMANDS(keys).filter((c) => mac || !MAC_ACTIONS.some(([, label]) => label === c[2]) && !/^(Hide menu bar|Reveal hidden|Show every icon|Run a speed test|Flush the DNS|Open Activity Monitor|Play or pause|Next track|Previous track|Settings › (Lid action|Hide icons|Plugins))/.test(c[2])).map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
     const q = $("input", box), list = $(".cmdk-l", box);
     let shown = all, sel = 0;
     const score = (t, c) => {
@@ -926,7 +971,7 @@
       // Toggling a pin reorders the list (or changes a search score): keep the highlight on the command.
       if (keep) { const k = shown.findIndex((c) => c[2] === keep); if (k >= 0) sel = k; }
       list.replaceChildren(...(shown.length ? shown.map(([ico, c, label, hint], i) => {
-        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="cmdk-o${i}" aria-selected="${i === sel}"><span class="ib" style="--a:var(${c})">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${hint}</kbd>` : ""}</button>`);
+        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="cmdk-o${i}" aria-selected="${i === sel}"><span class="ib" style="--a:var(${c})">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${keyHint(hint)}</kbd>` : ""}</button>`);
         $(".grow", b).textContent = label; b.addEventListener("click", () => run(i)); b.addEventListener("pointermove", () => { if (sel !== i) { sel = i; mark(); } });
         const pinned = pins.includes(label), pin = el("button", "cmdk-pin", pinned ? "★" : "☆");
         pin.type = "button"; pin.tabIndex = -1; pin.setAttribute("aria-label", (pinned ? "Unpin " : "Pin ") + label); pin.title = pinned ? "Unpin this command" : "Pin this command to the top";
@@ -941,6 +986,7 @@
     const mark = () => { $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); b.setAttribute("aria-selected", String(i === sel)); if (i === sel) b.scrollIntoView({ block: "nearest" }); }); aim(); };
     const focusLauncher = () => { if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected) previous.focus(); };
     const close = (shouldRestoreFocus = true) => {
+      sheets.delete(close);
       box.classList.add("out"); box.removeAttribute("aria-modal"); q.blur(); q.disabled = true; // while it fades it must not take or block the next keys
       setTimeout(() => {
         box.remove();
@@ -950,13 +996,15 @@
     const run = (i) => { const c = shown[i]; if (!c) return; close(false); focusLauncher(); cmdUsed(c[2]); c[4](); };
     q.addEventListener("input", () => { sel = 0; draw(); });
     q.addEventListener("keydown", (e) => {
+      if (e.isComposing) return; // Return and the arrows belong to the input method
       if (e.key === "Tab") { e.preventDefault(); q.focus(); }
       else if (["ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % Math.max(1, shown.length); mark(); }
       else if (e.key === "Enter") { e.preventDefault(); run(sel); }
-      else if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "k")) { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === "Escape" || (cmdKey(e) && e.key.toLowerCase() === "k")) { e.preventDefault(); e.stopPropagation(); close(); }
     });
     box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
-    draw(); app.append(box); q.focus();
+    box.addEventListener("mousedown", (e) => { if (e.target !== q) e.preventDefault(); }); // the field keeps the focus
+    draw(); app.append(box); sheets.add(close); q.focus();
     Promise.all([call("running_apps_light"), call("settings_get")]).then(([installed, cfg]) => {
       if (!box.isConnected || !ok(cfg)) return;
       const known = new Map((Array.isArray(installed) ? installed : []).map((item) => [item.id, item.name]));
@@ -984,14 +1032,15 @@
   console.assert(new Set(SHORTCUTS.map(([k]) => k)).size === SHORTCUTS.length, "duplicate shortcut keys");
   /** The keyboard shortcut cheat sheet (? in the dashboard). */
   async function cheats() {
-    const app = $(".app"); if (!app || $(".cmdk", app)) return;
+    const app = $(".app"); if (!app || $(".cmdk:not(.out)", app)) return; // the palette that opened this is still fading
     const previous = document.activeElement;
     const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabindex="-1"><div class="cmdk-p"><div class="cmdk-q"><b class="grow">Keyboard shortcuts</b><kbd>esc</kbd></div><div class="cmdk-l"></div></div></div>`);
-    const grid = el("div", "keys"), add = (k, what) => grid.append(el("kbd", "", k), el("span", "", what));
+    const grid = el("div", "keys"), add = (k, what) => grid.append(el("kbd", "", keyHint(k)), el("span", "", what));
     SHORTCUTS.forEach(([k, w, scope]) => add(k, scope ? `${w} (${scope})` : w));
     $(".cmdk-l", box).append(grid);
     const close = () => {
-      box.classList.add("out");
+      sheets.delete(close);
+      box.classList.add("out"); box.removeAttribute("aria-modal");
       setTimeout(() => {
         box.remove();
         if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected) previous.focus();
@@ -1004,7 +1053,7 @@
     };
     document.addEventListener("keydown", onKey, true);
     box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
-    app.append(box);
+    app.append(box); sheets.add(close);
     box.focus();
     const [s, defs] = await Promise.all([call("settings_get"), call("hotkeys_default")]);
     if (!ok(defs)) return;
@@ -1028,7 +1077,7 @@
     if (t === "dvr" || t === "plugins") { call("open_settings", { section: t }); return; } // moved into Settings
     const from = TABS.indexOf(tab);
     tab = t;
-    if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); loadMode(); loadAgentAudit(); tools.refreshNotes?.(); }
+    if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); tools.visit(); loadMode(); loadAgentAudit(); tools.refreshNotes?.(); }
     const i = TABS.indexOf(t);
     $$("#tabs button").forEach((b) => { const on = b.dataset.t === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
     const thumb = $("#tabs .thumb");
@@ -1040,7 +1089,7 @@
     if (!instant) enterNode($("#p-" + t), Math.sign(i - from) * 18);
     clearInterval(procTimer);
     if (t === "proc") { pollProcs(); procTimer = setInterval(pollProcs, 2000); } else call("procs_stop");
-    if (t === "net") { tools.netOpen(); if (!netInit) { netInit = true; loadDns(); } }
+    if (t === "net") { tools.netOpen(); if (!netInit && !portable()) { netInit = true; loadDns(); } }
     if (lastDash) render(lastDash);
   }
 
@@ -1083,16 +1132,20 @@
       w.body = tpl(`<div><div class="wf"><span class="signal lg" data-r="sig"><i></i><i></i><i></i><i></i></span><div class="wfn"><b data-r="name"></b><small data-r="meta"></small></div><span data-r="q"></span></div><div data-r="kv"></div></div>`);
       w.r = refs(w.body); w.append(w.body);
       // Wi-Fi off for a while; it comes back on by itself (the backend keeps the timer).
-      const wOff = el("div", "pill"), wLeft = el("div", "sub"); let wTick = null;
+      const wOff = el("div", "pill"), wLeft = el("div", "sub"); let backAt = 0;
       const offFor = (m) => async () => {
         const r = await call("wifi_power", { on: false, minutes: m });
-        if (!done(r)) { toast(errText(r)); return; }
-        sw.checked = false; clearInterval(wTick);
-        const until = Date.now() + m * 60000;
-        const show = () => { const s = Math.max(0, Math.round((until - Date.now()) / 1000)); wLeft.textContent = s ? `Back on in ${Math.ceil(s / 60)} min` : "Switching back on…"; if (!s) clearInterval(wTick); };
-        wTick = setInterval(show, 1000); show(); toast(`Wi-Fi off for ${m} min`);
+        if (!done(r)) { toast(errText(r), true); return; }
+        sw.checked = false; backAt = 0; w.drawBack(false); toast(`Wi-Fi off for ${m} min`);
       };
-      sw.addEventListener("change", () => { if (sw.checked) { clearInterval(wTick); wLeft.textContent = ""; } });
+      // The tray holds the timer, so a reopened dashboard shows it too, and why switching on failed.
+      w.drawBack = async (on) => {
+        if (on) { backAt = 0; set(wLeft, ""); return; }
+        if (Date.now() - backAt < 5000) return;
+        backAt = Date.now();
+        const t = await call("wifi_timer"); if (!done(t)) return;
+        set(wLeft, !t ? "" : t.error ? "Could not switch back on: " + t.error : t.left > 0 ? `Back on in ${Math.ceil(t.left / 60)} min` : "Switching back on…");
+      };
       wOff.append(el("span", "sub", "Off for"), btn("30 min", offFor(30), "mini"), btn("1 h", offFor(60), "mini"), wLeft);
       w.append(wOff, scanPanel());
     }
@@ -1116,12 +1169,15 @@
       if (f && f.enabled) rows.push(["Focus", f.state === "active" ? clean(f.name || "On") + (f.until ? " · until " + new Date(f.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "") : f.message || "No Focus mode is on"]);
       // macOS answers not_granted until it has asked once. The button fires the real permission prompt.
       const asks = [];
-      if (m && m.enabled && (m.access === "not_granted" || m.access === "denied")) asks.push(["events", "Allow Calendars access"]);
-      if (r && r.enabled && (r.access === "not_granted" || r.access === "denied")) asks.push(["reminders", "Allow Reminders access"]);
+      // Once it was refused macOS never asks again: then the button opens the pane that holds the switch.
+      for (const [x, kind, name] of [[m, "events", "Calendars"], [r, "reminders", "Reminders"]]) {
+        if (x && x.enabled && x.access === "not_granted") asks.push([kind, `Allow ${name} access`]);
+        if (x && x.enabled && x.access === "denied") asks.push([kind, `Open ${name} settings`, name.toLowerCase()]);
+      }
       hide(ov.personal, !rows.length);
       swap(ov.personal.body, JSON.stringify(rows) + asks.join(), () => [
         listEl(rows),
-        ...(asks.length ? [wrapEl("pill", ...asks.map(([kind, label]) => btn(label, async () => { const t = await call("personal_request", { kind }); toast(t === "asked" ? "Answer the macOS prompt" : errText(t)); }, "mini")))] : []),
+        ...(asks.length ? [wrapEl("pill", ...asks.map(([kind, label, pane]) => btn(label, async () => { if (pane) { failToast(await call("open_privacy_pane", { pane })); return; } const t = await call("personal_request", { kind }); toast(t === "asked" ? "Answer the macOS prompt" : errText(t), t !== "asked"); }, "mini")))] : []),
       ]);
     };
     // Weather (F1, with air quality), Time Machine (F2) and Countdowns (F12): opt-in bar modules that
@@ -1181,13 +1237,13 @@
 
       async function drawTimeline(force) {
         const at = Date.now();
-        if (!force && at - lastAt < 5000) return;      // a poll every 5 s is plenty for six hours of samples
+        if (!force && at - lastAt < 10000) return;     // the recorder stores one sample every 10 s
         lastAt = at;
         const to = Math.floor(at / 1000), from = to - 6 * 3600;
         const r = await call("timeline", { from, to });
         if (!ok(r)) { say(when, r); readout.replaceChildren(); return; }
         lastData = r;
-        if (!r.enabled) { when.textContent = "Off — turn on Timeline replay in Dashboard settings."; readout.replaceChildren(); return; }
+        if (!r.enabled) { when.textContent = "Off. Turn on Timeline replay in Settings › System history."; readout.replaceChildren(); return; }
         paint();
       }
     })();
@@ -1197,9 +1253,6 @@
     ov.vseg = wrapEl("vseg", vbtn("simple", "Simple"), vbtn("detailed", "Detailed"));
     // Customize opens the panel right below the bar: cards, tiles, reset, and how dragging works.
     const cust = el("button", "link", "Customize"); cust.type = "button"; cust.setAttribute("aria-expanded", "false"); cust.setAttribute("aria-controls", "ov-custom");
-    // Copy the numbers as one line, e.g. for a chat or a bug report.
-    const copy = el("button", "link", "Copy"); copy.title = "Copy these numbers as text";
-    copy.addEventListener("click", async () => { if (!lastDash) return; toast((await copyText(tileText(lastDash))) ? "Copied" : "Could not copy"); });
     ov.view.append(ov.vseg, el("span", "grow"), cust);
     ov.tiles = el("section", "tiles");
     ov.plugins = overviewPluginsCard();
@@ -1288,25 +1341,35 @@
       head.append(hTitle, el("span", "grow"), closeBtn);
       const bigEl = el("div", "ov-pop-big"), subEl = el("div", "sub"), bodyEl = el("div");
       panel.append(head, bigEl, subEl, bodyEl); pop.append(panel); $(".app").append(pop);
-      let prevFocus = null;
+      let prevFocus = null, cur = "";
+      const LOAD = { bt: () => freshBt(), audio: () => freshAudio(), countdown: () => loadCountdowns(), battin: () => loadBattInsights(false), plugins: () => pluginList() }; // each keeps its own pace
+      const draw = () => {
+        LOAD[cur]?.();
+        const st = popStats(cur), extra = st.extra.slice(0, 12), vals = [...st.rows, ...extra].map((r) => String(r[1]));
+        set(hTitle, st.title); set(bigEl, st.big); set(subEl, st.sub); hide(subEl, !st.sub);
+        // Rebuilt only when other figures appear; a new reading is written into its place.
+        const key = JSON.stringify([cur, st.rows.map((r) => r[0]), extra.map((r) => r[0])]);
+        swap(bodyEl, key, () => [
+          ...(st.rows.length ? [kvEl(st.rows)] : []),
+          ...(extra.length ? [el("div", "sub", "Details"), listEl(extra)] : []),
+          ...(vals.length ? [] : [el("div", "sub", "No further readings for this module right now.")]),
+        ]);
+        if (bodyEl.dataset.k === key) $$(".kv > :nth-child(even), .li > :last-child", bodyEl).forEach((n, i) => set(n, vals[i]));
+      };
       const close = (restore = true) => {
+        sheets.delete(close);
         if (pop.hidden) return;
         pop.hidden = true; pop.classList.remove("in");
         if (restore && prevFocus && prevFocus.isConnected) { try { prevFocus.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
       };
       const open = (key) => {
         if (!key) return;
-        const st = popStats(key);
-        prevFocus = document.activeElement;
-        hTitle.textContent = st.title; bigEl.textContent = st.big; subEl.textContent = st.sub;
-        const parts = [];
-        if (st.rows.length) parts.push(kvEl(st.rows));
-        if (st.extra.length) parts.push(el("div", "sub", "Details"), listEl(st.extra.slice(0, 12)));
-        if (!parts.length) parts.push(el("div", "sub", "No further readings for this module right now."));
-        bodyEl.replaceChildren(...parts);
+        if (pop.hidden) prevFocus = document.activeElement;
+        cur = key; draw(); sheets.add(close);
         pop.hidden = false; pop.classList.remove("in"); void pop.offsetWidth; pop.classList.add("in");
         panel.scrollTop = 0; closeBtn.focus({ preventScroll: true });
       };
+      ov.popDraw = () => { if (!pop.hidden) draw(); };
       ov.popOut = open; ov.popClose = close; ov.popIsOpen = () => !pop.hidden;
       closeBtn.addEventListener("click", () => close());
       pop.addEventListener("pointerdown", (e) => { if (e.target === pop) close(); });
@@ -1328,6 +1391,9 @@
     setupDragOrder(p, ".card[data-order-id]", "card-order");
   }
 
+  /** The names of the two core groups, the faster one first: macOS's own, as they differ by chip. */
+  const coreNames = (s) => s.core_names || ["Performance", "Efficiency"];
+
   /** More stats for one Overview module. A tile click or a double-click on a card header opens the
    *  pop-out with this: every figure the dashboard has for that module, in one place. */
   function popStats(key) {
@@ -1342,7 +1408,7 @@
         set("CPU", pct(s.cpu), `Load ${joined(s.load, (x) => Number(x).toFixed(2))}`);
         kv(["User", pct(s.cpu_user)]); kv(["System", pct(s.cpu_system)]); kv(["Idle", pct(s.cpu_idle)]);
         kv(["Load 1 / 5 / 15 min", joined(s.load, (x) => Number(x).toFixed(2))]);
-        kv(["Cores", s.cores ? `${s.cores.length}${s.pcores != null ? ` (${s.pcores} performance, ${s.ecores} efficiency)` : ""}` : "—"]);
+        kv(["Cores", s.cores ? `${s.cores.length}${s.pcores && s.ecores ? ` (${s.pcores} ${coreNames(s)[0].toLowerCase()}, ${s.ecores} ${coreNames(s)[1].toLowerCase()})` : ""}` : "—"]);
         kv(["CPU temperature", s.cpu_temp != null ? tmp(s.cpu_temp) : "—"]); kv(["Uptime", s.uptime ? uptime(s.uptime) : "—"]);
         break;
       }
@@ -1353,8 +1419,9 @@
       }
       case "mem": {
         set("Memory", pct((100 * (s.mem_used || 0)) / Math.max(1, s.mem_total || 1)), `${gbn(s.mem_used || 0)} of ${gbn(s.mem_total || 0)} GB used`);
-        kv(["Used", gbn(s.mem_used || 0) + " GB"]); kv(["App memory", gbn(s.mem_app || 0) + " GB"]); kv(["Wired", gbn(s.mem_wired || 0) + " GB"]);
-        kv(["Compressed", gbn(s.mem_compressed || 0) + " GB"]); kv(["Cached files", gbn(s.mem_cached || 0) + " GB"]); kv(["Free", gbn(s.mem_free || 0) + " GB"]);
+        kv(["Used", gbn(s.mem_used || 0) + " GB"]); kv(["App memory", gbn(s.mem_app || 0) + " GB"]);
+        if (s.mem_wired) { kv(["Wired", gbn(s.mem_wired) + " GB"]); kv(["Compressed", gbn(s.mem_compressed || 0) + " GB"]); } // macOS only
+        kv(["Cached files", gbn(s.mem_cached || 0) + " GB"]); kv(["Free", gbn(s.mem_free || 0) + " GB"]);
         kv(["Swap", `${size(s.swap_used || 0)} of ${size(s.swap_total || 0)}`]); kv(["Pressure", ["—", "Normal", "Rising", "Critical"][s.mem_pressure || 0] || "—"]);
         break;
       }
@@ -1390,8 +1457,8 @@
         kv(["State", st]); if (b.health != null) kv(["Health", fixed(b.health, 1) + " %"]); if (b.cycles != null) kv(["Cycles", String(b.cycles)]);
         if (b.temp_c != null) kv(["Temperature", tmp(b.temp_c)]); if (b.adapter_watts != null) kv(["Adapter", b.adapter_watts + " W"]);
         if (b.watts != null) kv([b.charging ? "Into the pack" : "Out of the pack", fixed(b.watts, 1) + " W"]);
-        if (b.minutes != null && !b.full) kv([b.charging ? "Time to full" : "Time left", mmss(b.minutes * 60)]);
-        kv(["Low Power Mode", s.low_power ? "On" : "Off"]);
+        if (b.minutes != null && !b.full) kv([b.charging ? "Time to full" : "Time left", hm(b.minutes)]);
+        if (s.thermal != null) kv(["Low Power Mode", s.low_power ? "On" : "Off"]);
         break;
       }
       case "ping": {
@@ -1424,14 +1491,15 @@
         break;
       }
       case "temp": case "thermal": {
-        set("Temperature", s.cpu_temp != null ? tmp(s.cpu_temp) : "—", `Thermal state: ${THERMAL[s.thermal || 0] || "?"}${s.low_power ? " · Low Power Mode" : ""}`);
-        kv(["CPU temperature", s.cpu_temp != null ? tmp(s.cpu_temp) : "—"]); kv(["Thermal state", THERMAL[s.thermal || 0] || "?"]); kv(["Low Power Mode", s.low_power ? "On" : "Off"]);
+        set("Temperature", s.cpu_temp != null ? tmp(s.cpu_temp) : "—", s.thermal == null ? "" : `Thermal state: ${THERMAL[s.thermal] || "?"}${s.low_power ? " · Low Power Mode" : ""}`);
+        kv(["CPU temperature", s.cpu_temp != null ? tmp(s.cpu_temp) : "—"]);
+        if (s.thermal != null) { kv(["Thermal state", THERMAL[s.thermal] || "?"]); kv(["Low Power Mode", s.low_power ? "On" : "Off"]); }
         kv(["Sensors", String(T.length)]); T.slice(0, 8).forEach((x) => kv([x.label || "Sensor", tmp(x.c)]));
         break;
       }
       case "wifi": {
         const w = s.wifi;
-        if (!w || !w.on) { set("Wi-Fi", "Off", "Wi-Fi is switched off"); break; }
+        if (!w || !w.on) { set("Wi-Fi", w ? "Off" : "—", w ? "Wi-Fi is switched off" : "No Wi-Fi reading"); break; }
         set("Wi-Fi", w.rssi ? w.rssi + " dBm" : "—", w.ssid || (w.name_access === "ask" ? "Name needs Location access" : "Not on Wi-Fi"));
         kv(["Network", w.ssid || "not shared"]); kv(["Signal", w.rssi ? `${w.rssi} dBm (${wifiBars(w.rssi)} of 4 bars)` : "—"]); kv(["Noise", w.noise ? w.noise + " dBm" : "—"]);
         kv(["Link rate", w.tx_rate ? w.tx_rate + " Mbit/s" : "—"]); kv(["Channel", w.channel ? `${w.channel} (${bandText(w.band)})` : "—"]); kv(["PHY", w.phy || "—"]);
@@ -1523,9 +1591,38 @@
         set("Timeline", "Replay", "Scrub the recorded history on the Timeline card");
         kv(["How to use", "Drag the slider on the card to step through the recorded readings"]); break;
       }
+      case "health": {
+        const h = healthCheck(d);
+        set("Health check", `${h.score} / 100`, HEALTH_VERDICT(h.score));
+        kv(["Peak CPU", pct(peaks.cpu)]); kv(["Peak memory", pct(peaks.mem)]); kv(["Peak download", rate(peaks.down) + "/s"]); kv(["Peak upload", rate(peaks.up) + "/s"]);
+        if (peaks.temp) kv(["Peak CPU temperature", tmp(peaks.temp)]);
+        h.items.forEach((x) => extra.push([x.t, x.s]));
+        break;
+      }
+      case "quick": {
+        set("Quick actions", d.awake ? "Awake" : "—", d.awake ? d.awake_why || "Keep awake is on" : "Nothing is running");
+        kv(["Keep awake", d.awake ? (d.awake_left != null ? hm(Math.max(1, Math.round(d.awake_left / 60))) + " left" : "On") : "Off"]);
+        kv(["Timer", d.timer ? mmss(d.timer[0]) + " left" : "Off"]); if (!portable()) kv(["Menu bar icons", d.hide === "hidden" ? "Hidden" : "Shown"]);
+        if (tools.lastSpeed?.()) kv(["Last speed test", tools.lastSpeed()]);
+        break;
+      }
+      case "hotspot": {
+        const h = s.hotspot;
+        if (!h) { set("Phone hotspot", "—", "Not connected through a phone"); break; }
+        set("Phone hotspot", size((h.down || 0) + (h.up || 0)), `via ${h.iface} · ${h.ip}`);
+        kv(["Connected", dur(Math.max(0, Math.floor(Date.now() / 1000) - h.since))]); kv(["Data used", `↓ ${size(h.down)} · ↑ ${size(h.up)}`]); kv(["Speed now", `↓ ${rate(h.rate_down)}/s · ↑ ${rate(h.rate_up)}/s`]);
+        if (h.drain_w != null) kv(["Mac on battery", `${fixed(h.drain_w, 1)} W average`]);
+        break;
+      }
+      case "plugins": {
+        const on = (plugins.list || []).filter((x) => x.enabled);
+        set("Plugins", String(on.length), on.length === 1 ? "plugin is on" : "plugins are on");
+        on.forEach((x) => extra.push([x.name || x.id, x.paused ? "paused" : `every ${dur(x.refreshSeconds || 0)}`]));
+        break;
+      }
       default: {
-        const cr = CARDS.find(([id]) => id === key), tr = TILES.find(([id]) => id === key);
-        set((cr && cr[1]) || (tr && tr[1]) || "Details", "—", "More figures are on the card in Settings › Dashboard");
+        const found = CARDS.find(([id]) => id === key) || TILES.find(([id]) => id === key);
+        set((found && found[1]) || "Details", "—", "");
       }
     }
     return { title, big, sub, rows: rows.filter(Boolean), extra: extra.filter(Boolean) };
@@ -1534,7 +1631,7 @@
   /** Find a card (⌘F on the Overview, or from the palette): type a few letters, press Enter, and
    *  its more-stats pop-out opens. Every card and tile is listed once, under its module key. */
   function openFinder() {
-    const app = $(".app"); if (!app || $(".cmdk-find", app) || $(".cmdk", app)) return;
+    const app = $(".app"); if (!app || $(".cmdk:not(.out)", app)) return;
     const seen = new Set(), items = [];
     CARDS.forEach(([id, label]) => { if (!seen.has(id)) { seen.add(id); items.push([id, label]); } });
     TILES.forEach(([id, label]) => { const key = TILE_CARD[id] || id; if (!seen.has(key)) { seen.add(key); items.push([key, label]); } });
@@ -1547,21 +1644,27 @@
       sel = Math.min(sel, Math.max(0, shown.length - 1));
       list.replaceChildren(...(shown.length ? shown.map(([id, label], i) => {
         const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="find-o${i}" aria-selected="${i === sel}"><span class="ib" style="--a:var(--accent)">${icon("gauge")}</span><span class="grow"></span></button>`);
-        $(".grow", b).textContent = label; b.addEventListener("click", () => { close(); ov.popOut(id); }); b.addEventListener("pointermove", () => { if (sel !== i) { sel = i; draw(); } });
+        $(".grow", b).textContent = label; b.addEventListener("click", () => { close(); ov.popOut(id); }); b.addEventListener("pointermove", () => { if (sel !== i) { sel = i; mark(); } });
         return b;
       }) : [el("div", "empty", "No matching card")]));
+      mark();
+    };
+    const mark = () => {
+      $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); b.setAttribute("aria-selected", String(i === sel)); if (i === sel) b.scrollIntoView({ block: "nearest" }); });
       if (shown[sel]) q.setAttribute("aria-activedescendant", "find-o" + sel); else q.removeAttribute("aria-activedescendant");
     };
-    const close = (restore = true) => { box.remove(); if (restore && previous && previous.focus && previous.isConnected) previous.focus(); };
+    const close = (restore = true) => { sheets.delete(close); box.remove(); if (restore && previous && previous.focus && previous.isConnected) previous.focus(); };
     q.addEventListener("input", () => { sel = 0; draw(); });
     q.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "f")) { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (["ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % Math.max(1, shown.length); draw(); }
+      if (e.isComposing) return;
+      if (e.key === "Escape" || (cmdKey(e) && e.key.toLowerCase() === "f")) { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (["ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % Math.max(1, shown.length); mark(); }
       else if (e.key === "Enter") { e.preventDefault(); const it = shown[sel]; if (it) { close(); ov.popOut(it[0]); } }
       else if (e.key === "Tab") { e.preventDefault(); q.focus(); }
     });
     box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
-    draw(); app.append(box); q.focus();
+    box.addEventListener("mousedown", (e) => { if (e.target !== q) e.preventDefault(); }); // the field keeps the focus
+    app.append(box); sheets.add(close); draw(); q.focus();
   }
 
   // Weather (F1 + air quality), Time Machine (F2) and the countdown list (F12).
@@ -1618,17 +1721,15 @@
     });
   }
   const cdCache = { at: 0, rows: null };
+  /** countdown_list once every 30 s: the list only changes in the settings window. */
+  async function loadCountdowns() {
+    if (Date.now() - cdCache.at < 30000) return;
+    cdCache.at = Date.now();
+    const r = await call("countdown_list");
+    if (ok(r) && Array.isArray(r)) { cdCache.rows = r; drawCountdownCard(); }
+  }
   function drawCountdownCard() {
-    // countdown_list once every 30 s: the list only changes in the settings window.
-    if (!cdCache.rows || Date.now() - cdCache.at > 30000) {
-      cdCache.at = Date.now();
-      call("countdown_list").then((r) => {
-        if (!ok(r) || !Array.isArray(r)) return;
-        const had = (cdCache.rows || []).length;
-        cdCache.rows = r;
-        if (r.length !== had) { hide(ov.countdown, !r.length); if (r.length) drawCountdownCard(); }
-      });
-    }
+    loadCountdowns();
     const rows = cdCache.rows || [];
     hide(ov.countdown, !rows.length);
     if (!rows.length) return;
@@ -1669,7 +1770,7 @@
 
   // F6 Bluetooth batteries + F7 Audio output: the card reads the fresh RPC on a short throttle and
   // falls back to the sampler's copy; a missing reading is said in words, never shown as 0%.
-  let btRt = { at: 0, data: null }, audioRt = { at: 0, data: null, msg: "" };
+  let btRt = { at: 0, data: null }, audioRt = { at: 0, data: null, msg: "", mine: 0 };
   const freshBt = async () => {
     if (Date.now() - btRt.at < 15000) return;
     btRt.at = Date.now();
@@ -1701,10 +1802,14 @@
     set(ov.bt.cv, rows.length === 1 && rows[0][0] === "Bluetooth" ? "" : String(rows.length));
     swap(ov.bt.body, JSON.stringify(b), () => [listEl(rows)]);
   }
+  const audioSet = (r) => {
+    if (done(r)) { audioRt.at = 0; audioRt.mine = Date.now() + 3000; freshAudio(); } else { audioRt.msg = errText(r); drawAudioCard(lastDash); }
+  };
   function drawAudioCard(d) {
     // A fresh snapshot may show an output again after a temporary "unavailable" cache entry; prefer
     // it over the stale cached object, and let the availability check retry (Astra F10).
-    const a = d.snap.audio && d.snap.audio.available !== false ? d.snap.audio : (audioRt.data || d.snap.audio);
+    // Right after a change made here the answer to it is newer than the snapshot.
+    const a = d.snap.audio && d.snap.audio.available !== false && Date.now() > audioRt.mine ? d.snap.audio : (audioRt.data || d.snap.audio);
     hide(ov.audio, !a || a.available === false);
     if (!a || a.available === false) {
       if (audioRt.data && audioRt.data.available === false && Date.now() - audioRt.at >= 5000) audioRt.at = 0;
@@ -1715,18 +1820,18 @@
     set(ov.audio.cv, a.muted ? "Muted" : a.volume != null ? Math.round(a.volume) + "%" : "—");
     swap(ov.audio.body, JSON.stringify([a, audioRt.msg]), () => {
       const out = [kvEl([["Output", a.name || "No audio output device"], ["Volume", a.volume == null ? "no volume control" : Math.round(a.volume) + "%"]])];
-      out.push(wrapEl("pill", btn(a.muted ? "Unmute" : "Mute", async (b) => { b.disabled = true; const r = await call("audio_set_mute", { muted: !a.muted }); b.disabled = false; if (ok(r)) { audioRt.at = 0; freshAudio(); } else { audioRt.msg = errText(r); drawAudioCard(lastDash); } }, "mini")));
+      out.push(wrapEl("pill", btn(a.muted ? "Unmute" : "Mute", async (b) => { b.disabled = true; const r = await call("audio_set_mute", { muted: !a.muted }); b.disabled = false; audioSet(r); }, "mini")));
       const devs = a.devices || [];
       if (devs.length) {
         out.push(el("div", "sub", "Output devices"));
         const l = el("div", "list");
         devs.forEach((name) => {
-          const li = el("div", "li"); li.append(el("span", "", name), name === a.name ? chip("current") : btn("Use", async (b) => { b.disabled = true; const r = await call("audio_set_output", { name }); b.disabled = false; if (ok(r)) { audioRt.at = 0; audioRt.msg = ""; freshAudio(); } else { audioRt.msg = errText(r); drawAudioCard(lastDash); } }, "mini"));
+          const li = el("div", "li"); li.append(el("span", "", name), name === a.name ? chip("current") : btn("Use", async (b) => { b.disabled = true; const r = await call("audio_set_output", { name }); b.disabled = false; audioSet(r); }, "mini"));
           l.append(li);
         });
         out.push(l);
       }
-      if (audioRt.msg) out.push(wrapEl("pill", el("div", "msg err", audioRt.msg), btn("Open Sound Settings", () => call("open_sound_settings"), "mini")));
+      if (audioRt.msg) out.push(wrapEl("pill", el("div", "msg err", audioRt.msg), btn("Open Sound Settings", () => call("open_sound_settings").then(failToast), "mini")));
       return out;
     });
   }
@@ -1838,7 +1943,12 @@
       drag = null;
       n.classList.remove("dragging"); container.classList.remove("reordering"); document.body.classList.remove("reordering");
       try { n.releasePointerCapture(e.pointerId); } catch (_) { /* not captured */ }
-      if (was) saveOrder();
+      if (!was) return;
+      saveOrder();
+      // Letting go of a dragged tile is not a click on it.
+      const swallow = (c) => { c.preventDefault(); c.stopPropagation(); };
+      container.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => container.removeEventListener("click", swallow, true));
     };
     addEventListener("pointerup", finish);
     addEventListener("pointercancel", finish);
@@ -1882,14 +1992,8 @@
     const top = max || Math.max(1, ...vals.map((v) => v || 0)), step = 100 / Math.max(1, HIST - 1); let pen = "M";
     return vals.map((v, i) => { if (v == null) { pen = "M"; return ""; } const p = `${pen}${(100 - (vals.length - 1 - i) * step).toFixed(1)} ${(22 - (Math.min(v, top) / top) * 20).toFixed(1)}`; pen = "L"; return p; }).join("");
   }
-  // A tile opens the card (or tab) with the details.
+  // The card that covers a tile's module.
   const TILE_CARD = { down: "net", up: "net", load: "cpu", uptime: "cpu", fan: "power", swap: "mem", thermal: "temp", diskio: "disk" };
-  function openTile(id) {
-    if (id === "ping" || id === "vpn") { selectTab("net"); return; }
-    setPref("view", "detailed");
-    if (lastDash) render(lastDash);
-    focusModule(TILE_CARD[id] || id);
-  }
 
   function updateTiles(d) {
     const rows = tileRows(d), before = ov.tiles.dataset.k;
@@ -1924,20 +2028,19 @@
       setTimeout(() => { if (tools.hideFind) { tools.hideFind.scrollIntoView({ block: "center" }); tools.hideFind.focus(); tools.hideFind.select(); } }, 60);
       return;
     }
-    const dest = { ping: "net", timer: "tools" }[m];
-    if (dest) { selectTab(dest, true); return; }
-    const alias = { btbatt: "bt" }[m] || m; // the bar item ids whose Overview card has a shorter id
+    if (MODULE_TAB[m]) { selectTab(MODULE_TAB[m], true); return; }
     if (tab !== "ov") selectTab("ov", true);
-    if (pref("view", "detailed") === "simple") {
-      const t = $(`#p-ov .tile[data-id=${alias === "net" ? "down" : alias}]`);
-      if (t) { t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1300); }
-      return;
-    }
-    const c = $(`#p-ov [data-m~=${alias}]`);
-    if (!c || c.hidden) return;
-    c.scrollIntoView({ block: "start" });
+    const key = MODULE_CARD[m] || m, onScreen = (n) => !!n && n.getClientRects().length > 0;
+    const tile = [m, key, key === "net" ? "down" : key].map((id) => $(`#p-ov .tile[data-id="${id}"]`)).find(onScreen);
+    const c = tile || $$(`#p-ov .card[data-m~="${key}"]`).find(onScreen);
+    // Not on the Overview (switched off, or Simple view without its tile): the same figures in the pop-out.
+    if (!c) { if ([...CARDS, ...TILES].some(([id]) => id === key)) ov.popOut(key); return; }
+    c.scrollIntoView({ block: tile ? "nearest" : "start" });
     c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 1300);
   }
+  // Menu bar items whose card has another id, and those whose details are on another tab.
+  const MODULE_CARD = { btbatt: "bt", load: "cpu", today: "net", date: "clock", meeting: "personal", reminders: "personal", focus: "personal" };
+  const MODULE_TAB = { ping: "net", timer: "tools", awake: "tools" };
 
   const SENSOR_GROUPS = [
     ["CPU cores", (l) => l.includes("tdie") || l.includes("cpu"), "avg"],
@@ -1978,7 +2081,7 @@
     set(cr.temp, s.cpu_temp != null ? tmp(s.cpu_temp) : "—"); set(cr.up, s.uptime ? uptime(s.uptime) : "—");
     set(cr.cores, s.cores.length ? `${s.cores.length} cores` : "");
     if (!s.cores.length) return;
-    const groups = s.ecores && s.pcores && s.ecores + s.pcores === s.cores.length ? [["Efficiency", s.cores.slice(0, s.ecores), "e"], ["Performance", s.cores.slice(s.ecores), "p"]] : [["Cores", s.cores, "e"]];
+    const groups = s.ecores && s.pcores && s.ecores + s.pcores === s.cores.length ? [[coreNames(s)[1], s.cores.slice(0, s.ecores), "e"], [coreNames(s)[0], s.cores.slice(s.ecores), "p"]] : [["Cores", s.cores, "e"]];
     if (cr.coreswrap.children.length !== groups.length || +cr.coreswrap.dataset.n !== s.cores.length) {
       cr.coreswrap.dataset.n = s.cores.length;
       cr.coreswrap.replaceChildren(...groups.map(([name, cs, k]) => { const g = el("div", "coregroup"); g.style.flex = cs.length + " 1 auto"; g.append(el("small", "", `${name} · ${cs.length}`)); const cores = el("div", "cores " + k); cs.forEach(() => cores.append(el("i"))); g.append(cores); return g; }));
@@ -2001,7 +2104,7 @@
       });
     }
     mr.stackEls.forEach((i, k) => { const f = s[ramParts[k][1]] / Math.max(1, s.mem_total); meter(i, "width", f, 100 * f + "%"); });
-    mr.legendVals.forEach((v, k) => set(v, gb(s[ramParts[k][1]]) + " "));
+    mr.legendVals.forEach((v, k) => { set(v, gb(s[ramParts[k][1]]) + " "); hide(v.parentElement, (k === 1 || k === 2) && !s.mem_wired); }); // wired and compressed: macOS only
     const pg = s.paging || {}, moving = [["compressed", pg.compress], ["decompressed", pg.decompress], ["swapped in", pg.swap_in], ["swapped out", pg.swap_out]].filter(([, v]) => v >= 1).map(([n, v]) => `${Math.round(v)} ${n}/s`);
     set(mr.swap, (s.swap_total ? `Swap ${gb(s.swap_used)} of ${gb(s.swap_total)}` : "No swap in use") + (moving.length ? ` · ${moving.join(", ")}` : ""));
     const pr = ["", "Pressure normal", "Pressure rising", "Pressure critical"][s.mem_pressure];
@@ -2029,14 +2132,26 @@
     delete scanBtn.dataset.busy; scanBtn.querySelector("span").textContent = "Find large folders";
     if (!ok(r)) { set(box, errText(r)); return; }
     const notes = [r.cancelled && "Stopped early.", r.unreadable && `${r.unreadable} folders could not be read.`].filter(Boolean);
-    box.replaceChildren(...(r.folders.length ? r.folders.map((f) => { const row = el("div", "li"); row.append(el("span", "", `${size(f.bytes)}  ${f.path}`), btn("Show in Finder", () => call("reveal_path", { path: f.path }))); return row; }) : [el("div", "sub", "No folders found.")]), ...notes.map((n) => el("div", "sub", n)));
+    box.replaceChildren(...(r.folders.length ? r.folders.map((f) => { const row = el("div", "li"); row.append(el("span", "", `${size(f.bytes)}  ${f.path}`), btn("Show in Finder", () => call("reveal_path", { path: f.path }).then(failToast))); return row; }) : [el("div", "sub", "No folders found.")]), ...notes.map((n) => el("div", "sub", n)));
   }
+  const volRow = (v) => {
+    const row = el("div", "vol"), top = el("div", "top"), b = bar(0, "--disk-a", "--disk-b");
+    top.append(el("span", "", v.name), el("span", "mut small", "")); row.append(top, b);
+    if (v.mount) { const found = el("div", "sub"), scan = btn("Find large folders", () => findFolders(v, found, scan), ""); row.append(scan, found); }
+    return { row, name: top.firstChild, top: top.lastChild, fill: $("i", b) };
+  };
   function updateDisk(s) {
     const disk = ov.disk, vols = s.disks.length ? s.disks : [{ name: "Startup disk", used: s.disk_used, total: s.disk_total }];
     set(disk.cv, pct((100 * s.disk_used) / Math.max(1, s.disk_total)));
     const sig = vols.map((v) => v.mount).join("|");
-    if (disk.sig !== sig) { disk.sig = sig; volEls.clear(); disk.vols.replaceChildren(...vols.map((v) => { const w = el("div", "vol"), top = el("div", "top"), b = bar(0, "--disk-a", "--disk-b"); top.append(el("span", "", v.name), el("span", "mut small", "")); w.append(top, b); if (v.mount) { const found = el("div", "sub"), scan = btn("Find large folders", () => findFolders(v, found, scan), ""); w.append(scan, found); } volEls.set(v.mount, { top: top.lastChild, fill: $("i", b) }); return w; })); }
-    vols.forEach((v) => { const r = volEls.get(v.mount); if (r) { set(r.top, `${size(v.used)} of ${size(v.total)}`); const f = v.used / Math.max(1, v.total); meter(r.fill, "width", f, 100 * f + "%"); } });
+    if (disk.sig !== sig) {
+      disk.sig = sig;
+      // A volume that stays keeps its row, and with it a folder scan and its result.
+      const rows = new Map(vols.map((v) => [v.mount, volEls.get(v.mount) || volRow(v)]));
+      volEls.clear(); rows.forEach((r, mount) => volEls.set(mount, r));
+      disk.vols.replaceChildren(...[...rows.values()].map((r) => r.row));
+    }
+    vols.forEach((v) => { const r = volEls.get(v.mount); if (r) { set(r.name, v.name); set(r.top, `${size(v.used)} of ${size(v.total)}`); const f = v.used / Math.max(1, v.total); meter(r.fill, "width", f, 100 * f + "%"); } });
     const io = [["Read", rate(s.disk_read) + "/s"], ["Write", rate(s.disk_write) + "/s"], smart ? ["Health (SMART)", smart] : null];
     // All physical disks, shown only when they read differently from the startup volume above.
     if (s.disk_read_all != null && (rate(s.disk_read_all) !== rate(s.disk_read) || rate(s.disk_write_all) !== rate(s.disk_write))) io.splice(2, 0, ["All disks", `R ${rate(s.disk_read_all)}/s · W ${rate(s.disk_write_all)}/s`]);
@@ -2152,7 +2267,8 @@
         if (session.since) rows.push(["Up since", new Date(session.since * 1000).toLocaleString([], { hour: "2-digit", minute: "2-digit", month: "short", day: "numeric" })]);
       }
       if (v) {
-        rows.push(["Interface", v[0]], ["Tunnel address", v[1]]);
+        if (!session || session.interface !== v[0]) rows.push(["Interface", v[0]]);
+        rows.push(["Tunnel address", v[1]]);
         if (place) rows.push(["Exit location", place]);
         if (ip) rows.push(["Public IP", ip]);
         if (mtu) rows.push(["MTU", `${mtu} bytes`]);
@@ -2200,7 +2316,7 @@
     if (on(ov.hotspot)) drawHotspotCard(d);
     if (on(ov.disk)) updateDisk(s);
     if (on(ov.batt)) { hide(ov.batt, !s.battery); if (s.battery) updateBatt(s.battery, s.temps); }
-    if (on(ov.battin)) drawBattInsightsCard();
+    if (on(ov.battin)) { hide(ov.battin, !s.battery); if (s.battery) drawBattInsightsCard(); }
     if (on(ov.gpu)) {
       hide(ov.gpu, s.gpu == null);
       if (s.gpu != null) { set($(".ct", ov.gpu), s.gpu_name || "GPU"); set(ov.gpu.cv, pct(s.gpu)); ov.gpu.spark.set(s.gpu_hist, 100, false, s.gpu_hist_times, "pct"); const gpuRows = [...(s.gpu_temp != null ? [["Temperature", tmp(s.gpu_temp)]] : []), ...((s.gpus || []).length > 1 ? s.gpus.map((g, i) => [g.name || `GPU ${i + 1}`, g.usage == null ? "—" : pct(g.usage)]) : [])];
@@ -2209,7 +2325,7 @@
     if (on(ov.sens)) {
       hide(ov.sens, !s.temps.length);
       if (s.temps.length) {
-        const rows = [["Thermal state", THERMAL[s.thermal || 0] || "?"], ...(s.cpu_temp_max ? [["Hottest sensor", `${s.cpu_temp_max.label} · ${tmp(s.cpu_temp_max.c)}`]] : []), ...(s.low_power ? [["Low Power Mode", "On"]] : []), ...(sensorsOpen ? s.temps.map((x) => [x.label, tmp(x.c)]) : sensorRows(s.temps))];
+        const rows = [...(s.thermal != null ? [["Thermal state", THERMAL[s.thermal] || "?"]] : []), ...(s.cpu_temp_max ? [["Hottest sensor", `${s.cpu_temp_max.label} · ${tmp(s.cpu_temp_max.c)}`]] : []), ...(s.low_power ? [["Low Power Mode", "On"]] : []), ...(sensorsOpen ? s.temps.map((x) => [x.label, tmp(x.c)]) : sensorRows(s.temps))];
         swap(ov.sens.body, sensorsOpen + rows.join(), () => {
           const t = el("button", "link", sensorsOpen ? "Group sensors" : `Show all ${s.temps.length}`); t.addEventListener("click", () => { sensorsOpen = !sensorsOpen; setPref("sensors", sensorsOpen ? "all" : "grouped"); updateOverview(lastDash); });
           return [listEl(rows), t];
@@ -2278,6 +2394,7 @@
     // BSSID, so an RSSI of 0 alone must not turn the card into "Not connected" (Astra F21).
     const r = ov.wifi.r, conn = w.on && (w.rssi !== 0 || !!(w.ssid || w.bssid));
     if (!ov.wifi.sw.disabled) ov.wifi.sw.checked = w.on;
+    ov.wifi.drawBack(w.on);
     const bars = !conn ? 0 : wifiBars(w.rssi);
     [...r.sig.children].forEach((b, i) => b.classList.toggle("on", i < bars));
     r.sig.classList.toggle("off", !conn);
@@ -2326,7 +2443,7 @@
   }
   function buildNetwork() {
     const p = $("#p-net");
-    p.append(el("div", "", ""), tpl(`<section class="card" id="dns-card" style="--a:var(--net-a);--b:var(--net-b)"><div class="ch">${badge("globe", "--net-a", "--net-b")}<div class="ct">DNS</div><div class="grow"></div><div class="cv mut small" id="dns-svc"></div></div>
+    p.append(el("div", "", ""), tpl(`<section class="card" id="dns-card" data-mac="1" style="--a:var(--net-a);--b:var(--net-b)"><div class="ch">${badge("globe", "--net-a", "--net-b")}<div class="ct">DNS</div><div class="grow"></div><div class="cv mut small" id="dns-svc"></div></div>
       <div class="sub" id="dns-cur">Using the system default</div>
       <div class="pill"><select id="dns-sel" aria-label="DNS resolver"></select><button class="btn primary" id="dns-go">Apply</button></div>
       <div class="pill"><input type="text" id="dns-custom" placeholder="Custom: 1.1.1.1, 9.9.9.9"><button class="btn" id="dns-go2">Use</button></div>
@@ -2337,7 +2454,7 @@
     tools.usage = { cv: du.cv, bars: el("div", "ubars"), kv: el("div"), key: "", apps: el("div", "list"), akey: "" };
     const range = select([["1", "Today"], ["7", "7 days"], ["30", "30 days"]], () => pref("usage-range", "1"), (v) => { setPref("usage-range", v); tools.usage.akey = ""; if (lastDash) drawUsage(lastDash.snap); });
     range.setAttribute("aria-label", "Data usage time range");
-    const head = el("div", "pill"); range.style.flex = "none"; range.style.width = "auto"; head.append(el("div", "sub grow", "Apps"), range); tools.usage.range = range;
+    const head = el("div", "pill"); range.style.flex = "none"; range.style.width = "auto"; head.append(macOnly(el("div", "sub grow", "Apps")), range); tools.usage.range = range; macOnly(tools.usage.apps);
     du.append(tools.usage.bars, tools.usage.kv, head, tools.usage.apps); p.append(du);
     // Live per-app bandwidth (#290): the tray keeps a rolling nettop window, so a poll is a rate,
     // not a cumulative total. Sortable: tap a header to rank by total, download, upload or name.
@@ -2361,7 +2478,7 @@
     }
     const naTimer = setInterval(async () => {
       if (!na.isConnected) return clearInterval(naTimer);
-      if (tab !== "net" || window.__hidden) return;
+      if (tab !== "net" || window.__hidden || portable()) return;
       const r = await call("net_mon");
       if (ok(r)) { naLast = r; drawByApp(); } else say(naMsg, r);
       drawHist();
@@ -2402,10 +2519,11 @@
     }
     ah.append(ahHead, ahMsg, ahKv, ahBars, ahList, el("div", "mut small", "One sample a minute, taken only while the network monitor is reporting. A minute with no traffic is left out, and anything past the top 8 apps that minute is grouped as other. An app nettop could not name is grouped as unknown."));
     p.append(ah);
-    tools.netOpen = () => { drawHist(); call("net_mon").then((r) => { if (ok(r)) { naLast = r; drawByApp(); } }); };
+    tools.netOpen = () => { if (portable()) return; drawHist(); call("net_mon").then((r) => { if (ok(r)) { naLast = r; drawByApp(); } }); };
     naBtns[0].classList.add("primary");
     $("#dns-go").addEventListener("click", () => applyDns("dns_set", { preset: $("#dns-sel").value }));
     $("#dns-go2").addEventListener("click", () => applyDns("dns_set_custom", { servers: $("#dns-custom").value }));
+    $("#dns-custom").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#dns-go2").click(); });
   }
   let usageDays = [], appDays = [], usageAt = 0, onSpeedStorage = () => {};
   /** Top apps for the chosen range, plus what no app was seen for (short connections). */
@@ -2446,8 +2564,8 @@
   // Cards of the Network tab live across ticks: only what changed is touched, so nothing flickers.
   const netCards = new Map(), netParts = {};
   let netHosts = "";
-  /** The node for `name`, rebuilt only when `key` changes. */
-  const keyed = (name, key, build) => { const k = netParts[name]; if (k && k.key === key) return k.node; const node = build(); netParts[name] = { key, node }; return node; };
+  /** The node for `name`, rebuilt only when `key` changes, and not while the pointer is held on it. */
+  const keyed = (name, key, build) => { const k = netParts[name]; if (k && (k.key === key || held(k.node))) return k.node; const node = build(); netParts[name] = { key, node }; return node; };
   function hostCard(t, i) {
     let c = netCards.get(i);
     if (!c) {
@@ -2474,7 +2592,7 @@
   function dnsLatencyList(rows) {
     const l = el("div", "list"), best = rows.filter((r) => r.ms != null).reduce((a, r) => (!a || r.ms < a.ms ? r : a), null);
     rows.forEach((r) => {
-      const li = liRow(hostLabel(r.server) + (r.system ? "  (system)" : "") + (r === best && rows.length > 1 ? " · fastest" : ""), r.ms == null ? "no reply" : ms(r.ms)), preset = !r.system && DNS_PRESET_OF[r.server];
+      const li = liRow(hostLabel(r.server) + (r.system ? "  (system)" : "") + (r === best && rows.length > 1 ? " · fastest" : ""), r.ms == null ? "no reply" : ms(r.ms)), preset = !r.system && !portable() && DNS_PRESET_OF[r.server];
       // The tag says which resolver was asked: the Mac's own setting, or a public one queried directly.
       if (r.system) li.title = "The DNS server your Mac uses by default";
       if (preset && r.ms != null) {
@@ -2492,7 +2610,7 @@
     if (st === "portal") {
       out.push(keyed("banner", st + p.captive.url, () => {
         const b = el("div", "banner"); b.append(el("b", "", "Captive portal: sign in to use this network"));
-        if (p.captive.url) { const url = p.captive.url; b.append(btn("Open login", () => call("open_url", { url }), "primary")); }
+        if (p.captive.url) { const url = p.captive.url; b.append(btn("Open login", () => call("open_url", { url }).then(failToast), "primary")); }
         return b;
       }));
     } else if (st === "offline") out.push(keyed("banner", st, () => { const b = el("div", "banner bad"); b.append(el("b", "", "No connection")); return b; }));
@@ -2511,7 +2629,7 @@
       out.push(keyed("out", JSON.stringify([d.outages, up]), () => {
         const c = card("Reliability", "bell", "--bad", "--disk-b", up[0]);
         c.append(kvEl([["Up, last 24 hours", up[0]], ["Up, last 7 days", up[1]]]));
-        c.append(btn("Export outages (CSV)", async () => { const r = await call("outages_export"); toast(ok(r) ? "Saved to Downloads" : errText(r)); }));
+        c.append(btn("Export outages (CSV)", async () => { const r = await call("outages_export"); toast(ok(r) ? "Saved to Downloads" : errText(r), !ok(r)); }));
         const o = d.outages || [];
         c.append(o.length ? wrapEl("", el("div", "sub", "Recent outages"), listEl(o.map((x) => [new Date(x.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), x.end ? (x.end === x.start ? "unknown length" : dur(x.end - x.start)) : "ongoing"]))) : el("div", "sub", "No outages logged. Top Frame notes one when every host stops answering."));
         return c;
@@ -2532,7 +2650,7 @@
         const c = card("Addresses", "net", "--misc-a", "--misc-b"), rows = ifs.map((i) => [i.name, i.ips.join(", ")]);
         if (p.public_ip) rows.unshift(["Public", p.public_ip]);
         const l = listEl(rows);
-        $$(".li", l).forEach((r) => { r.classList.add("copy"); r.title = "Click to copy"; r.tabIndex = 0; r.setAttribute("role", "button"); r.addEventListener("click", async () => toast((await copyText(r.lastChild.textContent)) ? "Copied" : "Could not copy")); r.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.click(); } }); });
+        $$(".li", l).forEach((r) => { r.classList.add("copy"); r.title = "Click to copy"; r.tabIndex = 0; r.setAttribute("role", "button"); r.addEventListener("click", () => copyToast(r.lastChild.textContent)); r.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.click(); } }); });
         c.append(l); return c;
       }));
     }
@@ -2552,7 +2670,9 @@
     $("#dns-go").disabled = !info.presets.length;
     set($("#dns-svc"), info.service ? `${info.service} · ${info.interface}` : "no active service");
     set($("#dns-cur"), info.active ? `Using ${info.active} (active) · ${info.servers.join(", ")}` : info.servers.length ? "Using " + info.servers.join(", ") : "Using the system default");
-    $("#dns-sel").replaceChildren(...info.presets.map((x) => { const o = el("option", "", (x === "default" ? "System default" : x) + (x === info.active ? " (active)" : "")); o.value = x; return o; }));
+    const sel = $("#dns-sel"), was = sel.value;
+    sel.replaceChildren(...info.presets.map((x) => { const o = el("option", "", (x === "default" ? "System default" : x) + (x === info.active ? " (active)" : "")); o.value = x; return o; }));
+    const pick = [was, info.active].find((x) => x && info.presets.includes(x)); if (pick) sel.value = pick; // not always the first one
   }
   async function applyDns(cmd, args) {
     const msg = $("#dns-msg"), btns = $$("#dns-card .btn");
@@ -2589,7 +2709,7 @@
     n.title = "Lower this process's priority: 0 normal, 20 lowest. Raising priority needs an administrator, so it is not offered."; n.setAttribute("aria-label", `Priority for ${r.name}`);
     const b = btn("Set priority", async () => {
       const v = Number(n.value);
-      if (n.value.trim() === "" || !Number.isInteger(v) || v < 0 || v > 20) { toast("Enter a priority from 0 to 20 (higher is lower priority)"); return; }
+      if (n.value.trim() === "" || !Number.isInteger(v) || v < 0 || v > 20) { toast("Enter a priority from 0 to 20 (higher is lower priority)", true); return; }
       const x = await call("proc_renice", { pid: r.pid, nice: v }); toast(done(x) ? `${clean(r.name)} priority ${v}` : errText(x), !done(x));
     }, "mini"); w.append(n, b); return w;
   };
@@ -2611,32 +2731,47 @@
     if (!Array.isArray(list)) return;
     let box = $("#proc-paused");
     if (!box) { box = el("div", "list"); box.id = "proc-paused"; $("#p-proc").prepend(box); }
-    box.replaceChildren(...list.map((p) => {
-      const li = liRow(`Paused · pid ${p.pid}`, `resumes in ${Math.floor(p.secs / 60)}:${String(p.secs % 60).padStart(2, "0")}`);
-      li.append(btn("Resume", async () => { const x = await call("proc_signal", { pid: p.pid, signal: "cont" }); toast(ok(x) ? "Resumed" : errText(x)); pollProcs(); }, "mini"));
+    hide(box, !list.length);
+    swap(box, list.map((p) => p.pid).join(), () => list.map((p) => {
+      const li = liRow(`Paused · pid ${p.pid}`, "");
+      li.append(btn("Resume", async () => { const x = await call("proc_signal", { pid: p.pid, signal: "cont" }); toast(ok(x) ? "Resumed" : errText(x), !ok(x)); pollProcs(); }, "mini"));
       return li;
     }));
+    list.forEach((p, i) => set(box.children[i]?.children[1], `resumes in ${Math.floor(p.secs / 60)}:${String(p.secs % 60).padStart(2, "0")}`));
+  }
+
+  function procRow(r) {
+    const li = liRow(clean(r.name), ""), val = li.lastChild, q = quitBtn(r); li.title = "pid " + r.pid; li.tabIndex = 0; li.classList.add("proc-row");
+    const more = btn("", () => { const open = li.classList.toggle("open"); more.setAttribute("aria-expanded", open); }, "mini qb more", "more"); more.setAttribute("aria-label", `More actions for ${clean(r.name)}`); more.setAttribute("aria-expanded", "false"); more.title = "Pause, resume, terminate or deprioritize";
+    li.insertBefore(wrapEl("qbs", q, more), val); li.append(wrapEl("pill proc-actions", signalBtn(r, "stop", "Pause"), signalBtn(r, "cont", "Resume"), signalBtn(r, "term", "TERM", true), signalBtn(r, "kill", "KILL", true), reniceControl(r)));
+    li.sync = (text) => { set(val, text); q.sync(); };
+    return li;
+  }
+  /** Puts `rows` into `list` in that order. Nothing moves while the pointer is held on the list, and the focused
+   *  row stays where it is: moving a node drops its focus, so the others go around it. */
+  function arrange(list, rows) {
+    const old = [...list.children];
+    if (held(list) || (rows.length === old.length && rows.every((n, i) => old[i] === n))) return;
+    const was = old.findIndex((n) => n.contains(document.activeElement)), at = rows.indexOf(old[was]);
+    old.forEach((n) => rows.includes(n) || n.remove());
+    if (at >= 0) { old[was].before(...rows.slice(0, at)); old[was].after(...rows.slice(at + 1)); return; }
+    list.append(...rows);
+    if (was >= 0) rows[Math.min(was, rows.length - 1)]?.focus({ preventScroll: true });
   }
 
   function renderProcs(p) {
     const host = $("#p-proc");
     if (p.error) { if (!tools.procErr) { tools.procErr = el("div", "msg err"); host.prepend(tools.procErr); } set(tools.procErr, p.error); }
     else if (tools.procErr) { tools.procErr.remove(); tools.procErr = null; }
-    // Cards are rebuilt only when their set of processes changes; otherwise values are updated in place, so a
-    // click on Quit is never lost to a rebuild between mouse down and up, and hover state survives.
+    // One row per process, kept while it stays in the ranking: a click, an open "More" panel, the hover and
+    // the focus survive every new sample, and only the values and the order change.
     const mk = (title, ico, a, b, rows, f, empty = "Nothing to show") => {
-      const key = rows.map((r) => r.pid + clean(r.name)).join("|");
       let c = procCards[title];
-      if (c && c.key === key) { rows.forEach((r, i) => { set(c.vals[i], f(r)); c.qbs[i].sync(); }); return c; }
-      // A new ranking rebuilds the rows only: the card and its header stay, so the header icon does not
-      // replay its entrance animation (and the card is not re-inserted) on every reshuffle.
-      if (c) while (c.lastElementChild !== c.firstElementChild) c.lastElementChild.remove(); else c = procCards[title] = card(title, ico, a, b);
-      c.key = key; c.vals = []; c.qbs = [];
-      if (!rows.length) { c.append(el("div", "sub", empty)); return c; }
-      const l = el("div", "list");
-      rows.forEach((r) => { const li = liRow(clean(r.name), f(r)), q = quitBtn(r); li.title = "pid " + r.pid; li.tabIndex = 0; li.classList.add("proc-row"); c.vals.push(li.children[1]); c.qbs.push(q); const more = btn("", () => { const open = li.classList.toggle("open"); more.setAttribute("aria-expanded", open); }, "mini qb more", "more"); more.setAttribute("aria-label", `More actions for ${clean(r.name)}`); more.setAttribute("aria-expanded", "false"); more.title = "Pause, resume, terminate or deprioritize";
-        li.insertBefore(wrapEl("qbs", q, more), li.lastChild); li.append(wrapEl("pill proc-actions", signalBtn(r, "stop", "Pause"), signalBtn(r, "cont", "Resume"), signalBtn(r, "term", "TERM", true), signalBtn(r, "kill", "KILL", true), reniceControl(r))); l.append(li); });
-      c.append(l); return c;
+      if (!c) { c = procCards[title] = card(title, ico, a, b); c.rows = new Map(); c.list = el("div", "list"); c.none = el("div", "sub", empty); c.append(c.list, c.none); }
+      c.rows = new Map(rows.map((r) => { const key = r.pid + ":" + r.name, li = c.rows.get(key) || procRow(r); li.sync(f(r)); return [key, li]; }));
+      arrange(c.list, [...c.rows.values()]);
+      hide(c.list, !c.list.children.length); hide(c.none, !c.list.hidden);
+      return c;
     };
     let live = $("#proc-live");
     if (!live) {
@@ -2654,7 +2789,7 @@
     if (cards.some((c, i) => live.children[i] !== c) || live.children.length !== cards.length) live.replaceChildren(...cards);
     if (!procsMoreBuilt) {
       procsMoreBuilt = true;
-      const c = card("Network and energy", "activity", "--net-a", "--cpu-b"); c.append(el("div", "sub", "These need a short measurement (about 2 seconds)."));
+      const c = macOnly(card("Network and energy", "activity", "--net-a", "--cpu-b")); c.append(el("div", "sub", "These need a short measurement (about 2 seconds)."));
       const out = el("div", "list"), row = el("div", "pill");
       // A failed probe shows its error; the empty-state line is for a probe that worked and found nothing.
       const probe = (label, cmd, empty, rowOf) => btn(label, async (b) => {
@@ -2666,8 +2801,8 @@
         probe("Top energy", "top_energy", "Nothing drew measurable power in the 2-second sample", (x) => liRow(clean(x.name), `${x.power.toFixed(1)} Energy Impact`)),
       );
       c.append(row, out, el("div", "sub", "Energy Impact is Activity Monitor's score for how much power an app uses. Higher values drain the battery faster.")); host.append(c);
-      const am = el("div", "pill"); am.style.margin = "4px 2px 0";
-      am.append(btn("Open Activity Monitor", () => call("open_activity_monitor"), "", "activity"));
+      const am = macOnly(el("div", "pill")); am.style.margin = "4px 2px 0";
+      am.append(btn("Open Activity Monitor", () => call("open_activity_monitor").then(failToast), "", "activity"));
       host.append(am);
     }
   }
@@ -2697,7 +2832,7 @@
       const r = await call("speed_test", force ? { force: true } : null); clearInterval(tk); b.disabled = false; cancel.hidden = true;
       say(sOut, r, ok(r) && (r.verdict || "Done"));
       if (!ok(r) && /metered/i.test(errText(r))) sOut.append(" ", btn("Run anyway", () => runSpeed(b, true), "mini"));
-      if (ok(r)) { showSpeed(r); saveSpeed(r); drawSpeed(); drawWeek(); }
+      if (ok(r)) { showSpeed(r); saveSpeed(r); drawWeek(); }
     };
     const run = btn("Run speed test", (b) => runSpeed(b, false), "primary", "play");
     const cancel = btn("Cancel", async () => { const r = await call("speed_test_cancel"); if (!done(r)) toast(errText(r), true); }, "danger"); cancel.hidden = true;
@@ -2708,12 +2843,18 @@
     const histGet = () => { try { const rows = JSON.parse(localStorage.getItem("bw-speed") || "[]"); return Array.isArray(rows) ? rows.filter((x) => x && num(x.t) && num(x.d) && (x.u == null || num(x.u))) : []; } catch (_) { return []; } };
     tools.lastSpeed = () => { const r = histGet()[0]; return r ? r.d.toFixed(0) + " Mbit/s" : ""; };
     const saveSpeed = (r) => { if (!num(r.down_mbps)) return; try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: num(r.up_mbps) ? r.up_mbps : null, g: r.grade || null }, ...histGet()].slice(0, 8))); } catch (_) { /* private mode */ } };
-    let speedAll = false;
+    let speedAll = false, logged = 0;
+    const clearSpeed = async () => {
+      if (!(await window.TopFrameDialogs.confirm("Delete every saved speed test result? This cannot be undone.", { title: "Clear speed history?", confirmLabel: "Clear", danger: true }))) return;
+      const r = await call("speed_log_clear"); if (!done(r)) { toast(errText(r), true); return; }
+      try { localStorage.removeItem("bw-speed"); } catch (_) { /* private mode */ }
+      drawWeek();
+    };
     const drawSpeed = () => {
       const all = histGet(), h = speedAll ? all : all.slice(0, 5);
       speedHist.replaceChildren(...(all.length ? [el("div", "sub", "Recent results")] : []), ...h.map((x) => liRow(new Date(x.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), `↓ ${x.d.toFixed(0)} · ↑ ${num(x.u) ? x.u.toFixed(0) : "—"} Mbit/s${x.g ? " · " + x.g : ""}`)),
         ...(all.length > 5 ? [btn(speedAll ? "Show fewer" : `Show all ${all.length}`, () => { speedAll = !speedAll; drawSpeed(); }, "link")] : []),
-        ...(all.length ? [btn("Clear history", async () => { if (!(await window.TopFrameDialogs.confirm("Delete every saved speed test result? This cannot be undone.", { title: "Clear speed history?", confirmLabel: "Clear", danger: true }))) return; try { localStorage.removeItem("bw-speed"); } catch (_) { /* private mode */ } drawSpeed(); }, "link")] : []));
+        ...(all.length || logged ? [btn("Clear history", clearSpeed, "link")] : []));
     };
     onSpeedStorage = drawSpeed;
     drawSpeed();
@@ -2723,7 +2864,9 @@
     const drawWeek = async () => {
       const r = await call("speed_log");
       const rows = ok(r) && Array.isArray(r) ? r.filter((x) => x && num(x.t) && num(x.down)) : [];
+      logged = rows.length; drawSpeed();
       const top = Math.max(1, ...rows.map((x) => x.down));
+      hide(week, !rows.length);
       week.replaceChildren(...rows.map((x) => {
         const b = el("div");
         b.title = `${new Date(x.t * 1000).toLocaleString()}: ↓ ${x.down.toFixed(0)} Mbit/s`;
@@ -2732,7 +2875,7 @@
       }));
       weekMsg.textContent = rows.length ? `Last 7 days: ${rows.length} result${rows.length === 1 ? "" : "s"}.` : "Last 7 days: no results yet. Run a test, or schedule one in Settings.";
     };
-    drawWeek();
+    hide(week, true);
     speed.append(sRow, sOut, sRes, speedHist, week, weekMsg);
 
     // Charge limit (AlDente): macOS's own limit, so it holds while the Mac sleeps or Top Frame is closed.
@@ -2746,26 +2889,28 @@
       const pick = (l) => btn(l >= 100 ? "Off" : l + "%", async (x) => { x.disabled = true; const q = await call("charge_set", { limit: l }); drawCharge(ok(q) ? q : r); if (!ok(q)) say(cMsg, q); }, l === r.limit ? "primary" : "");
       cRow.replaceChildren(...r.limits.map(pick), ...(r.limit < 100 ? [btn("Charge to 100% once", async (x) => { x.disabled = true; const q = await call("charge_full"); x.disabled = false; if (ok(q)) toast("Charging to 100% this time"); else say(cMsg, q); })] : []));
     };
-    cMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawCharge);
+    cMsg.textContent = "Reading the charge limit…";
     chg.append(cRow, cMsg);
 
     const power = card("Power", "power", "--misc-a", "--misc-b"), pRow = el("div", "pill");
-    pRow.append(btn("Sleep display", () => call("power_action", { action: "display" }).then(failToast)), btn("Sleep Mac", async () => { if (!(await window.TopFrameDialogs.confirm("Sleep the Mac now? Downloads, calls and any running job stop until you wake it.", { title: "Sleep the Mac?", confirmLabel: "Sleep", danger: true }))) return; failToast(await call("power_action", { action: "sleep" })); }), btn("Lock screen", () => call("power_action", { action: "lock" }).then(failToast)));
-    const lpRow = el("div", "pill");
-    lpRow.append(el("span", "sub", "Low Power Mode for"), ...[[30, "30 min"], [60, "1 h"], [120, "2 h"]].map(([m, label]) => btn(label, async () => { const r = await call("low_power_timer", { minutes: m }); toast(done(r) ? `Low Power Mode for ${label}` : errText(r)); }, "mini")), btn("Cancel timer", async () => { const r = await call("low_power_timer", {}); toast(done(r) ? "Low Power timer cancelled" : errText(r)); }, "mini"));
+    pRow.append(macOnly(btn("Sleep display", () => call("power_action", { action: "display" }).then(failToast))), macOnly(btn("Sleep Mac", async () => { if (!(await window.TopFrameDialogs.confirm("Sleep the Mac now? Downloads, calls and any running job stop until you wake it.", { title: "Sleep the Mac?", confirmLabel: "Sleep", danger: true }))) return; failToast(await call("power_action", { action: "sleep" })); })), btn("Lock screen", () => call("power_action", { action: "lock" }).then(failToast)));
+    const lpRow = macOnly(el("div", "pill"));
+    lpRow.append(el("span", "sub", "Low Power Mode for"), ...[[30, "30 min"], [60, "1 h"], [120, "2 h"]].map(([m, label]) => btn(label, async () => { const r = await call("low_power_timer", { minutes: m }); toast(done(r) ? `Low Power Mode for ${label}` : errText(r), !done(r)); }, "mini")), btn("Cancel timer", async () => { const r = await call("low_power_timer", {}); toast(done(r) ? "Low Power timer cancelled" : errText(r), !done(r)); }, "mini"));
     power.append(pRow, lpRow);
 
     const tr = card("Traceroute", "globe", "--ping-a", "--ping-b"), trIn = el("input"), trOut = el("div", "list"), trMsg = el("div", "msg"), trRow = el("div", "pill");
     trIn.type = "text"; trIn.placeholder = "example.com"; trIn.value = "1.1.1.1";
-    const trCancel = btn("Cancel", () => call("traceroute_cancel").then(failToast), "danger");
-    trRow.append(trIn, trCancel, btn("Trace", async (b) => {
-      b.disabled = true; trMsg.className = "msg"; trMsg.textContent = "Tracing (up to 45 s)…"; trOut.replaceChildren();
+    const trCancel = btn("Cancel", () => call("traceroute_cancel").then(failToast), "danger"); trCancel.hidden = true;
+    const trGo = btn("Trace", async (b) => {
+      b.disabled = true; trCancel.hidden = false; trMsg.className = "msg"; trMsg.textContent = "Tracing (up to 45 s)…"; trOut.replaceChildren();
       // Hops are read while the run goes on (the backend keeps them as each line arrives).
       const poll = setInterval(async () => { const h = await call("traceroute_hops"); if (ok(h) && Array.isArray(h)) trOut.replaceChildren(...h.map((x) => liRow(`${x.n}  ${x.ip || "*"}`, x.ms == null ? "" : ms(x.ms)))); }, 400);
-      const r = await call("traceroute", { host: trIn.value }); clearInterval(poll); b.disabled = false;
+      const r = await call("traceroute", { host: trIn.value }); clearInterval(poll); b.disabled = false; trCancel.hidden = true;
       say(trMsg, r, "");
       if (ok(r)) trOut.replaceChildren(...r.map((h) => liRow(`${h.n}  ${h.ip || "*"}`, h.ms == null ? "" : ms(h.ms))));
-    }));
+    });
+    trIn.addEventListener("keydown", (e) => { if (e.key === "Enter") trGo.click(); });
+    trRow.append(trIn, trCancel, trGo);
     tr.append(trRow, trMsg, trOut);
 
     const nRow = el("div", "pill"), nMsg = el("div", "msg");
@@ -2777,14 +2922,14 @@
     [[25, "25 min"], [50, "50 min"], [90, "90 min"], [120, "2 h"], [240, "4 h"], [0, "Until stopped"]].forEach(([m, l]) => aRow.append(btn(l, async () => { const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? "Keeping your Mac awake" : ok(r) ? "Could not start" : errText(r, "keep the Mac awake"), !ok(r)); })));
     tools.awakeStop = btn("Stop", () => call("awake_set", { on: false }).then(failToast), "danger");
     // A timed session gets the "Add time" setting's minutes more, without a gap (the backend starts the new process first).
-    tools.awakeMore = btn("Add time", async () => { const r = await call("awake_extend"); toast(ok(r) ? "Time added to the session" : errText(r)); });
+    tools.awakeMore = btn("Add time", async () => { const r = await call("awake_extend"); toast(ok(r) && r ? "Time added to the session" : ok(r) ? "No timed session is running" : errText(r), !(ok(r) && r)); });
     tools.awakeLog = el("div", "list");
     aRow.append(tools.awakeMore, tools.awakeStop);
     const aMin = el("input"), aCustom = el("div", "pill");
     aMin.type = "text"; aMin.placeholder = "Minutes (45), or a time (6:30 pm)"; aMin.style.flex = "1";
     const startCustom = async () => {
       const m = minutesFrom(aMin.value);
-      if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)"); return; }
+      if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)", true); return; }
       const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? `Awake for ${dur(m * 60)}` : errText(r, "keep the Mac awake"), !ok(r));
     };
     aMin.addEventListener("keydown", (e) => { if (e.key === "Enter") startCustom(); });
@@ -2798,16 +2943,20 @@
       const r = await call("awake_lid_set", { on }); lidSw.disabled = false;
       if (ok(r)) { lidSw.checked = r; toast(r ? "Stays awake with the lid closed" : "Sleeps when the lid closes"); } else { lidSw.checked = !on; toast(errText(r), true); }
     });
-    call("settings_get").then((s) => { if (ok(s)) lidSw.checked = !!s.awake.lid; });
-    const aLid = el("div", "row small"); aLid.style.marginTop = "10px"; aLid.append(el("span", "mut", "Also with the lid closed"), lidSw);
-    const pbRow = el("div", "pill"); pbRow.style.marginTop = "10px";
+    tools.visit = () => {
+      if (portable()) return;
+      call("charge_get").then(drawCharge);
+      call("settings_get").then((s) => { if (ok(s) && !lidSw.disabled) lidSw.checked = !!s.awake.lid; });
+    };
+    const aLid = macOnly(el("div", "row small")); aLid.style.marginTop = "10px"; aLid.append(el("span", "mut", "Also with the lid closed"), lidSw);
+    const pbRow = macOnly(el("div", "pill")); pbRow.style.marginTop = "10px";
     tools.powerbankBtn = btn("Power bank mode", async () => {
       const on = !tools.powerbankOn;
       const r = await call("powerbank_set", { on });
       toast(ok(r) ? (on ? "Power bank mode: charging in a bag" : "Power bank mode off") : errText(r), !ok(r));
     });
     pbRow.append(tools.powerbankBtn);
-    const pbNote = el("div", "sub", "Charge a phone from the Mac in a bag: stays awake with the lid closed, screen off, stops before the battery runs out.");
+    const pbNote = macOnly(el("div", "sub", "Charge a phone from the Mac in a bag: stays awake with the lid closed, screen off, stops before the battery runs out."));
     awake.append(tools.awakeInfo, tools.awakeAgents, aRow, aCustom, aLid, pbRow, pbNote, el("div", "t", "Recent sessions"), tools.awakeLog);
 
     const lidC = card("Lid action", "laptop", "--bad", "--disk-b", "");
@@ -2821,7 +2970,7 @@
     tools.timerStop = btn("Stop", async () => { const r = await call("timer_stop"); if (!done(r)) toast(errText(r), true); }, "danger");
     tRow.append(tools.timerMore, tools.timerStop);
     const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes (45), or a time (6:30 pm)"; tIn.style.flex = "1";
-    const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)"); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); };
+    const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)", true); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); };
     tIn.addEventListener("keydown", (e) => { if (e.key === "Enter") startTimer(); });
     tCustom.append(tIn, btn("Start", startTimer));
     timer.append(tRow, tCustom, el("div", "sub", "Notifies you when it ends. Add the Timer module to the menu bar to watch it count down."));
@@ -2838,6 +2987,7 @@
       return b;
     };
     tools.macRefresh = async () => {
+      if (portable()) return;
       const [t, b] = await Promise.all([call("sys_toggles"), call("time_machine")]);
       togs.replaceChildren(...MAC_ACTIONS.map((a, i) => macBtn(a, i < 3 ? (ok(t) ? t : {}) : null)));
       set(tmLine, !ok(b) ? errText(b) : !b ? "Time Machine: not set up" : b.running ? `Time Machine: backing up${b.phase ? " (" + b.phase + ")" : ""}${b.percent != null ? " · " + Math.round(b.percent) + "%" : ""}` : "Time Machine: idle");
@@ -2848,14 +2998,14 @@
     const su = card("Starts at login", "wrench", "--misc-a", "--misc-b"), suList = el("div", "list"), suMsg = el("div", "msg");
     const suRows = (items) => items.map((x) => {
       const li = liRow(`${x.name}${x.own ? " · Top Frame (this app)" : ""}${x.enabled ? "" : " · disabled"}`, [x.kind, x.program || x.path].filter(Boolean).join(" · "));
-      if (x.path && x.path.startsWith("/")) li.append(btn("Reveal", async () => { const r = await call("reveal_path", { path: x.path }); if (!ok(r)) toast(errText(r), true); }, "mini"));
+      if (x.path && x.path.startsWith("/")) li.append(btn("Reveal", async () => failToast(await call("reveal_path", { path: x.path })), "mini"));
       return li;
     });
     const suRow = el("div", "pill");
     suRow.append(
       btn("List launch agents", async (b) => { b.disabled = true; const r = await call("startup_items"); b.disabled = false; const rows = ok(r) && Array.isArray(r) ? r : []; suList.replaceChildren(...suRows(rows)); say(suMsg, r, ok(r) ? `${rows.length} launch agents and daemons` : ""); }),
       btn("List login items", async (b) => { b.disabled = true; const r = await call("login_items"); b.disabled = false; const rows = ok(r) && Array.isArray(r) ? r : []; suList.replaceChildren(...suRows(rows)); say(suMsg, r, ok(r) ? `${rows.length} login items` : ""); }),
-      btn("Login Items settings", async () => { const r = await call("open_login_settings"); if (!ok(r)) toast(errText(r), true); }));
+      btn("Login Items settings", async () => failToast(await call("open_login_settings"))));
     su.append(suRow, el("div", "sub", "Read-only: nothing is changed here. Login items are read through System Events, so macOS asks once for permission."), suList, suMsg);
 
     // Now playing (Music or Spotify, whichever plays; neither is ever launched).
@@ -2866,6 +3016,7 @@
     np.append(npRow); np.hidden = true;
     tools.npRefresh = async () => {
       tools.npAt = Date.now();
+      if (portable()) return;
       const r = await call("now_playing");
       npApp = ok(r) && r ? r.app : ""; np.hidden = !npApp;
       if (npApp) swap(npInfo, [r.track, r.artist, r.state].join("|"), () => [el("b", "", r.track || "Nothing playing"), el("small", "", [r.artist, r.app, r.state === "paused" ? "paused" : ""].filter(Boolean).join(" · "))]);
@@ -2895,13 +3046,19 @@
       const sorted = [...(Array.isArray(rows) ? rows : [])].sort((a, b) => (a.median_ms ?? Infinity) - (b.median_ms ?? Infinity));
       dnsOut.replaceChildren(...sorted.map((x, i) => {
         const line = liRow(`${x.resolver || x.key || x.server}${i === 0 ? " · fastest" : ""}`, x.samples ? `${ms(x.median_ms)} median · ${x.samples} of ${x.asked || 3} answered · ${ms(x.min_ms)} to ${ms(x.max_ms)}` : "no answer");
-        if (i === 0 && x.key && x.key !== "default" && x.key !== "custom" && x.median_ms != null) line.append(btn("Use fastest", async (b) => { b.disabled = true; const r = await call("dns_set", { preset: x.key }); b.disabled = false; say(ntMsg, r, "Fastest resolver selected"); if (done(r)) loadDns(); }, "mini"));
+        if (i === 0 && !portable() && x.key && x.key !== "default" && x.key !== "custom" && x.median_ms != null) line.append(btn("Use fastest", async (b) => { b.disabled = true; const r = await call("dns_set", { preset: x.key }); b.disabled = false; say(ntMsg, r, "Fastest resolver selected"); if (done(r)) loadDns(); }, "mini"));
         return line;
       })); say(ntMsg, rows, sorted.length ? `Ranked ${sorted.length} resolvers` : "No resolvers tested");
     })));
     const tlsUrl = el("input"); tlsUrl.type = "url"; tlsUrl.placeholder = "Configured HTTPS ping target"; tlsUrl.setAttribute("aria-label", "Configured HTTPS target");
     const tlsRow = el("div", "pill"); tlsRow.append(tlsUrl, btn("Check TLS expiry", async (b) => busy(b, "Checking certificate…", async () => { const r = await call("tls_expiry", { target: tlsUrl.value.trim() }); say(ntMsg, r, ok(r) ? `${r.host}:${r.port} · expires ${new Date(r.expires_unix * 1000).toLocaleDateString()} · ${r.days_remaining} days${r.issuer ? " · issued by " + r.issuer : ""}${r.name_match ? "" : " · WARNING: the certificate does not cover this host name"}` : ""); })));
-    call("settings_get").then((s) => { if (ok(s) && Array.isArray(s.ping_hosts)) tlsUrl.value = s.ping_hosts.find((x) => /^https:\/\//i.test(x)) || ""; });
+    // Read when the Network tab opens, not with the page: neither is on screen before.
+    const openNet = tools.netOpen;
+    tools.netOpen = () => {
+      openNet();
+      if (!portable()) drawWeek();
+      if (!tlsUrl.value) call("settings_get").then((s) => { if (ok(s) && Array.isArray(s.ping_hosts) && !tlsUrl.value) tlsUrl.value = s.ping_hosts.find((x) => /^https:\/\//i.test(x)) || ""; });
+    };
     nt.append(wrapEl("pill", ntHost, ntPort), ntRow2, ntOut, el("div", "sub", "Wake-on-LAN sends a magic packet to every device on this network."), ntRow3,
       el("h3", "tool-subhead", "Resolver ranking"), dnsRow, dnsOut, el("h3", "tool-subhead", "TLS certificate"), tlsRow,
       btn("Show active connections", async (b) => busy(b, "Reading active sockets…", async () => { const r = await call("net_connections"); const rows = ok(r) && Array.isArray(r) ? r : []; const lines = rows.length ? rows.slice(0, 100).map((x) => { const li = liRow(`${x.process} · ${x.pid} · ${x.protocol}`, `${x.local} → ${x.remote}${x.state ? " · " + x.state : ""}`); li.dataset.ip = x.remote.replace(/:\d+$/, "").replace(/^\[(.*)\]$/, "$1"); return li; }) : [liRow(ok(r) ? "No active connections" : errText(r), "")];
@@ -2971,10 +3128,10 @@
     const quick = card("Quick actions", "wrench", "--misc-a", "--misc-b"), qMsg = el("div", "msg"), qRow = el("div", "pill");
     qRow.append(
       btn("Copy system spec", async () => say(qMsg, await call("copy_spec"), "System spec copied")),
-      btn("Screenshot", async () => { const r = await call("screenshot"); say(qMsg, r, r); }),
-      btn("Reset Quick Look", async () => say(qMsg, await call("quicklook_reset"), "Quick Look cache cleared")),
-      btn("Bluetooth on", async () => say(qMsg, await call("bluetooth_set", { on: true }), "Bluetooth is on")),
-      btn("Bluetooth off", async () => say(qMsg, await call("bluetooth_set", { on: false }), "Bluetooth is off"))
+      ...[btn("Screenshot", async () => { const r = await call("screenshot"); say(qMsg, r, r); }),
+        btn("Reset Quick Look", async () => say(qMsg, await call("quicklook_reset"), "Quick Look cache cleared")),
+        btn("Bluetooth on", async () => say(qMsg, await call("bluetooth_set", { on: true }), "Bluetooth is on")),
+        btn("Bluetooth off", async () => say(qMsg, await call("bluetooth_set", { on: false }), "Bluetooth is off"))].map(macOnly)
     );
     quick.append(qRow, qMsg);
     // Everyday controls here; the network tools sit with the rest of the network on its tab.
@@ -3068,6 +3225,10 @@
     const fields = [last.spare_pct != null && `spare ${last.spare_pct}%`, last.critical_warning != null && `critical warning ${last.critical_warning}`, last.media_errors != null && `media errors ${last.media_errors}`].filter(Boolean);
     if (fields.length) detail.textContent += ` · ${fields.join(" · ")}`;
   }
+  /** What an empty history page says: nothing recorded yet, or that recording is off. */
+  function noHistory() {
+    if (tools.dvr && !dvrRows.length) set(tools.dvr.summary, S?.dvr_enabled || S?.timeline_enabled ? "No history recorded yet." : "Recording is off. Switch it on above to look back at the last 24 hours.");
+  }
   async function loadDvr(force = false) {
     if (!tools.dvr || (dvrRows.length && !force && historyLoaded)) return;
     const [r, battery, disk] = await Promise.all([call("dvr", { minutes: 1440 }), call("battery_history"), call("disk_history")]); if (!ok(r)) { set(tools.dvr.summary, errText(r)); return; }
@@ -3076,7 +3237,7 @@
     const n = Math.min(96, dvrRows.length), marks = Array.from({ length: n }, (_, j) => { const i = n < 2 ? 0 : Math.round(j * (dvrRows.length - 1) / (n - 1)), x = dvrRows[i], b = el("button", "dvr-mark"); b.type = "button"; b.title = `${new Date(x.ts * 1000).toLocaleTimeString()} · CPU ${Math.round(x.cpu)}%${x.marks?.length ? " · " + x.marks.join(", ") : ""}`; b.setAttribute("aria-label", b.title); b.style.setProperty("--v", Math.max(5, Math.min(100, x.cpu || 0)) + "%"); b.classList.toggle("marked", !!x.marks?.length); b.addEventListener("click", () => { dvrIndex = i; tools.dvr.range.value = i; tools.dvr.drawDvrPoint(); }); return b; });
     tools.dvr.track.replaceChildren(...marks);
     tools.dvr.exportBtn.disabled = !dvrRows.length;
-    if (dvrRows.length) tools.dvr.drawDvrPoint(); else set(tools.dvr.summary, "No history recorded yet.");
+    if (dvrRows.length) tools.dvr.drawDvrPoint(); else noHistory();
     historyChart(tools.dvr.batteryCard, ok(battery) ? battery : [], "health", "%"); historyChart(tools.dvr.diskCard, ok(disk) ? disk : [], "wear_used_pct", "%"); nvmeDetail(tools.dvr.diskCard, ok(disk) ? disk : []); historyChart(tools.dvr.powerCard, dvrRows, "system_watts", " W"); historyLoaded = true;
   }
 
@@ -3105,9 +3266,13 @@
       listHost.replaceChildren(...(list.length ? list.map((x) => {
         const li = el("div", "li"), txt = String(x.text || "").replace(/\s+/g, " ");
         li.append(el("span", "", txt.slice(0, 80) || "(empty)"), el("span", "mut small", (x.pinned ? "pinned · " : "") + agoText(x.at)));
-        const at = full.indexOf(x);
-        li.append(btn(x.pinned ? "Unpin" : "Pin", async () => { const r = await call("clipboard_pin", { index: at, pinned: !x.pinned }); if (ok(r) && Array.isArray(r)) { full = r; setAll(full); drawList(); } else say(msg, r); }, "mini"));
-        li.append(btn("Copy", async () => { const r = await call("clipboard_copy", { index: at }); if (ok(r) && Array.isArray(r)) { full = r; setAll(full); drawList(); toast("Copied"); } else say(msg, r); }, "mini"));
+        // The copy time goes with the place: something copied since then has moved the list on.
+        const index = full.indexOf(x), act = (cmd, args, said) => async () => {
+          const r = await call(cmd, { index, at: x.at, ...args });
+          if (!ok(r) || !Array.isArray(r)) { say(msg, r); refresh(); return; }
+          say(msg, null, ""); full = r; setAll(full); drawList(); if (said) toast(said);
+        };
+        li.append(btn(x.pinned ? "Unpin" : "Pin", act("clipboard_pin", { pinned: !x.pinned }), "mini"), btn("Copy", act("clipboard_copy", {}, "Copied"), "mini"));
         return li;
       }) : [el("div", "sub", q ? "Nothing matches that search." : "Nothing copied yet. Copy something and it shows here.")]));
     };
@@ -3146,21 +3311,26 @@
   function buildScratchpadCard() {
     const c = card("Scratchpad", "keyboard", "--misc-a", "--temp-a"), ta = el("textarea"), msg = el("div", "msg");
     ta.rows = 5; ta.placeholder = "A quick note"; ta.setAttribute("aria-label", "Scratchpad");
-    let loaded = false, t = null, edits = 0;
-    const saveNote = async () => {
-      t = null; msg.className = "msg"; msg.textContent = "Saving…";
-      const text = ta.value;
+    let t = null, dirty = false, saving = Promise.resolve();
+    ta.readOnly = true; // until the saved note was read: typing before that would replace it
+    // One save at a time, always of the newest text: two in flight could land in the wrong order.
+    const saveNote = () => (saving = saving.then(async () => {
+      if (!dirty) return;
+      const text = ta.value; msg.className = "msg"; msg.textContent = "Saving…";
       const r = await call("scratchpad_set", { text });
-      if (ok(r)) { msg.className = "msg"; msg.textContent = "Saved" + (r && r.bytes != null ? ` · ${r.bytes} bytes` : ""); } else { msg.className = "msg err"; msg.textContent = errText(r); }
-    };
-    ta.addEventListener("input", () => { edits += 1; clearTimeout(t); t = setTimeout(saveNote, 400); });
-    ta.addEventListener("change", () => { if (t) { clearTimeout(t); saveNote(); } });
-    addEventListener("pagehide", () => { if (t) { clearTimeout(t); call("scratchpad_set", { text: ta.value }); } });
+      if (done(r) && ta.value === text) dirty = false;
+      say(msg, r, "Saved" + (r && r.bytes != null ? ` · ${r.bytes} bytes` : ""));
+    }));
+    ta.addEventListener("input", () => { dirty = true; clearTimeout(t); t = setTimeout(saveNote, 400); });
+    ta.addEventListener("change", () => { clearTimeout(t); saveNote(); });
+    addEventListener("pagehide", () => { if (dirty) call("scratchpad_set", { text: ta.value }); });
     c.refresh = async () => {
-      if (loaded) return;
+      if (dirty) { saveNote(); return; } // a save that failed is tried again
+      if (document.activeElement === ta && !ta.readOnly) return;
       const r = await call("scratchpad_get");
-      if (ok(r) && typeof r === "string") { loaded = true; if (!edits && !ta.value) ta.value = r; }
-      else if (!ok(r)) say(msg, r); // not marked loaded: a later refresh can retry
+      if (typeof r !== "string") { say(msg, done(r) ? { __error: "Could not read the note" } : r); return; } // still read-only: the next visit tries again
+      if (msg.classList.contains("err")) say(msg, null, "");
+      ta.readOnly = false; if (!dirty && ta.value !== r) ta.value = r;
     };
     c.append(el("div", "sub", "A plain text note, saved on this Mac. It stays out of the clipboard."), ta, msg);
     return c;
@@ -3172,7 +3342,7 @@
   function buildInsightsCard() {
     const c = card("System insights", "activity", "--disk-a", "--net-a"), msg = el("div", "msg"), body = el("div");
     c.append(msg, body);
-    let at = 0, timer = null, data = null;
+    let at = 0, data = null;
     const draw = () => {
       if (!data) { body.replaceChildren(); return; }
       const r = data, out = [];
@@ -3228,14 +3398,8 @@
       msg.className = "msg"; msg.textContent = "";
       data = r; draw();
     };
-    c.refresh = (on) => {
-      c.hidden = !on;
-      if (!on) { if (timer) { clearInterval(timer); timer = null; } return; }
-      if (!timer) {
-        load(true);
-        timer = setInterval(() => { if (!c.isConnected) return clearInterval(timer); load(false); }, 30000);
-      }
-    };
+    // Called on each tick while the Tools tab is open, so nothing is read for a card nobody sees.
+    c.refresh = (on) => { hide(c, !on); if (on) load(false); };
     return c;
   }
 
@@ -3247,9 +3411,9 @@
   // backend. `bust` forces a re-read after a run or a settings change.
   const plugins = { at: 0, list: null };
   async function pluginList(bust) {
-    if (!bust && plugins.list && Date.now() - plugins.at < 8000) return plugins.list;
+    if (!bust && Date.now() - plugins.at < 8000) return plugins.list || [];
+    plugins.at = Date.now(); // a slow or failed read also waits 8 s, so an error never refetches and redraws every tick
     const r = await call("plugin_list");
-    plugins.at = Date.now(); // a failed read also waits 8 s, so an error never refetches and redraws every tick
     if (ok(r) && Array.isArray(r)) plugins.list = r;
     return plugins.list || [];
   }
@@ -3270,21 +3434,15 @@
     const acts = el("div", "pill");
     if (msg) acts.append(btn("Run now", async (b) => { b.disabled = true; msg.className = "msg"; msg.textContent = `Running ${p.name || p.id}…`; const x = await call("plugin_run", { id: p.id }); b.disabled = false; pluginList(true).then(() => drawPluginSurfaces()); if (!ok(x)) { msg.className = "msg err"; msg.textContent = errText(x); } else { msg.className = "msg"; msg.textContent = (x.output || "Ran with no output").slice(0, 2000); } }));
     if (window.TopFramePlugins?.hasOpen?.(p)) acts.append(btn("Open", async (b) => { b.disabled = true; const x = await call("plugin_open", { id: p.id }); b.disabled = false; if (!done(x)) toast(errText(x), true); }));
-    if (window.TopFramePlugins?.hasGuide?.(p)) acts.append(btn("Guide", () => call("open_url", { url: p.guide })));
+    if (window.TopFramePlugins?.hasGuide?.(p)) acts.append(btn("Guide", () => call("open_url", { url: p.guide }).then(failToast)));
     r.append(info, acts); return r;
   }
   async function drawPluginSurfaces() {
-    const list = await pluginList(), enabled = list.filter((p) => p.enabled);
-    // Overview card
-    if (ov.plugins && !ov.plugins.hidden) {
-      ov.plugins.cv.textContent = enabled.length ? String(enabled.length) : "None";
-      ov.plugins.listEl.replaceChildren(...(enabled.length ? enabled.map((p) => pluginRow(p)) : [el("div", "sub", "No plugins enabled. Use Manage plugins to install or enable one.")]));
-    }
-    // Tools tab section
-    if (tools.pluginSurf) {
-      tools.pluginSurf.card.cv.textContent = enabled.length ? String(enabled.length) : "None";
-      tools.pluginSurf.list.replaceChildren(...(enabled.length ? enabled.map((p) => pluginRow(p, tools.pluginSurf.msg)) : [el("div", "sub", "No plugins enabled. Use Manage plugins to install or enable one.")]));
-    }
+    const list = await pluginList(), enabled = list.filter((p) => p.enabled), key = JSON.stringify(enabled), count = enabled.length ? String(enabled.length) : "None";
+    const rows = (msg) => () => (enabled.length ? enabled.map((p) => pluginRow(p, msg)) : [el("div", "sub", "No plugins enabled. Use Manage plugins to install or enable one.")]);
+    // Overview card, then the Tools tab section.
+    if (ov.plugins && !ov.plugins.hidden) { set(ov.plugins.cv, count); swap(ov.plugins.listEl, key, rows()); }
+    if (tools.pluginSurf) { set(tools.pluginSurf.card.cv, count); swap(tools.pluginSurf.list, key, rows(tools.pluginSurf.msg)); }
   }
   const managePluginsPill = () => { const row = el("div", "pill"); row.append(btn("Manage plugins", () => call("open_settings", { section: "plugins" }))); return row; };
   /** The optional Overview card: built with the other cards, shown only when the preference is on. */
@@ -3378,24 +3536,30 @@
     if (tab === "tools") renderTools(d); // the Tools tab refreshes when it is opened (selectTab renders again)
     if (tab === "ov") updateOverview(d);
     if (tab === "net") renderNet(d);
+    ov.popDraw?.();
     if (pendingFocus) { const f = pendingFocus; pendingFocus = null; focusModule(f); }
   }
   // A portable build says what it cannot do yet, once, at the top of the dashboard. On macOS this
   // never renders: `platform.native` is true and no card is added.
   function platformNote(plat) {
-    document.documentElement.classList.toggle("portable", !!plat && !plat.native);
+    if (!!plat && !plat.native && !portable()) {
+      document.documentElement.classList.add("portable");
+      $$("#tabs kbd").forEach((k) => (k.textContent = keyHint(k.textContent)));
+      $$("[title*='⌘']").forEach((n) => (n.title = keyHint(n.title)));
+    }
     const host = $("#p-ov"); if (!host) return;
     const existing = $("#platform-note");
     if (!plat || plat.native) { existing?.remove(); return; }
     const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "call and audio triggers": plat.call_audio_triggers, "charge limit": plat.charge_limit, "lid action": plat.lid_action };
-    const missing = Object.keys(flags).filter((k) => !flags[k]);
+    const missing = [...Object.keys(flags).filter((k) => !flags[k]), "plugins", "per-app network traffic"];
+    if (tools.sec) set(tools.sec.bar.firstChild, "This computer");
     const card = existing || (() => {
       const c = tpl(`<div class="card pnote" id="platform-note"><div class="ch"><div class="ib sq" style="--t:#8e8e93">${icon("info")}</div><b>Portable build</b></div><div class="sub"></div><div class="msg"></div></div>`);
       host.prepend(c);
       return c;
     })();
     const where = plat.os === "windows" ? "on Windows" : plat.os === "linux" ? "on Linux" : "on this platform";
-    set($(".sub", card), `Top Frame ${where} shares the dashboard, settings, plugins, history and CLI. The parts that talk to the system are still macOS only.`);
+    set($(".sub", card), `Top Frame ${where} shares the dashboard, settings, history, alerts and CLI. The parts that need macOS are left out.`);
     const tray = plat.tray_hosting === false ? "No tray icon: this desktop has no tray host. On GNOME, install the AppIndicator and KStatusNotifierItem Support extension, then log in again." : "";
     set($(".msg", card), [missing.length ? "Not available yet: " + missing.join(", ") + "." : "", tray].filter(Boolean).join(" "));
   }
@@ -3416,7 +3580,7 @@
       if (tools.powerbankBtn) {
         const on = !!d.powerbank;
         tools.powerbankOn = on;
-        tools.powerbankBtn.textContent = on ? "Power bank mode: on" : "Power bank mode";
+        set($("span", tools.powerbankBtn), on ? "Power bank mode: on" : "Power bank mode");
         tools.powerbankBtn.classList.toggle("on", on);
       }
     }
@@ -3425,11 +3589,15 @@
       tools.lidC.hidden = !v.supported;
       set(tools.lidCv, v.pending_left != null ? v.pending_left + " s" : v.armed ? (v.armed_left != null ? dur(v.armed_left) + " left" : "Armed") : "Off");
       set(tools.lidInfo, lidText(v));
-      swap(tools.lidRow, lidKey(v), () => lidButtons(v, async (cmd, args) => { const r = await call(cmd, args); tools.lidMsg.textContent = ok(r) ? "" : errText(r); }));
+      swap(tools.lidRow, lidKey(v), () => lidButtons(v, async (cmd, args) => { const r = await call(cmd, args); tools.lidMsg.textContent = done(r) ? "" : errText(r); }));
     }
-    if (tools.timerVal) { set(tools.timerVal, d.timer ? mmss(d.timer[0]) : ""); hide(tools.timerMore, !d.timer); hide(tools.timerStop, !d.timer); }
+    if (tools.timerVal) {
+      set(tools.timerVal, d.timer ? mmss(d.timer[0]) : "");
+      hide(tools.timerMore, !d.timer || !!d.pomodoro); // a plain timer would replace the round
+      hide(tools.timerStop, !d.timer);
+    }
     if (tools.pomoInfo) { const m = d.pomodoro; set(tools.pomoInfo, m ? `Pomodoro: round ${m.round} of ${m.rounds}, ${m.on_break ? "break" : "focus"}. Stop ends it.` : "Pomodoro: focus and break rounds, with a notification at each switch."); }
-    if (tools.npRefresh && Date.now() - (tools.npAt || 0) > 5000) tools.npRefresh();
+    if (tools.npRefresh && Date.now() - (tools.npAt || 0) > 10000) tools.npRefresh();
     if (tools.hideInfo) set(tools.hideInfo, d.hide === "hidden" ? "Icons are hidden." : d.hide === "revealed" ? "Hidden icons are revealed." : "All icons are shown.");
     if (tools.insights) tools.insights.refresh(d.insights === true);
   }
@@ -3477,11 +3645,47 @@
   const adv = (n) => { n.classList.add("adv"); return n; };
   let S = null, DEFAULTS = null, saveTimer = null, ctxData = {};
 
-  // Switches the menu bar, the CLI and the dashboard also flip. Unless this page changed one,
-  // the live value wins: an older copy here must not switch Pause or Hide back on a save.
-  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o, "clipboard_enabled"], [(o) => o, "clipboard_remember_n"], [(o) => o, "clipboard_clear_on_quit"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"], [(o) => o.schedule, "enabled"], [(o) => o.alerts, "weekly_sent"], [(o) => o, "plugins_ov"], [(o) => o, "plugins_tools"]];
-  let base = null;
-  const snapLive = (o) => LIVE.map(([f, k]) => f(o)[k]);
+  // The menu bar, the CLI, the dashboard and the app itself change settings too, while this page holds its own
+  // copy (its controls keep references into it). So before a save, and when the window comes back to the front,
+  // the page takes over what changed elsewhere, except where it was changed here as well.
+  let base = null, seen = null; // the copy as it was loaded or last sent, and what the app answered to that
+  const plain = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const own = (o, k) => (plain(o) && Object.hasOwn(o, k) ? o[k] : undefined);
+  const put = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, configurable: true, writable: true }); // a snapshot may be named "__proto__"
+  const same = (a, b) => a === b || (!!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b)
+    && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => Object.hasOwn(b, k) && same(a[k], b[k])));
+  function adopt(mine, base, seen, fresh) { // true when something was taken over
+    let took = false;
+    for (const k of new Set([...Object.keys(mine), ...Object.keys(fresh)])) {
+      const m = own(mine, k), now = own(fresh, k);
+      if (same(now, own(seen, k))) continue; // not changed elsewhere
+      if (plain(m) && plain(now)) {
+        for (const o of [base, seen]) if (!plain(own(o, k))) put(o, k, {});
+        took = adopt(m, base[k], seen[k], now) || took; continue;
+      }
+      if (!same(m, own(base, k))) continue; // changed here too
+      took = true;
+      if (now === undefined) { delete mine[k]; delete base[k]; delete seen[k]; continue; }
+      put(base, k, structuredClone(now)); put(seen, k, structuredClone(now));
+      if (!Array.isArray(m) || !Array.isArray(now)) { put(mine, k, structuredClone(now)); continue; }
+      const left = [...m], keep = (x) => { const i = left.findIndex((y) => same(x, y)); return i < 0 ? structuredClone(x) : left.splice(i, 1)[0]; };
+      m.splice(0, m.length, ...now.map(keep));
+    }
+    return took;
+  }
+  let stale = false; // something was taken over, and the open section still shows the old value
+  function catchUp() {
+    if (!stale || held(root) || $(".theme-dlg") || document.activeElement?.matches("input, select, textarea")) return;
+    stale = false; redrawSettings();
+  }
+  /** Takes over what changed elsewhere, unless a save is on its way (that does it too). */
+  async function pull() {
+    if (!S || saveTimer || saving) return;
+    const fresh = await call("settings_get");
+    if (!ok(fresh) || saveTimer || saving) return;
+    if (adopt(S, base, seen, fresh)) stale = true;
+    catchUp();
+  }
   let saving = null;
   function saveNow() {
     clearTimeout(saveTimer); saveTimer = null;
@@ -3494,16 +3698,17 @@
   async function saveOnce() {
     if (!S) return; // dashboard process: only the Settings window owns a settings object
     const fresh = await call("settings_get");
-    if (ok(fresh) && base) LIVE.forEach(([f, k], i) => { if (f(S)[k] === base[i]) f(S)[k] = f(fresh)[k]; });
+    if (ok(fresh) && adopt(S, base, seen, fresh)) stale = true;
     // Controls retain references into S. Capture what is actually sent so edits made while the
     // request is in flight are not mistaken for already-saved live settings.
     const sent = structuredClone(S);
     const r = await call("settings_set", { settings: sent });
-    if (ok(r)) base = snapLive(sent);
+    if (ok(r)) { base = sent; seen = r; }
     flash(ok(r) ? "Saved" : "Could not save: " + errText(r));
     // The toast fades; a failure stays on screen with a Retry until a save goes through.
     if (ok(r)) saveStatus.replaceChildren();
     else saveStatus.replaceChildren(el("span", "", "Not saved: " + errText(r)), btn("Retry", () => saveNow(), "mini"));
+    catchUp();
   }
   const saveStatus = el("div", "save-fail"); // role=alert is set on it in buildSettings; empty = hidden
   function save() {
@@ -3552,7 +3757,7 @@
     const name = el("span", "", title); name.id = "set-t" + (++rowSeq); t.append(name);
     let subEl = null;
     if (sub) { subEl = el("small", "", sub); subEl.id = name.id + "-d"; t.append(subEl); }
-    const isChangedSetting = control?._settingPath && (() => { const d = control._settingPath.reduce((v, k) => v?.[k], DEFAULTS); const current = control._settingPath.reduce((v, k) => v?.[k], S); return d !== undefined && JSON.stringify(d) !== JSON.stringify(current); })();
+    const isChangedSetting = control?._settingPath && (() => { const d = control._settingPath.reduce((v, k) => v?.[k], DEFAULTS); const current = control._settingPath.reduce((v, k) => v?.[k], S); return d !== undefined && !same(d, current); })();
     const isChangedPref = control?._prefKey && pref(control._prefKey, control._prefDefault) !== control._prefDefault;
     r.append(t); if (control) { r.append(control); labelRow(control, name.id, subEl && subEl.id); }
     if (isChangedSetting || isChangedPref) {
@@ -3583,7 +3788,7 @@
     s.value = cur; s.addEventListener("change", () => { setv(typeof opts[0][0] === "number" ? Number(s.value) : s.value); save(); }); return s;
   }
   function number(get, setv, min, max, suffix, floor = 0) {
-    const w = el("span", "numwrap"), i = el("input"); i.type = "number"; i.min = min; i.max = max; i.value = get();
+    const w = el("span", "numwrap"), i = el("input"); i.type = "number"; i.min = min; i.max = max; i.value = get() ?? 0;
     // Clamped and whole: the tray stores these as unsigned integers and refuses anything else. A nonzero value under `floor` is raised to it, as the tray does.
     i.addEventListener("change", () => { let v = Math.round(Math.min(max, Math.max(min, Number(i.value) || 0))); if (v && v < floor) v = floor; i.value = v; setv(v); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", (suffix === "%" ? "" : " ") + suffix)); return w;
   }
@@ -3629,7 +3834,6 @@
         row("Dashboard style", "Simple shows numbers with small graphs. Also on the Overview tab", viewSel),
         row("Tile size", "Compact fits three tiles per row", prefSelect([["", "Large"], ["compact", "Compact"]], "tilesize", "")),
         tiles, cards, note("Click a tile to see its details. Cards with no data on this Mac (no GPU, no battery…) stay hidden either way.")),
-      group("History", row("Record local system history", "Stores a sample every 10 seconds on this Mac", onoff(S, "dvr_enabled")), row("Timeline replay", "Look back at any moment of the last two days on the dashboard", onoff(S, "timeline_enabled")), row("Keep recordings for", "Days, today included. Older recordings are deleted once a day", amount(S, "dvr_keep_days", 1, 30, "days")), (() => { const u = el("div", "sub", "Reading disk use…"); call("dvr_usage").then((n) => { u.textContent = ok(n) ? `Recordings are using ${size(n)} on disk.` : ""; }); return u; })(), row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")), row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h"))),
       group("Units",
         row("Temperature", null, prefSelect([["c", "Celsius"], ["f", "Fahrenheit"]], "temp", "c")),
         row("Network speeds", null, prefSelect([["bytes", "Bytes (MB/s)"], ["bits", "Bits (Mbit/s)"]], "units", "bytes"))),
@@ -3691,7 +3895,7 @@
     const order = () => [...S.bar, ...MODS.map((m) => m[0]).filter((m) => !S.bar.includes(m))];
     const wrap = el("div", "mods2");
     const redraw = () => {
-      wrap.replaceChildren(...order().map((id) => {
+      rebuild(wrap, () => order().map((id) => {
         const on = S.bar.includes(id), name = modName(id), r = el("div", "modrow" + (on ? "" : " off")), extra = isExtra(id);
         const cb = checkbox("", on);
         cb.setAttribute("aria-label", name);
@@ -3711,8 +3915,10 @@
             S.bar_icons = S.bar_icons || {};
             const v = iconIn.value.trim();
             // Mirrors settings::valid_icon: an SF Symbol name (ASCII letters, digits and . - _, two
-            // to sixteen characters) or one glyph. Anything else would be dropped on the next load.
-            const good = !v || (v.length <= 16 && /^[A-Za-z0-9._-]{2,}$/.test(v)) || [...v].length === 1;
+            // to 64 characters) or one glyph, which for an emoji can be several code points. Anything
+            // else would be dropped on the next load.
+            const glyphs = window.Intl?.Segmenter ? [...new Intl.Segmenter().segment(v)] : [...v];
+            const good = !v || /^[A-Za-z0-9._-]{2,64}$/.test(v) || (glyphs.length === 1 && !/^[\x20-\x7e]{2,}$/.test(v));
             if (!good) { iconIn.value = S.bar_icons[id] || ""; flash("Use an SF Symbol like bolt.fill, or one emoji"); return; }
             if (v) S.bar_icons[id] = v; else delete S.bar_icons[id];
             save();
@@ -3727,7 +3933,7 @@
     const add = (id) => { if (!S.bar.includes(id)) { S.bar = [...S.bar, id]; save(); redraw(); } };
     const appSel = el("select"), scIn = el("input");
     scIn.type = "text"; scIn.placeholder = "Shortcut name";
-    call("running_apps").then((a) => { if (!ok(a)) return; a.forEach((x) => (appNames[x.id] = x.name)); redraw(); appSel.replaceChildren(el("option", "", "Pick an app…"), ...a.filter((x) => x.id !== "com.apple.systemuiserver").map((x) => { const o = el("option", "", x.name); o.value = x.id; return o; })); });
+    call("running_apps_light").then((a) => { if (!ok(a)) return; a.forEach((x) => (appNames[x.id] = x.name)); redraw(); appSel.replaceChildren(el("option", "", "Pick an app…"), ...a.filter((x) => x.id !== "com.apple.systemuiserver").map((x) => { const o = el("option", "", x.name); o.value = x.id; return o; })); });
     appSel.addEventListener("change", () => { if (appSel.value) add("app:" + appSel.value); appSel.selectedIndex = 0; });
     const extrasRows = [
       row("App launcher", "Opens the app. Also helps when an app's own icon cannot be hidden", appSel),
@@ -3759,7 +3965,7 @@
     const priOrder = () => { const base = S.bar.filter((id) => !isExtra(id)), pr = (S.bar_priority || []).filter((id) => base.includes(id)); return [...pr, ...base.filter((id) => !pr.includes(id))]; };
     const drawPri = () => {
       const list = priOrder();
-      priWrap.replaceChildren(...(list.length ? list.map((id, i) => {
+      rebuild(priWrap, () => (list.length ? list.map((id, i) => {
         const r = el("div", "modrow"), name = modName(id);
         const up = btn("↑", () => { const l = priOrder(); [l[i - 1], l[i]] = [l[i], l[i - 1]]; S.bar_priority = l; save(); drawPri(); }, "mini"), dn = btn("↓", () => { const l = priOrder(); [l[i + 1], l[i]] = [l[i], l[i + 1]]; S.bar_priority = l; save(); drawPri(); }, "mini");
         up.disabled = i === 0; dn.disabled = i === list.length - 1;
@@ -3778,7 +3984,7 @@
         adv(row("Temperature gauge full scale", "The temperature that fills the gauge", amount(S, "temp_full_c", 50, 150, " °C"))),
         adv(row("Separator strength", "How dark the separators are", amount(S, "sep_opacity", 10, 100, "%"))),
         row("Layout", "One item per module, or everything in one item", sel),
-        spacingRow(),
+        macOnly(spacingRow()),
         row("Update every", "Longer intervals use less energy", choose(SPEEDS, S, "bar_interval_s")),
         adv(row("On battery, update every", "Saves battery while unplugged", choose([[0, "Same as above"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], S, "battery_interval_s", 0)))),
       group("Modules", modsRow, note("Type an SF Symbols name (like bolt.fill) or one emoji in a module's Icon box to replace its look. Leave it empty for the normal face.")),
@@ -3797,7 +4003,7 @@
             if (v.length > 64) return false;
             const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(v);
             if (m) { const lat = Number(m[1]), lon = Number(m[2]); return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180; }
-            return /^[\p{L}\p{N} .,'-’]+$/u.test(v);
+            return /^[\p{L}\p{N} .,'’-]+$/u.test(v);
           };
           const wrapLive = el("span", "col"), i = el("input"), m = el("small", "mut");
           i.type = "text"; i.value = S.weather.location || ""; i.placeholder = "Berlin or 52.52,13.41"; i.setAttribute("aria-label", "Weather location");
@@ -3816,13 +4022,13 @@
         row("Refresh weather every", null, amount(S.weather, "refresh_min", 5, 120, "min")),
         row("Air quality (U.S. AQI)", "Shown with the weather. Makes a second Open-Meteo request", onoff(S.weather, "air_quality")),
         row("Refresh air quality every", null, amount(S.weather, "air_refresh_min", 5, 120, "min")),
-        row("Time Machine: warn when older than", "Hours since the last backup; 0 never warns", amount(S.timemachine, "stale_hours", 0, 8760, "h"))),
-      group("Bluetooth & audio",
+        macOnly(row("Time Machine: warn when older than", "Hours since the last backup; 0 never warns", amount(S.timemachine, "stale_hours", 0, 8760, "h")))),
+      macOnly(group("Bluetooth & audio",
         row("Bluetooth batteries: show device", "A device name. Empty shows the one with the lowest battery", text(() => S.bt_device || "", (v) => (S.bt_device = v.trim()), "Magic Keyboard")),
         row("Read Bluetooth every", null, amount(S, "bt_interval_s", 15, 3600, "s")),
-        row("Read the audio output every", null, amount(S, "audio_interval_s", 1, 3600, "s"))),
+        row("Read the audio output every", null, amount(S, "audio_interval_s", 1, 3600, "s")))),
       group("Battery insights",
-        row("Power log", "Shows sleep and wake reasons. Each reading takes about 15 seconds of CPU, at most every 5 minutes", onoff(S.battery, "power_log")),
+        macOnly(row("Power log", "Shows sleep and wake reasons. Each reading takes about 15 seconds of CPU, at most every 5 minutes", onoff(S.battery, "power_log"))),
         row("End of life at", "% battery health that counts as worn out for the aging forecast (50\u201395)", amount(S.battery, "eol_pct", 50, 95, "%")),
         row("Charge graph window", "Minutes of battery history shown on the charge-rate graph (60\u20131440)", amount(S.battery, "graph_minutes", 60, 1440, "min"))),
       group("Right-click menu", (() => {
@@ -3830,8 +4036,8 @@
         MENU_NAMES.forEach(([id, label]) => box.append(checkLabel(label, !(S.menu_hide || []).includes(id), (on) => { S.menu_hide = (S.menu_hide || []).filter((x) => x !== id); if (!on) S.menu_hide.push(id); save(); })));
         w.append(el("div", "t", "Items the menu shows"), box); return w;
       })()),
-      adv(group("Extras", ...extrasRows, note("App launchers, Shortcut buttons, separators, AirDrop and Lock. Each gets its own item; untick one above to remove it."))),
-      group("Troubleshooting", row("Items not showing?", "Allow Top Frame in System Settings › Menu Bar (macOS 26 and later), or show fewer modules.", btn("Open Menu Bar settings", () => call("open_menubar_settings")))),
+      macOnly(adv(group("Extras", ...extrasRows, note("App launchers, Shortcut buttons, separators, AirDrop and Lock. Each gets its own item; untick one above to remove it.")))),
+      macOnly(group("Troubleshooting", row("Items not showing?", "Allow Top Frame in System Settings › Menu Bar (macOS 26 and later), or show fewer modules.", btn("Open Menu Bar settings", () => call("open_menubar_settings").then(failToast))))),
     ];
   }
 
@@ -3864,7 +4070,7 @@
       const when = (at) => new Date(at * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
       list.replaceChildren(...(r.length ? r.map((e) => liRow(e.title, `${when(e.at)} · ${ALERT_OUTCOME[e.outcome] || e.outcome}${e.reason ? ` (${e.reason})` : ""}`)) : [note("No alerts yet this session.")]));
     };
-    const clear = btn("Clear", async () => { await call("alert_history_clear"); draw(); });
+    const clear = btn("Clear", async () => { failToast(await call("alert_history_clear")); draw(); });
     draw();
     return group("Recent alerts", note("The last 50 notices, newest first. Kept in memory only: they are gone when Top Frame quits."), list, wrapEl("pill", clear));
   }
@@ -3883,7 +4089,7 @@
     const A = S.alerts, rule = (title, sub, key, suffix, min, max) => row(title, sub, amount(A, key, min, max, suffix));
     return [
       alertHistoryGroup(),
-      group("Notifications", row("Enable alerts", "Delivered through macOS notifications", onoff(A, "enabled")), rule("Quiet time between repeats", null, "cooldown_min", "min", 1, 1440),
+      group("Notifications", row("Enable alerts", "Shown as notifications", onoff(A, "enabled")), rule("Quiet time between repeats", null, "cooldown_min", "min", 1, 1440),
         row("Quiet hours", "From the first hour to the second. The same hour twice = off", wrapEl("pill", hourSel(A, "quiet_from"), el("span", "mut small", "to"), hourSel(A, "quiet_to", true))),
         webhookRow(A)),
       group("Weekly summary", note("One notice a week: network uptime, outages with the longest, and battery health over the last seven days. Off by default."),
@@ -3941,12 +4147,12 @@
       on.setAttribute("aria-label", "Rule enabled");
       on.addEventListener("change", async () => {
         const q = await call("rules_toggle", { id: r.id, enabled: on.checked });
-        if (!ok(q) || q.found === false) { on.checked = !on.checked; return say(rulesMsg, ok(q) ? "That rule no longer exists." : q); }
+        if (!ok(q) || q.found === false) { on.checked = !on.checked; return say(rulesMsg, ok(q) ? { __error: "That rule no longer exists." } : q); }
         void drawRules();
       });
       const del = btn("Delete", async (b) => {
         b.disabled = true; const q = await call("rules_delete", { id: r.id }); b.disabled = false;
-        if (ok(q) && q.removed !== false) { toast("Rule deleted"); void drawRules(); } else say(rulesMsg, ok(q) ? "That rule no longer exists." : q);
+        if (ok(q) && q.removed !== false) { toast("Rule deleted"); void drawRules(); } else say(rulesMsg, ok(q) ? { __error: "That rule no longer exists." } : q);
       });
       return row(label, desc, wrapEl("pill", on, del));
     };
@@ -3974,9 +4180,9 @@
       const disp = el("select"); disp.replaceChildren(new Option("Any display", ""), new Option("External display connected", "ext"), new Option("No external display", "builtin"));
       disp.setAttribute("aria-label", "Rule display condition");
       const add = btn("Add rule", async (b) => {
-        if (value.value.trim() === "" || hold.value.trim() === "") { say(rulesMsg, "Enter a number for the value and a hold time in seconds."); return; }
+        if (value.value.trim() === "" || hold.value.trim() === "") { say(rulesMsg, { __error: "Enter a number for the value and a hold time in seconds." }); return; }
         const valueNum = Number(value.value), holdNum = Number(hold.value);
-        if (!Number.isFinite(valueNum) || !Number.isFinite(holdNum) || holdNum < 0) { say(rulesMsg, "The value and hold time must be numbers (hold 0 or more)."); return; }
+        if (!Number.isFinite(valueNum) || !Number.isFinite(holdNum) || holdNum < 0) { say(rulesMsg, { __error: "The value and hold time must be numbers (hold 0 or more)." }); return; }
         b.disabled = true;
         const q = await call("rules_add", { rule: {
           name: name.value, metric: metric.value, cmp: cmp.value,
@@ -3999,18 +4205,18 @@
     const checkNow = btn("Check now", async (b) => {
       b.disabled = true; const q = await call("rules_dry_run"); b.disabled = false;
       if (!ok(q)) return say(rulesMsg, q);
-      rulesMsg.textContent = (q.would_fire || []).length
+      say(rulesMsg, q, (q.would_fire || []).length
         ? "Would fire now: " + q.would_fire.map((f) => f.name + " → " + f.action + (f.allowed ? "" : " (blocked)")).join(", ")
-        : "No rule would fire right now.";
+        : "No rule would fire right now.");
     });
 
     // F36 templates: tested starter rules from the tray; adding one makes an ordinary editable rule.
     let templates = [];
     const tplSel = el("select"); tplSel.setAttribute("aria-label", "Rule template");
     const addTpl = btn("Add template", async (b) => {
-      if (tplSel.value === "") { say(rulesMsg, "Choose a template first."); return; }
+      if (tplSel.value === "") { say(rulesMsg, { __error: "Choose a template first." }); return; }
       const t = templates[Number(tplSel.value)];
-      if (!t) { say(rulesMsg, "Choose a template first."); return; }
+      if (!t) { say(rulesMsg, { __error: "Choose a template first." }); return; }
       b.disabled = true;
       const q = await call("rules_add", { rule: { ...t, id: "", name: t.name, enabled: true, allow_command: false } });
       b.disabled = false;
@@ -4026,7 +4232,7 @@
       if (!(q.rules || []).length) ruleList.textContent = "No rules yet.";
     };
 
-    call("rules").then(drawRules);
+    drawRules();
     return group("Rules",
       row("Allow commands", "Lets a rule you allow run a shell command or Shortcut. Blocked rules still notify", onoff(S, "rules_allow_commands")),
       ruleList, row("Templates", "Start from a ready-made rule", wrapEl("pill", tplSel, addTpl)), newRule(),
@@ -4145,11 +4351,12 @@
         row("Name remote addresses", "Asks your DNS server for the names, so it sees which addresses your apps use", onoff(S, "ptr_lookups")),
         row("Probe DNS resolvers", "Latency of your resolvers and 1.1.1.1 / 8.8.8.8 / 9.9.9.9", onoff(S, "dns_probe")),
         row("Detect captive portals", "Asks captive.apple.com once a minute", onoff(S, "captive_check")),
-        adv(row("Revert DNS on captive portals", "Restores your DNS afterwards. Asks for your password each time.", onoff(S, "dns_auto_revert"))),
+        macOnly(adv(row("Revert DNS on captive portals", "Restores your DNS afterwards. Asks for your password each time.", onoff(S, "dns_auto_revert")))),
         row("Show public IP", "Asks api.ipify.org every 10 minutes (off by default)", onoff(S, "public_ip")),
         row("VPN exit location", "Asks ipinfo.io for the city every 15 minutes, while a VPN is on and shown", onoff(S, "vpn_geo")),
-        row("Data usage per app", "Read every 5 s while traffic flows. Very short connections count as Other", onoff(S, "net_apps")),
-        row("Per-app bandwidth history", "Keeps 7 days, one sample a minute while the Network tab is open", onoff(S, "net_apps_history"))),
+        macOnly(row("Data usage per app", "Read every 5 s while traffic flows. Very short connections count as Other", onoff(S, "net_apps"))),
+        macOnly(row("Per-app bandwidth history", "Keeps 7 days, one sample a minute while the Network tab is open", onoff(S, "net_apps_history"))),
+        row("Metered Wi-Fi", "Network names, comma separated. On these, monitoring slows down, and updates and scheduled speed tests wait", text(() => (S.metered_wifi || []).join(", "), (v) => (S.metered_wifi = v.split(",").map((x) => x.trim()).filter(Boolean)), "iPhone, Hotel Wi-Fi"))),
     ];
   }
 
@@ -4201,15 +4408,15 @@
         const clock = el("span", "mbclock", new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
         preview.replaceChildren(el("b", "", "Top Frame"), el("span", "grow"), ...(H.chevron ? [el("span", "mbchev", "›")] : []), ...vis.map((a) => { const i = appIcon(a); i.title = a.name; return i; }), clock);
       };
-      const draw = () => { drawPreview(); lanes.replaceChildren(...LANES.map(([id, title, sub, ico], li) => {
+      const draw = () => { drawPreview(); rebuild(lanes, () => LANES.map(([id, title, sub, ico], li) => {
         const lane = el("div", "lane"), box = el("div", "lane-box"), hd = tpl(`<div class="lane-hd">${icon(ico)}<b></b><small></small></div>`);
         $("b", hd).textContent = title; $("small", hd).textContent = sub; lane.append(hd, box);
         const move = (app, to) => { moveApp(H, app, to); save(); draw(); };
         const q = find.value.trim().toLowerCase();
         laneApps().filter((a) => !(S.layouts?.folders || []).some((f) => f.apps.includes(a.id)) && SECTION_OF(H, a.id) === id && (!q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q))).forEach((a) => {
           const chip = el("div", a.off ? "achip off" : "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = (a.off ? `${a.id} (not running)` : a.name) + " · drag, or ← → to move";
-          chip.setAttribute("aria-label", `${a.name}, ${title}`);
-          const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini amove"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title);
+          chip.setAttribute("aria-label", `${a.name}, ${title}`); chip.dataset.focus = a.id; // follows the app to its new lane
+          const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini amove"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title); next.dataset.focus = a.id + " ›";
           const tile = el("span", "atile"), ic = appIcon(a); tile.append(ic); if (ic.classList.contains("none")) tile.append(el("em", "", (a.name || "?").trim().charAt(0).toUpperCase()));
           chip.append(tile, el("span", "grow", a.name), next);
           if (a.off) { const x = btn("×", () => forget(a.id), "mini aforget"); x.title = "Forget " + a.id; x.setAttribute("aria-label", x.title); chip.append(x); }
@@ -4308,7 +4515,7 @@
     const avRow = (title, sub, key) => { const c = onoff(S.awake, key); if (avOff) c.disabled = true; return row(title, avOff ? "Not available on this platform yet" : sub, c); };
     const A = S.awake, list = (get, setv, ph) => text(() => (get() || []).join(", "), (v) => setv(v.split(",")), ph);
     const num = (title, sub, key, max, suffix) => row(title, sub, amount(A, key, 0, max, suffix));
-    // Lid-closed keep-awake uses a process-scoped macOS assertion, not the privileged helper.
+    const SLEEPS = portable() ? [] : [["display", "Sleep the display"], ["sleep", "Sleep the Mac"]];
     const lidToggle = (agents) => {
       const i = checkbox("sw", agents ? A.agent_lid : A.lid);
       i.addEventListener("change", async () => {
@@ -4323,10 +4530,10 @@
     return [
       group("Sessions",
         row("Keep the display on", "Off lets the screen sleep while the Mac stays awake", onoff(A, "display")),
-        row("Also with the lid closed", "For sessions you start. Asks for your password once, to install the power helper. Normal sleep returns when the session ends", lidToggle(false)),
+        macOnly(row("Also with the lid closed", "For sessions you start. Asks for your password once, to install the power helper. Normal sleep returns when the session ends", lidToggle(false))),
         row("Default session length", "Used by the menu switch, topframe awake and the launch option", choose([[0, "Until stopped"], [30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [480, "8 h"]], A, "default_minutes", 0)),
         num("Add time adds", "Minutes added to a running timed session", "extend_minutes", 480, "min"),
-        row("When a timed session ends", null, choose([["none", "Do nothing"], ["display", "Sleep the display"], ["sleep", "Sleep the Mac"]], A, "end_action", "none")),
+        row("When a timed session ends", null, choose([["none", "Do nothing"], ...SLEEPS], A, "end_action", "none")),
         row("Start a session when Top Frame starts", null, onoff(A, "start_at_launch")),
         row("Notify when a session starts or ends", null, onoff(A, "notify")),
         num("End on low battery", "On battery at or below this level. 0 = never", "low_battery", 90, "%"),
@@ -4341,10 +4548,10 @@
         row("On these Wi-Fi networks", "Names, comma separated. macOS asks for Location Services once; your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
         row("While an external display is connected", null, onoff(A, "external_display")),
         avRow("Full screen app", "Such as a presentation or a film. Screen sharing is not detected", "fullscreen"),
-        row("While a Bluetooth device is connected","Ends a minute after the last one disconnects", btDevicePicker(A)),
+        row("While a Bluetooth device is connected", "Ends a minute after the last one disconnects", btDevicePicker(A)),
         avRow("During calls", "While the camera or the microphone is in use", "calls"),
         avRow("While audio plays", "Music, videos, calls: anything playing sound", "audio"),
-        row("While a Time Machine backup runs", "Keeps the Mac awake until the backup finishes", onoff(A, "backup")),
+        macOnly(row("While a Time Machine backup runs", "Keeps the Mac awake until the backup finishes", onoff(A, "backup"))),
         row("On a schedule", "On the days and between the hours below; a window past midnight works", onoff(A, "schedule")),
         scheduleRow(A),
         adv(num("While the network moves faster than", "Held for a minute after it slows. The screen may sleep. 0 = off", "net_kbps", 1000000, "KB/s"))),
@@ -4352,8 +4559,8 @@
         note("Keeps the Mac awake while a coding agent in a terminal works (Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider…) and lets it sleep once it is done. Working means terminal output (the spinner) or 2% CPU or more from the agent and what it started; the screen may sleep meanwhile."),
         row("While an AI agent works", null, onoff(A, "agents")),
         row("Done after it is quiet for", null, choose([[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]], A, "agent_idle_min", 2)),
-        row("When the agents are done", "Only when nothing else keeps the Mac awake", choose([["none", "Notify only"], ["display", "Sleep the display"], ["sleep", "Sleep the Mac"]], A, "agent_end_action", "none")),
-        row("Keep agents working with the lid closed", "Uses the power helper, which asks for your password once. Normal sleep returns when the agents are done.", lidToggle(true)),
+        row("When the agents are done", "Only when nothing else keeps the Mac awake", choose([["none", "Notify only"], ...SLEEPS], A, "agent_end_action", "none")),
+        macOnly(row("Keep agents working with the lid closed", "Uses the power helper, which asks for your password once. Normal sleep returns when the agents are done.", lidToggle(true))),
         adv(row("Agent commands", "Process names, upper and lower case matter", list(() => A.agent_names, (v) => (A.agent_names = v), "claude, opencode, kilo")))),
       adv(group("Shortcuts", note("⌥⌘A starts or stops a session · Menu bar: Keep awake for…, or add the Keep awake module (a cup you click) · Terminal: topframe awake 30 · URL: topframe://awake?minutes=30"))),
     ];
@@ -4470,22 +4677,24 @@
     const timer = setInterval(poll, 1000); call("schedule_status").then(draw);
     const at = el("input"); at.type = "time"; at.value = hhmm(C.at ?? 0); at._settingPath = settingPath(C, "at");
     at.addEventListener("change", () => { const [h, m] = at.value.split(":").map(Number); if (at.value && Number.isFinite(h)) { C.at = h * 60 + (m || 0); save(); } });
+    const repeatRows = () => {
+      const keys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], box = el("div", "mods");
+      const picked = () => { const days = (C.repeat || "").split(","); return keys.filter((k) => days.includes(k)); }, named = () => (picked().length ? "days" : C.repeat);
+      const sel = select([...SCHEDULE_REPEAT, ["days", "The days ticked below"]], named, (v) => { if (v === "days") { sel.value = named(); return; } C.repeat = v; draw(); });
+      sel._settingPath = settingPath(C, "repeat");
+      const draw = () => box.replaceChildren(...keys.map((k, i) => checkLabel(names[i], picked().includes(k), (on) => {
+        const list = keys.filter((d) => (d === k ? on : picked().includes(d)));
+        C.repeat = list.length ? list.join(",") : "daily"; sel.value = named(); save();
+      })));
+      draw();
+      return [row("Repeat", "\u201cOnce\u201d waits for the next time, then it switches itself off.", sel), row("Specific days", "None ticked: the repeat above", box)];
+    };
     const controls = () => [
       group("Schedule",
         row("Run on a clock", "Off by default. Runs strictly at the scheduled time.", onoff(C, "enabled")),
         row("Time", "Local time, in the format your Mac uses.", at),
         row("Action", "Through the same power helper as the lid action", choose(SCHEDULE_ACTIONS, C, "action")),
-        row("Repeat", "\u201cOnce\u201d waits for the next time, then it switches itself off.", choose(SCHEDULE_REPEAT, C, "repeat")),
-        row("Specific days", "None ticked: the repeat above", (() => {
-          const box = el("div", "mods"), set = new Set((C.repeat || "").split(",")), keys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-          const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-          keys.forEach((k, i) => box.append(checkLabel(names[i], set.has(k), (on) => {
-            const days = new Set((C.repeat || "").split(",")); on ? days.add(k) : days.delete(k);
-            const picked = keys.filter((d) => days.has(d));
-            C.repeat = picked.length ? picked.join(",") : "daily"; save();
-          })));
-          return box;
-        })())),
+        ...repeatRows()),
       group("Warning",
         row("Countdown before the action", "0–300 s, with Cancel in the menu. The action still happens at the set time", amount(C, "warn_s", 0, 300, "s")),
         row("Notify when the countdown starts", null, onoff(C, "notify")),
@@ -4519,9 +4728,9 @@
     const ta = el("textarea"), msg = el("div", "msg"), bar2 = el("div", "pill"), wrap = el("div", "set col");
     ta.rows = 7; ta.placeholder = "Paste exported settings here to import them";
     bar2.append(
-      btn("Export", async () => { const r = await call("settings_export"); if (ok(r)) { ta.value = r; msg.textContent = (await copyText(r)) ? "Copied to the clipboard" : "Select and copy the text"; } }),
+      btn("Export", async () => { await flushSave(); const r = await call("settings_export"); if (ok(r)) ta.value = r; say(msg, r, ok(r) && (await copyText(r)) ? "Copied to the clipboard" : "Select and copy the text"); }),
       btn("Save to Downloads", async () => {
-        const r = await call("settings_export"); if (!ok(r)) return say(msg, r);
+        await flushSave(); const r = await call("settings_export"); if (!ok(r)) return say(msg, r);
         const file = await call("export_file", { name: `topframe-settings-${isoDay()}.json`, text: r });
         say(msg, file, `Saved ${String(file).split("/").pop()} to Downloads`);
       }),
@@ -4532,20 +4741,22 @@
         // A key missing from the file takes its default on import, so it counts when it differs from that.
         const target = (k) => (k in incoming ? incoming[k] : DEFAULTS?.[k]);
         const keys = new Set([...Object.keys(current), ...Object.keys(incoming)]);
-        const changed = [...keys].filter((k) => JSON.stringify(current[k]) !== JSON.stringify(target(k))).length;
+        const changed = [...keys].filter((k) => !same(current[k], target(k))).length;
         if (!(await window.TopFrameDialogs.confirm(`Replace every setting? ${changed} of ${keys.size} keys differ from the current settings. The current settings are backed up first.`, { title: "Import settings?", confirmLabel: "Import", danger: true }))) return;
+        await flushSave(); // a change still waiting to be saved would land on top of the import
         const r = await call("settings_import", { json: ta.value });
         if (!ok(r)) return say(msg, r);
         // Keys that were not valid fall back to their defaults; say which ones before the page reloads.
         const kept = r.backup ? ` Previous settings kept as ${r.backup}.` : "";
-        msg.textContent = r.reset?.length ? `Imported. Not taken, reset to defaults: ${r.reset.join(", ")}.${kept}` : `Imported.${kept} Reloading…`;
+        say(msg, r, r.reset?.length ? `Imported. Not taken, reset to defaults: ${r.reset.join(", ")}.${kept}` : `Imported.${kept} Reloading…`);
         setTimeout(() => location.reload(), r.reset?.length ? 4000 : 1500);
       }),
       btn("Reset to defaults", async () => {
         if (!(await window.TopFrameDialogs.confirm("Reset every Top Frame setting to its default? The current settings are copied to the settings backups first.", { title: "Reset settings?", confirmLabel: "Reset", danger: true }))) return;
+        await flushSave();
         const r = await call("settings_reset");
-        if (!ok(r)) return (msg.textContent = errText(r));
-        msg.textContent = r.backup ? `Reset. The previous settings were saved to ${r.backup}.` : "Reset. There was no saved settings file to copy.";
+        if (!ok(r)) return say(msg, r);
+        say(msg, r, r.backup ? `Reset. The previous settings were saved to ${r.backup}.` : "Reset. There was no saved settings file to copy.");
         setTimeout(() => location.reload(), 4000);
       }, "danger"),
     );
@@ -4571,6 +4782,7 @@
         const row = el("div", "set"), when = `${b.date || b.name} · ${(b.bytes / 1024).toFixed(1)} KB`;
         row.append(el("div", "t", when), btn("Restore", async () => {
           if (!(await window.TopFrameDialogs.confirm(`Restore the settings saved ${b.date || b.name}? The current settings are backed up first.`, { title: "Restore backup?", confirmLabel: "Restore" }))) return;
+          await flushSave();
           const r = await call("settings_restore_backup", { name: b.name });
           if (ok(r)) location.reload(); else say(backupMsg, r);
         }));
@@ -4584,13 +4796,14 @@
 
   /** Thanks: the people, the projects and the apps Top Frame stands on. Links open in the browser. */
   const REPO = "https://github.com/top-frame/top-frame";
-  const linkBtn = (label, url) => btn(label, () => call("open_url", { url }), "mini");
+  const openUrl = (url) => call("open_url", { url }).then(failToast);
+  const linkBtn = (label, url) => btn(label, () => openUrl(url), "mini");
   function thanksGroups() {
     const hero = el("div", "thanks-hero");
     hero.append(tpl(`<div class="thanks-heart" aria-hidden="true">${icon("heart")}</div>`), el("b", "", "Thank you for using Top Frame"),
       el("p", "", "No account, no telemetry, no subscription. It stays that way because people build, test, report and share it."));
     const acts = el("div", "pill");
-    acts.append(btn("Star on GitHub", () => call("open_url", { url: REPO }), "primary"), linkBtn("Report a bug", REPO + "/issues/new?template=bug_report.yml"), linkBtn("Suggest a feature", REPO + "/issues/new?template=feature_request.yml"),
+    acts.append(btn("Star on GitHub", () => openUrl(REPO), "primary"), linkBtn("Report a bug", REPO + "/issues/new?template=bug_report.yml"), linkBtn("Suggest a feature", REPO + "/issues/new?template=feature_request.yml"),
       btn("Copy link to share", async () => flash((await copyText(REPO)) ? "Link copied" : "Could not copy"), "mini"));
     hero.append(acts);
     const people = [["OLLAMA123", "Creator and maintainer"], ["Sollama123", "Creator and maintainer"]];
@@ -4614,8 +4827,8 @@
     bar2.append(
       updateBtn(msg, "primary"),
       diagBtn(msg),
-      btn("GitHub", () => call("open_url", { url: "https://github.com/top-frame/top-frame" })),
-      btn("Top Frame 2 preview", () => call("open_url", { url: "https://top-frame.github.io/top-frame/top-frame-2/" })),
+      btn("GitHub", () => openUrl(REPO)),
+      btn("Top Frame 2 preview", () => openUrl("https://top-frame.github.io/top-frame/top-frame-2/")),
     );
     const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · schedule 23:30 reboot · search slack · status\nopen topframe://toggle    open topframe://timer?minutes=25");
     const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", "Hide icons, watch your network, monitor your Mac. GPL-3.0-or-later · © 2026 OLLAMA123 and Sollama123.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());
@@ -4623,9 +4836,9 @@
     ex.append(btn("Data usage (CSV)", async () => say(exMsg, await exportUsage(), "Saved to Downloads")), btn("Snapshot (JSON)", async () => say(exMsg, await exportSnapshot(), "Saved to Downloads")));
     exW.append(ex, exMsg);
     // #B5: which power-helper backend this copy uses, and whether it is installed yet.
-    const ph = ctxData.helper, phGroup = group("Power helper",
+    const ph = ctxData.helper, phGroup = macOnly(group("Power helper",
       row("Backend", ph ? `This copy uses the ${ph.backend === "smappservice" ? "SMAppService" : "LaunchDaemon"} path` : "Unknown", null),
-      note(ph ? (ph.installed ? (ph.current ? "Installed and up to date." : "An older helper is installed; it is replaced the next time a privileged action needs a newer one.") : "Not installed yet. It is installed the first time a feature that needs it runs.") : "The backend could not be read."));
+      note(ph ? (ph.installed ? (ph.current ? "Installed and up to date." : "An older helper is installed; it is replaced the next time a privileged action needs a newer one.") : "Not installed yet. It is installed the first time a feature that needs it runs.") : "The backend could not be read.")));
     const wnBox = el("div", "md-whatsnew"); wnBox.hidden = true;
     const wnBtn = btn("Show release notes", async () => {
       wnBox.hidden = !wnBox.hidden; wnBtn.setAttribute("aria-expanded", String(!wnBox.hidden));
@@ -4649,8 +4862,8 @@
     const locText = { allowed: ["Granted", true], ask: ["Not asked yet", false], denied: ["Not granted", false], off: ["Location Services off", false] };
     call("location_status").then((s) => { const [text, granted] = locText[s] || ["Unknown", false]; paint(locChip, granted, text); });
     const g = group("Permissions",
-      row("Input Monitoring", "Hover, middle click and click-away in the menu bar", wrapEl("pill", imChip, btn("Open System Settings", () => call("open_privacy_pane", { pane: "input" }), "mini"))),
-      row("Location Services", "Only for the Wi-Fi network name. Top Frame never reads where you are", wrapEl("pill", locChip, btn("Open System Settings", () => call("open_privacy_pane", { pane: "location" }), "mini"))),
+      row("Input Monitoring", "Hover, middle click and click-away in the menu bar", wrapEl("pill", imChip, btn("Open System Settings", () => call("open_privacy_pane", { pane: "input" }).then(failToast), "mini"))),
+      row("Location Services", "Only for the Wi-Fi network name. Top Frame never reads where you are", wrapEl("pill", locChip, btn("Open System Settings", () => call("open_privacy_pane", { pane: "location" }).then(failToast), "mini"))),
       note("Full Disk Access is not requested. Top Frame's Time Machine status reads do not need it."));
     g.id = "permissions";
     return g;
@@ -4669,30 +4882,31 @@
       out.push(b);
     }
     if (window.__WELCOME) {
-      const w = tpl(`<div class="hero-card"><div><h2>Welcome to Top Frame</h2><p>Your Mac, at a glance, in about 21 MB.</p><ol><li>CPU, memory and ping now live in your menu bar, top right.</li><li>Click any of them for the dashboard, right-click for the menu.</li><li>Allow Top Frame under <b>System Settings › Menu Bar</b> if items are hidden.</li></ol><p>Wi-Fi names need optional Location Services access. Experimental icon hiding can be enabled later in Settings › Hide icons.</p><div class="pill" data-r="act"></div><div class="msg" data-r="setup-msg"></div></div></div>`);
+      const w = tpl(`<div class="hero-card"><div><h2>Welcome to Top Frame</h2><p>Your Mac, at a glance, in about 16 MB.</p><ol><li>CPU, memory and ping now live in your menu bar, top right.</li><li>Click any of them for the dashboard, right-click for the menu.</li><li data-mac="1">Allow Top Frame under <b>System Settings › Menu Bar</b> if items are hidden.</li></ol><p data-mac="1">Wi-Fi names need optional Location Services access. Experimental icon hiding can be enabled later in Settings › Hide icons.</p><div class="pill" data-r="act"></div><div class="msg" data-r="setup-msg"></div></div></div>`);
       const act = $("[data-r=act]", w);
       const setupMsg = $(`[data-r=setup-msg]`, w);
-      act.append(btn("Open Menu Bar settings", () => call("open_menubar_settings")), btn("Optional: allow Wi-Fi name", async () => { const r = await call("wifi_name_access"); setupMsg.textContent = r === "asked" ? "Answer the macOS permission prompt." : r === "settings" ? "Enable Top Frame in Location Services." : ok(r) ? "Wi-Fi name access is ready." : errText(r); }), btn("All permissions", () => $("#permissions")?.scrollIntoView?.({ block: "start" })), btn("Got it", async () => { const r = await call("settings_set", { settings: S }); if (ok(r)) closeWindow(); else flash(errText(r)); }, "primary"));
+      act.append(...[btn("Open Menu Bar settings", () => call("open_menubar_settings").then(failToast)), btn("Optional: allow Wi-Fi name", async () => { const r = await call("wifi_name_access"); setupMsg.textContent = r === "asked" ? "Answer the macOS permission prompt." : r === "settings" ? "Enable Top Frame in Location Services." : ok(r) ? "Wi-Fi name access is ready." : errText(r); }), btn("All permissions", () => $("#permissions")?.scrollIntoView?.({ block: "start" }))].map(macOnly), btn("Got it", async () => { await saveNow(); if (!saveStatus.childElementCount) closeWindow(); }, "primary"));
       out.push(w);
     }
     out.push(
       group("Startup",
         row("Launch at login", autoKnown ? null : `Unknown: ${ctxData.auto.__error}`, login),
-        adv(row("Show in the Dock", "Top Frame is a menu bar app and hides its Dock icon by default", onoff(S, "dock_icon"))),
-        row("Install updates automatically", "Checks every 6 hours, installs while Top Frame is idle, then restarts it. Checks each download's SHA-256 hash.", onoff(S, "update_check")),
+        macOnly(adv(row("Show in the Dock", "Top Frame is a menu bar app and hides its Dock icon by default", onoff(S, "dock_icon")))),
+        macOnly(row("Install updates automatically", "Checks every 6 hours, installs while Top Frame is idle, then restarts it. Checks each download's SHA-256 hash.", onoff(S, "update_check"))),
         adv(row("Beta updates", "Also offer pre-releases.", onoff(S, "update_beta")))),
       group("Timer", row("Play a sound when the timer ends", "Also at each Pomodoro switch.", onoff(S, "timer_sound"))),
-      group("Screenshots", row("Also copy screenshots to the clipboard", "Screenshots are always saved to Downloads and shown in Finder", onoff(S, "screenshot_clipboard"))),
-      group("Speed test", row("Run on a schedule", "Results show in the Tools tab. Skipped on metered Wi-Fi and in power bank mode", (() => {
+      macOnly(group("Screenshots", row("Also copy screenshots to the clipboard", "Screenshots are always saved to Downloads and shown in Finder", onoff(S, "screenshot_clipboard")))),
+      macOnly(group("Speed test", row("Run on a schedule", "Results show in the Tools tab. Skipped on metered Wi-Fi and in power bank mode", (() => {
         const c = select([[0, "Off"], [1, "Every hour"], [2, "Every 2 hours"], [4, "Every 4 hours"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Once a day"]], () => S.speed_every_h ?? 0, (v) => (S.speed_every_h = v));
         c._settingPath = settingPath(S, "speed_every_h");
         return c;
-      })())),
+      })()))),
       group("Monitoring",
-        row("Pause monitoring", "Stops sampling entirely", onoff(S, "paused")),
+        // By hand it has no end: the time of an earlier "pause for…" goes.
+        row("Pause monitoring", "Stops sampling entirely", (() => { const c = onoff(S, "paused"); c.addEventListener("change", () => { S.paused_until = 0; }); return c; })()),
         adv(row("Clocks", "Time zones, e.g. Europe/Berlin. The first one is the Clock module", text(() => S.clocks.join(", "), (v) => (S.clocks = v.split(",")), "America/New_York, Asia/Tokyo")))),
-      profilesGroup(),
-      permissionsGroup(),
+      macOnly(profilesGroup()),
+      macOnly(permissionsGroup()),
     );
     return out;
   }
@@ -4783,14 +4997,14 @@
         themeDlg.addEventListener("pointerdown", (e) => { if (e.target === themeDlg) closeMore(); });
         // Clicking a card redraws the sheet and drops focus to the body, so Escape is heard on the
         // document (capture, so nothing else claims it first) rather than on the sheet.
-        document.addEventListener("keydown", (e) => { if (themeDlg.hidden || e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); closeMore(); }, true);
-        document.body.append(themeDlg);
       }
       drawMore(); themeDlg.hidden = false;
+      document.body.append(themeDlg); document.addEventListener("keydown", onEsc, true);
       const f = $("button.theme-card", moreBox) || $("button", themeDlg);
       if (f) { try { f.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
     }
-    const closeMore = () => { if (!themeDlg || themeDlg.hidden) return; themeDlg.hidden = true; try { moreBtn.focus({ preventScroll: true }); } catch (_) { /* gone */ } };
+    const onEsc = (e) => { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); closeMore(); };
+    const closeMore = () => { if (!themeDlg || themeDlg.hidden) return; themeDlg.hidden = true; themeDlg.remove(); document.removeEventListener("keydown", onEsc, true); try { moreBtn.focus({ preventScroll: true }); } catch (_) { /* gone */ } };
     const galRow = el("div", "set col"); galRow.append(el("div", "t", "Theme"), gal, wrapEl("pill", moreBtn));
     const pick = el("input"), sw = el("div", "swatches");
     pick.type = "color"; pick.title = "Any colour"; pick.setAttribute("aria-label", "Pick any accent colour");
@@ -4844,7 +5058,7 @@
         (() => { const w = el("div", "set col"); w.append(el("div", "t", "Accent colour"), sw); return w; })(),
         row("Text size", null, look([["90", "Smaller"], ["100", "Default"], ["110", "Larger"], ["125", "125%"], ["150", "150%"], ["200", "200%"]], "textsize", "100")),
         row("Density", "Compact fits more cards on screen", look([["", "Comfortable"], ["compact", "Compact"]], "density", "")),
-                row("Snow", "Flakes drifting down the window — compositor-only transform and opacity", (() => { const i = checkbox("sw", pref("snow", "") === "on"); i.addEventListener("change", () => { setPref("snow", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Snow on" : "Snow off"); }); return i; })()),
+        row("Snow", "Flakes drifting down the window — compositor-only transform and opacity", (() => { const i = checkbox("sw", pref("snow", "") === "on"); i.addEventListener("change", () => { setPref("snow", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Snow on" : "Snow off"); }); return i; })()),
         row("Christmas lights", "Twinkling bulbs across the top of the window", (() => { const i = checkbox("sw", pref("lights", "") === "on"); i.addEventListener("change", () => { setPref("lights", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Lights on" : "Lights off"); }); return i; })())),
       adv(group("Custom theme", note("Any of the theme's colour variables, as JSON. They apply on top of the theme you picked."), cw)),
     ];
@@ -4889,7 +5103,7 @@
         if (e.key === "Backspace" || e.key === "Delete") { S.hotkeys[h.id] = ""; conflict.replaceChildren(); save(); stop(); return; }
         if (!bindable(e.code)) return; // a modifier on its own: keep listening
         const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Cmd"].filter(Boolean);
-        if (!mods.length) { b.textContent = "Add ⌘, ⌥ or ⌃"; return; }
+        if (!mods.length) { b.textContent = portable() ? "Add Ctrl, Alt or Win" : "Add ⌘, ⌥ or ⌃"; return; }
         const keys = [...mods, e.code].join("+");
         conflict.replaceChildren();
         const owner = ctxData.hotkeys.find((o) => o.id !== h.id && hotkeyNow(o) === keys);
@@ -4906,7 +5120,7 @@
     });
     redrawKeys();
     const keys = el("div", "keys"), w = el("div", "set col");
-    SHORTCUTS.forEach(([k, t, scope]) => keys.append(el("kbd", "", k), el("span", "", scope ? `${t} (${scope})` : t)));
+    SHORTCUTS.forEach(([k, t, scope]) => keys.append(el("kbd", "", keyHint(k)), el("span", "", scope ? `${t} (${scope})` : t)));
     w.append(keys);
     return [
       group("Anywhere on the Mac", note("Click a shortcut, then press the new keys. Delete switches it off, Esc cancels. One another app already uses is skipped."), ...rows),
@@ -4916,16 +5130,14 @@
 
   function powerbankGroups() {
     const PB = S.powerbank || {};
-    let setKids = () => {}; // the settings below follow the mode switch; set once they exist
     const pbToggle = () => {
       const i = checkbox("sw", false);
       i.addEventListener("change", async () => {
         const on = i.checked; i.disabled = true;
         const r = await call("powerbank_set", { on }); i.disabled = false;
         if (ok(r)) { i.checked = r; flash(on ? "Power bank mode: charging in a bag" : "Power bank mode off"); } else { i.checked = !on; flash(errText(r)); }
-        setKids(i.checked);
       });
-      call("powerbank_get").then((r) => { if (ok(r)) { i.checked = !!r; setKids(i.checked); } });
+      call("powerbank_get").then((r) => { if (ok(r)) i.checked = !!r; });
       return i;
     };
     const mode = pbToggle();
@@ -4937,12 +5149,10 @@
       row("Low Power Mode while charging", "Needs the power helper. Turned back off when the mode stops.", onoff(PB, "low_power")),
       row("Notify when it starts or stops", null, onoff(PB, "notify")),
     ];
-    setKids = gateRows(kids);
-    setKids(mode.checked);
     return [
       group("Power bank mode",
-        note("Carry the Mac in a bag and charge a phone from it. Top Frame keeps it awake with the lid closed, lets the screen sleep and turns on macOS Low Power Mode. It also stops its own network probes, icon scans and process scans, and reads only the battery and CPU temperature, so it adds as little heat as it can. It stops before the battery is drained or the Mac gets too hot. The dashboard's Keep awake card and `topframe powerbank on|off` switch it too."),
-        row("Power bank mode", "Turn it on now.", mode),
+        note("Carry the Mac in a bag and charge a phone from it. Top Frame keeps it awake with the lid closed, lets the screen sleep and turns on macOS Low Power Mode. It also stops its own network probes, icon scans and process scans, and reads only the battery and CPU temperature, so it adds as little heat as it can. It stops before the battery is drained or the Mac gets too hot. The dashboard's Keep awake card and “topframe powerbank on” in Terminal switch it too."),
+        row("Power bank mode", "Turn it on now. Top Frame's windows close while it starts.", mode),
         ...kids),
     ];
   }
@@ -4950,12 +5160,12 @@
   const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, battery: batteryGroups, thanks: thanksGroups, about: aboutGroups };
 
   const SECTION_FIELDS = {
-    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles"], dashboard: ["dvr_enabled", "dvr_keep_days", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled", "insights"],
+    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles", "paused_until", "screenshot_clipboard", "speed_every_h"], plugins: ["plugins_ov", "plugins_tools"], dashboard: ["ui_keep_s", "insights"], dvr: ["dvr_enabled", "timeline_enabled", "dvr_keep_days", "agent_history", "leak_hours"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
-    alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups"],
+    alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
   };
-  const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme", "theme-install"] };
+  const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp", "animation"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme", "theme-install"] };
   function resetSection(id, refresh) {
     if (!DEFAULTS) return;
     (SECTION_FIELDS[id] || []).forEach((key) => { if (key in DEFAULTS) S[key] = JSON.parse(JSON.stringify(DEFAULTS[key])); });
@@ -4973,10 +5183,11 @@
     bar.append(fill);
     // #279: one subdued line, no red and no badge, shown only while the pack is parked high.
     const nudge = el("div", "sub"); nudge.style.marginTop = "10px"; nudge.hidden = true;
-    const panel = el("div", "battb"); panel.append(pctEl, bar, state, flow, nudge);
+    const short = el("div", "banner"); short.hidden = true;
+    const panel = el("div", "battb"); panel.append(pctEl, bar, state, flow, short, nudge);
     const charge = group("Charge", panel);
     const healthRows = el("div", "kv"), healthNote = el("div", "sub"); healthNote.style.marginTop = "10px";
-    const lifeFill = el("i"), lifeBar = el("div", "battbar small"); lifeBar.append(lifeFill); lifeBar.hidden = true;
+    const lifeFill = el("i"), lifeBar = el("div", "battbar small"); lifeBar.append(lifeFill);
     // Export the record as one HTML page, or start the totals over after a battery swap.
     const batActs = el("div", "pill"), batMsg = el("div", "msg");
     batActs.append(
@@ -5053,7 +5264,7 @@
       }
     };
     limMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawLimit);
-    const limit = group("Charge limit", limRow, limMsg, limNote);
+    const limit = macOnly(group("Charge limit", limRow, limMsg, limNote));
 
     // Smart charging: sit at the limit above and add ONE top-up so the pack is full by a set
     // time. macOS only accepts 80/85/90/95/100, so 80% is the floor: top Frame can add a top-up
@@ -5062,19 +5273,21 @@
     const byIn = el("input"); byIn.type = "time"; byIn.value = hhmm(S.charge_full_by ?? 420);
     byIn._settingPath = settingPath(S, "charge_full_by");
     byIn.addEventListener("change", () => { const [h, m] = byIn.value.split(":").map(Number); if (byIn.value && Number.isFinite(h)) { S.charge_full_by = h * 60 + (m || 0); save(); } });
-    const smart = group("Smart charging",
+    const smart = macOnly(group("Smart charging",
       row("Hold, then top up by a time", "Holds the limit above, reaches 100% by the time you set, then goes back to the limit", onoff(S, "charge_smart")),
       row("Full by", "Local, 24-hour. The top-up starts about 45 minutes before this", byIn),
       row("Don't charge a hot pack", "Pauses the top-up above 35 \u00b0C and resumes once the pack cools", onoff(S, "charge_hot_pause")),
       row("Presets", null, smartPill),
       smartMsg,
-      note("macOS only accepts limits of 80, 85, 90, 95 or 100, so 80% is the floor: Top Frame can add a top-up or hold at 80-100, never hold below 80%."));
+      note("macOS only accepts limits of 80, 85, 90, 95 or 100, so 80% is the floor: Top Frame can add a top-up or hold at 80-100, never hold below 80%.")));
     const drawSmart = (st) => {
+      if (!ok(st)) { say(smartMsg, st); swap(smartPill, "", () => []); return; }
       smartMsg.className = "msg";
-      if (!ok(st)) { say(smartMsg, st); smartPill.replaceChildren(); return; }
-      smartPill.replaceChildren(...(st.presets || []).map(([id, label]) => btn(label, async (b) => {
+      const presets = st.presets || [];
+      swap(smartPill, JSON.stringify(presets), () => presets.map(([id, label]) => btn(label, async (b) => {
         b.disabled = true; const q = await call("charge_preset", { preset: id }); b.disabled = false;
-        if (ok(q)) { toast(label); location.reload(); } else say(smartMsg, q);
+        if (!ok(q)) { say(smartMsg, q); return; }
+        toast(label); await pull(); redrawSettings(); // the preset changed the settings above and the limit
       })));
       const what = { off: "Off: holding at the limit only", holding: "Holding at the limit", topping: "Topping up to 100%", paused: "Paused: the pack is hot" }[st.state] || "";
       smartMsg.textContent = [what, st.next ? "next top-up " + st.next : "", st.temp != null ? "pack " + tmp(st.temp) : ""].filter(Boolean).join(" \u00b7 ") + ".";
@@ -5091,7 +5304,7 @@
       b.disabled = false;
       if (!ok(r)) return say(calMsg, r);
       const w = await call("export_file", { name: "topframe-calibration." + fmt, text: r.data });
-      toast(ok(w) ? "Saved to Downloads" : errText(w));
+      toast(ok(w) ? "Saved to Downloads" : errText(w), !ok(w));
     }, "mini");
     calExports.append(calExport("csv", "Export CSV"), calExport("json", "Export JSON"));
     const calLift = btn("Charge to 100% once", async (b) => {
@@ -5102,12 +5315,12 @@
       b.disabled = true; const r = await call("calibration_stamp"); b.disabled = false;
       if (ok(r)) { toast("Calibration logged"); void loadCal(); } else say(calMsg, r);
     });
-    const calibration = group("Calibration", calRows, calMsg,
+    const calibration = macOnly(group("Calibration", calRows, calMsg,
       row("I calibrated today", "Log a full cycle by hand, dated today", calStamp),
       row("Remind me every", "0 = off. For gauge accuracy only, not battery health", amount(S.alerts, "battery_calibration_days", 0, 365, "days")),
       row("Charge limit in the way?", "Calibrating needs one full charge. macOS puts the limit back after", calLift),
       row("Export the log", "Beside battery history, as JSON or CSV", calExports),
-      el("div", "sub", "Optional: a full cycle — run down to the floor, then one uninterrupted charge to 100% — keeps the fuel gauge accurate. It does not change battery health."));
+      el("div", "sub", "Optional: a full cycle — run down to the floor, then one uninterrupted charge to 100% — keeps the fuel gauge accurate. It does not change battery health.")));
     async function loadCal() {
       const r = await call("calibration");
       if (!ok(r)) { say(calMsg, r); return; }
@@ -5122,13 +5335,14 @@
     }
     loadCal();
 
+    // Drawn every 2 s: only the lists whose values changed are rebuilt.
+    const kvs = (node, rows, ...more) => swap(node, JSON.stringify([rows, more.length]), () => [...kvEl(rows).childNodes, ...more]);
     const draw = (d) => {
       const b = d && d.snap && d.snap.battery;
       const c = d && d.snap && d.snap.cycles;
       if (!b) {
         pctEl.textContent = "—"; state.textContent = "No battery on this Mac."; fill.style.width = "0%";
-        flow.replaceChildren(); healthRows.replaceChildren(); healthNote.textContent = "";
-        saveRows.replaceChildren(); acRows.replaceChildren(); saveNote.textContent = ""; acNote.textContent = "";
+        [flow, healthRows, saveRows, acRows].forEach((n) => kvs(n, [])); healthNote.textContent = saveNote.textContent = acNote.textContent = "";
         nudge.hidden = true; lastB = lastC = null; drawAdvice();
         return;
       }
@@ -5148,7 +5362,8 @@
       // do not: how long a top-up or a stretch to 80% actually takes.
       const rateRaw = b.minutes ? (b.charging ? 100 - b.percent : b.percent) / (b.minutes / 60) : null;
       const rateH = rateRaw != null && Number.isFinite(rateRaw) && rateRaw > 0 ? rateRaw : null;
-      flow.replaceChildren(...kvEl([
+      const deficit = d.snap.charger_deficit;
+      kvs(flow, [
         b.adapter_watts ? ["Adapter", b.adapter_watts + " W"] : null,
         sysW != null ? ["System power", sysW.toFixed(1) + " W"] : null,
         b.adapter_watts && sysW != null ? ["Charger headroom", (b.adapter_watts - sysW).toFixed(1) + " W"] : null,
@@ -5158,9 +5373,11 @@
         rateH != null && !b.charging ? ["Empty in (est.)", hm(Math.round((b.percent / rateH) * 60))] : null,
         b.charging && designWh ? ["To full (est.)", (((100 - b.percent) / 100) * designWh).toFixed(1) + " Wh"] : null,
         b.temp_c != null ? ["Pack temperature", tmp(b.temp_c)] : packT ? ["Pack temperature", tmp(packT.c)] : null,
-      ]).childNodes);
-      if (d.snap.charger_deficit) { const [rated, draw] = d.snap.charger_deficit; flow.append(el("div", "banner", `Charger rated ${rated} W, Mac drawing ${draw.toFixed(0)} W, so the battery is draining.`)); }
-      healthRows.replaceChildren(...kvEl([
+      ]);
+      hide(short, !deficit); if (deficit) set(short, `Charger rated ${deficit[0]} W, Mac drawing ${deficit[1].toFixed(0)} W, so the battery is draining.`);
+      const life = !!c && c.used_pct != null;
+      if (life) lifeFill.style.width = Math.max(0, Math.min(100, c.used_pct)) + "%";
+      kvs(healthRows, [
         b.health != null ? ["Health", pct(b.health)] : null,
         b.health != null ? ["Condition", b.health >= 80 ? "Normal" : "Service recommended"] : null,
         c && c.actual_cycles ? ["Cycles", `${c.actual_cycles} used of ${Number(c.design_cycles).toLocaleString()}${estimated}`]
@@ -5170,31 +5387,24 @@
         b.design_mah ? ["Design capacity", b.design_mah.toLocaleString() + " mAh"] : null,
         b.design_mv ? ["Rated voltage", (b.design_mv / 1000).toFixed(1) + " V"] : null,
         c && c.design_voltage_v ? ["Voltage used", `${c.design_voltage_v.toFixed(1)} V (${c.voltage_source === "pack" ? "from the pack" : "nominal"})`] : null,
-      ]).childNodes);
-      if (c && c.used_pct != null) {
-        lifeFill.style.width = Math.max(0, Math.min(100, c.used_pct)) + "%";
-        healthRows.append(lifeBar);
-        lifeBar.hidden = false;
-      } else {
-        lifeBar.hidden = true;
-      }
+      ], ...(life ? [lifeBar] : []));
       healthNote.textContent = b.health != null
         ? "Health is the pack's maximum capacity against its design capacity, as macOS reports it; Apple calls a battery normal at 80% or above. The bar is the rated charge cycles used so far."
         : "This pack does not report a capacity, so health cannot be read here.";
 
-      saveRows.replaceChildren(...kvEl([
+      kvs(saveRows, [
         measured ? ["Saved on AC (est.)", band(c.saved_low, c.saved_high) + " cycles"] : null,
         measured ? ["Wear avoided", band(c.avoided_low, c.avoided_high) + " cycles"] : null,
         c && !measured ? ["Cycles avoided", "not measured on this platform"] : null,
         c ? ["Calendar wear", band(c.calendar_low, c.calendar_high) + " cycles at high charge"] : null,
         measured ? ["Today (est.)", `${cyc(c.today_saved)} cycles`] : null,
         measured ? ["At this rate", `≈${cyc(c.per_30d, 0)} net cycles saved per 30 days`] : null,
-      ]).childNodes);
+      ]);
       saveNote.textContent = c
         ? "Estimated from this Mac's counters since " + c.since + ". The band is the spread the model supports, and the figure is net: sitting at a high charge costs calendar wear, so a negative saving is a real result, not a bug."
         : "No history yet: these need a few hours of samples on this Mac.";
 
-      acRows.replaceChildren(...kvEl([
+      kvs(acRows, [
         c ? ["On AC", `${c.ac_hours.toFixed(1)} h`] : null,
         // The let-it-drain nudge (#279): advice only, and only once the pack has sat near full for days.
         c ? ["Daily average on AC", `${c.ac_hours_per_day.toFixed(1)} h`] : null,
@@ -5202,7 +5412,7 @@
         c ? ["Energy on AC", `${c.energy_wh.toFixed(1)} Wh`] : null,
         c ? ["Tracked", `${Math.round(c.tracked_days)} days, since ${c.since}`] : null,
         c ? ["Samples", `${Number(c.samples).toLocaleString()} (${c.reset_gaps} counter reset${c.reset_gaps === 1 ? "" : "s"})`] : null,
-      ]).childNodes);
+      ]);
       acNote.textContent = c
         ? "Measured while Top Frame was running, so time with the app closed is not counted. The average uses only days with samples."
         : "";
@@ -5249,10 +5459,21 @@
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.
+  function recordingGroup() {
+    const used = el("div", "sub", "Reading disk use…");
+    call("dvr_usage").then((n) => { used.textContent = ok(n) ? `Recordings are using ${size(n)} on disk.` : ""; });
+    const sw = (key) => { const c = onoff(S, key); c.addEventListener("change", noHistory); return c; };
+    return group("Recording",
+      row("Record local system history", "Stores a sample every 10 seconds on this Mac", sw("dvr_enabled")),
+      row("Timeline replay", "Look back at any moment of the last two days on the dashboard", sw("timeline_enabled")),
+      row("Keep recordings for", "Days, today included. Older recordings are deleted once a day", amount(S, "dvr_keep_days", 1, 30, "days")), used,
+      row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")),
+      row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h")));
+  }
   function dvrGroups() {
     const host = el("div", "dvr-host");
     buildDvr(host); loadDvr(true);
-    return [host];
+    return [recordingGroup(), host];
   }
   // Settings › Plugins: a searchable, checksum-verified gallery you can install from in one click.
   // Each card names the plugin, what it does and the permission it asks for, so the choice is
@@ -5548,13 +5769,16 @@
     document.body.classList.add("solid", "settings-body");
     S = await call("settings_get");
     if (!ok(S)) { root.textContent = "Could not load settings: " + errText(S); return; }
+    seen = structuredClone(S);
     applyInstalledTheme(S.theme_install);
-    S.clocks = S.clocks || []; S.widgets = S.widgets || {}; S.mode_auto = S.mode_auto || { meeting: false, battery: false, thermal: false }; S.layouts = S.layouts || { folders: [], snapshots: {}, internal: "", external: "" }; base = snapLive(S);
+    S.clocks = S.clocks || []; S.widgets = S.widgets || {}; S.mode_auto = S.mode_auto || { meeting: false, battery: false, thermal: false }; S.layouts = S.layouts || { folders: [], snapshots: {}, internal: "", external: "" };
     S.weather = S.weather || { location: "", unit: "C", refresh_min: 15, air_quality: false, air_refresh_min: 30 };
     S.timemachine = S.timemachine || { stale_hours: 24 };
     S.battery = S.battery || { power_log: false, eol_pct: 80, graph_minutes: 720 };
     S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : []; S.bar_icons = S.bar_icons || {}; S.bar_priority = Array.isArray(S.bar_priority) ? S.bar_priority : [];
     S.insights = S.insights || { enabled: false, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 };
+    base = structuredClone(S);
+    addEventListener("focus", pull);
     // running_apps is the slow one (~60 ms): ask for it alongside the rest instead of after them.
     const [defs, auto, hide, dash, hotkeys, appsR] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default"), call("running_apps")]);
     DEFAULTS = ok(defs) ? defs : null;
@@ -5563,7 +5787,13 @@
     // Focus theme rule applies here too: the whole window follows the same rule as the dashboard.
     lastDash = ok(dash) ? dash : null;
     applyTheme();
-    setInterval(async () => { const d = await call("dash"); if (ok(d)) { lastDash = d; applyTheme(); } }, 20000);
+    setInterval(async () => {
+      if (pref("focus-theme", "")) { const d = await call("dash"); if (ok(d)) lastDash = d; }
+      applyTheme();
+    }, 20000);
+    // Windows and Linux: sections and rows that need macOS are left out.
+    document.documentElement.classList.toggle("portable", ctxData.platform?.native === false);
+    const sections = SECTIONS.filter(([id]) => !portable() || !["hide", "lid", "schedule", "plugins", "powerbank"].includes(id));
 
     const shell = tpl(`<div class="shell"><aside class="side"><div class="brand">${brandLogo}<div><b>Top Frame</b><span data-r="ver"></span></div></div><div data-r="nav" style="display:contents"></div></aside><div class="content" data-r="content"></div></div>`);
     const r = refs(shell); set(r.ver, ctxData.version ? "Version " + ctxData.version : "");
@@ -5575,7 +5805,7 @@
       r.content.classList.remove("q");
       const groups = BUILDERS[id]();
       const heading = wrapEl("settings-heading", el("h1", "", title), btn("Reset section", () => resetSection(id, () => show(id)), "mini"));
-      if (id === "thanks" || id === "about") $(".btn", heading)?.remove(); // nothing to reset
+      if (!SECTION_FIELDS[id]?.length && !sectionPrefKeys[id]) $(".btn", heading)?.remove(); // nothing to reset
       r.content.replaceChildren(heading, el("p", "lead", lead), ...groups);
       const changed = !!$$(".modified", r.content).length;
       const nav = $(`.nav[data-id=${id}]`, shell); if (nav) { nav.classList.toggle("changed", changed); nav.title = changed ? "Has settings changed from defaults" : title; }
@@ -5583,7 +5813,7 @@
       if (switched) enterNode(r.content); // a section switch fades once; a setting changed in place does not
       try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
     };
-    SECTIONS.forEach(([id, title, ico, color]) => {
+    sections.forEach(([id, title, ico, color]) => {
       if (NAV_GROUP[id]) r.nav.append(el("div", NAV_ADV.has(id) ? "nav-h adv" : "nav-h", NAV_GROUP[id]));
       if (id === "thanks") r.nav.append(el("hr", "nav-sep"));
       const n = tpl(`<button class="nav" data-id="${id}"><div class="ib sq" style="--t:${color}">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => show(id)); if (NAV_ADV.has(id)) n.classList.add("adv"); r.nav.append(n);
@@ -5606,7 +5836,7 @@
       if (!q) { index = null; show(cur); applyAdv(); return; }
       $$(".nav", shell).forEach((n) => n.classList.toggle("on", false));
       const parts = [el("h1", "", "Search"), el("p", "lead", "Settings matching “" + find.value.trim() + "”")];
-      if (!index) index = SECTIONS.map(([id, title]) => [id, title, LIVE_SECTIONS.has(id) ? null : BUILDERS[id]()]);
+      if (!index) index = sections.map(([id, title]) => [id, title, id === "dvr" ? [recordingGroup()] : LIVE_SECTIONS.has(id) ? null : BUILDERS[id]()]);
       index.forEach(([id, title, built]) => {
         if (!built) {
           if (title.toLowerCase().includes(q)) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; index = null; show(id); applyAdv(); }); parts.push(h); }
@@ -5615,7 +5845,7 @@
         const groups = built.filter((g) => {
           const head = $("h2", g), whole = !!head && head.textContent.toLowerCase().includes(q);
           let any = whole;
-          $$(".set", g).forEach((rw) => { const m = whole || rw.textContent.toLowerCase().includes(q); rw.hidden = !m; any = any || m; });
+          $$(".set", g).forEach((rw) => { const m = !(portable() && rw.closest("[data-mac]")) && (whole || rw.textContent.toLowerCase().includes(q)); rw.hidden = !m; any = any || m; });
           return any;
         });
         if (groups.length) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; index = null; show(id); applyAdv(); }); parts.push(h, ...groups); }
@@ -5625,13 +5855,20 @@
       r.content.replaceChildren(...parts); r.content.scrollTop = 0;
     };
     find.addEventListener("input", () => { clearTimeout(search.t); search.t = setTimeout(search, 120); });
-    redrawSettings = () => { if (find.value.trim()) { index = null; search(); } else show(cur); };
-    document.addEventListener("keydown", (e) => { if (e.metaKey && e.key.toLowerCase() === "f") { e.preventDefault(); find.focus(); find.select(); } });
+    redrawSettings = () => {
+      const c = r.content, y = c.scrollTop, h = c.scrollHeight, hold = el("div");
+      if (find.value.trim()) { index = null; search(); } else show(cur);
+      // The page stays where it is: lists that load on their own are back a moment later, and until then the height is held.
+      hold.style.height = Math.max(0, h - c.scrollHeight) + "px"; c.append(hold);
+      c.style.overflowAnchor = "none"; c.scrollTop = y;
+      setTimeout(() => { hold.remove(); c.style.overflowAnchor = ""; }, 500);
+    };
+    document.addEventListener("keydown", (e) => { if (cmdKey(e) && e.key.toLowerCase() === "f") { e.preventDefault(); find.focus(); find.select(); } });
     const saved = el("div", "saved"); saved.id = "saved"; saved.setAttribute("role", "status"); saved.setAttribute("aria-live", "polite");
     saveStatus.setAttribute("role", "alert");
     root.replaceChildren(shell, saved, saveStatus);
     let start = "general"; try { start = window.__WELCOME ? "general" : window.__FOCUS || sessionStorage.getItem("bw-section") || "general"; } catch (_) { /* ignore */ }
-    show(SECTIONS.some((s) => s[0] === start) ? start : start === "backup" ? "about" : "general");
+    show(sections.some((s) => s[0] === start) ? start : start === "backup" ? "about" : "general");
   }
 
   // ------------------------------------------------------------ boot
@@ -5689,6 +5926,7 @@
   }
   // A dashboard kept ready after closing comes back: fresh data first, then the window shows.
   window.__reopen = async (f) => {
+    [...sheets].reverse().forEach((close) => close(false)); // a sheet left open when it was closed
     Object.assign(peaks, { since: Date.now(), cpu: 0, mem: 0, down: 0, up: 0, temp: 0 });
     window.__hidden = false; shown.done = false; clocksCache = null; // world clocks may have changed meanwhile
     if (f) { focusModule.done = true; pendingFocus = f; } // applied after the fresh render, not under the old one (#121)

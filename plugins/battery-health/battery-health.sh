@@ -18,6 +18,7 @@ cycles=$(num CycleCount)
 
 if [ -n "$full" ] && [ "${design:-0}" -gt 0 ]; then
   health=$(( (200 * full + design) / (2 * design) ))
+  [ "$health" -le 100 ] || health=100   # a new battery can hold a little more; the app shows 100 as well
   printf 'Health %s%%\n---\n' "$health"
   if [ "$health" -lt 80 ]; then
     printf 'Holds %s%% of its original charge | color=red\nApple recommends a new battery below 80%%\n' "$health"

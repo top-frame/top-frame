@@ -1,6 +1,6 @@
 //! Windows and Linux: the port in progress.
 //!
-//! The shared core (settings, dashboard, plugins, history, alerts, CLI, MCP) is meant to be
+//! The shared core (settings, dashboard, history, alerts, CLI, MCP) is meant to be
 //! platform-neutral and the tray is hosted by Tauri on every platform, so those stay true. The
 //! system-facing half is macOS code today and reports itself as unavailable here, which is what the
 //! dashboard shows a user instead of switches that would silently do nothing.

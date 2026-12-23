@@ -6,42 +6,24 @@
 # free pages over total. vm_stat supplies the breakdown, hw.memsize the total.
 set -u
 
-mp=$(/usr/bin/memory_pressure -Q 2>/dev/null || true)
-free=$(printf '%s\n' "$mp" | sed -n 's/.*memory free percentage: *\([0-9][0-9]*\)%.*/\1/p' | head -1)
-
-vm=$(/usr/bin/vm_stat 2>/dev/null || true)
-page=$(printf '%s\n' "$vm" | sed -n 's/.*page size of \([0-9][0-9]*\) bytes.*/\1/p' | head -1)
-pfree=$(printf '%s\n' "$vm" | sed -n 's/^Pages free:[[:space:]]*\([0-9][0-9]*\)\..*/\1/p' | head -1)
-wired=$(printf '%s\n' "$vm" | sed -n 's/^Pages wired down:[[:space:]]*\([0-9][0-9]*\)\..*/\1/p' | head -1)
-comp=$(printf '%s\n' "$vm" | sed -n 's/^Pages occupied by compressor:[[:space:]]*\([0-9][0-9]*\)\..*/\1/p' | head -1)
-anon=$(printf '%s\n' "$vm" | sed -n 's/^Anonymous pages:[[:space:]]*\([0-9][0-9]*\)\..*/\1/p' | head -1)
-total=$(/usr/sbin/sysctl -n hw.memsize 2>/dev/null || true)
-
-# Fallback: free pages over total RAM, when memory_pressure is unavailable.
-if [ -z "$free" ] && [ -n "$page" ] && [ -n "$pfree" ] && [ -n "$total" ] && [ "$total" -gt 0 ]; then
-  free=$(awk -v p="$pfree" -v ps="$page" -v t="$total" 'BEGIN{printf "%d", 100*p*ps/t}')
-fi
-
-# Bytes as "16.0 GB" or "512 MB" (binary units, the way macOS reports RAM).
-gb() { awk -v b="${1:-0}" 'BEGIN{ if (b >= 1073741824) printf "%.1f GB\n", b/1073741824; else printf "%.0f MB\n", b/1048576 }'; }
-
-if [ -n "$free" ]; then
-  printf 'Mem %s%% free\n' "$free"
-else
-  printf 'Mem n/a\n'
-fi
-printf -- '---\n'
-if [ -n "$free" ]; then
-  printf 'Free: %s%%\n' "$free"
-else
-  printf 'Free: not reported - memory_pressure and vm_stat both failed\n'
-fi
-if [ -n "$total" ] && [ "$total" -gt 0 ]; then
-  printf 'Total: %s\n' "$(gb "$total")"
-else
-  printf 'Total: not reported\n'
-fi
-if [ -n "$page" ] && [ -n "$wired" ]; then printf 'Wired: %s\n' "$(gb "$((wired * page))")"; else printf 'Wired: not reported\n'; fi
-if [ -n "$page" ] && [ -n "$comp" ]; then printf 'Compressed: %s\n' "$(gb "$((comp * page))")"; else printf 'Compressed: not reported\n'; fi
-if [ -n "$page" ] && [ -n "$anon" ]; then printf 'App memory: %s\n' "$(gb "$((anon * page))")"; else printf 'App memory: not reported\n'; fi
+{ /usr/bin/memory_pressure -Q; /usr/bin/vm_stat; /usr/sbin/sysctl hw.memsize; } 2>/dev/null | awk '
+  # Binary units, the way macOS reports memory.
+  function size(b) { return b >= 1073741824 ? sprintf("%.1f GB", b / 1073741824) : sprintf("%.0f MB", b / 1048576) }
+  function row(label, pages) { print label ": " (page && pages != "" ? size(pages * page) : "not reported") }
+  /memory free percentage:/ { free = $NF + 0 }                       # "54%"
+  match($0, /page size of [0-9]+ bytes/) { page = substr($0, RSTART + 13) + 0 }
+  /^Pages free:/ { unused = $NF + 0 }                                # "12345."
+  /^Pages wired down:/ { wired = $NF + 0 }
+  /^Pages occupied by compressor:/ { packed = $NF + 0 }
+  /^Anonymous pages:/ { apps = $NF + 0 }
+  /^hw.memsize:/ { total = $2 + 0 }
+  END {
+    # Without memory_pressure: the free pages over the total.
+    if (free == "" && page && unused != "" && total) free = int(100 * unused * page / total)
+    print (free == "" ? "Mem n/a" : "Mem " free "% free")
+    print "---"
+    print "Free: " (free == "" ? "not reported - memory_pressure and vm_stat both failed" : free "%")
+    print "Total: " (total ? size(total) : "not reported")
+    row("Wired", wired); row("Compressed", packed); row("App memory", apps)
+  }'
 exit 0

@@ -101,6 +101,8 @@ fn loopback(conn: &str) -> bool {
 /// remote end (`*:*`) share one key per process, since several look alike.
 pub fn parse(text: &str) -> Vec<Conn> {
     let mut out: Vec<Conn> = vec![];
+    // Where each key is in `out`: a busy Mac has over a thousand connections in one reading.
+    let mut at: HashMap<String, usize> = HashMap::new();
     let mut cur: Option<(u32, String)> = None;
     for line in text.lines().skip_while(|l| !l.starts_with(",bytes_in")).skip(1) {
         let mut f = line.rsplitn(4, ',');
@@ -120,12 +122,16 @@ pub fn parse(text: &str) -> Vec<Conn> {
         }
         let wild = head.ends_with("<->*:*") || head.ends_with("<->*.*");
         let key = if wild { format!("{pid} {}", &head[..4]) } else { format!("{pid} {head}") };
-        match out.iter_mut().find(|c| c.key == key) {
-            Some(c) => {
+        match at.get(&key) {
+            Some(&i) => {
+                let c = &mut out[i];
                 (c.rx, c.tx) = (c.rx + rx, c.tx + tx);
                 c.socks += u32::from(wild);
             }
-            None => out.push(Conn { pid: *pid, name: name.clone(), key, rx, tx, socks: 1 }),
+            None => {
+                at.insert(key.clone(), out.len());
+                out.push(Conn { pid: *pid, name: name.clone(), key, rx, tx, socks: 1 });
+            }
         }
     }
     out
@@ -166,7 +172,8 @@ extern "C" {
     fn proc_pidpath(pid: i32, buf: *mut libc::c_void, size: u32) -> i32;
 }
 
-fn path_of(pid: i32) -> Option<String> {
+/// The executable `pid` runs, with links resolved.
+pub fn path_of(pid: i32) -> Option<String> {
     let mut buf = vec![0u8; 4096];
     // SAFETY: buffer of the size passed.
     let n = unsafe { proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
@@ -226,7 +233,8 @@ impl Tracker {
         let d = self.prev.as_ref().map(|p| deltas(p, &cur)).unwrap_or_default();
         self.prev = Some(counters(&cur));
         // Forget names of processes that are gone (pids get reused).
-        self.names.retain(|pid, _| cur.iter().any(|c| c.pid == *pid));
+        let alive: HashSet<u32> = cur.iter().map(|c| c.pid).collect();
+        self.names.retain(|pid, _| alive.contains(pid));
         let mut per_app: HashMap<String, (u64, u64)> = HashMap::new();
         for (pid, name, rx, tx) in d {
             let app = self.names.entry(pid).or_insert_with(|| app_name(pid, &name)).clone();

@@ -12,11 +12,12 @@ case "$host" in ''|-*|*[!A-Za-z0-9.:_-]*) say 'Port ?' 'CHECK_HOST must be a pla
 case "$port" in ''|*[!0-9]*|??????*) say 'Port ?' 'CHECK_PORT must be a number from 1 to 65535' ;; esac
 [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || say 'Port ?' 'CHECK_PORT must be a number from 1 to 65535'
 
-# Timed inside perl, so starting a process is not counted; perl tries IPv6 and IPv4 in turn.
+# Timed inside perl, so starting a process is not counted; perl tries IPv6 and IPv4 in turn. The alarm
+# covers a name lookup or several addresses that all hang: a plugin over its time limit is paused.
 if [ -x /usr/bin/perl ]; then
-  ms=$(/usr/bin/perl -MIO::Socket::IP -MTime::HiRes=time -e '
-    my $t = time; IO::Socket::IP->new(PeerHost => $ARGV[0], PeerPort => $ARGV[1], Timeout => 4) or exit 1;
-    printf "%d", (time - $t) * 1000 + 1' "$host" "$port" 2>/dev/null)
+  ms=$(exec 2>/dev/null; /usr/bin/perl -MIO::Socket::IP -MTime::HiRes=time -e '
+    alarm 6; my $t = time; IO::Socket::IP->new(PeerHost => $ARGV[0], PeerPort => $ARGV[1], Timeout => 3) or exit 1;
+    printf "%d", (time - $t) * 1000 + 1' "$host" "$port")
 else
   ms=$(/usr/bin/nc -z -G 4 "$host" "$port" 2>/dev/null && printf 'under 4000')
 fi

@@ -90,6 +90,7 @@ impl Smc {
         }
     }
 
+    /// The SMC's reply; `None` when the call did not get through. Its `result` is 0 when all went well.
     fn call(&self, input: &KeyData) -> Option<KeyData> {
         let mut out = KeyData::default();
         let mut size = std::mem::size_of::<KeyData>();
@@ -97,7 +98,7 @@ impl Smc {
         let r = unsafe {
             IOConnectCallStructMethod(self.conn, 2, (input as *const KeyData).cast(), size, (&mut out as *mut KeyData).cast(), &mut size)
         };
-        (r == 0 && out.result == 0).then_some(out)
+        (r == 0).then_some(out)
     }
 
     /// A key's value as a number, decoded from its SMC type; `None` when the Mac lacks the key.
@@ -106,12 +107,14 @@ impl Smc {
         let info = match self.info.get(&k) {
             Some(i) => (*i)?,
             None => {
-                let i = self.call(&KeyData { key: k, data8: READ_KEYINFO, ..Default::default() }).map(|o| o.info);
+                // Only an answer is remembered: a call that failed says nothing about the key.
+                let o = self.call(&KeyData { key: k, data8: READ_KEYINFO, ..Default::default() })?;
+                let i = (o.result == 0).then_some(o.info);
                 self.info.insert(k, i);
                 i?
             }
         };
-        let o = self.call(&KeyData { key: k, info, data8: READ_BYTES, ..Default::default() })?;
+        let o = self.call(&KeyData { key: k, info, data8: READ_BYTES, ..Default::default() }).filter(|o| o.result == 0)?;
         decode(info.kind, info.size, &o.bytes)
     }
 }

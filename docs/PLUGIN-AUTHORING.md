@@ -14,8 +14,9 @@ cd ~/my-plugin
 topframe plugin install . && topframe plugin enable my-plugin
 ```
 
-`plugin-lint.sh` needs `jq`. It checks the manifest, runs the script with the environment and sandbox the
-app uses, and checks every line it prints. It ends with `OK my-plugin`, or says what is wrong.
+`plugin-lint.sh` needs `jq`. It checks the manifest, runs the script with the environment, limits and
+sandbox the app uses, and checks every line it prints. It shows those lines and the memory the run needed,
+and ends with `OK my-plugin`, or says what is wrong.
 
 ## What the script prints
 
@@ -93,6 +94,8 @@ also in `plainSettings` is shown in Settings, may be short, and may appear in th
   the home folder. Asking whether a file exists, and when it changed, works everywhere.
 - **Write:** `$TOPFRAME_CACHE` and `/dev/null`. Not `/tmp`.
 - **Network:** none without `permissions.network`.
+- **Limits:** 32 open files (so about 8 downloads at once), 2 MB for each file it writes, and one second of
+  CPU time more than `timeoutSeconds`.
 - Tools that talk to a system service can fail even though they start: `ioreg` works, but test each one with
   the lint script.
 - `/bin/sh` is bash 3.2.
@@ -105,8 +108,8 @@ also in `plainSettings` is shown in Settings, may be short, and may appear in th
 3. **One run, one answer.** No sleeping, no loop, nothing left running.
 4. **Be quick.** Set a timeout on every request, such as `curl --max-time 6`, below `timeoutSeconds`.
 5. **Be gentle.** Do not ask a server more often than the value changes.
-6. **Keep secrets out of arguments and output.** Give a token to `curl` on standard input (`-H @-`), so it is
-   not in the process list.
+6. **Keep secrets out of arguments and output.** Give a token to `curl` on standard input (`-H @-` or `-K -`),
+   so it is not in the process list.
 
 ## Before you share it
 

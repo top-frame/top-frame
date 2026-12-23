@@ -2,253 +2,146 @@
 # battery-plus - charge, health, cycles, temperature and charger watts from the IO Registry,
 # plus the overnight drain and time-at-95% that Top Frame recorded over time.
 #
-# Live values come only from `ioreg` (read-only IO Registry, no root, no network). The two history
-# rows come from files Top Frame writes in its own data directory, read-only through the manifest's
-# `data` permission: `battery_cycles.json` (measured seconds on battery per day) and `dvr-<day>.jsonl`
-# (10-second charge samples with the busiest process). Nothing here is ever written.
+# Live values come only from `ioreg` (read-only IO Registry, no root, no network). The history rows
+# come from files Top Frame writes in its own data directory, read-only through the manifest's `data`
+# permission: `battery_cycles.json` (seconds on battery per day) and `dvr-<day>.jsonl` (a sample every
+# 10 seconds, several MB a day). The few values needed of each sample are kept in this plugin's cache,
+# so a run reads only the samples that are new since the last one.
+set -u
 
-raw=$(/usr/sbin/ioreg -r -c AppleSmartBattery -l 2>/dev/null || true)
-
-if [ -z "$raw" ]; then
-  printf 'No battery\n'
-  printf -- '---\n'
-  printf 'This Mac has no battery\n'
+found='' pct='' health='' cycles='' design_cycles='' temp='' whole='' watts='' charging='' full='' plugged=''
+# The first value of each key: `"K" = 1` on a line of its own, `"K"=1` inside a dictionary. Only
+# numbers and Yes/No get through, so the assignments printed here are safe to run.
+eval "$(/usr/sbin/ioreg -r -c AppleSmartBattery -l -w0 2>/dev/null | awk '
+  function take(key, value,   s) {
+    if (!(key in own) && match($0, "\"" key "\" = " value)) { s = substr($0, RSTART, RLENGTH); sub(/.* = /, "", s); own[key] = s }
+    if (!(key in inner) && match($0, "\"" key "\"=" value)) { s = substr($0, RSTART, RLENGTH); sub(/.*=/, "", s); inner[key] = s }
+  }
+  function get(key) { return key in own ? own[key] : inner[key] }
+  # Newer Macs keep the capacities inside "BatteryData".
+  function capacity(key) { return inner[key] + 0 > 0 ? inner[key] + 0 : own[key] + 0 }
+  function percent(part, all) { return part + 0 >= all ? 100 : int(100 * part / all + 0.5) }
+  /Capacity"/ { take("CurrentCapacity", "[0-9]+"); take("MaxCapacity", "[0-9]+"); take("AppleRawMaxCapacity", "[0-9]+")
+    take("FullChargeCapacity", "[0-9]+"); take("NominalChargeCapacity", "[0-9]+"); take("DesignCapacity", "[0-9]+") }
+  /CycleCount/ { take("CycleCount", "[0-9]+"); take("DesignCycleCount9C", "[0-9]+") }
+  /"Temperature"/ { take("Temperature", "-?[0-9]+") }
+  /"IsCharging"|"FullyCharged"|"ExternalConnected"/ { take("IsCharging", "(Yes|No)"); take("FullyCharged", "(Yes|No)"); take("ExternalConnected", "(Yes|No)") }
+  # The adapter block is the only place a rated wattage lives; anywhere else would be a guess.
+  watts == "" && index($0, "\"AdapterDetails\" = ") { s = substr($0, index($0, "\"AdapterDetails\" = ")); if (match(s, /"Watts"=[0-9]+/)) watts = substr(s, RSTART + 8, RLENGTH - 8) }
+  END {
+    if (!NR) exit
+    cur = get("CurrentCapacity"); max = get("MaxCapacity") + 0; if (max <= 0) max = 100
+    # Health is what the app shows: the maximum the pack reports over its design capacity. Without
+    # both it is "not reported", never a guess.
+    now = capacity("AppleRawMaxCapacity"); if (now <= 0) now = capacity("FullChargeCapacity"); if (now <= 0) now = capacity("NominalChargeCapacity")
+    design = capacity("DesignCapacity")
+    t = get("Temperature")
+    print "found=1"
+    if (cur != "") print "pct=" percent(cur, max)
+    if (now > 0 && design > 0) print "health=" percent(now, design)
+    if (t != "") printf "temp=%.1f whole=%.0f\n", t / 100, t / 100
+    print "cycles=" get("CycleCount"), "design_cycles=" get("DesignCycleCount9C"), "watts=" watts
+    print "charging=" get("IsCharging"), "full=" get("FullyCharged"), "plugged=" get("ExternalConnected")
+  }')"
+if [ -z "$found" ]; then
+  printf 'No battery\n---\nThis Mac has no battery\n'
   exit 0
 fi
 
-# First integer for a key; matches both `"K" = 1` and the compact `"K"=1` inside nested dicts.
-num() {
-  printf '%s\n' "$raw" | sed -n "s/.*\"$1\" *= *\([-0-9][0-9]*\).*/\1/p" | head -1
-}
-# First Yes/No for a boolean key.
-flag() {
-  printf '%s\n' "$raw" | sed -n "s/.*\"$1\" *= *\([A-Za-z][A-Za-z]*\).*/\1/p" | head -1
-}
-# Seconds as `3h 12m`, `47m` or `9s`.
-hm() {
-  if [ "${1:-0}" -ge 3600 ]; then
-    printf '%dh %dm' "$(($1 / 3600))" "$((($1 % 3600) / 60))"
-  elif [ "${1:-0}" -ge 60 ]; then
-    printf '%dm' "$(($1 / 60))"
-  else
-    printf '%ds' "${1:-0}"
-  fi
-}
-
-cur=$(num CurrentCapacity)
-max=$(num MaxCapacity)
-cycles=$(num CycleCount)
-design_cycles=$(num DesignCycleCount9C)
-raw_max=$(num AppleRawMaxCapacity)
-[ -n "$raw_max" ] || raw_max=$(num FullChargeCapacity)
-[ -n "$raw_max" ] || raw_max=$(num NominalChargeCapacity)
-design=$(num DesignCapacity)
-temp100=$(num Temperature)
-# The adapter block is the only place a rated wattage lives; anywhere else would be a guess.
-watts=$(printf '%s\n' "$raw" | sed -n 's/.*"AdapterDetails" = {.*"Watts"=\([0-9][0-9]*\).*/\1/p' | head -1)
-charging=$(flag IsCharging)
-fully=$(flag FullyCharged)
-plugged=$(flag ExternalConnected)
-
-pct=''
-if [ -n "$cur" ]; then
-  if [ -n "$max" ] && [ "$max" -gt 100 ]; then
-    pct=$(awk -v c="$cur" -v m="$max" 'BEGIN{printf "%d", 100 * c / m + 0.5}')
-  else
-    pct=$cur
-  fi
+if [ "$charging" = Yes ]; then glyph='↑' state='charging'
+elif [ "$plugged" != Yes ]; then glyph='↓' state='on battery'
+elif [ "$full" = Yes ] || [ "${pct:-0}" -ge 100 ]; then glyph='full' state='plugged in, full'
+else glyph='AC' state='plugged in, not charging'
 fi
 
-# Health is what the app shows: the pack's own maximum over its design capacity (94% on a Mac
-# whose top-level MaxCapacity reads 100). Absent capacities mean "not reported", never a guess.
-health=''
-if [ -n "$raw_max" ] && [ -n "$design" ] && [ "$design" -gt 0 ]; then
-  health=$(awk -v r="$raw_max" -v d="$design" 'BEGIN{printf "%d", 100 * r / d + 0.5}')
-fi
-
-temp=''
-temp_whole=''
-if [ -n "$temp100" ]; then
-  temp=$(awk -v t="$temp100" 'BEGIN{printf "%.1f", t / 100}')
-  temp_whole=$(awk -v t="$temp100" 'BEGIN{printf "%d", t / 100 + 0.5}')
-fi
-
-glyph=''
-state=''
-if [ "$charging" = Yes ]; then
-  glyph='↑'
-  state='charging'
-elif [ "$plugged" = Yes ]; then
-  if [ "$fully" = Yes ] || { [ -n "$pct" ] && [ "$pct" -ge 100 ]; }; then
-    glyph='full'
-    state='plugged in, full'
-  else
-    glyph='AC'
-    state='plugged in, not charging'
-  fi
-else
-  glyph='↓'
-  state='on battery'
-fi
-
-if [ -n "$pct" ] && [ -n "$temp_whole" ]; then
-  printf '%s%% %s %s°\n' "$pct" "$glyph" "$temp_whole"
-elif [ -n "$pct" ]; then
-  printf '%s%% %s\n' "$pct" "$glyph"
-else
-  printf 'Battery ?\n'
-fi
+if [ -n "$pct" ]; then printf '%s%% %s%s\n---\n' "$pct" "$glyph" "${whole:+ ${whole}°}"; else printf 'Battery ?\n---\n'; fi
+if [ -n "$pct" ]; then printf 'Charge: %s%% (%s)\n' "$pct" "$state"; else printf 'Charge: not reported\n'; fi
+if [ -n "$health" ]; then printf 'Health: %s%%\n' "$health"; else printf 'Health: not reported\n'; fi
+printf 'Cycles: %s%s\n' "${cycles:-not reported}" "${cycles:+${design_cycles:+ of $design_cycles}}"
+if [ -n "$temp" ]; then printf 'Battery temperature: %s °C\n' "$temp"; else printf 'Battery temperature: not reported\n'; fi
+if [ "$plugged" = No ]; then printf 'Charger: no adapter\n'
+elif [ "$plugged" = Yes ] && [ -n "$watts" ]; then printf 'Charger: %s W\n' "$watts"
+else printf 'Charger: not reported\n'; fi
 
 # ---------------------------------------------------------------- the app's own recordings
+none='nothing recorded yet (Settings › System history)'
 dir=${TOPFRAME_CONFIG_DIR:-}
-nohist='nothing recorded yet (Settings › System history)'
-now=$(date +%s 2>/dev/null || true)
+now=$(/bin/date +%s)
+today=$(/bin/date +%Y-%m-%d)
+midnight=$(/bin/date -j -f '%Y-%m-%d %H:%M:%S' "$today 00:00:00" +%s 2>/dev/null) || midnight=''
 
-# Time on battery today: battery_cycles.json keeps the measured seconds per local day, and the app
-# appends one row per day, so the last date in the file is the day it most recently recorded.
-batt_txt=$nohist
-if [ -n "$dir" ] && [ -f "$dir/battery_cycles.json" ]; then
-  body=$(cat "$dir/battery_cycles.json" 2>/dev/null || true)
-  key=$(printf '%s' "$body" | sed -n 's/.*"\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\)":{.*/\1/p')
-  if [ -n "$key" ]; then
-    day=$(printf '%s' "$body" | sed -n "s/.*\"$key\":{\([^}]*\)}.*/\1/p")
-    secs=$(printf '%s\n' "$day" | sed -n 's/.*"batt_s":\([0-9][0-9]*\).*/\1/p')
-    [ -n "$secs" ] && batt_txt=$(hm "$secs")
-  fi
-fi
+secs=''
+[ -n "$dir" ] && secs=$(sed -n "s/.*\"$today\":{[^}]*\"batt_s\":\([0-9][0-9]*\).*/\1/p" "$dir/battery_cycles.json" 2>/dev/null)
 
-# Charge samples, `ts charge` per sample, plus the busiest process in each bucket. `latest` is
-# the newest segment, the app's current day, used for the time-at-95% row.
-samples=''
-tops=''
-latest=''
-if [ -n "$dir" ]; then
-  for f in "$dir"/dvr-*.jsonl; do
-    [ -f "$f" ] || continue
-    latest=$f
-    # Command substitution strips the trailing newline, so put one back: two daily files must not
-    # glue the last record of one onto the first record of the next (Astra F11).
-    samples="$samples$(sed -n 's/.*"ts":\([0-9][0-9]*\).*"battery":\([0-9][0-9]*\)\([.][0-9]*\)\{0,1\}.*/\1 \2\3/p' "$f" 2>/dev/null)
-"
-    tops="$tops$(awk '
-      function after(s, k,   i) { i = index(s, k); return i ? substr(s, i + length(k)) : "" }
-      function upto(s, ch,   i) { i = index(s, ch); return i ? substr(s, 1, i - 1) : s }
-      index($0, "\"top\":{\"cpu\":[{\"pid\":") == 0 { next }
-      {
-        ts = upto(after($0, "\"ts\":"), ",")
-        name = upto(after($0, "\"name\":\""), "\"")
-        cpu = upto(after(after($0, "\"start_secs\":"), "\"cpu\":"), ",")
-        gsub(/\|/, " ", name)
-        if (ts != "" && cpu != "") print ts "|" name "|" cpu
-      }
-    ' "$f" 2>/dev/null)
-"
+files=''
+if [ -n "$dir" ] && [ -n "$midnight" ] && cd "${TOPFRAME_CACHE:-$HOME}" 2>/dev/null; then
+  # A recording is named after its day in UTC. Last night and today are in two of them, or three.
+  day=$(((midnight - 3600) / 86400))
+  for old in samples-*; do
+    [ "${old#samples-}" -ge "$day" ] 2>/dev/null || rm -f "$old"
+  done
+  while [ "$day" -le "$((now / 86400))" ]; do
+    from="$dir/dvr-$day.jsonl" kept="samples-$day"
+    day=$((day + 1))
+    size=$(/usr/bin/stat -f %z "$from" 2>/dev/null) || continue
+    # "@ N" closes every addition: the first N bytes of the recording are done. Without it the last
+    # addition was cut short; past the end, the recording was deleted. Both start again.
+    at=$(tail -n 1 "$kept" 2>/dev/null)
+    case "$at" in '@ '[0-9]*) at=${at#@ } ;; *) at=0 ;; esac
+    [ "$at" -le "$size" ] || at=0
+    [ "$at" -gt 0 ] || : > "$kept"
+    if [ "$at" -lt "$size" ]; then
+      tail -c "+$((at + 1))" "$from" | awk '
+        function after(s, key,   i) { i = index(s, key); return i ? substr(s, i + length(key)) : "" }
+        function upto(s, end,   i) { i = index(s, end); return i ? substr(s, 1, i - 1) : s }
+        {
+          ts = upto(after(substr($0, 1, 60), "\"ts\":"), ",")
+          rest = after(substr($0, 1, 900), "\"battery\":")
+          charge = upto(rest, ",")
+          if (ts !~ /^[0-9]+$/ || charge !~ /^[0-9]+[.]?[0-9]*$/) next
+          busiest = after(rest, "\"top\":{\"cpu\":[{")
+          name = upto(after(busiest, "\"name\":\""), "\"")
+          gsub(/[|]/, " ", name)
+          print ts, charge, upto(after(after(busiest, "\"start_secs\":"), "\"cpu\":"), ",") + 0, name
+        }' >> "$kept" && printf '@ %s\n' "$size" >> "$kept"
+    fi
+    files="$files $kept"
   done
 fi
 
-overnight=$nohist
-at95=$nohist
-topline='not recorded'
-
-# Time at 95%+ "today": the newest file is the app's current day, so count only its samples.
-if [ -n "$latest" ]; then
-  s95=$(sed -n 's/.*"ts":\([0-9][0-9]*\).*"battery":\([0-9][0-9]*\)\([.][0-9]*\)\{0,1\}.*/\1 \2\3/p' "$latest" 2>/dev/null | awk '
-    NF >= 2 { n++; T[n] = $1 + 0; C[n] = $2 + 0 }
-    END { if (n < 2) exit; s = 0; for (i = 1; i < n; i++) if (C[i] >= 95) { g = T[i+1] - T[i]; if (g > 10) g = 10; s += g } print s }')
-  [ -n "$s95" ] && at95=$(hm "$s95")
-fi
-
-if [ -n "$samples" ]; then
-  # Prefer the last night, 23:00 to 07:00. Without samples from it, use the longest gap-free stretch
-  # that lost charge.
-  today=$(date +%Y-%m-%d 2>/dev/null || true)
-  localmid=$(date -j -f "%Y-%m-%d %H:%M:%S" "$today 00:00:00" "+%s" 2>/dev/null || true)
-  if [ -n "$localmid" ]; then
-    wstart=$((localmid - 3600)); wend=$((localmid + 25200)); win=night
-    [ -n "$now" ] && [ "$now" -lt "$wend" ] && wend=$now
-  else
-    wstart=0; wend=0; win=run
-  fi
-  picked=$(printf '%s\n' "$samples" | awk -v start="$wstart" -v end="$wend" -v win="$win" '
-    NF >= 2 { n++; T[n] = $1 + 0; C[n] = $2 + 0 }
-    END {
-      if (win == "night") {
-        f = 0
-        for (i = 1; i <= n; i++) if (T[i] >= start && T[i] <= end) {
-          if (!f) { f = 1; a = T[i]; ca = C[i] }
-          b = T[i]; cb = C[i]
-        }
-        if (f && b - a >= 3600 && ca - cb >= 1) { printf "night %d %d %.4f %.4f\n", a, b, ca, cb; exit }
-      }
-      best = 0
-      i = 1
-      while (i <= n) {
-        j = i
-        while (j + 1 <= n && T[j+1] - T[j] <= 1200) j++
-        if (T[j] - T[i] >= 3600 && C[i] - C[j] >= 1 && T[j] - T[i] > best) { best = T[j] - T[i]; a = T[i]; b = T[j]; ca = C[i]; cb = C[j] }
-        i = j + 1
-      }
-      if (best > 0) printf "run %d %d %.4f %.4f\n", a, b, ca, cb
-      else printf "none 0 0 0 0\n"
-    }')
-  kind=$(printf '%s\n' "$picked" | awk 'NR==1{print $1}')
-  if [ "$kind" = night ] || [ "$kind" = run ]; then
-    wa=$(printf '%s\n' "$picked" | awk 'NR==1{print $2}')
-    wb=$(printf '%s\n' "$picked" | awk 'NR==1{print $3}')
-    ca=$(printf '%s\n' "$picked" | awk 'NR==1{print $4}')
-    cb=$(printf '%s\n' "$picked" | awk 'NR==1{print $5}')
-    rate=$(awk -v a="$wa" -v b="$wb" -v x="$ca" -v y="$cb" 'BEGIN{printf "%.1f", (x - y) / ((b - a) / 3600)}')
-    if [ "$kind" = night ]; then
-      span=$(printf '%s-%s' "$(date -r "$wa" +%H:%M 2>/dev/null)" "$(date -r "$wb" +%H:%M 2>/dev/null)")
-      overnight="$rate% per hour ($span)"
-    else
-      overnight="$rate% per hour over $(hm "$((wb - wa))")"
-    fi
-    if [ -n "$tops" ]; then
-      top=$(printf '%s\n' "$tops" | awk -F'|' -v a="$wa" -v b="$wb" '
-        { if ($1 + 0 >= a && $1 + 0 <= b) { c = $3 + 0; if (c > best) { best = c; nm = $2 } } }
-        END { if (best > 0) printf "%s (%d%% CPU)", nm, best }')
-      [ -n "$top" ] && topline=$top
-    fi
-  fi
-fi
-
-# ---------------------------------------------------------------- the dropdown
-printf -- '---\n'
-if [ -n "$pct" ]; then
-  printf 'Charge: %s%% (%s)\n' "$pct" "$state"
-else
-  printf 'Charge: not reported\n'
-fi
-if [ -n "$health" ]; then
-  printf 'Health: %s%%\n' "$health"
-else
-  printf 'Health: not reported\n'
-fi
-if [ -n "$cycles" ] && [ -n "$design_cycles" ]; then
-  printf 'Cycles: %s of %s\n' "$cycles" "$design_cycles"
-elif [ -n "$cycles" ]; then
-  printf 'Cycles: %s\n' "$cycles"
-else
-  printf 'Cycles: not reported\n'
-fi
-if [ -n "$temp" ]; then
-  printf 'Battery temperature: %s °C\n' "$temp"
-else
-  printf 'Battery temperature: not reported\n'
-fi
-if [ "$plugged" = Yes ]; then
-  if [ -n "$watts" ]; then
-    printf 'Charger: %s W\n' "$watts"
-  else
-    printf 'Charger: not reported\n'
-  fi
-elif [ -n "$plugged" ]; then
-  printf 'Charger: no adapter\n'
-else
-  printf 'Charger: not reported\n'
-fi
-printf 'On battery today: %s\n' "$batt_txt"
-printf 'At 95%% or more today: %s\n' "$at95"
-printf 'Overnight drain: %s\n' "$overnight"
-printf 'Busiest app then: %s\n' "$topline"
+# shellcheck disable=SC2086 # the names hold no spaces
+awk -v midnight="${midnight:-0}" -v secs="$secs" -v none="$none" '
+  function span(s) { return s >= 3600 ? int(s / 3600) "h " int(s % 3600 / 60) "m" : s >= 60 ? int(s / 60) "m" : int(s) "s" }
+  function clock(t) { t = (t - midnight + 86400) % 86400; return sprintf("%02d:%02d", int(t / 3600), int(t % 3600 / 60)) }
+  function rate(lost, s) { return sprintf("%.1f%% per hour", lost * 3600 / s) }
+  function named(   s) { s = $0; sub(/^[^ ]* [^ ]* [^ ]* /, "", s); return s }
+  # A stretch without a gap of 20 minutes is over: the longest one that lost charge is kept.
+  function over() { if (last - run >= 3600 && run_c - last_c >= 1 && last - run > best) { best = last - run; best_c = run_c - last_c; best_u = run_u; best_n = run_n } }
+  $1 == "@" || $1 <= last { next }   # a mark, or a sample read twice
+  {
+    if (last >= midnight && last) { seen = 1; if (last_c >= 95) high += $1 - last > 10 ? 10 : $1 - last }
+    if ($1 >= midnight - 3600 && $1 <= midnight + 25200) {
+      if (!from) { from = $1; from_c = $2 }
+      to = $1; to_c = $2
+      if ($3 > night_u) { night_u = $3; night_n = named() }
+    }
+    if ($1 - last > 1200) { over(); run = $1; run_c = $2; run_u = 0; run_n = "" }
+    if ($3 > run_u) { run_u = $3; run_n = named() }
+    last = $1; last_c = $2
+  }
+  END {
+    over()
+    drain = none; busiest = "not recorded"
+    if (to - from >= 3600) {
+      drain = (from_c - to_c >= 1 ? rate(from_c - to_c, to - from) : "none") " (" clock(from) "-" clock(to) ")"
+      if (night_n != "") busiest = sprintf("%s (%d%% CPU)", night_n, night_u)
+    } else if (best) {
+      drain = rate(best_c, best) " over " span(best)
+      if (best_n != "") busiest = sprintf("%s (%d%% CPU)", best_n, best_u)
+    }
+    print "On battery today: " (secs == "" ? none : span(secs))
+    print "At 95% or more today: " (seen ? span(high) : none)
+    print "Overnight drain: " drain
+    print "Busiest app then: " busiest
+  }' ${files:-/dev/null}
+exit 0

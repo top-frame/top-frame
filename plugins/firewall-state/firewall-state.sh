@@ -22,8 +22,10 @@ case "$glob" in
   *"State = 0"*) state=off ;;
   *) state='' ;;
 esac
-case "$stealth" in *" mode is on"*) st=on ;; *" mode is off"*) st=off ;; *) st='' ;; esac
-case "$block" in *"set to disabled"*) bl=off ;; *"set to enabled"*) bl=on ;; *) bl='' ;; esac
+# The wording changed over the years: "Stealth mode enabled" became "Firewall stealth mode is on".
+case "$stealth" in *" mode is on"*|*enabled*) st=on ;; *" mode is off"*|*disabled*) st=off ;; *) st='' ;; esac
+case "$block" in *disabled*|*DISABLED*) bl=off ;; *enabled*|*ENABLED*|*"block all"*) bl=on ;; *) bl='' ;; esac
+case "$glob" in *"State = 2"*) bl=on ;; esac   # on, and blocking everything that is not essential
 
 if [ "$state" = on ]; then
   printf 'Firewall on\n'

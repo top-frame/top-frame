@@ -12,6 +12,7 @@
 use crate::settings::HideSettings;
 use serde::Serialize;
 use std::{
+    collections::HashSet,
     sync::atomic::{AtomicU8, Ordering::Relaxed},
     time::{Duration, Instant},
 };
@@ -129,15 +130,12 @@ const ALL_SYSTEM_ITEMS: [i32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 /// that is not in Hidden or Always Hidden.
 pub fn allowlist(cfg: &HideSettings, own: &str, mode: Mode, known: &[String]) -> (Vec<i32>, Vec<String>) {
     let mut ids = vec![own.to_string()];
-    let mut add = |id: &String| {
-        if !ids.contains(id) {
-            ids.push(id.clone());
-        }
-    };
-    cfg.visible.iter().for_each(&mut add);
+    let mut taken = HashSet::from([own]);
+    ids.extend(cfg.visible.iter().filter(|id| taken.insert(id)).cloned());
     let revealed = mode == Mode::Revealed;
     if revealed || cfg.show_new.unwrap_or(true) {
-        known.iter().filter(|id| !cfg.always_hidden.contains(id) && (revealed || !cfg.hidden.contains(id))).for_each(&mut add);
+        let held = |id: &String| cfg.always_hidden.contains(id) || !revealed && cfg.hidden.contains(id);
+        ids.extend(known.iter().filter(|id| !held(id) && taken.insert(id)).cloned());
     }
     let system = if revealed {
         ALL_SYSTEM_ITEMS.iter().copied().filter(|i| !cfg.system_always_hidden.contains(i)).collect()
@@ -162,13 +160,15 @@ pub const SETTLE: Duration = Duration::from_millis(700);
 
 /// Whether `new` lets in something `old` kept out.
 pub fn lets_back(old: &(Vec<i32>, Vec<String>), new: &(Vec<i32>, Vec<String>)) -> bool {
-    new.0.iter().any(|i| !old.0.contains(i)) || new.1.iter().any(|id| !old.1.contains(id))
+    let allowed: HashSet<&String> = old.1.iter().collect();
+    new.0.iter().any(|i| !old.0.contains(i)) || new.1.iter().any(|id| !allowed.contains(id))
 }
 
 /// Whether `new` lets back an icon that is on screen to come back: a system item, or a running
 /// app. A newly allowed app that is not running needs no release: it shows when it starts.
 pub fn brings_back(old: &(Vec<i32>, Vec<String>), new: &(Vec<i32>, Vec<String>), running: &[String]) -> bool {
-    new.0.iter().any(|i| !old.0.contains(i)) || new.1.iter().any(|id| !old.1.contains(id) && running.contains(id))
+    let (allowed, listed): (HashSet<&String>, HashSet<&String>) = (old.1.iter().collect(), new.1.iter().collect());
+    new.0.iter().any(|i| !old.0.contains(i)) || running.iter().any(|id| listed.contains(id) && !allowed.contains(id))
 }
 
 thread_local! {
@@ -295,11 +295,11 @@ thread_local! {
 
 /// Adds `ids` to `known` without duplicates. Ids are never removed, so a rescan cannot drop an app.
 fn merge(known: &mut Vec<String>, ids: impl IntoIterator<Item = String>) {
-    for id in ids {
-        if !known.contains(&id) {
-            known.push(id);
-        }
-    }
+    let seen: HashSet<&String> = known.iter().collect();
+    let mut new: Vec<String> = ids.into_iter().filter(|id| !seen.contains(id)).collect();
+    let mut once = HashSet::new();
+    new.retain(|id| once.insert(id.clone()));
+    known.extend(new);
 }
 
 /// Installed and seen apps (see `KNOWN`), with the running ones added. Main thread only.
@@ -507,6 +507,7 @@ mod imp {
     use objc2_foundation::{NSArray, NSError, NSNumber, NSString};
     use std::{
         cell::RefCell,
+        collections::HashMap,
         sync::{
             atomic::{AtomicBool, Ordering::Relaxed},
             OnceLock,
@@ -519,6 +520,8 @@ mod imp {
         static ASSERTION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
         /// The allow-list of the live assertion.
         static APPLIED: RefCell<Option<(Vec<i32>, Vec<String>)>> = const { RefCell::new(None) };
+        /// Bundle ids by path, for the apps `installed_ids` has seen.
+        static BUNDLE_IDS: RefCell<HashMap<std::path::PathBuf, String>> = RefCell::new(HashMap::new());
     }
 
     /// The allow-list of the live assertion, if any. Main thread only.
@@ -539,11 +542,19 @@ mod imp {
         if let Some(home) = std::env::var_os("HOME") {
             dirs.push(std::path::PathBuf::from(home).join("Applications"));
         }
+        // Only a bundle not looked at before is opened: the rest of a scan is directory listings.
         let mut out = vec![];
         let mut add = |app: &std::path::Path| {
-            if let Some(id) = bundle_id(app).filter(|id| !out.contains(id)) {
-                out.push(id);
-            }
+            BUNDLE_IDS.with(|ids| {
+                let mut ids = ids.borrow_mut();
+                let id = match ids.get(app) {
+                    Some(id) => Some(id.clone()),
+                    None => crate::extras::info(app, "CFBundleIdentifier").inspect(|id| {
+                        ids.insert(app.to_path_buf(), id.clone());
+                    }),
+                };
+                out.extend(id);
+            })
         };
         for dir in dirs {
             for app in bundles_in(&dir) {
@@ -554,17 +565,6 @@ mod imp {
             }
         }
         out
-    }
-
-    fn bundle_id(app: &std::path::Path) -> Option<String> {
-        let cls = AnyClass::get(c"NSBundle")?;
-        let path = NSString::from_str(app.to_str()?);
-        // SAFETY: documented NSBundle class method and getter; both may return nil.
-        unsafe {
-            let bundle: Option<Retained<AnyObject>> = msg_send![cls, bundleWithPath: &*path];
-            let id: Option<Retained<NSString>> = msg_send![&*bundle?, bundleIdentifier];
-            id.map(|s| s.to_string())
-        }
     }
 
     pub fn is_active() -> bool {
@@ -695,11 +695,8 @@ mod imp {
         // up on the polling thread forever (hundreds of MB after a day).
         crate::platform::proc::autorelease(|| {
             let mut ids = vec![SYSTEM_UI_SERVER.to_string()];
-            for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
-                if let Some(id) = app.bundleIdentifier().map(|id| id.to_string()).filter(|id| !ids.contains(id)) {
-                    ids.push(id);
-                }
-            }
+            let running = NSWorkspace::sharedWorkspace().runningApplications();
+            merge(&mut ids, running.iter().filter_map(|app| app.bundleIdentifier().map(|id| id.to_string())));
             ids
         })
     }
@@ -717,10 +714,13 @@ mod imp {
         })
     }
 
-    /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also
-    /// renders each app's icon (main thread only).
+    /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also draws each
+    /// app's icon (some 60 ms: not for the main thread); without them when macOS does not deliver.
     pub fn running_apps(icons: bool) -> Vec<AppInfo> {
-        crate::platform::proc::autorelease(|| running_apps_in_pool(icons))
+        icons
+            .then(|| crate::extras::drawn(Duration::from_secs(5), || running_apps_in_pool(true)))
+            .flatten()
+            .unwrap_or_else(|| crate::platform::proc::autorelease(|| running_apps_in_pool(false)))
     }
 
     fn running_apps_in_pool(icons: bool) -> Vec<AppInfo> {
@@ -821,6 +821,15 @@ mod tests {
         assert!(always_running(&cfg, &ids(&["com.other", "com.secret"])));
         assert!(!always_running(&cfg, &ids(&["com.other"])));
         assert!(!always_running(&HideSettings::default(), &ids(&["com.secret"])));
+    }
+
+    /// With icons the list is made on another thread, and it is as long when macOS does not draw them.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_app_list_comes_with_or_without_icons() {
+        let apps = running_apps(true);
+        assert_eq!(apps[0].id, SYSTEM_UI_SERVER);
+        assert!(apps.iter().filter_map(|a| a.icon.as_ref()).all(|i| i.starts_with("data:image/png;base64,iVBORw0KGgo")));
     }
 
     #[test]

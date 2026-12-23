@@ -30,9 +30,124 @@ switch it on.
   latest rows (up to eight) under its name — the same preview the Settings plugin list has — so a
   plugin like Charging a device reads its readings right on the Overview.
 
+### Faster in beta.15
+
+- **The menu bar process waits for no other program.** Bluetooth batteries and the volume of HDMI and
+  DisplayPort outputs are read on the side, and the way to the internet is looked up without starting
+  a program every minute. While no window is open, the apps that use the battery are ranked every
+  30 seconds instead of every 10, and Time Machine is asked for its newest backup every half hour and
+  after a backup, not every few minutes.
+- **Less waking up.** The clipboard history looks at a counter instead of copying the clipboard every
+  time, plugins sleep until the next one is due, and a status item is only touched when it has something
+  new to show.
+- **Saves are gentler.** On a Mac, a small save no longer empties the drive's cache; it still survives a
+  crash or a power cut.
+- **The dashboard redraws only what changed**: cards, process rows, the plugin list and the battery page.
+  Settings and Tools draw the icons of the running apps on the side.
+- **Battery plus** reads only what was recorded since its last run. With two full days of history a run
+  took seconds of processor time, every minute; now it takes about a tenth of a second.
+
 ### Fixed in beta.15
 
-- The "Settings › Battery" link in the Battery card looks like a link again, not like a button.
+**Dashboard and Settings**
+
+- **An update no longer gets in your way.** A click, the keyboard focus and an open "More" panel survive
+  new readings, a folder scan on the Disk card stays, and lists no longer jump while the mouse button
+  is down.
+- **Settings are no longer overwritten.** An open Settings window takes over what the menu bar, the
+  command line or the app itself changed before it saves its own copy.
+- **Recording is switched on in Settings › System history**, where the guides and plugins send you. The
+  page also says when recording is off, instead of only that there is no history.
+- **Escape closes the open sheet**, not the whole window. "Keyboard shortcuts" in the command palette
+  opens, and selecting text in a dialog no longer closes it.
+- **Details for every card.** The pop-out covers all of them and stays live, and a click on a menu bar
+  item always lands on its details. Dragging a tile no longer opens it.
+- The **Battery insights** card appears again, a changed output or mute shows at once, and "Back on in
+  25 min" is still there when the dashboard is opened again after switching Wi-Fi off for a while.
+- **Settings pages:** power bank limits can be set while the mode is off, the days and the repeat of a
+  schedule agree, mistakes in a rule are shown, metered Wi-Fi names can be entered, and resetting a row
+  or a section resets all of it and keeps your place.
+- **Scratchpad:** typing before the saved note was read can no longer replace it.
+- **Speed test:** "Clear history" also clears the saved results.
+- The "Settings › Battery" link in the Battery card looks like a link again, not like a button, and
+  status chips have their colors back.
+
+**Menu bar**
+
+- **No more freezes** when two things touch the menu bar at once: opening Settings › Menu bar, muting a
+  module or switching power bank mode while the dashboard is open, or a profile that waits for a password.
+  An app icon that macOS never delivers no longer stops Top Frame either: it takes the one inside the app.
+- An item that was hidden and comes back shows its picture right away, and one that shows a paused
+  reading says so.
+- Icon names can be as long as Apple's, any single emoji works as an icon, and `topframe doctor` is right
+  about how many items fit.
+
+**Power and keep awake**
+
+- **"Pause for an hour" ends after an hour**, also when the Mac slept or restarted in between. Pausing no
+  longer keeps the Mac awake after a session ended.
+- **Low Power Mode** can be switched and put back on Macs that also have a High Power Mode, and a second
+  timer no longer leaves it on for good.
+- **Keep awake:** the old session goes on when a new one cannot start, and the screen stays on when a
+  call begins during a download.
+- **Lock** works on current macOS, and *Also copy screenshots to the clipboard* saves the file as well.
+- The charging presets do what their names say, and the battery totals of the last minutes are kept when
+  you quit.
+- No more "Scheduled power skipped" for a schedule that was only just switched on.
+
+**Network**
+
+- **VPNs:** macOS's own IKEv2 and L2TP connections count, a VPN that is connecting stays in the list, and
+  tunnels such as WireGuard's are seen when they leave the old route in place.
+- **TLS expiry** works again; every check failed. The port check tries all addresses of a host, app names
+  with spaces are shown right, and names that were not found because the network was down are asked again.
+- "Open login" works on more captive portals, and *Slower probes on battery* takes effect at once.
+
+**Calendar, Focus, weather, clipboard and agents**
+
+- **Focus** is recognised on current macOS, with the name you gave it, also when it comes on by schedule.
+- A reminder without a time is due all day, not at midnight, and an all-day event is no longer your next
+  meeting.
+- **Weather** finds `Austin, TX` and `Berlin, DE`, shows the next hours past midnight, and is read again
+  after sleep, after a failure and when you change the place.
+- **Clipboard history:** Copy and Pin use the entry you clicked, also when something new was copied
+  meanwhile. Entries over 256 KB are left out.
+- **Claude Code** from its own installer is recognised as an agent.
+
+**Plugins**
+
+- **Homebrew updates** learned about only half of the formulae when many were installed.
+- **News feed** reads older text encodings, **JSON value** hides a name and password in the address and
+  takes `items[0].name`, **Server check** gives up before it is paused for being slow, **Ask My Mac** keeps
+  the API key out of the process list, and **Battery plus** counts today by your clock.
+- **Firewall** works on macOS 12, **GPU load** on Intel Macs, where **Chip and cores** now also fits the menu
+  bar, and the core groups have the names macOS gives them (Super and Performance on M5 Pro and M5 Max), in
+  the app too.
+- The memory shown for a plugin is measured again: Homebrew updates needs about 8 MB a run, not 297.
+- A switched or updated plugin shows at once, and an update that was cut short is put right at the next
+  start.
+
+**Windows and Linux**
+
+- **Notifications, links, Copy, the update check, webhooks and rule commands work**, and no console window
+  flashes up on Windows.
+- **Quit works** while a keep-awake session or a timer runs.
+- Process memory, the memory split and the VPN are shown, as is the system disk on Windows. On Linux two
+  batteries count together, time left is worked out when the driver does not give it, and a wireless
+  mouse is no longer taken for the laptop's battery.
+- Cards, settings and commands that need macOS are hidden, shortcuts use Ctrl, and an update opens the
+  download page.
+
+**Everything else**
+
+- `barwatch://` links from older versions work, and no link can switch on power bank mode or install the
+  power helper.
+- A mistyped command such as `topframe pomodoro x` is an error instead of starting something.
+- The app is reachable again after a clean-up app emptied the temporary folder.
+- **Website:** links in the header no longer run into each other on small windows and tablets, and the
+  guides match the app.
+- **For plugin authors:** `plugin-lint.sh` applies the app's limits, and shows the rows and the memory a run
+  needs.
 
 ### Changed in beta.14
 

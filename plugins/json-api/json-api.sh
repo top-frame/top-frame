@@ -3,7 +3,8 @@
 #
 # JSON_API_URL   required, http(s)
 # JSON_API_PATH  required, dot-path such as data.metrics.temperature. A segment of digits is an
-#                array index, so items.0.name works too. Keys containing a dot are not addressable.
+#                array index, so items.0.name works too, as does jq's .items[0].name. Keys containing
+#                a dot are not addressable.
 # JSON_API_UNIT  optional, appended to the menu-bar title and the Value row
 #
 # Parsing uses jq. python3 is not usable in a plugin: /usr/bin/python3 is a shim the sandbox blocks.
@@ -32,8 +33,9 @@ code=$(printf '%s' "$resp" | /usr/bin/tail -n 1)
 body=$(printf '%s' "$resp" | /usr/bin/sed '$d')
 case "$code" in ''|*[!0-9]*) code=000 ;; esac
 
-# Never show a query string: it is the one place a URL can carry a key. The request uses the full URL.
-disp=${url%%\?*}
+# Never show a query string, or the "name:password@" before the host: a URL can carry a key in both.
+# The request uses the full URL.
+disp=$(printf '%s' "${url%%[?#]*}" | /usr/bin/sed 's#^\([a-z]*://\)[^/]*@#\1#')
 
 if [ "$code" != "200" ]; then
   if [ "$code" = "000" ]; then
@@ -47,10 +49,11 @@ fi
 # Anything that lands in a row is flattened first, so a " | " or a newline inside a string cannot
 # break the row grammar.
 rendered=$(printf '%s' "$body" | jq -r --arg p "$path" '
-  ($p | split(".") | map(if test("^[0-9]+$") then tonumber else . end)) as $path
+  ($p | gsub("\\[(?<n>[0-9]+)\\]"; ".\(.n)") | ltrimstr("$") | ltrimstr(".") | split(".") | map(if test("^[0-9]+$") then tonumber else . end)) as $path
   | (try getpath($path) catch null) as $v
   | (if $v == null then "(no value at this path)"
     elif ($v | type) == "boolean" or ($v | type) == "number" then ($v | tostring)
+    elif $v == "" then "(empty)"
     elif ($v | type) == "string" then $v
     elif ($v | type) == "array" then
       ($v | if length == 0 then "(empty array)"

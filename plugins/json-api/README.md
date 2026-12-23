@@ -19,11 +19,11 @@ URL: http://sensor.local/state.json
 | Setting | What it does |
 | --- | --- |
 | `JSON_API_URL` | The address, starting with `http://` or `https://`. Required |
-| `JSON_API_PATH` | Where the value is, with dots: `data.temperature`, or `items.0.name` for the first item of a list. Required |
+| `JSON_API_PATH` | Where the value is, with dots: `data.temperature`, or `items.0.name` for the first item of a list (`items[0].name` works too). Required |
 | `JSON_API_UNIT` | Text added after the value, for example ` °C` |
 
 ## Good to know
 
 - Network: only the address you set, every 2 minutes.
-- Everything after `?` in the address is hidden in the menu, in case it holds a key.
+- A name and password in the address, and everything after `?`, are hidden in the menu, in case they hold a key.
 - It cannot send headers, sign in, or read keys that contain a dot. For more than that, copy this folder and edit the script: see the [plugin guide](../../docs/PLUGINS.md).

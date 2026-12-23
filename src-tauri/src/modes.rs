@@ -233,11 +233,8 @@ pub fn hide_others() {
         HIDDEN_APPS.with(|list| {
             let mut list = list.borrow_mut();
             for app in workspace.runningApplications().iter() {
-                if !std::ptr::eq(&*app, &*front)
-                    && app.activationPolicy() == NSApplicationActivationPolicy::Regular
-                    && !app.isHidden()
-                    && app.hide()
-                {
+                // `isEqual:`, not the address: AppKit may hand out a new object for the same app.
+                if app != front && app.activationPolicy() == NSApplicationActivationPolicy::Regular && !app.isHidden() && app.hide() {
                     list.push(app);
                 }
             }

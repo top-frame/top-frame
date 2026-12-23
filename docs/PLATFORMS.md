@@ -18,8 +18,10 @@ your machine" until you have run it.
 | Tray item | menu bar, one item per module | one tray icon, tooltip shows the bar | one tray icon, tooltip shows the bar (needs a tray host) |
 | Dashboard, settings, history, alerts, CLI, MCP | yes | yes | yes |
 | CPU, memory, disk, network totals and rates | yes | yes (sysinfo) | yes (sysinfo) |
-| Default gateway, interface addresses, VPN tunnel | yes | yes (`route print`, sysinfo addresses; a tunnel must have a tunnel name prefix such as `wg`, `tun` or `ppp`) | yes (`/proc/net/route`, sysinfo addresses; `wg`, `tun`, `tap`, `ppp` names) |
-| Battery and power source | yes | yes (`GetSystemPowerStatus`; health, design capacity, cycles and voltage are Windows-only figures from `root\wmi`, read once per launch and left empty when the driver does not report them) | yes (`/sys/class/power_supply`) |
+| Default gateway, interface addresses, VPN tunnel | yes | yes (`route print`, sysinfo addresses). A VPN shows when traffic leaves by an adapter whose name starts with `wg`, `tun`, `tap` or `ppp` | yes (`/proc/net/route`, sysinfo addresses), VPN as on Windows |
+| Battery and power source | yes | yes (`GetSystemPowerStatus`; health, design capacity, cycles and voltage are Windows-only figures from `root\wmi`, read once per launch and left empty when the driver does not report them) | yes (`/sys/class/power_supply`; two packs count as one battery, a wireless mouse does not) |
+| Notifications | yes (`osascript`) | yes (a toast, sent through PowerShell) | yes (`notify-send`, from libnotify) |
+| Copy buttons | yes | yes (`clip`) | yes, with `wl-copy`, `xclip` or `xsel` installed |
 | Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd; with "keep the display on" and GNOME, `gnome-session-inhibit` instead, which also stops the screensaver) |
 | Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
 | Idle time (breaks reset after idle) | yes | yes (`GetLastInputInfo`) | yes where logind reports `IdleHint` (GNOME, KDE and most desktops); otherwise 0, so breaks need a manual reset |
@@ -49,8 +51,6 @@ your machine" until you have run it.
   The dashboard does not offer them on other platforms.
 - **Plugins.** Plugin commands run only inside macOS's `sandbox-exec`. With no equivalent sandbox
   wired up yet, Windows and Linux refuse to run them instead of running them unconfined.
-- **Private socket for `topframe mcp --socket`.** Stdio MCP works everywhere. The socket variant is
-  Unix only.
 
 ## The boundary
 
@@ -89,10 +89,13 @@ shows both.
   held by that one process instead, which blocks idle blanking but not a manual suspend. On other
   desktops the display may still sleep, and the status does not show the display block yet.
 - **Tray host (Linux).** The tray icon needs a StatusNotifier host on the session bus. KDE has one;
-  GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension. At launch Top Frame asks
-  the bus once (`gdbus`, or `dbus-send` when `gdbus` is missing). With no host it reports
+  GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension. Top Frame asks
+  the bus (`gdbus`, or `dbus-send` when `gdbus` is missing), and asks again half a minute after a no, because
+  at login the app can start before the tray does. With no host it reports
   `tray_hosting: false` in `topframe platform`, opens the dashboard once, and the dashboard note names
-  the extension. If neither tool exists it assumes a host, as before.
+  the extension. If neither tool exists it assumes a host.
+- **MCP.** `topframe mcp` speaks over stdio everywhere. `topframe mcp --socket PATH` makes a Unix socket on macOS
+  and Linux; on Windows it writes a loopback port and a token to that file, as the app's own endpoint does.
 - **Build flags.** The Windows GUI build does not own a console. `topframe <command>` attaches to
   the terminal it was started from, so its output shows in `cmd` and PowerShell.
 
@@ -108,5 +111,5 @@ shows both.
 
 ## Helping
 
-Open an issue naming the feature and the platform. The next useful pieces are a real Linux tray
-host check, and temperatures and fans on Windows.
+Open an issue naming the feature and the platform. The next useful pieces are temperatures and fans on
+Windows, and Wi-Fi details on both.

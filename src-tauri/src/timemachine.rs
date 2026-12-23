@@ -121,9 +121,21 @@ pub fn parse_destinations(text: &str) -> Vec<Dest> {
     out
 }
 
-/// Read Time Machine. Each `tmutil` call is bounded; a missing reply is reported as unknown.
+/// How often the newest backup and the destinations are asked for again while nothing changes:
+/// `tmutil latestbackup` can wake or mount the backup disk, and a backup that ends is noticed at once.
+pub const FULL_EVERY_S: u64 = 30 * 60;
+
+/// Whether the destinations and the newest backup of `prev` still stand, now that `tmutil status` said
+/// `now`: until a running backup has ended, or when something could not be read before.
+fn still_stands(prev: &Reading, now: &Reading) -> bool {
+    prev.error.is_none() && now.error.is_none() && (now.running || !prev.running)
+}
+
+/// Read Time Machine. Each `tmutil` call is bounded; a missing reply is reported as unknown. With
+/// `prev` (a recent reading) only the status is asked, unless a backup has ended since. Also says
+/// whether everything was asked.
 #[cfg(target_os = "macos")]
-pub fn read() -> Reading {
+pub fn read(prev: Option<&Reading>) -> (Reading, bool) {
     let now = crate::history::unix_now();
     let mut r = Reading { checked: now, ..Reading::default() };
 
@@ -132,10 +144,14 @@ pub fn read() -> Reading {
     } else {
         r.error = Some("Time Machine status is unavailable".into());
     }
+    if let Some(prev) = prev.filter(|p| still_stands(p, &r)) {
+        return (Reading { last: prev.last, destinations: prev.destinations.clone(), off: prev.off, ..r }, false);
+    }
 
-    match tools::run_timeout("/usr/bin/tmutil", &["destinationinfo"], 3) {
-        Some(text) if text.contains("No destinations configured") => r.off = true,
-        Some(text) => r.destinations = parse_destinations(&text),
+    // The "none configured" line is an error message on some macOS versions: look at both streams.
+    match tools::run_ran("/usr/bin/tmutil", &["destinationinfo"], 3) {
+        Some(out) if format!("{}{}", out.stdout, out.stderr).contains("No destinations configured") => r.off = true,
+        Some(out) => r.destinations = parse_destinations(&out.stdout),
         None => r.error = Some("Time Machine destinations are unavailable (Full Disk Access?)".into()),
     }
 
@@ -144,16 +160,17 @@ pub fn read() -> Reading {
     if !r.off {
         r.last = tools::run_timeout("/usr/bin/tmutil", &["latestbackup"], 3).as_deref().and_then(parse_latest);
     }
-    r
+    (r, true)
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn read() -> Reading {
-    Reading {
+pub fn read(_prev: Option<&Reading>) -> (Reading, bool) {
+    let r = Reading {
         error: Some("Time Machine is not available on this platform".into()),
         checked: crate::history::unix_now(),
         ..Reading::default()
-    }
+    };
+    (r, true)
 }
 
 /// How long to wait between reads: often while a backup runs so the bar shows live progress.
@@ -187,6 +204,16 @@ mod tests {
         assert_eq!(pct, None, "-1 is not measurable");
         assert_eq!(parse_status("Percent = \"1\";").2, Some(100.0));
         assert_eq!(parse_status("Percent = \"42\";").2, Some(42.0));
+    }
+
+    #[test]
+    fn the_newest_backup_is_asked_again_only_once_a_backup_ends() {
+        let idle = Reading { last: Some(1), ..Reading::default() };
+        let running = Reading { running: true, ..Reading::default() };
+        assert!(still_stands(&idle, &idle) && still_stands(&idle, &running) && still_stands(&running, &running));
+        assert!(!still_stands(&running, &idle), "it has just ended: there is a newer one");
+        let failed = Reading { error: Some("no answer".into()), ..Reading::default() };
+        assert!(!still_stands(&failed, &idle) && !still_stands(&idle, &failed));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::{
     io::Read,
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         Mutex, MutexGuard,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -17,6 +17,13 @@ use std::{
 
 /// GitHub repository the update check looks at.
 pub const REPO: &str = "top-frame/top-frame";
+
+/// The system's curl: macOS' own copy by its full path, elsewhere the one on the PATH (Windows 10
+/// and later ship it in System32, which no absolute unix path reaches).
+pub const CURL: &str = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
+
+/// Where a program's output goes when nobody reads it. Windows has no `/dev/null` to write to.
+pub const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 /// Runs a command with a hard timeout and returns its stdout. A command that overruns is
 /// killed and whatever it printed so far is returned.
@@ -71,7 +78,11 @@ fn speed_slot() -> MutexGuard<'static, Option<u32>> {
 
 /// `run_timeout` plus the exit status and stderr. `speed` also records the child for cancelling.
 fn run_child(cmd: &str, args: &[&str], secs: u64, speed: bool) -> Option<Ran> {
-    let mut child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
+    let mut command = Command::new(cmd);
+    // Its own group: at the deadline whatever the tool started goes with it. A helper left behind
+    // (`system_profiler` has one) would keep the pipes, and so this call, open for as long as it runs.
+    crate::platform::proc::own_group(&mut command);
+    let mut child = command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     if speed {
         *speed_slot() = Some(child.id());
     }
@@ -98,6 +109,7 @@ fn run_child(cmd: &str, args: &[&str], secs: u64, speed: bool) -> Option<Ran> {
                 break;
             }
             Ok(None) if t0.elapsed() > Duration::from_secs(secs) => {
+                crate::platform::proc::kill_group(child.id(), crate::platform::proc::SIGKILL);
                 let _ = child.kill();
                 let _ = child.wait();
                 timed_out = true;
@@ -177,7 +189,8 @@ pub fn traceroute(host: &str) -> Result<Vec<Hop>, String> {
     let host = normalize_host(host).ok_or("enter a host name or IP address")?;
     TRACE_CANCEL.store(false, Relaxed);
     trace_slot().clear();
-    let mut child = Command::new("/usr/sbin/traceroute")
+    // Linux distributions disagree on its folder, and many do not install it at all.
+    let mut child = Command::new(if cfg!(target_os = "macos") { "/usr/sbin/traceroute" } else { "traceroute" })
         .args(["-n", "-q", "1", "-w", "1", "-m", "24", &host])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -363,7 +376,7 @@ pub fn speed_refusal(metered: bool, powerbank: bool, force: bool, ssid: Option<&
         return Some("Speed test is off in power bank mode.".into());
     }
     (metered && !force)
-        .then(|| format!("Speed test is off on metered Wi-Fi '{}' — Settings › Ping & DNS › Metered Wi-Fi", ssid.unwrap_or("this network")))
+        .then(|| format!("Speed test is off on metered Wi-Fi '{}' — Settings › Network › Metered Wi-Fi", ssid.unwrap_or("this network")))
 }
 
 /// Reads networkQuality's JSON error payload (`{"error_domain": ..., "error_code": ...}`) as one
@@ -425,12 +438,12 @@ pub fn speed_test(plan_down: f64, plan_up: f64) -> Result<Speed, String> {
     Ok(s)
 }
 
-/// Stops a running speed test by killing its `networkQuality`. `false` when none is running.
 /// True while a speed test runs, so a scheduled one waits for it.
 pub fn speed_busy() -> bool {
     speed_slot().is_some()
 }
 
+/// Stops a running speed test by killing its `networkQuality`. `false` when none is running.
 pub fn speed_test_cancel() -> bool {
     // The pid is cleared right after the child is reaped; the window between the two is a few
     // microseconds, so a recycled pid is not a practical risk here.
@@ -514,6 +527,8 @@ struct WifiTimer {
 }
 
 static WIFI_TIMER: Mutex<Option<WifiTimer>> = Mutex::new(None);
+/// Never reused, so the thread of a cancelled timer cannot take a later timer for its own.
+static WIFI_TIMER_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn wifi_timer() -> MutexGuard<'static, Option<WifiTimer>> {
     WIFI_TIMER.lock().unwrap_or_else(|e| e.into_inner())
@@ -533,7 +548,7 @@ pub fn wifi_timer_status() -> Option<(u64, Option<String>)> {
 pub fn wifi_off_for(secs: u64) -> Result<(), String> {
     let secs = secs.clamp(60, 28_800);
     wifi_switch(false)?;
-    let gen = wifi_timer().as_ref().map_or(0, |t| t.gen) + 1;
+    let gen = WIFI_TIMER_GEN.fetch_add(1, Relaxed) + 1;
     *wifi_timer() = Some(WifiTimer { gen, until: now_unix() + secs, error: None });
     let current = move || wifi_timer().as_ref().is_some_and(|t| t.gen == gen);
     std::thread::spawn(move || {
@@ -668,15 +683,15 @@ fn release_asset_url(tag: &str, name: &str) -> String {
 /// it), so the redirect is the reliable way to answer "is there a newer release?".
 fn latest_tag_via_redirect() -> Option<String> {
     let url = format!("https://github.com/{REPO}/releases/latest");
-    let args = ["-q", "-s", "-o", "/dev/null", "-w", "%{url_effective}", "-L", "-m", "8", &url];
-    tag_from_tag_url(&run_timeout("/usr/bin/curl", &args, 12)?)
+    let args = ["-q", "-s", "-o", NULL_DEVICE, "-w", "%{url_effective}", "-L", "-m", "8", &url];
+    tag_from_tag_url(&run_timeout(CURL, &args, 12)?)
 }
 
 /// The public IP's approximate location as "City, CC", for the VPN stat. One HTTPS request,
 /// made only while a tunnel is up and the stat or the dashboard can be seen.
 /// The exit location ("City, CC") and the public IP, from the same `ipinfo.io` answer.
 pub fn vpn_location() -> Option<(String, Option<String>)> {
-    let body = run_timeout("/usr/bin/curl", &["-q", "-fsS", "-m", "8", "-H", "User-Agent: TopFrame", "https://ipinfo.io/json"], 10)?;
+    let body = run_timeout(CURL, &["-q", "-fsS", "-m", "8", "-H", "User-Agent: TopFrame", "https://ipinfo.io/json"], 10)?;
     let j: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
     let country = j.get("country")?.as_str()?.trim();
     if country.len() != 2 {
@@ -700,7 +715,7 @@ fn latest_release(args: &[&str], secs: u64, unreachable: &str) -> Result<(String
         };
         let mut a = args.to_vec();
         a.extend(["-H", "Accept: application/vnd.github+json", &url]);
-        run_timeout("/usr/bin/curl", &a, secs).filter(|b| !b.is_empty())
+        run_timeout(CURL, &a, secs).filter(|b| !b.is_empty())
     };
     let body = ask(REPO).ok_or(unreachable)?;
     let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
@@ -729,7 +744,7 @@ pub fn check_update(current: &str) -> Result<Update, String> {
             return Ok(Update { newer: is_newer(&tag, current), url, latest: tag });
         }
     }
-    let (tag, v) = latest_release(&["-fsSL", "-m", "8"], 12, CHECK_FAILED)?;
+    let (tag, v) = latest_release(&["-q", "-fsSL", "-m", "8"], 12, CHECK_FAILED)?;
     Ok(Update { newer: is_newer(&tag, current), url: v["html_url"].as_str().unwrap_or("").to_string(), latest: tag })
 }
 
@@ -850,10 +865,10 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
         let zip = dir.join(&zip_name);
         let zip_s = zip.to_str().ok_or("unsupported temporary folder path")?;
         let ok = |cmd: &str, args: &[&str]| quiet(Command::new(cmd).args(args)).status().is_ok_and(|s| s.success());
-        if !ok("/usr/bin/curl", &["-q", "-fsSL", "--proto", "=https", "-m", "600", "-o", zip_s, &zip_url]) {
+        if !ok(CURL, &["-q", "-fsSL", "--proto", "=https", "-m", "600", "-o", zip_s, &zip_url]) {
             return Err("the download failed".to_string());
         }
-        let sums = run_timeout("/usr/bin/curl", &["-q", "-fsSL", "--proto", "=https", "-m", "30", &sums_url], 40).unwrap_or_default();
+        let sums = run_timeout(CURL, &["-q", "-fsSL", "--proto", "=https", "-m", "30", &sums_url], 40).unwrap_or_default();
         let want = sum_for(&sums, &zip_name).ok_or("the release lists no checksum for the download")?;
         let got = run_timeout("/usr/bin/shasum", &["-a", "256", zip_s], 120)
             .and_then(|o| o.split_whitespace().next().map(str::to_ascii_lowercase));
@@ -1064,13 +1079,7 @@ pub fn helper_fifo() -> String {
     format!("/var/run/{HELPER_LABEL}.fifo")
 }
 
-/// Puts `text` on the clipboard.
-pub fn copy_text(text: &str) -> bool {
-    use std::io::Write;
-    let Ok(mut c) = Command::new("/usr/bin/pbcopy").stdin(Stdio::piped()).spawn() else { return false };
-    let ok = c.stdin.take().is_some_and(|mut i| i.write_all(text.as_bytes()).is_ok());
-    c.wait().is_ok_and(|s| s.success()) && ok
-}
+pub use crate::platform::proc::copy_text;
 
 /// Whether the helper is installed and comes back at boot, on either backend. SMAppService answers
 /// from its own registry (the daemon lives inside the bundle); the LaunchDaemon asks its files.
@@ -1107,22 +1116,22 @@ pub struct HelperStatus {
 /// One probe, one answer: the backend is computed once and reused, so a doctor run does not repeat
 /// the `codesign`/`sw_vers` probes for the installed and current checks.
 pub fn helper_status() -> HelperStatus {
-    // The dashboard asks every second, so the answer is reused for 10 s: the backend is a fixed
-    // property of the build (its `codesign`/`sw_vers` probes would otherwise run every dash), and
-    // the SMAppService status is an XPC round trip.
-    static CACHED: Mutex<Option<(Instant, HelperStatus)>> = Mutex::new(None);
-    if let Ok(g) = CACHED.lock() {
-        if let Some((at, st)) = g.as_ref() {
-            if at.elapsed() < Duration::from_secs(10) {
-                return st.clone();
-            }
+    if let Some((at, st)) = helper_cache().as_ref() {
+        if at.elapsed() < Duration::from_secs(10) {
+            return st.clone();
         }
     }
     let st = helper_status_uncached();
-    if let Ok(mut g) = CACHED.lock() {
-        *g = Some((Instant::now(), st.clone()));
-    }
+    *helper_cache() = Some((Instant::now(), st.clone()));
     st
+}
+
+/// The last `helper_status`, reused for 10 s because the dashboard asks every second: the backend is
+/// a fixed property of the build (its `codesign`/`sw_vers` probes would otherwise run every time),
+/// and the SMAppService status is an XPC round trip. Installing or removing the helper empties it.
+fn helper_cache() -> MutexGuard<'static, Option<(Instant, HelperStatus)>> {
+    static CACHED: Mutex<Option<(Instant, HelperStatus)>> = Mutex::new(None);
+    CACHED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn helper_status_uncached() -> HelperStatus {
@@ -1166,11 +1175,34 @@ pub fn helper_send(cmd: &str) -> bool {
     helper_send_to(&helper_fifo(), cmd)
 }
 
+/// Low Power Mode is on because Top Frame last set it to on (a timer, a mode or profile, or the state
+/// from before power bank mode).
+static LOW_POWER_HELD: AtomicBool = AtomicBool::new(false);
+
 /// Enables or disables macOS Low Power Mode through the power helper (it needs root). Returns false
 /// when the helper is missing, so an older helper simply ignores the feature, and when the new state
 /// does not show up: the helper sends no reply, so the state is read back.
 pub fn set_low_power(on: bool) -> bool {
-    helper_send(&format!("lowpowermode {}", u8::from(on))) && applied(on, low_power_state)
+    let done = helper_send(&format!("lowpowermode {}", u8::from(on))) && applied(on, low_power_state);
+    if done {
+        LOW_POWER_HELD.store(on, Relaxed);
+    }
+    done
+}
+
+/// Lets the Mac sleep again; `false` when the helper is not listening.
+pub fn helper_allow_sleep() -> bool {
+    helper_send(allow_sleep_command(LOW_POWER_HELD.load(Relaxed) && low_power_state() == Some(true)))
+}
+
+/// The helper ends its own Low Power Mode with every `sleep`. When something still wants the mode (a
+/// timer that is running, the Battery profile), the same write asks for it again.
+fn allow_sleep_command(keep_low_power: bool) -> &'static str {
+    if keep_low_power {
+        "sleep\nlowpowermode 1"
+    } else {
+        "sleep"
+    }
 }
 
 /// What a Low Power Mode timer does on a tick: keep waiting, restore the previous state when its time
@@ -1193,12 +1225,12 @@ fn low_power_step(now: u64, until: u64, state: Option<bool>) -> LowPowerStep {
 }
 
 /// Timer generation: a new timer or a cancel makes the running watcher stop.
-static LOW_POWER_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static LOW_POWER_GEN: AtomicU64 = AtomicU64::new(0);
 
 /// Turns Low Power Mode on for `secs` (1 minute to 8 hours), then restores the state it had. The end
 /// time and that state are kept in `file`, so a sleep or a restart picks the timer up again.
 pub fn low_power_for(secs: u64, file: &std::path::Path) -> Result<(), String> {
-    let previous = low_power_state().unwrap_or(false);
+    let previous = low_power_before(low_power_state(), saved_low_power(file));
     if !set_low_power(true) {
         return Err("could not turn on Low Power Mode (the power helper is not installed)".into());
     }
@@ -1206,6 +1238,22 @@ pub fn low_power_for(secs: u64, file: &std::path::Path) -> Result<(), String> {
     std::fs::write(file, serde_json::json!({ "until": until, "previous": previous }).to_string()).map_err(|e| e.to_string())?;
     watch_low_power(file, until, previous);
     Ok(())
+}
+
+/// The state a new timer puts back: the one now, except that a timer still running is the reason the
+/// mode is on. Then what that one found counts, or extending it would leave the mode on for good.
+fn low_power_before(now: Option<bool>, running: Option<(u64, bool)>) -> bool {
+    match (now, running) {
+        (Some(false), _) => false,
+        (_, Some((_, previous))) => previous,
+        (now, None) => now.unwrap_or(false),
+    }
+}
+
+/// The end time and the earlier state a timer left in `file`. A file only exists while one runs.
+fn saved_low_power(file: &std::path::Path) -> Option<(u64, bool)> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    Some((v["until"].as_u64()?, v["previous"].as_bool()?))
 }
 
 /// Ends a Low Power Mode timer early: the mode stays as it is, the timer does not restore anything.
@@ -1217,9 +1265,11 @@ pub fn low_power_cancel(file: &std::path::Path) {
 /// Picks up a timer `file` left by an earlier run or by sleep. A broken file is dropped.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn resume_low_power_timer(file: &std::path::Path) {
-    let Ok(text) = std::fs::read_to_string(file) else { return };
-    match serde_json::from_str::<Value>(&text).ok().and_then(|v| Some((v["until"].as_u64()?, v["previous"].as_bool()?))) {
-        Some((until, previous)) => watch_low_power(file, until, previous),
+    match saved_low_power(file) {
+        Some((until, previous)) => {
+            LOW_POWER_HELD.store(true, Relaxed);
+            watch_low_power(file, until, previous);
+        }
         None => {
             let _ = std::fs::remove_file(file);
         }
@@ -1260,10 +1310,18 @@ fn applied(on: bool, mut state: impl FnMut() -> Option<bool>) -> bool {
 }
 
 /// Low Power Mode as macOS reports it (`pmset -g` needs no root to read). `None` = could not tell.
+/// Macs that also have a High Power Mode list a `powermode` instead: there the system's own property
+/// has the answer.
 pub fn low_power_state() -> Option<bool> {
     let out = Command::new("/usr/bin/pmset").arg("-g").output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines().find_map(|l| {
+    let listed = low_power_listed(&String::from_utf8_lossy(&out.stdout));
+    #[cfg(target_os = "macos")]
+    let listed = listed.or_else(|| Some(crate::system::thermal().1));
+    listed
+}
+
+fn low_power_listed(pmset: &str) -> Option<bool> {
+    pmset.lines().find_map(|l| {
         let mut it = l.split_whitespace();
         (it.next()? == "lowpowermode").then(|| it.next() == Some("1"))
     })
@@ -1362,18 +1420,22 @@ fn cancelled(e: String) -> String {
 /// Installs the helper by whichever backend fits this copy (see `helper_backend`). Both leave a
 /// helper that starts at boot and needs no further password.
 pub fn helper_install() -> Result<(), String> {
-    match helper_backend_now() {
+    let done = match helper_backend_now() {
         Backend::SmAppService => smapp_register(),
         Backend::LaunchDaemon => launchdaemon_install(),
-    }
+    };
+    *helper_cache() = None;
+    done
 }
 
 /// Removes the helper again, by the same backend that installed it, and switches sleep back on.
 pub fn helper_uninstall() -> Result<(), String> {
-    match helper_backend_now() {
+    let done = match helper_backend_now() {
         Backend::SmAppService => smapp_unregister(),
         Backend::LaunchDaemon => launchdaemon_uninstall(),
-    }
+    };
+    *helper_cache() = None;
+    done
 }
 
 /// The LaunchDaemon install: writes the script and its plist as root behind one password prompt.
@@ -1527,21 +1589,30 @@ pub fn run_hook(raw: &str, action: &str, secs: u32, test: bool) -> Result<String
 
 /// Sleeps the display (`display`) or the Mac (`sleep`); anything else does nothing.
 pub fn power_now(action: &str) -> Result<&'static str, String> {
+    if cfg!(not(target_os = "macos")) && matches!(action, "display" | "sleep") {
+        return Err(crate::platform::unsupported("sleeping from here"));
+    }
     let arg = match action {
         "display" => "displaysleepnow",
         "sleep" => "sleepnow",
-        "lock" => return lock_with("/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession"),
+        #[cfg(target_os = "macos")]
+        "lock" => {
+            crate::extras::lock_screen();
+            return Ok("lock");
+        }
+        #[cfg(windows)]
+        "lock" => return lock_with("rundll32", &["user32.dll,LockWorkStation"]),
+        #[cfg(not(any(target_os = "macos", windows)))]
+        "lock" => return lock_with("loginctl", &["lock-session"]),
         other => return Err(format!("unknown power action `{other}`")),
     };
     pmset_action("/usr/bin/pmset", arg)
 }
 
-/// Locks the session with the command the Apple menu's Lock Screen uses (`CGSession -suspend`).
-fn lock_with(cgsession: &str) -> Result<&'static str, String> {
-    match run_ran(cgsession, &["-suspend"], 5) {
-        Some(r) if r.code == Some(0) && !r.timed_out => Ok("lock"),
-        _ => Err("could not lock the screen".into()),
-    }
+/// Runs the program that locks the session. A refusal is an error: nothing may read as locked that is not.
+#[cfg(any(not(target_os = "macos"), test))]
+fn lock_with(program: &str, args: &[&str]) -> Result<&'static str, String> {
+    run_ok(program, args, 5).map(|_| "lock").ok_or_else(|| "could not lock the screen".into())
 }
 
 /// Runs `pmset <arg>` and reports its exit status. `status`, not `spawn`: a spawned child nobody
@@ -1767,9 +1838,44 @@ mod tests {
     #[cfg(unix)] // /usr/bin/true and /usr/bin/false
     #[test]
     fn lock_fails_as_an_error() {
-        assert_eq!(lock_with("/usr/bin/true"), Ok("lock"));
-        assert!(lock_with("/usr/bin/false").is_err());
-        assert!(lock_with("/no/such/CGSession").is_err());
+        assert_eq!(lock_with("/usr/bin/true", &[]), Ok("lock"));
+        assert!(lock_with("/usr/bin/false", &[]).is_err());
+        assert!(lock_with("/no/such/locker", &[]).is_err());
+    }
+
+    #[test]
+    fn extending_a_low_power_timer_keeps_the_state_it_found_first() {
+        assert!(!low_power_before(Some(false), None), "off, no timer: ends off");
+        assert!(low_power_before(Some(true), None), "on by the user: stays on");
+        // A timer that found the mode off is why it is on now: a second one must still end with it off.
+        assert!(!low_power_before(Some(true), Some((200, false))));
+        assert!(low_power_before(Some(true), Some((200, true))));
+        assert!(!low_power_before(Some(false), Some((200, true))), "switched off by hand meanwhile");
+        assert!(!low_power_before(None, None), "unreadable: off is the default");
+        let file = std::env::temp_dir().join(format!("topframe-lpm-{}.json", std::process::id()));
+        std::fs::write(&file, r#"{"until":200,"previous":true}"#).unwrap();
+        assert_eq!(saved_low_power(&file), Some((200, true)));
+        std::fs::write(&file, "{").unwrap();
+        assert_eq!(saved_low_power(&file), None);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(saved_low_power(&file), None);
+    }
+
+    #[test]
+    fn low_power_mode_is_read_from_the_power_settings() {
+        let listed = |row: &str| low_power_listed(&format!("System-wide power settings:\nCurrently in use:\n standby 1\n{row}\n womp 0\n"));
+        assert_eq!(listed(" lowpowermode         1"), Some(true));
+        assert_eq!(listed(" lowpowermode         0"), Some(false));
+        assert_eq!(listed(" powermode            0"), None, "a Mac with a High Power Mode: ask macOS");
+    }
+
+    /// The helper's `sleep` ends its own Low Power Mode, so a timer that is still running asks again.
+    #[test]
+    fn letting_the_mac_sleep_keeps_low_power_mode_for_a_running_timer() {
+        assert_eq!(allow_sleep_command(false), "sleep");
+        let both = allow_sleep_command(true);
+        assert_eq!(both.lines().collect::<Vec<_>>(), ["sleep", "lowpowermode 1"]);
+        assert!(HELPER.contains("sleep) owner=; restore; lpm_restore;;") && HELPER.contains("lpm=$p;"));
     }
 
     #[test]

@@ -5,7 +5,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 _spec = importlib.util.spec_from_file_location("pb_doctor", Path(__file__).with_name("pb-doctor.py"))
 pb_doctor = importlib.util.module_from_spec(_spec)
@@ -14,15 +13,6 @@ _spec.loader.exec_module(pb_doctor)
 
 def snapshot(label, when, percent):
     return {"label": label, "when": when, "version": "3.0.1", "battery": {"percent": percent}}
-
-
-class FootprintTests(unittest.TestCase):
-    def test_converts_units_to_mb(self):
-        cases = {"phys_footprint: 2 GB": 2048.0, "phys_footprint: 300 MB": 300.0,
-                 "phys_footprint: 512 KB": 0.5, "phys_footprint: 1048576 B": 1.0}
-        for output, expected in cases.items():
-            with self.subTest(output=output), mock.patch.object(pb_doctor, "sh", return_value=output):
-                self.assertEqual(pb_doctor.footprint_mb(42), expected)
 
 
 class CompareTests(unittest.TestCase):
