@@ -4557,8 +4557,7 @@ fn fill_menu(menu: &Menu<Wry>, all: &[(&'static str, MenuItemKind<Wry>)], hide: 
     }
 }
 
-/// Generation of the running timed pause: any pause change bumps it, so a timed pause that was
-/// cancelled or replaced never resumes monitoring on its own.
+/// Pauses monitoring until it is switched on again, or resumes it. Ends a timed pause either way.
 fn set_paused(app: &AppHandle, paused: bool) {
     set_paused_until(app, paused, 0);
 }

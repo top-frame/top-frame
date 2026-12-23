@@ -1861,7 +1861,6 @@ mod tests {
         assert_eq!(saved_low_power(&file), None);
     }
 
-    /// The helper's `sleep` ends its own Low Power Mode, so a timer that is still running asks again.
     #[test]
     fn low_power_mode_is_read_from_the_power_settings() {
         let listed = |row: &str| low_power_listed(&format!("System-wide power settings:\nCurrently in use:\n standby 1\n{row}\n womp 0\n"));
@@ -1870,6 +1869,7 @@ mod tests {
         assert_eq!(listed(" powermode            0"), None, "a Mac with a High Power Mode: ask macOS");
     }
 
+    /// The helper's `sleep` ends its own Low Power Mode, so a timer that is still running asks again.
     #[test]
     fn letting_the_mac_sleep_keeps_low_power_mode_for_a_running_timer() {
         assert_eq!(allow_sleep_command(false), "sleep");
