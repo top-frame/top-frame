@@ -120,8 +120,10 @@ switch it on.
 - **News feed** reads older text encodings, **JSON value** hides a name and password in the address and
   takes `items[0].name`, **Server check** gives up before it is paused for being slow, **Ask My Mac** keeps
   the API key out of the process list, and **Battery plus** counts today by your clock.
-- **Firewall** works on macOS 12, **GPU load** on Intel Macs, and the core groups have the names macOS gives
-  them (Super and Performance on M5 Pro and M5 Max), in the app too.
+- **Firewall** works on macOS 12, **GPU load** on Intel Macs, where **Chip and cores** now also fits the menu
+  bar, and the core groups have the names macOS gives them (Super and Performance on M5 Pro and M5 Max), in
+  the app too.
+- The memory shown for a plugin is measured again: Homebrew updates needs about 8 MB a run, not 297.
 - A switched or updated plugin shows at once, and an update that was cut short is put right at the next
   start.
 

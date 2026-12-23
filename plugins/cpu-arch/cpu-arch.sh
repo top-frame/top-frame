@@ -18,7 +18,8 @@ slow=$(/usr/sbin/sysctl -n hw.perflevel1.name 2>/dev/null | tr '[:upper:]' '[:lo
 mem=$(/usr/sbin/sysctl -n hw.memsize 2>/dev/null || true)
 
 if [ -n "$chip" ]; then
-  printf '%s\n' "$chip"
+  # "Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz" is too long for the menu bar: Core i7-8700B.
+  printf '%s\n' "$chip" | sed 's/([RTM]*)//g; s/^Intel //; s/ CPU//; s/ *@.*//'
 elif [ -n "$arch" ]; then
   printf '%s\n' "$arch"
 else

@@ -152,6 +152,8 @@ esac
 # --- run like the app does ------------------------------------------------------------------
 command -v mktemp >/dev/null 2>&1 || fail "mktemp is required"
 work=$(mktemp -d "${TMPDIR:-/tmp}/topframe-plugin-lint.XXXXXX") || fail "cannot create a temp dir"
+# The sandbox goes by real paths, and a Mac's temporary folder is behind a link (/var is /private/var).
+work=$(cd "$work" && pwd -P) || fail "cannot resolve the temp dir"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 cache="$work/cache"
 mkdir "$cache" || fail "cannot create a cache dir"

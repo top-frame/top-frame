@@ -228,6 +228,13 @@ class SystemTests(PluginCase):
         self.command("sysctl", f"import sys\nvalues = {values!r}\nprint(values[sys.argv[2]]) if sys.argv[2] in values else sys.exit(1)\n")
         self.assertIn("CPU cores: 18 (6 performance, 12 efficiency)", self.run_plugin("cpu-arch"))
 
+    def test_the_chip_fits_the_menu_bar(self):
+        for chip, title in [("Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz", "Core i7-8700B"), ("Apple M3 Max", "Apple M3 Max"),
+                            ("Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz", "Xeon E5-2697 v2")]:
+            self.command("sysctl", f"import sys\nprint({chip!r}) if sys.argv[2] == 'machdep.cpu.brand_string' else sys.exit(1)\n")
+            rows = self.run_plugin("cpu-arch")
+            self.assertEqual((rows[0], rows[2]), (title, f"Chip: {chip}"))
+
 
 FEED = """<?xml version="1.0" encoding="%s"?>
 <rss version="2.0"><channel><title>Café Zürich</title><item><title>5 &lt; 6 &amp; Größe &gt; "Maß"</title>
