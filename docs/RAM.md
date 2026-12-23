@@ -8,6 +8,7 @@ Mac (M3 Max, 96 GB). Yours will differ with the readings you show, the sensors a
 
 | What | Result | How |
 | --- | --- | --- |
+| Menu bar process at idle | **16 MB** | `footprint -p` on the running app, 22 December 2026 |
 | Menu bar process in everyday use | **13 MB** after 12 hours | `footprint` on the running app, macOS 27.3, 22 December 2026 |
 | Processor time | 153 seconds in those 12 hours, about 0.35% of one core | `ps -o time,etime` on the same process |
 
