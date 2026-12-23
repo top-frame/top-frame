@@ -4,6 +4,7 @@ name: macOS
 # dropped ("not acquired by Runner"). So this is one job, and it runs only when a change can affect
 # it. Everything that does not need a Mac is in ci.yml, on Linux. When a job was dropped, run it by hand
 # on an Intel Mac: `gh workflow run macos.yml --ref BRANCH -f runner=macos-26-intel`.
+# One run has to say everything, so a failed step does not stop the ones after it.
 
 on:
   push:
@@ -41,6 +42,7 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - name: Clippy
+        if: ${{ !cancelled() }}
         run: |
           set +e
           cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.jsonl" 2>&1
@@ -73,15 +75,33 @@ jobs:
           PY
           cat "$RUNNER_TEMP/clippy.jsonl"
           exit "$result"
+      # A test that hangs would keep the Mac for hours: after three minutes its stacks are printed and it ends.
       - name: Tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+        if: ${{ !cancelled() }}
+        run: |
+          tests() { cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked "$@"; }
+          tests --no-run
+          (
+            sleep 180
+            pid=$(pgrep -o -f target/debug/deps/barwatch-)
+            sudo sample "$pid" 2 -file "$RUNNER_TEMP/hang.txt" > /dev/null
+            sudo sed '/^Total number in stack/,$d' "$RUNNER_TEMP/hang.txt"
+            kill -9 "$pid"
+          ) &
+          guard=$!
+          result=0
+          tests || result=$?
+          kill "$guard" 2> /dev/null || true
+          exit "$result"
       # The declared minimum (rust-version in src-tauri/Cargo.toml), not the stable used above.
       - name: Check on the minimum Rust version
+        if: ${{ !cancelled() }}
         run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
           rustup toolchain install "$version" --profile minimal
           cargo "+$version" check --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
       - name: Plugin lint (every bundled plugin is verified)
+        if: ${{ !cancelled() }}
         run: |
           status=0
           for dir in plugins/*/; do
