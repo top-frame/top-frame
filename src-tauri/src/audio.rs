@@ -10,6 +10,7 @@
 //! whole Mac; if CoreAudio refuses, the caller shows Sound Settings instead.
 
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Output {
@@ -20,6 +21,15 @@ pub struct Output {
     pub muted: bool,
     /// Output-capable device names, in the order CoreAudio lists them.
     pub devices: Vec<String>,
+}
+
+/// Set by a switch or mute made here, taken by the sampler: it reads the output at once instead of
+/// showing the old one until its next turn (up to a minute away).
+static CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the output was changed from Top Frame since the last call.
+pub fn take_changed() -> bool {
+    CHANGED.swap(false, Ordering::Relaxed)
 }
 
 /// Bar-sized device name: drop a Mac model prefix, then fit within 12 characters.
@@ -315,7 +325,7 @@ mod ca {
 }
 
 #[cfg(target_os = "macos")]
-pub use ca::{read, set_mute, set_output};
+pub use ca::read;
 
 #[cfg(not(target_os = "macos"))]
 pub fn read() -> Option<Output> {
@@ -323,13 +333,24 @@ pub fn read() -> Option<Output> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn set_output(_name: &str) -> Result<String, String> {
-    Err("changing the audio output needs macOS".into())
+mod ca {
+    pub fn set_output(_name: &str) -> Result<String, String> {
+        Err("changing the audio output needs macOS".into())
+    }
+
+    pub fn set_mute(_muted: bool) -> Result<(), String> {
+        Err("the audio mute needs macOS".into())
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn set_mute(_muted: bool) -> Result<(), String> {
-    Err("the audio mute needs macOS".into())
+/// Makes `name` the default output and answers with the name CoreAudio then reports.
+pub fn set_output(name: &str) -> Result<String, String> {
+    ca::set_output(name).inspect(|_| CHANGED.store(true, Ordering::Relaxed))
+}
+
+/// Mutes or unmutes the default output.
+pub fn set_mute(muted: bool) -> Result<(), String> {
+    ca::set_mute(muted).inspect(|_| CHANGED.store(true, Ordering::Relaxed))
 }
 
 #[cfg(test)]

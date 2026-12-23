@@ -7519,6 +7519,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(speed)
         }
         "speed_log" => to_json(speed_rows_kept(speed_log_read(&st.cfg_path.with_file_name(SPEED_LOG)), history::unix_now())),
+        "speed_log_clear" => match std::fs::remove_file(st.cfg_path.with_file_name(SPEED_LOG)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("could not clear the speed test history: {e}")),
+            _ => to_json("speed test history cleared"),
+        },
         "speed_test_cancel" => to_json(tools::speed_test_cancel()),
         "wifi_power" => {
             let on = bool_arg(&args, "on")?;
@@ -7568,6 +7572,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "open_privacy_pane" => match str_arg(&args, "pane")? {
             "input" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"),
             "location" => open_with_system(wifi::location::SETTINGS_URL),
+            "calendars" => open_with_system(personal::CALENDAR_SETTINGS),
+            "reminders" => open_with_system(personal::REMINDERS_SETTINGS),
             _ => Err("unknown privacy pane".into()),
         },
         "update_check" => to_json(blocking(|| tools::check_update(env!("CARGO_PKG_VERSION"))).await??),

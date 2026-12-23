@@ -1051,7 +1051,7 @@ impl Sampler {
         // Audio output: a handful of CoreAudio property reads, on its own (short) refresh.
         if want.audio {
             let due = self.audio_at.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(want.audio_s.max(1) as u64));
-            if due {
+            if audio::take_changed() || due {
                 if let Some(a) = audio::read() {
                     self.audio = Some(a);
                 }

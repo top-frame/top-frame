@@ -376,7 +376,7 @@ pub fn speed_refusal(metered: bool, powerbank: bool, force: bool, ssid: Option<&
         return Some("Speed test is off in power bank mode.".into());
     }
     (metered && !force)
-        .then(|| format!("Speed test is off on metered Wi-Fi '{}' — Settings › Ping & DNS › Metered Wi-Fi", ssid.unwrap_or("this network")))
+        .then(|| format!("Speed test is off on metered Wi-Fi '{}' — Settings › Network › Metered Wi-Fi", ssid.unwrap_or("this network")))
 }
 
 /// Reads networkQuality's JSON error payload (`{"error_domain": ..., "error_code": ...}`) as one
@@ -1581,6 +1581,9 @@ pub fn run_hook(raw: &str, action: &str, secs: u32, test: bool) -> Result<String
 
 /// Sleeps the display (`display`) or the Mac (`sleep`); anything else does nothing.
 pub fn power_now(action: &str) -> Result<&'static str, String> {
+    if cfg!(not(target_os = "macos")) && matches!(action, "display" | "sleep") {
+        return Err(crate::platform::unsupported("sleeping from here"));
+    }
     let arg = match action {
         "display" => "displaysleepnow",
         "sleep" => "sleepnow",

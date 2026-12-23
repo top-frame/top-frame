@@ -57,6 +57,7 @@
     const change = () => { clearUndo(); save(); draw(); onChange(); };
     // The app list is built once per editor; each folder's picker filters it as the user types.
     const catalog = installed.map((app) => ({ app, key: `${app.name} ${app.id}`.toLowerCase() }));
+    let adding = null; // the folder an app was just picked for: its picker takes the focus back
     function appPicker(folder) {
       const wrap = make("div", "", "app-pick"), input = make("input"), results = make("div", "", "pill");
       input.type = "search"; input.placeholder = "Find an app to add"; input.setAttribute("aria-label", "Find an app to add to " + folder.name);
@@ -64,10 +65,11 @@
         const q = input.value.trim().toLowerCase();
         return q ? catalog.filter((c) => c.key.includes(q) && !folder.apps.includes(c.app.id)).slice(0, 8).map((c) => c.app) : [];
       };
-      const draw = () => results.replaceChildren(...matches().map((app) => button("Add " + app.name, () => moveApp(app.id, folder))));
+      const draw = () => results.replaceChildren(...matches().map((app) => button("Add " + app.name, () => { adding = folder; moveApp(app.id, folder); })));
       input.addEventListener("input", draw);
-      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const first = matches()[0]; if (first) moveApp(first.id, folder); } });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const first = matches()[0]; if (first) { adding = folder; moveApp(first.id, folder); } } });
       wrap.append(input, results);
+      if (adding === folder) { adding = null; setTimeout(() => input.focus({ preventScroll: true })); } // the next app can be typed at once
       return wrap;
     }
     const moveApp = (id, to) => {

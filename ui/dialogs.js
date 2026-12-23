@@ -62,6 +62,7 @@
         resolve(value);
       };
       const keydown = (event) => {
+        if (event.isComposing) return; // Return and Escape belong to the input method
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation(); // dismiss only this dialog; the dashboard's Escape (close window) must not run
@@ -85,7 +86,10 @@
       };
       cancel.addEventListener("click", () => finish(null));
       accept.addEventListener("click", () => finish(input ? input.value : true));
-      overlay.addEventListener("click", (event) => { if (event.target === overlay) finish(null); });
+      // A click outside closes it, but not a drag that began inside (selecting the text of the field).
+      let pressed = null;
+      overlay.addEventListener("pointerdown", (event) => { pressed = event.target; });
+      overlay.addEventListener("click", (event) => { if (event.target === overlay && pressed === overlay) finish(null); });
       document.addEventListener("keydown", keydown, true);
       document.body.append(overlay);
       // Return takes whatever has focus: a plain confirm starts on its accept button, a destructive one on Cancel.
