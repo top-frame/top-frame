@@ -233,6 +233,7 @@ html[data-m=glass] .app > .ft, html[data-m=frosted] .app > .ft { background: var
 .signal.lg i:nth-child(1) { height: 8px; } .signal.lg i:nth-child(2) { height: 13px; } .signal.lg i:nth-child(3) { height: 18px; } .signal.lg i:nth-child(4) { height: 24px; }
 .signal.lg.off { color: var(--fg3); }
 .link.inline { padding: 0; font-size: 13px; font-weight: 600; }
+.link.inline, .link.inline:hover { background: none; box-shadow: none; }
 .link:hover { text-decoration: underline; }
 .sw.sm { width: 38px; height: 23px; }
 .sw.sm::after { width: 19px; height: 19px; }
