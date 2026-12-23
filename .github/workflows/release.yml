@@ -21,6 +21,11 @@ on:
         description: Pre-release suffix such as beta.1 (tag v<version>-<suffix>); leaves Latest and the cask alone
         type: string
         default: ""
+      runner:
+        description: Mac that builds it. macos-26-intel has the same macOS and Xcode; use it when no Apple silicon Mac is free
+        type: choice
+        options: [macos-latest, macos-26-intel]
+        default: macos-latest
 
 permissions:
   contents: read
@@ -135,7 +140,7 @@ jobs:
           retention-days: 3
 
   release:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     permissions:
       contents: write
     steps:

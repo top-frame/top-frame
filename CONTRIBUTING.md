@@ -112,6 +112,9 @@ to the release a few minutes later. Running it on `main` (rather than pushing a 
 compiled dependencies, so the next release builds faster; pushing a tag that matches the version
 in `src-tauri/tauri.conf.json` (for example `v2.7.0`) still works.
 
+If the Mac job is dropped after 15 minutes ("not acquired by Runner"), GitHub has no free Apple
+silicon Mac. Add `-f runner=macos-26-intel`: same macOS and Xcode, and the app is universal either way.
+
 ### Matching a crash to its symbols
 
 The shipped binaries are stripped. Each release also attaches the debug symbols of exactly that
