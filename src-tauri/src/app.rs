@@ -7654,7 +7654,6 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let mode = if bool_arg(&args, "on")? { "hidden" } else { "all" };
             Box::pin(dispatch(app, "hide_mode", json!({ "mode": mode }))).await
         }
-        // Icons are drawn with AppKit, so on the main thread.
         "launch_app" => {
             let id = str_arg(&args, "id")?;
             if !crate::settings::valid_bundle_id(id) {
@@ -7666,7 +7665,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "running_apps_light" => to_json(on_main(app, || hide::running_apps(false)).await.ok_or("timed out listing running apps")?),
         "bluetooth_names" => to_json(json!({ "names": bt_connected_names() })),
         "running_apps" => {
-            let apps = on_main(app, || hide::running_apps(true)).await.ok_or("timed out reading the running apps")?;
+            // Not on the main thread: drawing all these icons there holds up every window.
+            let apps = blocking(|| hide::running_apps(true)).await?;
             st.trim_in.store(2, Relaxed); // the icons are big, short-lived allocations
             to_json(apps)
         }

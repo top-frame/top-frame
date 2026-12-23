@@ -11,6 +11,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::{Command, ExitStatus},
+    time::Duration,
 };
 
 #[cfg(unix)]
@@ -342,6 +343,17 @@ pub fn autorelease<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// What `f` answers, or `None` when that takes longer than `limit`. It runs on a thread of its own: for
+/// calls into the system that can get stuck, made where waiting for one would freeze the app. A stuck
+/// call keeps its thread.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn within<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let run = move || drop(tx.send(autorelease(f)));
+    std::thread::Builder::new().name("bw-within".into()).spawn(run).ok()?;
+    rx.recv_timeout(limit).ok()
+}
+
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows.
 pub fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
@@ -443,6 +455,16 @@ mod tests {
         let mut a = [0u8; 32];
         random_bytes(&mut a).unwrap();
         assert!(a.iter().any(|b| *b != 0));
+    }
+
+    #[test]
+    fn a_stuck_call_is_given_up_after_its_limit() {
+        assert_eq!(within(Duration::from_secs(20), || 7), Some(7));
+        let (keep, stuck) = std::sync::mpsc::channel::<()>();
+        let from = std::time::Instant::now();
+        assert_eq!(within(Duration::from_millis(50), move || stuck.recv().is_ok()), None);
+        assert!(from.elapsed() < Duration::from_secs(10));
+        drop(keep);
     }
 
     #[test]

@@ -3933,7 +3933,7 @@
     const add = (id) => { if (!S.bar.includes(id)) { S.bar = [...S.bar, id]; save(); redraw(); } };
     const appSel = el("select"), scIn = el("input");
     scIn.type = "text"; scIn.placeholder = "Shortcut name";
-    call("running_apps").then((a) => { if (!ok(a)) return; a.forEach((x) => (appNames[x.id] = x.name)); redraw(); appSel.replaceChildren(el("option", "", "Pick an app…"), ...a.filter((x) => x.id !== "com.apple.systemuiserver").map((x) => { const o = el("option", "", x.name); o.value = x.id; return o; })); });
+    call("running_apps_light").then((a) => { if (!ok(a)) return; a.forEach((x) => (appNames[x.id] = x.name)); redraw(); appSel.replaceChildren(el("option", "", "Pick an app…"), ...a.filter((x) => x.id !== "com.apple.systemuiserver").map((x) => { const o = el("option", "", x.name); o.value = x.id; return o; })); });
     appSel.addEventListener("change", () => { if (appSel.value) add("app:" + appSel.value); appSel.selectedIndex = 0; });
     const extrasRows = [
       row("App launcher", "Opens the app. Also helps when an app's own icon cannot be hidden", appSel),

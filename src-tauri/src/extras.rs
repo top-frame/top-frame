@@ -4,7 +4,12 @@
 use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::NSString;
-use std::{ffi::c_void, process::Command};
+use std::{
+    ffi::c_void,
+    process::Command,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 /// Runs a program without waiting for it.
 fn spawn(cmd: &str, args: &[&str]) {
@@ -44,8 +49,30 @@ pub fn lock_screen() {
     }
 }
 
-/// The app's name and icon (PNG, `px` square) for a bundle id, if it is installed.
+/// What `draw` makes of app icons. macOS gets those from other processes, and one that does not answer
+/// would freeze whoever waits for it. So the answer is `None` after `limit`, and for the next minute
+/// nobody asks again.
+pub fn drawn<T: Send + 'static>(limit: Duration, draw: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    static STUCK: Mutex<Option<Instant>> = Mutex::new(None);
+    let stuck = || STUCK.lock().unwrap_or_else(|e| e.into_inner());
+    if stuck().is_some_and(|at| at.elapsed() < Duration::from_secs(60)) {
+        return None;
+    }
+    let answer = crate::platform::proc::within(limit, draw);
+    if answer.is_none() {
+        *stuck() = Some(Instant::now());
+    }
+    answer
+}
+
+/// The app's name and icon (PNG, `px` square) for a bundle id, if it is installed (see `drawn`).
 pub fn app_icon(bundle: &str, px: usize) -> Option<(String, Vec<u8>)> {
+    let bundle = bundle.to_string();
+    // The menu bar is built on the main thread and waits for this.
+    drawn(Duration::from_secs(2), move || find_icon(&bundle, px))?
+}
+
+fn find_icon(bundle: &str, px: usize) -> Option<(String, Vec<u8>)> {
     // SAFETY: documented NSWorkspace / NSURL messages on live objects.
     crate::platform::proc::autorelease(|| unsafe {
         let ws = NSWorkspace::sharedWorkspace();

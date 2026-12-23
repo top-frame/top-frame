@@ -729,10 +729,13 @@ mod imp {
         })
     }
 
-    /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also
-    /// renders each app's icon (main thread only).
+    /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also draws each
+    /// app's icon; when macOS does not deliver those, the list comes without them.
     pub fn running_apps(icons: bool) -> Vec<AppInfo> {
-        crate::platform::proc::autorelease(|| running_apps_in_pool(icons))
+        icons
+            .then(|| crate::extras::drawn(Duration::from_secs(5), || running_apps_in_pool(true)))
+            .flatten()
+            .unwrap_or_else(|| crate::platform::proc::autorelease(|| running_apps_in_pool(false)))
     }
 
     fn running_apps_in_pool(icons: bool) -> Vec<AppInfo> {
