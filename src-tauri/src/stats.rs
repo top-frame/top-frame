@@ -874,7 +874,12 @@ impl Sampler {
             self.gpu_h.push(g, when);
         }
 
-        let m = mem.unwrap_or_default();
+        // Windows and Linux report what is in use, available and free, not Apple's kinds of memory.
+        let m = mem.unwrap_or_else(|| {
+            let available = mem_total.saturating_sub(mem_used);
+            let free = self.sys.free_memory().min(available);
+            mach::Breakdown { app: mem_used, cached: available - free, free, ..Default::default() }
+        });
         let cpu_hist_times = self.cpu_h.timestamps(want.detail);
         let mut s = Snapshot {
             host: self.host.clone(),
@@ -1584,6 +1589,10 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(250));
         let snap = s.tick(&want);
         assert!(snap.mem_total > 0 && snap.mem_used <= snap.mem_total);
+        // An empty split would show as "0.0 GB available" on the Memory card.
+        assert!(snap.mem_app > 0 && snap.mem_free + snap.mem_cached > 0);
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(snap.mem_app + snap.mem_cached + snap.mem_free, snap.mem_total);
         assert!(snap.cpu >= 0.0);
         assert!(!snap.cores.is_empty());
         // The user / system / idle split comes from the Mach ticks: macOS only.

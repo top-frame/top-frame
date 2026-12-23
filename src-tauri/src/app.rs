@@ -6899,13 +6899,29 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(blocking(move || battins::report(&path, batt, recording, power_log, minutes, eol_pct, now)).await?)
         }
         // Clipboard history (F10). The file is private and holds copied text: never echoed to logs.
-        "clipboard_list" => to_json(clipboard::load(&st.data_dir)),
-        "clipboard_search" => to_json(clipboard::search(&clipboard::load(&st.data_dir), args["q"].as_str().unwrap_or(""))),
-        "clipboard_copy" => to_json(clipboard::copy_back(&st.data_dir, index_arg(&args, "index")?)?),
-        "clipboard_pin" => to_json(clipboard::set_pin(&st.data_dir, index_arg(&args, "index")?, bool_arg(&args, "pinned")?)?),
-        "clipboard_clear" => {
-            clipboard::clear(&st.data_dir);
-            to_json(clipboard::load(&st.data_dir))
+        // It can hold megabytes, so it is read and written off the async workers.
+        "clipboard_list" | "clipboard_search" | "clipboard_clear" => {
+            let (dir, clear) = (st.data_dir.clone(), cmd == "clipboard_clear");
+            let q = args["q"].as_str().unwrap_or("").to_string();
+            to_json(
+                blocking(move || {
+                    if clear {
+                        clipboard::clear(&dir);
+                    }
+                    clipboard::search(&clipboard::load(&dir), &q)
+                })
+                .await?,
+            )
+        }
+        // `at` is the time of the entry on screen, so a copy made since does not shift the click.
+        "clipboard_copy" => {
+            let (dir, index, at) = (st.data_dir.clone(), index_arg(&args, "index")?, args["at"].as_u64());
+            to_json(blocking(move || clipboard::copy_back(&dir, index, at)).await??)
+        }
+        "clipboard_pin" => {
+            let (dir, index, at) = (st.data_dir.clone(), index_arg(&args, "index")?, args["at"].as_u64());
+            let pinned = bool_arg(&args, "pinned")?;
+            to_json(blocking(move || clipboard::set_pin(&dir, index, at, pinned)).await??)
         }
         // Scratchpad (F11): one plain-text note, trimmed and capped on save.
         "scratchpad_get" => to_json(scratchpad::read(&st.data_dir)),
