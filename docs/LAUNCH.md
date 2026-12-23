@@ -34,7 +34,7 @@ launch; the numbers and OS requirements move.
 | Links | Repo: https://github.com/top-frame/top-frame · Site: https://top-frame.github.io/top-frame/ · Releases: https://github.com/top-frame/top-frame/releases | README |
 
 **What is new in 5.0.** Weather, meetings, reminders and countdowns in the menu bar, automation rules, webhooks,
-energy profiles and 34 plugins with a store. Say "beta" until 5.0 is the latest release on GitHub.
+energy profiles and 35 plugins with a store. Say "beta" until 5.0 is the latest release on GitHub.
 
 **Positioning line, short:**
 
@@ -107,7 +107,7 @@ I maintain Top Frame. It is a free, open-source (GPL-3.0) macOS menu bar app. 5.
 
 The problem: a crowded menu bar, and several apps just to see CPU, memory and network, ping a host, keep the Mac awake and limit the charge. Top Frame does those jobs in one small app.
 
-What is new in 5.0: weather, meetings and reminders in the menu bar, automation rules, webhooks, energy profiles and 34 plugins. Everything is opt-in: nothing starts sampling, notifying or sending until you switch it on.
+What is new in 5.0: weather, meetings and reminders in the menu bar, automation rules, webhooks, energy profiles and 35 plugins. Everything is opt-in: nothing starts sampling, notifying or sending until you switch it on.
 
 The technical part: two processes. The menu bar process is Rust with native AppKit status items, and it never creates a web view. The dashboard is a Tauri window in a second process that exits when you close it. On one Mac (M3 Max, macOS 27.3), the menu bar process used 13 MB in everyday use over 12 hours, about 0.35% of one core. docs/RAM.md has the method and the commands, so you can check it.
 
@@ -130,13 +130,13 @@ The free, open-source macOS menu bar app
 **Description:**
 
 ```
-Top Frame 5.0 adds weather, meetings and reminders to the Mac menu bar, automation rules and 34 plugins. It also does icon hiding (macOS 27, experimental), CPU, GPU, memory, network, ping, keep-awake and a charge limit. GPL-3.0, no account, no telemetry.
+Top Frame 5.0 adds weather, meetings and reminders to the Mac menu bar, automation rules and 35 plugins. It also does icon hiding (macOS 27, experimental), CPU, GPU, memory, network, ping, keep-awake and a charge limit. GPL-3.0, no account, no telemetry.
 ```
 
 **First comment, post right after launch:**
 
 ```
-Hi Product Hunt. I maintain Top Frame. 5.0 is the big update: weather, meetings and reminders in the menu bar, automation rules, and 34 plugins with a store.
+Hi Product Hunt. I maintain Top Frame. 5.0 is the big update: weather, meetings and reminders in the menu bar, automation rules, and 35 plugins with a store.
 
 It is free and open source (GPL-3.0). No account, no telemetry, no subscription. The menu bar part is native Rust and AppKit with no web view, so it stays small. Ask me anything about it, and I will answer every comment.
 ```
@@ -155,7 +155,7 @@ Disclosure: I maintain Top Frame.
 
 Problem: a crowded menu bar, and several apps just to see stats, ping, keep the Mac awake and limit charging.
 
-What it does: hides icons on macOS 27 (experimental), shows CPU, GPU, memory, disk, network, battery and temperatures, ping and DNS, keeps the Mac awake, and caps the battery charge. 5.0 (beta, planned for 24 December 2026) adds weather, meetings and reminders in the menu bar, automation rules and 34 plugins.
+What it does: hides icons on macOS 27 (experimental), shows CPU, GPU, memory, disk, network, battery and temperatures, ping and DNS, keeps the Mac awake, and caps the battery charge. 5.0 (beta, planned for 24 December 2026) adds weather, meetings and reminders in the menu bar, automation rules and 35 plugins.
 
 Price: free. GPL-3.0, no account, no telemetry.
 
@@ -176,7 +176,7 @@ A crowded Mac menu bar often means several apps: one for stats, one for ping, on
 **Post 2 of 4**
 
 ```
-5.0 is the big update, planned for 24 December 2026 and in beta until then. It adds weather, meetings and reminders in the menu bar, automation rules, webhooks, energy profiles and 34 plugins.
+5.0 is the big update, planned for 24 December 2026 and in beta until then. It adds weather, meetings and reminders in the menu bar, automation rules, webhooks, energy profiles and 35 plugins.
 ```
 
 **Post 3 of 4**
@@ -202,7 +202,7 @@ Subject: Top Frame 5.0, a free open-source macOS menu bar app
 
 Hi [name],
 
-I maintain Top Frame, a free and open-source macOS menu bar app. 5.0 is planned for 24 December 2026 and is in beta now. It adds weather, meetings and reminders in the menu bar, automation rules and 34 plugins, on top of icon hiding (macOS 27, experimental), monitoring, ping and DNS, keep-awake and a charge limit. GPL-3.0, no account, no telemetry.
+I maintain Top Frame, a free and open-source macOS menu bar app. 5.0 is planned for 24 December 2026 and is in beta now. It adds weather, meetings and reminders in the menu bar, automation rules and 35 plugins, on top of icon hiding (macOS 27, experimental), monitoring, ping and DNS, keep-awake and a charge limit. GPL-3.0, no account, no telemetry.
 
 The technical angle, if it fits: the menu bar process is Rust with native AppKit and no web view, and the dashboard is a second process that exits when closed. The memory numbers and the method are in the repository.
 

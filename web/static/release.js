@@ -1,6 +1,6 @@
 /* Top Frame 5.0 release page (web/templates/whatsnew.html only): scroll progress, the live menu-bar
    strip, the plugin-tile spotlight, the Overview tiles that reorder, the Homebrew and share copy
-   buttons, the theme toggle, the quick-jump palette (⌘K), the tour video, and smooth in-page links.
+   buttons, the theme toggle, the quick-jump palette (⌘K), and smooth in-page links.
    Content never waits on this script: nothing is hidden until it runs, and prefers-reduced-motion
    turns the motion off. */
 (() => {
