@@ -147,6 +147,8 @@ pub struct Snapshot {
     pub cores: Vec<f32>,
     pub pcores: u32,
     pub ecores: u32,
+    /// The names macOS gives these two groups, the faster one first. `None`: Performance and Efficiency.
+    pub core_names: Option<&'static [String; 2]>,
     pub load: [f64; 3],
     pub cpu_hist: Arc<[f32]>,
     pub cpu_hist_times: Arc<[u64]>,
@@ -890,6 +892,7 @@ impl Sampler {
             cpu_idle: self.load.idle,
             pcores: self.perf.0,
             ecores: self.perf.1,
+            core_names: mach::core_names(),
             cpu_hist: self.cpu_h.snapshot(want.detail || want.charts[0]),
             cpu_hist_times,
             mem_used,

@@ -121,10 +121,12 @@ function hourly(samples) {
   for (const s of samples) {
     const ts = num(s.ts);
     if (ts === undefined) continue;
-    const key = Math.floor(ts / 3600);
+    // By the clock on the wall: in India an hour starts 30 minutes into the UTC one.
+    const shift = new Date(ts * 1000).getTimezoneOffset() * 60;
+    const key = Math.floor((ts - shift) / 3600) * 3600 + shift;
     let h = byHour.get(key);
     if (!h) {
-      h = { ts: key * 3600, n: 0, cpuN: 0, cpu: 0, cpuMax: 0, temp: undefined, mem: 0, batt: undefined, sysW: 0, chgW: 0, down: 0, up: 0, marks: new Set(), top: [] };
+      h = { ts: key, n: 0, cpuN: 0, cpu: 0, cpuMax: 0, temp: undefined, mem: 0, batt: undefined, sysW: 0, chgW: 0, down: 0, up: 0, marks: new Set(), top: [] };
       byHour.set(key, h);
     }
     h.n += 1;
@@ -219,11 +221,13 @@ function callModel({ provider, baseUrl, model, apiKey, question, data }) {
   ];
   const url = provider === "ollama" ? `${baseUrl}/api/chat` : `${baseUrl}/chat/completions`;
   const body = provider === "ollama" ? { model, stream: false, messages } : { model, messages };
-  const args = ["-q", "-sS", "--max-time", "25", "-H", "content-type: application/json"];
-  // The key rides in curl's argv; the engine redacts its value from anything this script prints.
-  if (provider !== "ollama" && apiKey) args.push("-H", `authorization: Bearer ${apiKey}`);
-  args.push("--data-binary", "@-", url);
-  const run = spawnSync("/usr/bin/curl", args, { input: JSON.stringify(body), encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+  // Everything is handed over on standard input as a curl config, so neither the key nor the question
+  // shows up in the process list.
+  const option = (name, value) => `${name} = "${String(value).replace(/[\r\n]+/g, " ").replace(/[\\"]/g, "\\$&")}"\n`;
+  let conf = option("url", url) + option("header", "content-type: application/json");
+  if (provider !== "ollama" && apiKey) conf += option("header", `authorization: Bearer ${apiKey}`);
+  conf += option("data-binary", JSON.stringify(body));
+  const run = spawnSync("/usr/bin/curl", ["-q", "-sS", "--max-time", "25", "-K", "-"], { input: conf, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
   if (run.error) return { error: run.error.message };
   if (run.status !== 0) return { error: (run.stderr || "").trim() || `backend exited with code ${run.status}` };
   let reply;

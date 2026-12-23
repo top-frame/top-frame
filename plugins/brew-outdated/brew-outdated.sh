@@ -25,12 +25,15 @@ installed=$(cd "$prefix/opt" && for f in *; do
 done | /usr/bin/sort -u)
 [ -n "$installed" ] || say 'Brew ok' 'No formulae from homebrew/core are installed on request'
 
-# One curl for all of them. Each answer overwrites its own small file in the cache, so when the
-# network is down the last answers still stand. One "200" is printed per answer that arrived.
+# One curl for all of them, eight at a time: the app allows a plugin 32 open files, and with more
+# transfers than that none succeeds. Each answer overwrites its own small file in the cache, so when
+# the network is down the last answers still stand. One "200" is printed per answer that arrived.
+# The perl alarm ends the round after 20 seconds, whatever the number of formulae.
 cd "${TOPFRAME_CACHE:-$HOME}" || exit 1
 answers=$(printf '%s\n' "$installed" | while read -r name _; do
   printf 'url = "https://formulae.brew.sh/api/formula/%s.json"\noutput = "%s.json"\n' "$name" "$name"
-done | /usr/bin/curl -q -sS -f -Z --parallel-max 50 --connect-timeout 4 --max-time 8 -w '%{http_code}\n' -K - 2>/dev/null | grep -c '^200')
+done | /usr/bin/perl -e 'alarm shift; exec @ARGV' 20 \
+  /usr/bin/curl -q -sS -f -Z --parallel-max 8 --connect-timeout 4 --max-time 8 -w '%{http_code}\n' -K - 2>/dev/null | grep -c '^200')
 
 rows=$(printf '%s\n' "$installed" | while read -r name have; do
   want=""

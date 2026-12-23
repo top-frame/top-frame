@@ -1489,6 +1489,15 @@ test("a status chip keeps its own look beside the plugin store's filter chips", 
   expect((await look(page.locator("#permissions .chip, .set .chip").first()))[0]).not.toBe("pointer");
 });
 
+test("the core groups carry the names macOS gives them", async ({ page }) => {
+  await answers(page, () => {
+    window.__own = { dash: async (a, next) => { const d = await next(); d.snap.core_names = ["Super", "Performance"]; return d; } };
+  });
+  await page.goto("/index.html#mock");
+  await expect(page.locator(".coregroup small").first()).toHaveText(/^Performance · 4/);
+  await expect(page.locator(".coregroup small").last()).toHaveText(/^Super · 10/);
+});
+
 test("process rows and their open actions survive a new ranking", async ({ page }) => {
   await answers(page, () => {
     window.__own = { procs: async (args, next) => { const p = await next(); if (window.testFlip) p.cpu.reverse().forEach((r, i) => (r.cpu = 90 - i * 20)); return p; } };

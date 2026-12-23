@@ -46,6 +46,10 @@ pub fn perf_cores() -> (u32, u32) {
     (0, 0)
 }
 
+pub fn core_names() -> Option<&'static [String; 2]> {
+    None
+}
+
 /// Bytes moved by the kept interfaces since the last call. The first call only primes the
 /// counters, so traffic from before Top Frame started is not counted.
 #[derive(Default)]

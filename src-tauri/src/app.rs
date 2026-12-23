@@ -5961,15 +5961,17 @@ fn diagnostics(st: &AppState, (items, unplaced): (String, Vec<String>)) -> Strin
         .join("; ");
     let held = hide::hidden_now(&cfg.hide);
     let mut out = format!(
-        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {} P + {} E cores\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}\nHeld back now: {} apps, {} system items\nAlert notices: {}",
+        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {}\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}\nHeld back now: {} apps, {} system items\nAlert notices: {}",
         env!("CARGO_PKG_VERSION"),
         s.os,
         s.host,
         s.cpu,
         s.cpu_user,
         s.cpu_system,
-        s.pcores,
-        s.ecores,
+        s.core_names.map_or_else(
+            || format!("{} P + {} E cores", s.pcores, s.ecores),
+            |[fast, slow]| format!("{} {fast} + {} {slow} cores", s.pcores, s.ecores)
+        ),
         fmt::gb(s.mem_used),
         fmt::gb(s.mem_total),
         fmt::gb(s.mem_app),

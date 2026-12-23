@@ -78,8 +78,11 @@ jobs:
         run: |
           status=0
           for dir in plugins/*/; do
-            if ! out=$(scripts/plugin-lint.sh "$dir" 2>&1); then
-              printf '%s\n' "$out"
+            echo "::group::${dir}"
+            failed=
+            scripts/plugin-lint.sh "$dir" 2>&1 || failed=1
+            echo "::endgroup::"
+            if [ -n "$failed" ]; then
               echo "::error title=Plugin lint::${dir} failed"
               status=1
             fi

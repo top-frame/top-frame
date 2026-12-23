@@ -15,7 +15,8 @@ home=${TOPFRAME_CACHE:-$HOME}
 home=${home%%/Library/*}
 found=""
 json=""
-for sock in "${DOCKER_SOCKET:-}" "$home/.docker/run/docker.sock" "$home/.orbstack/run/docker.sock" \
+set_by_user=${DOCKER_SOCKET:-}
+for sock in "${set_by_user#unix://}" "$home/.docker/run/docker.sock" "$home/.orbstack/run/docker.sock" \
   "$home/.colima/default/docker.sock" "$home/.rd/docker.sock" /var/run/docker.sock; do
   [ -n "$sock" ] && [ -S "$sock" ] || continue
   found=$sock

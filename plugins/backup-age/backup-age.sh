@@ -17,6 +17,7 @@ path=${RSYNC_TARGET:-}
 if [ -n "$repo" ]; then
   case "$repo" in
     /*) path="${repo%/}/snapshots" ;;
+    '~'*) path=$repo ;;   # told below to use the full path
     *) say 'Backup ?' 'A remote restic repository has no local time to read' \
          'Let the job touch a file when done and set RSYNC_TARGET to it' ;;
   esac

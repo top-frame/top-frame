@@ -1391,6 +1391,9 @@
     setupDragOrder(p, ".card[data-order-id]", "card-order");
   }
 
+  /** The names of the two core groups, the faster one first: macOS's own, as they differ by chip. */
+  const coreNames = (s) => s.core_names || ["Performance", "Efficiency"];
+
   /** More stats for one Overview module. A tile click or a double-click on a card header opens the
    *  pop-out with this: every figure the dashboard has for that module, in one place. */
   function popStats(key) {
@@ -1405,7 +1408,7 @@
         set("CPU", pct(s.cpu), `Load ${joined(s.load, (x) => Number(x).toFixed(2))}`);
         kv(["User", pct(s.cpu_user)]); kv(["System", pct(s.cpu_system)]); kv(["Idle", pct(s.cpu_idle)]);
         kv(["Load 1 / 5 / 15 min", joined(s.load, (x) => Number(x).toFixed(2))]);
-        kv(["Cores", s.cores ? `${s.cores.length}${s.pcores && s.ecores ? ` (${s.pcores} performance, ${s.ecores} efficiency)` : ""}` : "—"]);
+        kv(["Cores", s.cores ? `${s.cores.length}${s.pcores && s.ecores ? ` (${s.pcores} ${coreNames(s)[0].toLowerCase()}, ${s.ecores} ${coreNames(s)[1].toLowerCase()})` : ""}` : "—"]);
         kv(["CPU temperature", s.cpu_temp != null ? tmp(s.cpu_temp) : "—"]); kv(["Uptime", s.uptime ? uptime(s.uptime) : "—"]);
         break;
       }
@@ -2078,7 +2081,7 @@
     set(cr.temp, s.cpu_temp != null ? tmp(s.cpu_temp) : "—"); set(cr.up, s.uptime ? uptime(s.uptime) : "—");
     set(cr.cores, s.cores.length ? `${s.cores.length} cores` : "");
     if (!s.cores.length) return;
-    const groups = s.ecores && s.pcores && s.ecores + s.pcores === s.cores.length ? [["Efficiency", s.cores.slice(0, s.ecores), "e"], ["Performance", s.cores.slice(s.ecores), "p"]] : [["Cores", s.cores, "e"]];
+    const groups = s.ecores && s.pcores && s.ecores + s.pcores === s.cores.length ? [[coreNames(s)[1], s.cores.slice(0, s.ecores), "e"], [coreNames(s)[0], s.cores.slice(s.ecores), "p"]] : [["Cores", s.cores, "e"]];
     if (cr.coreswrap.children.length !== groups.length || +cr.coreswrap.dataset.n !== s.cores.length) {
       cr.coreswrap.dataset.n = s.cores.length;
       cr.coreswrap.replaceChildren(...groups.map(([name, cs, k]) => { const g = el("div", "coregroup"); g.style.flex = cs.length + " 1 auto"; g.append(el("small", "", `${name} · ${cs.length}`)); const cores = el("div", "cores " + k); cs.forEach(() => cores.append(el("i"))); g.append(cores); return g; }));

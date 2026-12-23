@@ -6,35 +6,26 @@
 # that exposes no such node the rows degrade honestly rather than guessing a number.
 set -u
 
-raw=$(/usr/sbin/ioreg -r -c IOAccelerator -d 1 2>/dev/null || true)
-[ -n "$raw" ] || raw=$(/usr/sbin/ioreg -r -c AGXAccelerator -d 1 2>/dev/null || true)
+raw=$(/usr/sbin/ioreg -r -c IOAccelerator -d 1 -w0 2>/dev/null || true)
+[ -n "$raw" ] || raw=$(/usr/sbin/ioreg -r -c AGXAccelerator -d 1 -w0 2>/dev/null || true)
 
-# First quoted value for a key (model, cores) and first integer for a key (percentages, bytes).
-q() { printf '%s\n' "$raw" | sed -n "s/.*\"$1\" *= *\"\([^\"]*\)\".*/\1/p" | head -1; }
-n() { printf '%s\n' "$raw" | sed -n "s/.*\"$1\" *= *\([0-9][0-9]*\).*/\1/p" | head -1; }
-
-model=$(q model)
-cores=$(n gpu-core-count)
-util=$(n 'Device Utilization %')
-rend=$(n 'Renderer Utilization %')
-tiler=$(n 'Tiler Utilization %')
-mem=$(n 'In use system memory')
-
-gb() { awk -v b="${1:-0}" 'BEGIN{ if (b >= 1073741824) printf "%.1f GB", b/1073741824; else printf "%.0f MB", b/1048576 }'; }
-
-if [ -n "$util" ]; then
-  printf 'GPU %s%%\n' "$util"
-else
-  printf 'GPU n/a\n'
-fi
-printf -- '---\n'
-if [ -n "$model" ]; then
-  if [ -n "$cores" ]; then printf 'GPU: %s (%s cores)\n' "$model" "$cores"; else printf 'GPU: %s\n' "$model"; fi
-else
-  printf 'GPU: not reported\n'
-fi
-if [ -n "$util" ]; then printf 'Utilisation: %s%%\n' "$util"; else printf 'Utilisation: not reported\n'; fi
-if [ -n "$rend" ]; then printf 'Renderer: %s%%\n' "$rend"; else printf 'Renderer: not reported\n'; fi
-if [ -n "$tiler" ]; then printf 'Tiler: %s%%\n' "$tiler"; else printf 'Tiler: not reported\n'; fi
-if [ -n "$mem" ]; then printf 'In use memory: %s\n' "$(gb "$mem")"; else printf 'In use memory: not reported\n'; fi
+printf '%s\n' "$raw" | awk '
+  # The first value of a key: a number, "text", or <"text"> on Intel Macs.
+  function take(key,   s) {
+    if (key in got || !match($0, "\"" key "\" *= *[<]?\"?[^\",<>}]+")) return
+    s = substr($0, RSTART, RLENGTH); sub(/^"[^"]*" *= *[<]?"?/, "", s); got[key] = s
+  }
+  function row(label, key, unit) { print label ": " (key in got ? got[key] unit : "not reported") }
+  { take("model"); take("gpu-core-count"); take("Device Utilization %"); take("Renderer Utilization %"); take("Tiler Utilization %"); take("In use system memory") }
+  END {
+    use = "Device Utilization %"; mem = "In use system memory"
+    print "GPU " (use in got ? got[use] "%" : "n/a")
+    print "---"
+    row("GPU", "model", "gpu-core-count" in got ? " (" got["gpu-core-count"] " cores)" : "")
+    row("Utilisation", use, "%")
+    row("Renderer", "Renderer Utilization %", "%")
+    row("Tiler", "Tiler Utilization %", "%")
+    if (mem in got) { b = got[mem] + 0; got[mem] = b >= 1073741824 ? sprintf("%.1f GB", b / 1073741824) : sprintf("%.0f MB", b / 1048576) }
+    row("In use memory", mem, "")
+  }'
 exit 0
