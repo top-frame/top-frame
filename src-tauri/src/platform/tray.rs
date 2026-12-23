@@ -14,13 +14,24 @@ pub fn parse_name_has_owner(text: &str) -> Option<bool> {
     }
 }
 
-/// Asks the session bus once per launch. Neither tool on PATH, or no answer, counts as a host, so
-/// the behaviour stays what it was.
+/// Asks the session bus. A yes stays; a no is asked again after half a minute, because at login the app can
+/// start before the tray does. Neither tool on PATH, or no answer, counts as a host, so the behaviour stays
+/// what it was.
 #[cfg(target_os = "linux")]
 pub fn host_present() -> bool {
-    use std::{process::Command, sync::OnceLock};
-    static PRESENT: OnceLock<bool> = OnceLock::new();
-    *PRESENT.get_or_init(|| {
+    use std::{
+        process::Command,
+        sync::Mutex,
+        time::{Duration, Instant},
+    };
+    static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, yes)) = *last {
+        if yes || at.elapsed() < Duration::from_secs(30) {
+            return yes;
+        }
+    }
+    let yes = {
         let run = |tool: &str, args: &[&str]| {
             Command::new(tool)
                 .args(args)
@@ -62,7 +73,9 @@ pub fn host_present() -> bool {
             .as_deref()
             .and_then(parse_name_has_owner);
         answer.unwrap_or(true)
-    })
+    };
+    *last = Some((Instant::now(), yes));
+    yes
 }
 
 #[cfg(test)]

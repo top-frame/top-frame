@@ -2582,7 +2582,7 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         assert_eq!(ids(list(&base).unwrap()), ["runner-test"], "listed once, and no broken entries");
         tidy(&base);
         assert!(ours.is_dir(), "an update of this process may still be running");
-        assert_eq!(folders(&base), [own.clone()]);
+        assert_eq!(folders(&base), std::slice::from_ref(&own));
         assert!(!base.join(".previous-runner-test-0-1").exists() && !base.join(".reinstall-runner-test-0-1").exists());
         // The app went away between the two moves: the old copy is the plugin.
         fs::rename(&own, base.join(".previous-runner-test-0-2")).unwrap();

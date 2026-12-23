@@ -161,16 +161,41 @@ pub fn another_instance_running() -> bool {
         && buf.contains("pong")
 }
 
+/// Has the server look at once whether its socket is still there.
+static LOOK: tokio::sync::Notify = tokio::sync::Notify::const_new();
+/// How often it looks by itself.
+const LOOK_EVERY: Duration = Duration::from_secs(300);
+
+/// For whoever is about to connect: opens the socket again if it was removed. It lies in the temp folder,
+/// which Windows and clean-up apps empty of old files, and without it nothing reaches this process.
+pub fn check_socket() {
+    if !socket_path().exists() {
+        LOOK.notify_one();
+    }
+}
+
 /// Starts the server. Requests are answered by `crate::app::dispatch`.
 pub fn serve(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let path = socket_path();
-        let (listener, token) = match listen().await {
+        let (mut listener, mut token) = match listen().await {
             Ok(v) => v,
             Err(e) => return eprintln!("topframe: cannot open {}: {e}", path.display()),
         };
         loop {
-            let Ok((stream, _)) = listener.accept().await else {
+            let accepted = tokio::select! {
+                accepted = listener.accept() => accepted,
+                _ = async { tokio::select! { _ = LOOK.notified() => (), _ = tokio::time::sleep(LOOK_EVERY) => () } } => {
+                    if !path.exists() {
+                        match listen().await {
+                            Ok(again) => (listener, token) = again,
+                            Err(e) => eprintln!("topframe: cannot open {} again: {e}", path.display()),
+                        }
+                    }
+                    continue;
+                }
+            };
+            let Ok((stream, _)) = accepted else {
                 // Out of file descriptors: back off instead of spinning a worker.
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;

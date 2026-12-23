@@ -72,6 +72,21 @@ pub fn remove_stale_staging(dir: &Path) {
     }
 }
 
+/// Puts the file's bytes on disk before anything written after it, so a crash or a power cut leaves the old
+/// file or the new one, never half of it. macOS can promise that order without emptying the drive's cache,
+/// which is what `sync_all` does there: tens of milliseconds and a busy drive for every small save.
+fn settle(file: &fs::File) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: a plain fcntl on an open file; a file system without barriers refuses it.
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_BARRIERFSYNC) } != -1 {
+            return Ok(());
+        }
+    }
+    file.sync_all()
+}
+
 /// Writes `bytes` to a unique private staging file beside `path`, syncs it, then renames it over
 /// `path`. The staging file keeps new and replaced history private and avoids stale-temp collisions.
 pub fn replace_file(tmp: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -88,7 +103,7 @@ pub fn replace_file(tmp: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
         .write(true)
         .create_new(true)
         .open(&staging)
-        .and_then(|mut file| file.write_all(bytes).and_then(|_| file.sync_all()))
+        .and_then(|mut file| file.write_all(bytes).and_then(|_| settle(&file)))
         .and_then(|_| fs::rename(&staging, path));
     if result.is_err() {
         let _ = fs::remove_file(staging);
@@ -345,14 +360,14 @@ impl AwakeLog {
     }
 }
 
-/// The outage log as CSV, one row per outage. Times are local ISO 8601 with the UTC offset. An
-/// open outage has an empty `end`, and its duration runs up to `now`.
 /// Outages that started at or after `from`: how many, and the longest in seconds (one still going counts up to `now`).
 pub fn outages_since(log: &[Outage], from: u64, now: u64) -> (usize, u64) {
     let lengths: Vec<u64> = log.iter().filter(|o| o.start >= from).map(|o| o.end.unwrap_or(now).min(now).saturating_sub(o.start)).collect();
     (lengths.len(), lengths.iter().copied().max().unwrap_or(0))
 }
 
+/// The outage log as CSV, one row per outage. Times are local ISO 8601 with the UTC offset. An
+/// open outage has an empty `end`, and its duration runs up to `now`.
 pub fn outages_csv(log: &[Outage], now: u64) -> String {
     use chrono::{Local, TimeZone};
     use std::fmt::Write;

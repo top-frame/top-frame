@@ -3,7 +3,7 @@
 
 use std::{
     collections::BTreeMap,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket},
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering::Relaxed},
@@ -650,8 +650,138 @@ pub fn connections_for_app(pid: u32) -> Result<Vec<Connection>, String> {
     connections(Some(pid))
 }
 
+// ------------------------------------------------------------------ the way out, and one-shot checks
+
+/// The interface that leads to the internet: the one whose address a packet there would carry. The system
+/// looks that up when a UDP socket is connected, and nothing is sent. 192.0.2.1 is reserved for
+/// documentation, so no one has a route for it alone.
+pub fn route_iface(ifaces: &[crate::stats::Iface]) -> Option<String> {
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    let ip = s.local_addr().ok()?.ip().to_string();
+    ifaces.iter().find(|i| i.ips.contains(&ip)).map(|i| i.name.clone())
+}
+
+/// The VPN tunnel the internet goes through: (interface, IPv4 address).
+pub fn vpn(ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
+    vpn_on_route(ifaces, &route_iface(ifaces)?)
+}
+
+/// A Windows adapter has to carry one of these in its name to count (a WireGuard tunnel named `wg0` does).
+fn vpn_on_route(ifaces: &[crate::stats::Iface], route: &str) -> Option<(String, String)> {
+    let i = ifaces.iter().find(|i| i.name == route)?;
+    let tunnel = ["utun", "ppp", "ipsec", "tun", "tap", "wg"].iter().any(|p| i.name.starts_with(p));
+    let ip = i.ips.iter().find(|ip| ip.parse::<Ipv4Addr>().is_ok())?;
+    tunnel.then(|| (i.name.clone(), ip.clone()))
+}
+
+#[derive(serde::Serialize)]
+pub struct Lookup {
+    pub ips: Vec<String>,
+    pub ms: f64,
+}
+
+/// Resolves `host` with the system resolver (the same path apps use).
+pub fn dns_lookup(host: &str) -> Result<Lookup, String> {
+    let t = Instant::now();
+    let mut ips: Vec<String> = (host, 0).to_socket_addrs().map_err(|e| e.to_string())?.map(|a| a.ip().to_string()).collect();
+    ips.dedup();
+    Ok(Lookup { ips, ms: t.elapsed().as_secs_f64() * 1000.0 })
+}
+
+/// Opens a TCP connection to `host:port`: the time it took, or why it failed.
+pub fn port_check(host: &str, port: u16) -> Result<f64, String> {
+    connect_any((host, port))
+}
+
+/// Tries each address the target resolves to, in order, within one 3 s budget; the first to answer wins.
+/// `localhost` is an example: many servers listen on only one of its two addresses.
+fn connect_any(target: impl ToSocketAddrs) -> Result<f64, String> {
+    const BUDGET: Duration = Duration::from_secs(3);
+    let addrs: Vec<_> = target.to_socket_addrs().map_err(|e| e.to_string())?.collect();
+    let t = Instant::now();
+    let mut last = None;
+    for (i, addr) in addrs.iter().enumerate() {
+        // An address that never answers leaves time for the ones after it.
+        let left = BUDGET.saturating_sub(t.elapsed()) / (addrs.len() - i).min(3) as u32;
+        if left.is_zero() {
+            break;
+        }
+        let tried = Instant::now();
+        match TcpStream::connect_timeout(addr, left) {
+            Ok(_) => return Ok(tried.elapsed().as_secs_f64() * 1000.0),
+            Err(e) => last = Some(e),
+        }
+    }
+    let e = last.ok_or("no address for that host")?;
+    Err(match e.kind() {
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "no answer within 3 s (filtered)".to_string(),
+        std::io::ErrorKind::ConnectionRefused => "closed (connection refused)".to_string(),
+        _ => e.to_string(),
+    })
+}
+
+/// `aa:bb:cc:dd:ee:ff` (or with `-`) as six bytes.
+fn parse_mac(s: &str) -> Option<[u8; 6]> {
+    let parts: Vec<u8> =
+        s.trim().split([':', '-']).map(|p| u8::from_str_radix(p, 16).ok().filter(|_| p.len() == 2)).collect::<Option<_>>()?;
+    parts.try_into().ok()
+}
+
+/// Wake-on-LAN: the magic packet (six 0xFF, then the address 16 times) to the local broadcast.
+pub fn wake_on_lan(mac: &str) -> Result<(), String> {
+    let mac = parse_mac(mac).ok_or("type the address as aa:bb:cc:dd:ee:ff")?;
+    let mut pkt = vec![0xFFu8; 6];
+    (0..16).for_each(|_| pkt.extend_from_slice(&mac));
+    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    sock.set_broadcast(true).map_err(|e| e.to_string())?;
+    for port in [9, 7] {
+        sock.send_to(&pkt, ("255.255.255.255", port)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_vpn_is_the_tunnel_on_the_route() {
+        let iface = |name: &str, ips: &[&str]| crate::stats::Iface {
+            name: name.into(),
+            ips: ips.iter().map(|i| i.to_string()).collect(),
+            ..Default::default()
+        };
+        let ifs = [iface("en0", &["192.168.1.2"]), iface("utun4", &["fd7a::1", "100.101.1.2"]), iface("utun5", &["10.8.0.2"])];
+        assert_eq!(super::vpn_on_route(&ifs, "utun4"), Some(("utun4".into(), "100.101.1.2".into())));
+        assert_eq!(super::vpn_on_route(&ifs, "utun5"), Some(("utun5".into(), "10.8.0.2".into())), "the tunnel on the route, not the first");
+        assert_eq!(super::vpn_on_route(&ifs, "en0"), None);
+        assert_eq!(super::vpn_on_route(&ifs, "utun9"), None);
+        // Whatever this machine's route is, it is one of its interfaces.
+        let all = crate::stats::ifaces();
+        assert!(super::route_iface(&all).is_none_or(|r| all.iter().any(|i| i.name == r)));
+        assert_eq!(super::route_iface(&[]), None);
+    }
+
+    #[test]
+    fn a_refused_first_address_does_not_fail_the_check() {
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let open = listener.local_addr().unwrap();
+        // A port that was just free, so connecting to it is refused.
+        let refused = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        assert!(super::connect_any(&[refused, open][..]).is_ok());
+        assert!(super::connect_any(&[refused][..]).is_err());
+        assert_eq!(super::connect_any(&[] as &[SocketAddr]), Err("no address for that host".into()));
+    }
+
+    #[test]
+    fn mac_addresses_are_six_pairs() {
+        assert_eq!(super::parse_mac("AA:bb:0c:dd:ee:ff"), Some([0xaa, 0xbb, 0x0c, 0xdd, 0xee, 0xff]));
+        assert_eq!(super::parse_mac("aa-bb-cc-dd-ee-ff").map(|m| m[5]), Some(0xff));
+        for bad in ["aa:bb:cc", "aaa:bb:cc:dd:ee:ff", "zz:bb:cc:dd:ee:ff"] {
+            assert_eq!(super::parse_mac(bad), None);
+        }
+    }
+
     use super::*;
     #[test]
     fn validates_one_host_and_parses_lsof() {

@@ -1012,10 +1012,7 @@ impl Sampler {
         }
         if want.detail || want.ifaces || want.hotspot {
             s.ifaces = ifaces();
-            #[cfg(target_os = "macos")]
-            {
-                s.vpn = crate::system::vpn(&s.ifaces);
-            }
+            s.vpn = crate::system::vpn(&s.ifaces);
         }
         if want.hotspot {
             s.hotspot = self.hotspot.observe(history::unix_now(), &s.ifaces, &self.net_bytes.per_iface, dt, s.battery.as_ref());

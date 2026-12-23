@@ -7877,7 +7877,7 @@ fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
     if auto.enable().is_err() || std::fs::read(&plist).ok() == before {
         return;
     }
-    let _ = std::process::Command::new("/bin/sh")
+    let relink = std::process::Command::new("/bin/sh")
         .args([
             "-c",
             "uid=$(/usr/bin/id -u); /bin/launchctl bootout gui/$uid/TopFrame; /bin/launchctl bootstrap gui/$uid \"$0\"",
@@ -7885,6 +7885,9 @@ fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
         ])
         .process_group(0)
         .spawn();
+    if let Ok(mut c) = relink {
+        thread::spawn(move || c.wait());
+    }
 }
 
 pub fn run() {

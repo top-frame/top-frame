@@ -117,55 +117,71 @@ mod linux {
         read_battery(Path::new("/sys/class/power_supply"))
     }
 
-    /// Charge across every present pack: the summed energy (or charge) now over the summed full
-    /// values. None for a single pack, or when some pack lacks the values.
-    fn combined_percent(packs: &[PathBuf]) -> Option<f32> {
-        if packs.len() < 2 {
-            return None;
-        }
-        [("energy_now", "energy_full"), ("charge_now", "charge_full")].iter().find_map(|(now, full)| {
-            let pairs: Vec<(f64, f64)> = packs.iter().filter_map(|d| Some((num(&d.join(now))?, num(&d.join(full))?))).collect();
-            let total_full: f64 = pairs.iter().map(|p| p.1).sum();
-            (pairs.len() == packs.len() && total_full > 0.0).then(|| (pairs.iter().map(|p| p.0).sum::<f64>() / total_full * 100.0) as f32)
+    /// One value summed over the packs; `None` when a pack lacks it.
+    fn total(packs: &[PathBuf], file: &str) -> Option<f64> {
+        packs.iter().map(|d| num(&d.join(file))).sum()
+    }
+
+    /// `a` in percent of `b`, from the first pair of files that every pack has.
+    fn percent_of(packs: &[PathBuf], pairs: [(&str, &str); 2]) -> Option<f32> {
+        pairs.iter().find_map(|(a, b)| {
+            let (a, b) = (total(packs, a)?, total(packs, b)?);
+            (b > 0.0).then(|| (a / b * 100.0) as f32)
         })
     }
 
-    /// Reads the first present battery under a sysfs `power_supply` root, plus any online adapter.
-    /// With two or more packs the percentage is the combined charge; the other fields are the first pack's.
+    /// Minutes until the packs are empty (or full, when `charging`), from what is in them and what flows.
+    /// Drivers report energy with power, or charge with current; both work out to hours.
+    fn minutes(packs: &[PathBuf], charging: bool) -> Option<u32> {
+        [("energy_now", "energy_full", "power_now"), ("charge_now", "charge_full", "current_now")].iter().find_map(|(now, full, flow)| {
+            let now = total(packs, now)?;
+            let left = if charging { total(packs, full)? - now } else { now };
+            let minutes = left / total(packs, flow)?.abs() * 60.0;
+            // Right after plugging in, some drivers report next to no flow.
+            (minutes.is_finite() && (0.0..=100.0 * 60.0).contains(&minutes)).then(|| minutes.round() as u32)
+        })
+    }
+
+    /// Reads the machine's battery under a sysfs `power_supply` root, plus any online adapter. Two packs
+    /// count as one: charge, health, power and time are theirs together.
     pub fn read_battery(root: &Path) -> Option<Battery> {
         let mut packs: Vec<PathBuf> = Vec::new();
         let mut ac = false;
         for entry in fs::read_dir(root).ok()?.flatten() {
             let dir = entry.path();
+            let is = |file: &str, value: &str| read(&dir.join(file)).as_deref() == Some(value);
             match read(&dir.join("type")).as_deref() {
-                Some("Battery") if read(&dir.join("present")).as_deref() != Some("0") => packs.push(dir),
-                Some("Mains") | Some("USB") if read(&dir.join("online")).as_deref() == Some("1") => ac = true,
+                // A mouse, a keyboard or a headset lists its battery here too, with this scope.
+                Some("Battery") if !is("present", "0") && !is("scope", "Device") => packs.push(dir),
+                Some("Mains" | "USB") => ac |= is("online", "1"),
                 _ => {}
             }
         }
         // Directory order is not fixed; sorting keeps BAT0 as the pack the single-value fields use.
         packs.sort();
         let dir = packs.first()?.clone();
-        let percent = match combined_percent(&packs) {
-            Some(p) => p,
-            None => num(&dir.join("capacity"))? as f32,
+        // Laptops use one pack after the other: the one at work says what the machine is doing.
+        let status = |d: &PathBuf| read(&d.join("status")).unwrap_or_default();
+        let active = ["Discharging", "Charging"].iter().find_map(|s| packs.iter().find(|d| status(d) == *s)).unwrap_or(&dir);
+        let percent = match percent_of(&packs, [("energy_now", "energy_full"), ("charge_now", "charge_full")]) {
+            Some(p) if packs.len() > 1 => p.clamp(0.0, 100.0),
+            _ => num(&active.join("capacity"))? as f32,
         };
-        let status = read(&dir.join("status")).unwrap_or_default();
+        let full = packs.iter().all(|d| status(d) == "Full");
+        let status = status(active);
         let charging = status == "Charging";
-        let full = status == "Full";
         let discharging = status == "Discharging";
         // Only these statuses mean an adapter is connected; a missing or unknown status does not.
         let on_adapter = matches!(status.as_str(), "Charging" | "Full" | "Not charging");
         // Full-charge and design energy (or charge) give the health the macOS reader reports.
-        let health = match (num(&dir.join("energy_full")), num(&dir.join("energy_full_design"))) {
-            (Some(now), Some(design)) if design > 0.0 => Some((now / design * 100.0) as f32),
-            _ => match (num(&dir.join("charge_full")), num(&dir.join("charge_full_design"))) {
-                (Some(now), Some(design)) if design > 0.0 => Some((now / design * 100.0) as f32),
-                _ => None,
-            },
+        let health = percent_of(&packs, [("energy_full", "energy_full_design"), ("charge_full", "charge_full_design")])
+            .or_else(|| percent_of(&packs[..1], [("energy_full", "energy_full_design"), ("charge_full", "charge_full_design")]));
+        // Microwatts, or microamps times microvolts.
+        let microwatts = |d: &PathBuf| {
+            num(&d.join("power_now")).or_else(|| Some(num(&d.join("current_now"))? * num(&d.join("voltage_now"))? / 1e6)).map(f64::abs)
         };
         // Sysfs reports the current in microamps and the time in seconds for most packs.
-        let amperage_ma = num(&dir.join("current_now")).map(|ua| {
+        let amperage_ma = num(&active.join("current_now")).map(|ua| {
             let ma = (ua / 1000.0).round() as i32;
             if discharging {
                 -ma.abs()
@@ -173,14 +189,17 @@ mod linux {
                 ma.abs()
             }
         });
-        let minutes = if discharging {
-            num(&dir.join("time_to_empty_now"))
-        } else if charging {
-            num(&dir.join("time_to_full_now"))
-        } else {
-            None
-        }
-        .map(|s| (s / 60.0).round() as u32);
+        // Its own estimate is only about one pack.
+        let told = match (packs.len(), charging, discharging) {
+            (1, true, _) => num(&dir.join("time_to_full_now")),
+            (1, _, true) => num(&dir.join("time_to_empty_now")),
+            _ => None,
+        };
+        let minutes = match told {
+            Some(s) if s > 0.0 => Some((s / 60.0).round() as u32),
+            _ if charging || discharging => minutes(&packs, charging),
+            _ => None,
+        };
         Some(Battery {
             percent,
             charging,
@@ -190,7 +209,7 @@ mod linux {
             health,
             temp_c: None,
             adapter_watts: None,
-            watts: num(&dir.join("power_now")).map(|uw| (uw / 1_000_000.0) as f32),
+            watts: packs.iter().filter_map(microwatts).reduce(|a, b| a + b).map(|uw| (uw / 1e6) as f32),
             minutes,
             amperage_ma,
             on_ac: ac,
@@ -366,6 +385,66 @@ mod linux {
             assert_eq!(b.percent, 35.0);
             // The single-value fields still come from the first pack.
             assert_eq!(b.health, Some(100.0));
+        }
+
+        #[test]
+        fn the_pack_at_work_speaks_for_the_machine() {
+            let r = root("one-after-the-other");
+            let pack = |name: &str, status: &str, now: &str, power: &str| {
+                let fixed = [
+                    ("type", "Battery"),
+                    ("present", "1"),
+                    ("capacity", "50"),
+                    ("energy_full", "40000000"),
+                    ("energy_full_design", "50000000"),
+                ];
+                supply(&r, name, &[&fixed[..], &[("status", status), ("energy_now", now), ("power_now", power)]].concat());
+            };
+            pack("BAT0", "Not charging", "20000000", "0");
+            pack("BAT1", "Discharging", "10000000", "15000000");
+            supply(&r, "AC", &[("type", "Mains"), ("online", "0")]);
+            let b = read_battery(&r).unwrap();
+            assert!(!b.plugged && !b.charging, "the idle pack does not make it look plugged in");
+            assert_eq!((b.percent, b.health, b.watts), (37.5, Some(80.0), Some(15.0)));
+            assert_eq!(b.minutes, Some(120), "30 Wh at 15 W, both packs together");
+        }
+
+        /// Most drivers give the current and the voltage, and no time.
+        #[test]
+        fn power_and_time_are_worked_out_when_the_driver_leaves_them_out() {
+            let r = root("derived");
+            let pack = |status: &str| {
+                supply(
+                    &r,
+                    "BAT0",
+                    &[
+                        ("type", "Battery"),
+                        ("capacity", "50"),
+                        ("status", status),
+                        ("current_now", "2000000"),
+                        ("voltage_now", "12000000"),
+                        ("charge_now", "3000000"),
+                        ("charge_full", "5000000"),
+                    ],
+                )
+            };
+            pack("Discharging");
+            let b = read_battery(&r).unwrap();
+            assert_eq!((b.watts, b.minutes), (Some(24.0), Some(90)));
+            pack("Charging");
+            assert_eq!(read_battery(&r).unwrap().minutes, Some(60), "2 of 5 Ah are missing");
+            pack("Not charging");
+            assert_eq!(read_battery(&r).unwrap().minutes, None);
+        }
+
+        #[test]
+        fn a_wireless_mouse_is_not_the_machines_battery() {
+            let r = root("mouse");
+            let mouse = [("type", "Battery"), ("present", "1"), ("scope", "Device"), ("capacity", "20"), ("status", "Discharging")];
+            supply(&r, "hidpp_battery_0", &mouse);
+            assert!(read_battery(&r).is_none());
+            supply(&r, "BAT0", &[("type", "Battery"), ("capacity", "80"), ("status", "Full"), ("scope", "System")]);
+            assert_eq!(read_battery(&r).unwrap().percent, 80.0);
         }
 
         #[test]

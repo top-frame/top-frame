@@ -25,8 +25,6 @@ pub struct Wifi {
     pub band: u8,
     /// Active PHY mode: `802.11ax`, `802.11ac`, ... Empty when not associated.
     pub phy: &'static str,
-    /// Can the network name be read: `allowed`, `ask` (not decided yet), `denied`, or `off`
-    /// (Location Services switched off for the whole Mac). Empty while the name is known.
     /// Can the network name be read: `allowed`, `ask` (not decided yet), `denied`, `restricted` (a profile
     /// or parental controls block it, so the user cannot change it), or `off` (Location Services switched
     /// off for the whole Mac). Empty while the name is known.
@@ -79,6 +77,9 @@ fn phy_name(m: objc2_core_wlan::CWPHYMode) -> &'static str {
         "802.11ac"
     } else if m == CWPHYMode::Mode11ax {
         "802.11ax"
+    } else if m.0 == 7 {
+        // kCWPHYMode11be, macOS 15 and newer (not in the bindings yet).
+        "802.11be"
     } else {
         ""
     }
@@ -132,6 +133,18 @@ impl RoamLog {
     }
 }
 
+/// `location::status()` for the sampler, asked again after half a minute: it is two calls to another process,
+/// and the answer changes when someone opens System Settings.
+#[cfg(target_os = "macos")]
+fn recent_access() -> &'static str {
+    static LAST: Mutex<Option<(Instant, &'static str)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    match *last {
+        Some((at, access)) if at.elapsed() < Duration::from_secs(30) => access,
+        _ => last.insert((Instant::now(), location::status())).1,
+    }
+}
+
 /// `None` only when this Mac has no Wi-Fi hardware.
 #[cfg(target_os = "macos")]
 pub fn read() -> Option<Wifi> {
@@ -165,7 +178,7 @@ pub fn read() -> Option<Wifi> {
                 let ch = iface.wlanChannel();
                 let ssid = iface.ssid().map(|s| s.to_string());
                 let noise = iface.noiseMeasurement() as i32;
-                let name_access = if ssid.is_some() { "" } else { location::status() };
+                let name_access = if ssid.is_some() { "" } else { recent_access() };
                 Some(Wifi {
                     on: true,
                     ssid,
