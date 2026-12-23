@@ -9,11 +9,11 @@
   if (!section || !window.IntersectionObserver || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const stage = section.querySelector(".fall-stage"), big = section.querySelector(".fall-big"), bar = section.querySelector(".fall-bar");
   const WORDS = 0, HEAP = 1, BAR = 2;
-  const GRAVITY = 2800, BOUNCE = 0.16, FRICTION = 0.7, TOP_SPEED = 2600, PULL = 95, DAMP = 16.5;
+  const GRAVITY = 2800, BOUNCE = 0.16, FRICTION = 0.7, TOP_SPEED = 2600, PULL = 220, DAMP = 27.5;
   const ground = { k: 255, x: 0, y: 0, vx: 0, vy: 0, w: 0, im: 0, ii: 0 };
   const any = (n) => (Math.random() - 0.5) * 2 * n;
   const cap = (v, n) => Math.max(-n, Math.min(n, v));
-  let letters = [], mode = WORDS, since = 0, still = 0, grab = null, raf = 0, last = 0, near = false, W = 0, H = 0;
+  let letters = [], mode = WORDS, still = 0, grab = null, raf = 0, last = 0, near = false, W = 0, H = 0;
 
   /* ---------- layout ---------- */
   function build() {
@@ -57,13 +57,13 @@
   /* ---------- stages ---------- */
   function wanted() {
     const p = (stage.getBoundingClientRect().top - section.getBoundingClientRect().top) / Math.max(1, section.offsetHeight - H);
-    return p < 0.05 ? WORDS : p < 0.66 ? HEAP : BAR;
+    return p < 0.05 ? WORDS : p < 0.30 ? HEAP : BAR;
   }
   function go(next) {
-    mode = next; since = 0; still = 0; drop();
+    mode = next; still = 0; drop();
     for (const l of letters) {
       l.done = false;
-      l.wait = next === HEAP ? Math.random() * 1.1 : next === BAR ? 0.8 * l.barX / W + Math.random() * 0.35 : Math.random() * 0.4;
+      l.wait = next === HEAP ? Math.random() * 1.1 : next === BAR ? 0.18 * l.barX / W + Math.random() * 0.06 : Math.random() * 0.4;
     }
     show(false);
   }
@@ -190,11 +190,11 @@
   }
   function loop(t) {
     const dt = Math.min(1 / 30, Math.max(0.001, (t - last) / 1000)), n = Math.max(1, Math.round(dt * 120));
-    last = t; since += dt;
+    last = t;
     const want = wanted();
-    // A fast scroll still shows the fall: the bar only forms after letters had a moment to drop.
+    // Scrolling straight into the bar zone still lets the letters drop first.
     if (want === BAR && mode === WORDS) go(HEAP);
-    else if (want !== mode && (want !== BAR || since > 2.4)) go(want);
+    else if (want !== mode) go(want);
     for (let i = 0; i < n; i++) step(dt / n);
     draw();
     let rest;
@@ -237,7 +237,7 @@
     if (stage.offsetWidth === width && Math.abs(stage.offsetHeight - height) < 1) return;
     width = stage.offsetWidth; height = stage.offsetHeight;
     drop(); build();
-    mode = wanted(); since = 1;
+    mode = wanted();
     for (const l of letters) if (mode === HEAP) { l.solid = true; l.done = false; } else place(l, mode);
     show(mode === BAR); draw(); wake();
   }).observe(stage);

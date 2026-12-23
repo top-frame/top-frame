@@ -64,7 +64,7 @@ test("5.0 page: letters fall, can be thrown, and land on their place in the menu
   const middle = (i) => letters.nth(i).evaluate((l) => { const r = l.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
 
   const words = await poses();
-  await at(0.4);
+  await at(0.2);
   await expect.poll(poses).not.toBe(words);
   await page.waitForTimeout(1300); // every letter has let go
   await resting();

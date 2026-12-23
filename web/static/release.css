@@ -554,7 +554,7 @@ html:not(.snowing) .rel-snow { display: none; }
   .fall-side > span:nth-of-type(n+3):not(.fall-stat):not(.fall-clock), .fall-stat:nth-of-type(2), .fall-side + .fall-side > svg:not(.fall-bat), .fall-clock > :nth-child(-n+3) { display: none; }
 }
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .fall { height: 460svh; }
+  .fall { height: 300svh; }
   .fall-stage { position: sticky; top: 4rem; height: calc(100svh - 4rem); max-height: none; }
   .fall-wall, .fall-bar, .fall-side, .fall-copy { opacity: 0; }
   .fall-wall { transition: opacity .5s ease-out; }
