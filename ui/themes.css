@@ -122,7 +122,7 @@ html[data-theme="contrast"] :is(.card, .tile, .group, .side, .btn, .status, .pin
 html.dense .card { padding: 11px 13px; }
 html.dense .pane { gap: 8px; }
 html.dense .ch { margin-bottom: 7px; }
-html[data-theme]:not([data-theme="system"]) .chip { color: var(--ok); }
+html[data-theme]:not([data-theme="system"]) .chip:not(.store-chips .chip) { color: var(--ok); }
 html[data-theme]:not([data-theme="system"]) .chip.warn { color: var(--warn); }
 html[data-theme]:not([data-theme="system"]) .chip.bad { color: var(--bad); }
 

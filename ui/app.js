@@ -2995,14 +2995,14 @@
     const su = card("Starts at login", "wrench", "--misc-a", "--misc-b"), suList = el("div", "list"), suMsg = el("div", "msg");
     const suRows = (items) => items.map((x) => {
       const li = liRow(`${x.name}${x.own ? " · Top Frame (this app)" : ""}${x.enabled ? "" : " · disabled"}`, [x.kind, x.program || x.path].filter(Boolean).join(" · "));
-      if (x.path && x.path.startsWith("/")) li.append(btn("Reveal", async () => { const r = await call("reveal_path", { path: x.path }); if (!ok(r)) toast(errText(r), true); }, "mini"));
+      if (x.path && x.path.startsWith("/")) li.append(btn("Reveal", async () => failToast(await call("reveal_path", { path: x.path })), "mini"));
       return li;
     });
     const suRow = el("div", "pill");
     suRow.append(
       btn("List launch agents", async (b) => { b.disabled = true; const r = await call("startup_items"); b.disabled = false; const rows = ok(r) && Array.isArray(r) ? r : []; suList.replaceChildren(...suRows(rows)); say(suMsg, r, ok(r) ? `${rows.length} launch agents and daemons` : ""); }),
       btn("List login items", async (b) => { b.disabled = true; const r = await call("login_items"); b.disabled = false; const rows = ok(r) && Array.isArray(r) ? r : []; suList.replaceChildren(...suRows(rows)); say(suMsg, r, ok(r) ? `${rows.length} login items` : ""); }),
-      btn("Login Items settings", async () => { const r = await call("open_login_settings"); if (!ok(r)) toast(errText(r), true); }));
+      btn("Login Items settings", async () => failToast(await call("open_login_settings"))));
     su.append(suRow, el("div", "sub", "Read-only: nothing is changed here. Login items are read through System Events, so macOS asks once for permission."), suList, suMsg);
 
     // Now playing (Music or Spotify, whichever plays; neither is ever launched).
@@ -3584,8 +3584,11 @@
       set(tools.lidInfo, lidText(v));
       swap(tools.lidRow, lidKey(v), () => lidButtons(v, async (cmd, args) => { const r = await call(cmd, args); tools.lidMsg.textContent = done(r) ? "" : errText(r); }));
     }
-    if (tools.timerVal) { set(tools.timerVal, d.timer ? mmss(d.timer[0]) : ""); hide(tools.timerMore, !d.timer || !!d.pomodoro); // a plain timer would replace the round
-       hide(tools.timerStop, !d.timer); }
+    if (tools.timerVal) {
+      set(tools.timerVal, d.timer ? mmss(d.timer[0]) : "");
+      hide(tools.timerMore, !d.timer || !!d.pomodoro); // a plain timer would replace the round
+      hide(tools.timerStop, !d.timer);
+    }
     if (tools.pomoInfo) { const m = d.pomodoro; set(tools.pomoInfo, m ? `Pomodoro: round ${m.round} of ${m.rounds}, ${m.on_break ? "break" : "focus"}. Stop ends it.` : "Pomodoro: focus and break rounds, with a notification at each switch."); }
     if (tools.npRefresh && Date.now() - (tools.npAt || 0) > 10000) tools.npRefresh();
     if (tools.hideInfo) set(tools.hideInfo, d.hide === "hidden" ? "Icons are hidden." : d.hide === "revealed" ? "Hidden icons are revealed." : "All icons are shown.");
@@ -5142,7 +5145,7 @@
     ];
     return [
       group("Power bank mode",
-        note("Carry the Mac in a bag and charge a phone from it. Top Frame keeps it awake with the lid closed, lets the screen sleep and turns on macOS Low Power Mode. It also stops its own network probes, icon scans and process scans, and reads only the battery and CPU temperature, so it adds as little heat as it can. It stops before the battery is drained or the Mac gets too hot. The dashboard's Keep awake card and `topframe powerbank on|off` switch it too."),
+        note("Carry the Mac in a bag and charge a phone from it. Top Frame keeps it awake with the lid closed, lets the screen sleep and turns on macOS Low Power Mode. It also stops its own network probes, icon scans and process scans, and reads only the battery and CPU temperature, so it adds as little heat as it can. It stops before the battery is drained or the Mac gets too hot. The dashboard's Keep awake card and “topframe powerbank on” in Terminal switch it too."),
         row("Power bank mode", "Turn it on now. Top Frame's windows close while it starts.", mode),
         ...kids),
     ];
@@ -5835,7 +5838,14 @@
       r.content.replaceChildren(...parts); r.content.scrollTop = 0;
     };
     find.addEventListener("input", () => { clearTimeout(search.t); search.t = setTimeout(search, 120); });
-    redrawSettings = () => { const y = r.content.scrollTop; if (find.value.trim()) { index = null; search(); } else show(cur); r.content.scrollTop = y; };
+    redrawSettings = () => {
+      const c = r.content, y = c.scrollTop, h = c.scrollHeight, hold = el("div");
+      if (find.value.trim()) { index = null; search(); } else show(cur);
+      // The page stays where it is: lists that load on their own are back a moment later, and until then the height is held.
+      hold.style.height = Math.max(0, h - c.scrollHeight) + "px"; c.append(hold);
+      c.style.overflowAnchor = "none"; c.scrollTop = y;
+      setTimeout(() => { hold.remove(); c.style.overflowAnchor = ""; }, 500);
+    };
     document.addEventListener("keydown", (e) => { if (cmdKey(e) && e.key.toLowerCase() === "f") { e.preventDefault(); find.focus(); find.select(); } });
     const saved = el("div", "saved"); saved.id = "saved"; saved.setAttribute("role", "status"); saved.setAttribute("aria-live", "polite");
     saveStatus.setAttribute("role", "alert");
@@ -5899,6 +5909,7 @@
   }
   // A dashboard kept ready after closing comes back: fresh data first, then the window shows.
   window.__reopen = async (f) => {
+    [...sheets].reverse().forEach((close) => close(false)); // a sheet left open when it was closed
     Object.assign(peaks, { since: Date.now(), cpu: 0, mem: 0, down: 0, up: 0, temp: 0 });
     window.__hidden = false; shown.done = false; clocksCache = null; // world clocks may have changed meanwhile
     if (f) { focusModule.done = true; pendingFocus = f; } // applied after the fresh render, not under the old one (#121)
