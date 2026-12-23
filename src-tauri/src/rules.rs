@@ -459,10 +459,10 @@ fn label(metric: &str) -> (&'static str, &'static str) {
 }
 
 fn held_text(secs: u64) -> String {
-    if secs >= 60 {
-        format!("{} min", secs / 60)
-    } else {
-        format!("{secs} s")
+    match (secs / 60, secs % 60) {
+        (0, s) => format!("{s} s"),
+        (m, 0) => format!("{m} min"),
+        (m, s) => format!("{m} min {s} s"),
     }
 }
 
@@ -590,6 +590,11 @@ mod tests {
         let at_noon = local_ts(2027, 1, 6, 12, 0);
         let _ = s.check(at_noon, &snap, &view, false, env);
         assert!(s.check(at_noon + 5, &snap, &view, false, env).is_empty(), "noon is outside");
+    }
+
+    #[test]
+    fn a_hold_is_told_in_full() {
+        assert_eq!([5, 60, 90, 600].map(held_text), ["5 s", "1 min", "1 min 30 s", "10 min"]);
     }
 
     #[test]

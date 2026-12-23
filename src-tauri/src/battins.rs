@@ -214,14 +214,15 @@ pub fn parse_pmset(log: &str) -> Vec<PowerEvent> {
 
 fn parse_pmset_line(line: &str) -> Option<PowerEvent> {
     // `2026-12-11 10:23:27 -0500 Wake                \tWake from Deep Idle [...] : due to ...`
-    let stamp = line.get(..25)?;
-    let ts = chrono::DateTime::parse_from_str(stamp, "%Y-%m-%d %H:%M:%S %z").ok()?.timestamp();
+    // The kind first: the log has tens of thousands of lines, and few of them are about sleep.
     let (kind, msg) = line.get(25..)?.trim_start().split_once('\t')?;
     let kind = kind.trim();
     if !matches!(kind, "Sleep" | "Wake" | "DarkWake") {
         return None;
     }
-    let on_battery = msg.contains("Using BATT");
+    let ts = chrono::DateTime::parse_from_str(line.get(..25)?, "%Y-%m-%d %H:%M:%S %z").ok()?.timestamp();
+    // `Using BATT` on some versions of macOS, `Using Batt` on others.
+    let on_battery = msg.split(" Using ").skip(1).any(|rest| rest.get(..4).is_some_and(|w| w.eq_ignore_ascii_case("batt")));
     let charge: Option<u8> = between(msg, "(Charge:", "%)").and_then(|v| v.trim().parse().ok());
     let secs = {
         let mut tail = msg.trim_end().rsplit(' ');
@@ -690,6 +691,10 @@ mod tests {
         assert!(!events[2].on_battery);
         assert_eq!(events[2].secs, Some(28_800));
         assert_eq!(events[3].reason, "PWRB/HID Activity");
+        // The other spelling, and lines about anything else.
+        let mixed =
+            FIXTURE.replace("Using BATT", "Using Batt") + "2026-12-12 08:00:01 -0500 Assertions          \tPID 1 Using Batt\nnonsense\n";
+        assert_eq!(parse_pmset(&mixed), events);
     }
 
     #[test]

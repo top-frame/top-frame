@@ -106,9 +106,10 @@ pub fn parse_lsof(text: &str) -> Vec<Port> {
         }
         let addr = toks[toks.len() - 2];
         let Some(port) = addr.rsplit(':').next().and_then(|p| p.parse::<u16>().ok()) else { continue };
-        let Some(pid_i) = toks.iter().position(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())) else { continue };
+        // The first column is the name, also when that is a number.
+        let Some(pid_i) = toks.iter().skip(1).position(|t| t.bytes().all(|b| b.is_ascii_digit())).map(|i| i + 1) else { continue };
         let Ok(pid) = toks[pid_i].parse::<u32>() else { continue };
-        let command = toks[..pid_i].join(" ");
+        let command = crate::network_tools::unescape_lsof(&toks[..pid_i].join(" "));
         let proto = toks.iter().rev().find(|t| **t == "TCP" || **t == "UDP").map_or("TCP", |s| *s).to_string();
         let p = Port { proto, command, pid, addr: addr.to_string(), port };
         if !out.iter().any(|o| o.key() == p.key()) {
@@ -579,6 +580,7 @@ pub fn crash_digest(dir: &Path, now: u64, days: u32) -> Digest {
     let mut groups: HashMap<String, CrashGroup> = HashMap::new();
     for (_mtime, path) in &files {
         let Ok(file) = fs::File::open(path) else { continue };
+        digest.scanned += 1;
         let mut reader = std::io::BufReader::new(file);
         let mut line = String::new();
         if std::io::BufRead::read_line(&mut reader, &mut line).is_err() {
@@ -589,7 +591,6 @@ pub fn crash_digest(dir: &Path, now: u64, days: u32) -> Digest {
         if date.is_empty() || date < cutoff.as_str() {
             continue;
         }
-        digest.scanned += 1;
         digest.total += 1;
         let g = groups.entry(h.app.clone()).or_insert_with(|| CrashGroup {
             app: h.app.clone(),
@@ -677,6 +678,11 @@ pub fn forecast(points: &[DiskPoint], days: u32, now: u64) -> Forecast {
         return base;
     }
     let days_left = free as f64 / per_day;
+    // A few bytes a day would name a year nobody can check, and one past the calendar's end none at all.
+    if days_left > 3650.0 {
+        base.note = Some("at this rate the volume lasts for more than ten years".into());
+        return base;
+    }
     base.days_left = Some(days_left);
     base.full_by = Some(history::local_date(now.saturating_add((days_left * 86_400.0) as u64)));
     base
@@ -1008,10 +1014,23 @@ identityservicesd      708 samuelkaplan   11u  IPv4 0xb3eb8613ba3f925c      0t0 
         let quickly = forecast(&[pt("2026-12-01", 500), pt("2026-12-06", 0)], 30, 0);
         assert_eq!(quickly.per_day, Some(100.0));
         assert_eq!(quickly.days_left, Some(0.0));
+        // A trickle: no date in the year 9000.
+        let slowly = forecast(&[pt("2026-12-01", 1_000_001), pt("2026-12-11", 1_000_000)], 30, 0);
+        assert!(slowly.days_left.is_none() && slowly.full_by.is_none() && slowly.per_day.is_some());
+        assert!(slowly.note.unwrap().contains("ten years"));
         // Growing? Then no deadline.
         let freeing = forecast(&[pt("2026-12-01", 100), pt("2026-12-06", 300)], 30, 0);
         assert!(freeing.days_left.is_none());
         assert!(freeing.note.unwrap().contains("not filling"));
+    }
+
+    #[test]
+    fn port_owners_keep_their_names() {
+        let row = |cmd: &str| format!("{cmd} 812 jonas 5u IPv4 0x1 0t0 TCP 127.0.0.1:3000 (LISTEN)\n");
+        let name = |cmd: &str| parse_lsof(&row(cmd)).remove(0).command;
+        assert_eq!(name("Google\\x20Chrome\\x20Helper"), "Google Chrome Helper");
+        assert_eq!(name("Caf\\xc3\\xa9"), "Café");
+        assert_eq!((name("1234"), parse_lsof(&row("1234"))[0].pid), ("1234".to_string(), 812), "a name can be a number");
     }
 
     #[test]

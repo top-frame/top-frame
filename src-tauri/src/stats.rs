@@ -382,7 +382,7 @@ pub struct Sampler {
     /// Set after a failed save: the next attempt comes at this time instead of after five minutes.
     usage_retry: Option<Instant>,
     batt: Option<iokit::Battery>,
-    cycles: cycles::Tracker,
+    cycles: cycles::Shared,
     temps: Vec<Temp>,
     /// Sensor list, kept between ticks: enumerating it is far dearer than refreshing it.
     comps: Option<Components>,
@@ -682,7 +682,7 @@ impl Sampler {
             usage_published: Instant::now(),
             usage_retry: None,
             batt: None,
-            cycles: cycles::Tracker::new(usage_path.parent().unwrap_or(Path::new("."))),
+            cycles: cycles::Shared::new(usage_path.parent().unwrap_or(Path::new("."))),
             temps: vec![],
             comps: None,
             wifi: None,
@@ -938,10 +938,10 @@ impl Sampler {
         s.battery = self.batt.clone();
         if fresh_batt {
             if let Some(b) = self.batt.as_ref() {
-                self.cycles.observe(b, history::unix_now());
+                self.cycles.lock().observe(b, history::unix_now());
             }
         }
-        s.cycles = self.cycles.report(history::unix_now());
+        s.cycles = self.cycles.lock().report(history::unix_now());
         if want.temps || want.detail {
             // About 45 ms (a round trip per sensor to the system's HID service) for values that
             // change slowly: every 5th tick.

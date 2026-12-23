@@ -686,7 +686,7 @@ fn swap_in(staging: &Path, dst: &Path, manifest: &Manifest) -> Result<(), String
         let _ = fs::remove_file(dst.join(old));
     }
     // The menu bar item shows the manifest's name and links.
-    CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
+    touched(dst);
     Ok(())
 }
 
@@ -907,13 +907,14 @@ fn state(p: &Path) -> Value {
     fs::read(state_path(p)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({"enabled":false}))
 }
 fn write_state(p: &Path, v: &Value) -> Result<(), String> {
-    CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
     let path = state_path(p);
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err("plugin state file cannot be a symlink".into());
     }
     // Replaced whole: a half-written state file reads as "off", and the plugin would quietly stop.
-    crate::history::replace_file(&path, &path, &serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    crate::history::replace_file(&path, &path, &serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    touched(p);
+    Ok(())
 }
 /// The saved values of a plugin's variables.
 fn saved_env(p: &Path) -> serde_json::Map<String, Value> {
@@ -1180,7 +1181,7 @@ fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
         Ok(())
     })();
     let _ = fs::remove_dir_all(&stage);
-    CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
+    touched(&dst);
     // Re-read the record after restoring the files, so the reply already shows the kept state.
     Some(result.and_then(|()| checked_manifest(&dst)).map(|m| {
         let mut made = record(&dst, &m);
@@ -1366,8 +1367,9 @@ pub fn remove(base: &Path, id: &str) -> Result<Value, String> {
     if is_running(&p) {
         return Err("stop plugin before removing it".into());
     }
-    CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
-    fs::remove_dir_all(p).map_err(|e| e.to_string())?;
+    let removed = fs::remove_dir_all(&p);
+    touched(&p);
+    removed.map_err(|e| e.to_string())?;
     Ok(json!({"removed":id}))
 }
 pub fn set_enabled(base: &Path, id: &str, enabled: bool) -> Result<Value, String> {
@@ -1823,6 +1825,12 @@ pub fn take_changed() -> bool {
 /// `take_changed` without taking it.
 pub fn changed() -> bool {
     CHANGED.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// The plugin in folder `p` was changed: its menu bar item is looked at again, and so is when it runs next.
+/// Called after the change, so whoever looks finds it.
+fn touched(p: &Path) {
+    TURNS.lock().unwrap_or_else(|e| e.into_inner()).retain(|known, _| known.file_name() != p.file_name());
+    CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// One plugin's status item.

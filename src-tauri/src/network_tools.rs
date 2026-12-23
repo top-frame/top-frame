@@ -48,9 +48,34 @@ pub struct TlsExpiry {
     pub name_match: bool,
 }
 
+/// macOS has these at fixed places; elsewhere they are looked for on the PATH.
+const LSOF: &str = if cfg!(target_os = "macos") { "/usr/sbin/lsof" } else { "lsof" };
+const OPENSSL: &str = if cfg!(target_os = "macos") { "/usr/bin/openssl" } else { "openssl" };
+
+/// Undoes how `lsof` writes a name: a space or any byte that is not plain ASCII is `\xNN`.
+pub fn unescape_lsof(name: &str) -> String {
+    let mut out = Vec::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(at) = rest.find("\\x") {
+        out.extend_from_slice(&rest.as_bytes()[..at]);
+        let hex = rest.get(at + 2..at + 4).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+        match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            Some(byte) => out.push(byte),
+            None => {
+                out.extend_from_slice(b"\\x");
+                rest = &rest[at + 2..];
+                continue;
+            }
+        }
+        rest = &rest[at + 4..];
+    }
+    out.extend_from_slice(rest.as_bytes());
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Read current TCP/UDP sockets with `lsof`; deliberately invoked only on demand.
 pub fn connections(pid: Option<u32>) -> Result<Vec<Connection>, String> {
-    let text = crate::tools::run_timeout("/usr/sbin/lsof", &["-nP", "-i", "-FpcPn"], 5).ok_or("lsof timed out or is unavailable")?;
+    let text = crate::tools::run_timeout(LSOF, &["-nP", "-i", "-FpcPn"], 5).ok_or("lsof timed out or is unavailable")?;
     Ok(parse_connections(&text, pid))
 }
 
@@ -79,7 +104,7 @@ pub fn parse_connections(text: &str, pid_filter: Option<u32>) -> Vec<Connection>
             let (ends, state) =
                 name.split_once(" (").map_or((name.as_str(), None), |(e, s)| (e, Some(s.trim_end_matches(')').to_string())));
             let (local, remote) = ends.split_once("->").map_or((ends, ""), |(l, r)| (l, r));
-            Some(Connection { pid, process: f[0].to_string(), protocol, local: local.to_string(), remote: remote.to_string(), state })
+            Some(Connection { pid, process: unescape_lsof(f[0]), protocol, local: local.to_string(), remote: remote.to_string(), state })
         })
         .collect()
 }
@@ -95,7 +120,7 @@ fn parse_field_connections(text: &str, pid_filter: Option<u32>) -> Vec<Connectio
                 process.clear();
                 protocol = None;
             }
-            "c" => process = value.to_string(),
+            "c" => process = unescape_lsof(value),
             "P" => protocol = matches!(value, "TCP" | "UDP").then(|| value.to_string()),
             "n" => {
                 let (Some(pid), Some(protocol)) = (pid, protocol.clone()) else { continue };
@@ -127,10 +152,6 @@ fn valid_dns_name(host: &str) -> bool {
 /// `example.com.` names the same host as `example.com`: one trailing dot is dropped before checking.
 fn absolute_host(host: &str) -> &str {
     host.strip_suffix('.').unwrap_or(host)
-}
-
-fn dns_query(host: &str, resolver: IpAddr) -> Option<f64> {
-    dns_query_at(host, SocketAddr::new(resolver, 53))
 }
 
 /// One A query to `addr`; its latency when answered.
@@ -226,7 +247,7 @@ pub fn ptr_answer(msg: &[u8]) -> Option<String> {
     None
 }
 
-/// Reverse-lookup results for the session; `None` is an address that did not answer.
+/// Reverse-lookup results for the session; `None` is an address without a name.
 static PTR_CACHE: Mutex<BTreeMap<IpAddr, Option<String>>> = Mutex::new(BTreeMap::new());
 
 fn ptr_cache() -> MutexGuard<'static, BTreeMap<IpAddr, Option<String>>> {
@@ -234,26 +255,20 @@ fn ptr_cache() -> MutexGuard<'static, BTreeMap<IpAddr, Option<String>>> {
 }
 
 /// Names for up to 16 remote addresses, looked up in parallel through the first system resolver
-/// (each with the 1.2 s query budget) and cached for the session. Addresses without a name are left out.
+/// (each with the 1.2 s query budget) and cached for the session. Addresses without a name are left out;
+/// one whose lookup got no answer is asked again next time.
 pub fn reverse_names(addrs: &[IpAddr]) -> Vec<(String, String)> {
     let addrs = &addrs[..addrs.len().min(16)];
     let todo: Vec<IpAddr> = {
         let cache = ptr_cache();
         addrs.iter().copied().filter(|ip| !cache.contains_key(ip)).collect()
     };
-    if let (Some((resolver, _)), false) = (crate::ping::system_resolvers().into_iter().next(), todo.is_empty()) {
+    let resolver = if todo.is_empty() { None } else { crate::ping::system_resolvers().into_iter().next() };
+    if let Some(resolver) = resolver.map(crate::ping::resolver_dest) {
         let found: Vec<(IpAddr, Option<String>)> = std::thread::scope(|s| {
-            let handles: Vec<_> = todo
-                .iter()
-                .copied()
-                .map(|ip| {
-                    s.spawn(move || {
-                        let name = dns_exchange(&reverse_name(ip), SocketAddr::new(resolver, 53), 12).and_then(|(_, r)| ptr_answer(&r));
-                        (ip, name)
-                    })
-                })
-                .collect();
-            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            let ask = |ip| s.spawn(move || dns_exchange(&reverse_name(ip), resolver, 12).map(|(_, r)| (ip, ptr_answer(&r))));
+            let handles: Vec<_> = todo.iter().copied().map(ask).collect();
+            handles.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
         });
         ptr_cache().extend(found);
     }
@@ -312,7 +327,8 @@ pub fn benchmark_dns(host: &str, custom: &str) -> Result<Vec<DnsLatency>, String
     if !valid_dns_name(host) {
         return Err("enter one valid DNS hostname".into());
     }
-    let system: Vec<IpAddr> = crate::ping::system_resolvers().into_iter().map(|(ip, _)| ip).collect();
+    let known = crate::ping::system_resolvers();
+    let system: Vec<IpAddr> = known.iter().map(|(ip, _)| *ip).collect();
     let custom = custom.trim().parse::<IpAddr>().ok().filter(|ip| !ip.is_loopback() && !ip.is_unspecified());
     let targets = resolver_targets(&system, custom);
     if targets.is_empty() {
@@ -322,8 +338,10 @@ pub fn benchmark_dns(host: &str, custom: &str) -> Result<Vec<DnsLatency>, String
         let handles: Vec<_> = targets
             .into_iter()
             .map(|(key, label, ip)| {
+                // A link-local resolver is reached only through its own interface.
+                let addr = crate::ping::resolver_dest(*known.iter().find(|(known, _)| *known == ip).unwrap_or(&(ip, 0)));
                 s.spawn(move || {
-                    let ms: Vec<f64> = (0..3).filter_map(|_| dns_query(host, ip)).collect();
+                    let ms: Vec<f64> = (0..3).filter_map(|_| dns_query_at(host, addr)).collect();
                     let (min_ms, max_ms) = spread(&ms);
                     DnsLatency {
                         key,
@@ -429,17 +447,20 @@ pub fn name_matches(host: &str, sans: &[String]) -> bool {
 pub fn tls_expiry(host: &str, port: u16) -> Result<TlsExpiry, String> {
     let (host, is_ip) = tls_host(host).filter(|_| port != 0).ok_or("invalid TLS target")?;
     let connect = format!("{host}:{port}");
-    let mut args = vec!["s_client", "-connect", connect.as_str(), "-showcerts", "-quiet"];
+    // Not `-quiet`: that leaves out the certificates and waits for the server to hang up.
+    let mut args = vec!["s_client", "-connect", connect.as_str(), "-showcerts"];
     if !is_ip {
         args.extend(["-servername", host]);
     }
-    let probe = crate::tools::run_ran("/usr/bin/openssl", &args, 8).ok_or("TLS probe timed out or OpenSSL is unavailable")?;
+    let probe = crate::tools::run_ran(OPENSSL, &args, 8).ok_or("TLS probe timed out or OpenSSL is unavailable")?;
     let out = probe.stdout.as_str();
     let cert = out
         .find("-----BEGIN CERTIFICATE-----")
         .and_then(|i| out[i..].find("-----END CERTIFICATE-----").map(|j| &out[i..i + j + 25]))
         .ok_or_else(|| no_certificate(&probe))?;
-    let mut child = Command::new("/usr/bin/openssl")
+    let mut command = Command::new(OPENSSL);
+    crate::platform::proc::no_window(&mut command);
+    let mut child = command
         .args(["x509", "-noout", "-enddate", "-text"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -550,15 +571,21 @@ fn take_paused(id: u64) -> Option<PausedProc> {
 /// Pauses `pid` from the dashboard and continues it after `secs` (or sooner, when Top Frame quits
 /// or the pause is cancelled). Only the dashboard calls this; a CLI stop is not undone.
 pub fn pause_with_resume(pid: u32, secs: u64) -> Result<(), String> {
-    signal_process(pid, crate::platform::proc::SIGSTOP)?;
+    // Known before it stops: a process that stops without one would never be continued.
     let started = process_start(pid).ok_or("process not found")?;
+    signal_process(pid, crate::platform::proc::SIGSTOP)?;
     schedule_resume(pid, started, Duration::from_secs(secs.clamp(1, 3600)));
     Ok(())
 }
 
 fn schedule_resume(pid: u32, started: u64, after: Duration) -> u64 {
     let id = NEXT_PAUSE.fetch_add(1, Relaxed);
-    paused().push(PausedProc { id, pid, started, due: Instant::now() + after });
+    {
+        let mut list = paused();
+        // Paused again: the new time counts, not the one that is running.
+        list.retain(|e| e.pid != pid);
+        list.push(PausedProc { id, pid, started, due: Instant::now() + after });
+    }
     std::thread::spawn(move || {
         std::thread::sleep(after);
         if let Some(entry) = take_paused(id) {

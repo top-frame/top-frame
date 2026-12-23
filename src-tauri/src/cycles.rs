@@ -16,7 +16,10 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
     time::{Duration, Instant},
 };
 
@@ -190,9 +193,33 @@ pub struct Tracker {
 }
 
 impl Drop for Tracker {
-    /// Flush the last few minutes of totals when the app quits normally.
     fn drop(&mut self) {
         let _ = self.save();
+    }
+}
+
+/// The tracker the sampler feeds. The process ends without dropping it, so quitting asks for `flush`.
+#[derive(Clone)]
+pub struct Shared(Arc<Mutex<Tracker>>);
+
+static LIVE: Mutex<Option<Shared>> = Mutex::new(None);
+
+impl Shared {
+    pub fn new(dir: &Path) -> Self {
+        let shared = Self(Arc::new(Mutex::new(Tracker::new(dir))));
+        *LIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(shared.clone());
+        shared
+    }
+
+    pub fn lock(&self) -> MutexGuard<'_, Tracker> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Saves the last minutes of totals. Called on quit.
+pub fn flush() {
+    if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        let _ = live.lock().save();
     }
 }
 

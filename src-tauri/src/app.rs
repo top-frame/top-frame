@@ -3329,6 +3329,10 @@ fn spawn_sampler(app: AppHandle) {
                 if st.dark.swap(dark, Relaxed) && !dark || woke {
                     PLUGINS_WAKE.notify_one();
                 }
+                if woke {
+                    // The next meeting is what an opened lid is looked at for.
+                    lock(&st.personal).at = None;
+                }
                 let timer = timer_left(&st);
                 let timer_running = lock(&st.timer).is_some();
                 let mut on_battery = false;
@@ -8129,6 +8133,7 @@ pub fn run() {
                 let _ = charge::perform(charge::Act::Release, &charge, lock(&st.cfg).charge_limit);
             }
             let _ = lock(&st.usage_checkpoint).save(&st.data_dir.join("usage.json"));
+            cycles::flush();
             if lock(&st.cfg).clipboard_clear_on_quit {
                 clipboard::clear(&st.data_dir);
             }

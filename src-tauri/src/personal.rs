@@ -65,6 +65,8 @@ pub struct Event {
     /// Unix seconds.
     pub start: i64,
     pub end: i64,
+    /// A birthday, a holiday: on the list of the day, but never the next meeting.
+    pub all_day: bool,
 }
 
 /// One reminder, as read from EventKit.
@@ -72,7 +74,8 @@ pub struct Event {
 pub struct Reminder {
     pub title: String,
     pub list: String,
-    /// Unix seconds; `None` when the reminder has no due date.
+    /// Unix seconds; `None` when the reminder has no due date. One with a date but no time is due at the
+    /// end of that day.
     pub due: Option<i64>,
 }
 
@@ -166,6 +169,14 @@ pub fn day_bounds() -> (i64, i64, i64) {
     (now.timestamp(), start.map_or(now.timestamp(), |s| s.timestamp()), end.map_or(now.timestamp(), |e| e.timestamp()))
 }
 
+/// The last second of the local day `at` falls on.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn end_of_day(at: i64) -> i64 {
+    use chrono::{Local, TimeZone};
+    let next = Local.timestamp_opt(at, 0).single().and_then(|t| t.date_naive().succ_opt()?.and_hms_opt(0, 0, 0));
+    next.and_then(|m| Local.from_local_datetime(&m).earliest()).map_or(at, |m| m.timestamp() - 1)
+}
+
 /// Minutes to `start`, rounded up; 0 when it has already started.
 pub fn minutes_until(start: i64, now: i64) -> i64 {
     let d = (start - now).max(0);
@@ -185,8 +196,11 @@ pub fn short_title(s: &str) -> String {
 /// (label, value) for the Next meeting item: the short title above the minutes to it.
 pub fn meeting_bar(v: &MeetingView, now: i64) -> Option<(String, String)> {
     let e = v.next.as_ref()?;
-    let m = minutes_until(e.start, now);
-    let value = if m <= 0 { "now".to_string() } else { format!("{m}m") };
+    let value = match minutes_until(e.start, now) {
+        0 => "now".to_string(),
+        m @ 1..=99 => format!("{m}m"),
+        m => format!("{}h", (m + 30) / 60),
+    };
     Some((short_title(&e.title), value))
 }
 
@@ -212,11 +226,11 @@ pub fn classify_reminders(reminders: &[Reminder], now: i64, day_end: i64) -> (u3
     (overdue.len() as u32, due_today, overdue)
 }
 
-/// Picks the next event and today's remaining ones from a list of events.
+/// Picks the next meeting (an event with a time) and today's remaining events from a list of events.
 pub fn summarize_meeting(events: &[Event], now: i64, day_end: i64) -> (Option<Event>, Vec<Event>) {
     let mut today: Vec<Event> = events.iter().filter(|e| e.end > now && e.start < day_end).cloned().collect();
     today.sort_by_key(|e| e.start);
-    let next = today.first().cloned();
+    let next = today.iter().find(|e| !e.all_day).cloned();
     (next, today)
 }
 
@@ -243,32 +257,67 @@ pub fn focus_name(identifier: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Focus".into())
 }
 
-/// Parses `~/Library/DoNotDisturb/DB/Assertions.json`. Tolerant by design: the mode identifier and
-/// the end date live in a couple of places depending on the macOS version.
-pub fn parse_assertions(text: &str, now: i64) -> FocusView {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+/// The Focus that is on, from the two files in `~/Library/DoNotDisturb/DB`. `Assertions.json` has a record
+/// for a Focus that was switched on, `ModeConfigurations.json` the modes' names and the hours a Focus
+/// comes on by itself. Tolerant by design: the end date lives in a couple of places depending on the macOS
+/// version. `now` is Unix seconds.
+pub fn parse_focus(assertions: &str, modes: &str, now: i64) -> FocusView {
+    use serde_json::Value;
+    let Ok(v) = serde_json::from_str::<Value>(assertions) else {
         return FocusView { state: FocusState::NeedsFda, reason: "Assertions.json is not valid JSON".into(), ..Default::default() };
     };
-    let Some(items) = v.get("data").and_then(|d| d.as_array()) else {
-        return FocusView { state: FocusState::Off, ..Default::default() };
+    let modes: Value = serde_json::from_str(modes).unwrap_or_default();
+    let modes = &modes["data"][0]["modeConfigurations"];
+    let active = |id: &str, until: Option<i64>| {
+        // The name as System Settings shows it, also for a Focus the user made.
+        let named = modes[id]["mode"]["name"].as_str().map(str::trim).filter(|n| !n.is_empty());
+        FocusView { state: FocusState::Active, name: named.map_or_else(|| focus_name(id), str::to_string), until, reason: String::new() }
     };
-    let mut best: Option<(String, Option<i64>)> = None;
-    for it in items {
-        let id = it["assertionDetails"]["assertionDetailsModeIdentifier"]
-            .as_str()
-            .or_else(|| it["assertionDetailsModeIdentifier"].as_str())
-            .unwrap_or_default();
-        let end =
-            it["assertionEndDate"].as_f64().or_else(|| it["assertionDetails"]["assertionDetailsEndDate"].as_f64()).map(apple_time_to_unix);
+    // `data` holds one store with a list of records, or (older) the records themselves. The store is there
+    // when no Focus is on, so only what names a mode counts.
+    let stores = v["data"].as_array().into_iter().flatten();
+    let records = stores.flat_map(|it| match it["storeAssertionRecords"].as_array() {
+        Some(records) => records.iter().collect::<Vec<_>>(),
+        None => vec![it],
+    });
+    let mut best: Option<(&str, Option<i64>)> = None;
+    for it in records {
+        let details = &it["assertionDetails"];
+        let id = details["assertionDetailsModeIdentifier"].as_str().or_else(|| it["assertionDetailsModeIdentifier"].as_str());
+        let Some(id) = id.filter(|id| !id.is_empty()) else { continue };
+        let end = it["assertionEndDate"].as_f64().or_else(|| details["assertionDetailsEndDate"].as_f64()).map(apple_time_to_unix);
         // An assertion without an end runs until it is turned off; one with a past end has ended.
-        if end.is_none_or(|e| e > now) && best.as_ref().is_none_or(|(_, b)| b.is_none() && end.is_some()) {
-            best = Some((id.to_string(), end));
+        if end.is_none_or(|e| e > now) && best.is_none_or(|(_, b)| b.is_none() && end.is_some()) {
+            best = Some((id, end));
         }
     }
-    match best {
-        Some((id, until)) => FocusView { state: FocusState::Active, name: focus_name(&id), until, reason: String::new() },
+    match best.map(|(id, until)| (id.to_string(), until)).or_else(|| scheduled_focus(modes, now)) {
+        Some((id, until)) => active(&id, until),
         None => FocusView { state: FocusState::Off, ..Default::default() },
     }
+}
+
+/// The mode whose own hours cover `now`, and when they end.
+fn scheduled_focus(modes: &serde_json::Value, now: i64) -> Option<(String, Option<i64>)> {
+    use chrono::{Datelike, Local, TimeZone, Timelike};
+    let local = Local.timestamp_opt(now, 0).single()?;
+    let (minute, today) = (i64::from(local.hour() * 60 + local.minute()), local.weekday().num_days_from_sunday());
+    modes.as_object()?.iter().find_map(|(id, mode)| {
+        mode["triggers"]["triggers"].as_array()?.iter().find_map(|t| {
+            let at = |hour: &str, min: &str| Some(t[hour].as_i64()? * 60 + t[min].as_i64()?);
+            let start = at("timePeriodStartTimeHour", "timePeriodStartTimeMinute")?;
+            let end = at("timePeriodEndTimeHour", "timePeriodEndTimeMinute")?;
+            // 2 is on. The days are bits, Sunday first; hours past midnight belong to the evening before.
+            if t["enabledSetting"].as_i64() != Some(2) || start == end {
+                return None;
+            }
+            let late = start > end && minute < end;
+            let day = if late { (today + 6) % 7 } else { today };
+            let inside = if start < end { (start..end).contains(&minute) } else { minute >= start || late };
+            let on_day = t["timePeriodWeekdays"].as_i64().is_none_or(|days| days >> day & 1 == 1);
+            (inside && on_day).then(|| (id.clone(), Some(now - now.rem_euclid(60) + (end - minute).rem_euclid(1440) * 60)))
+        })
+    })
 }
 
 /// Parses the `defaults -currentHost read com.apple.notificationcenterui doNotDisturb` value.
@@ -333,18 +382,22 @@ fn event_of(e: &objc2_event_kit::EKEvent) -> Event {
             calendar,
             start: e.startDate().timeIntervalSince1970() as i64,
             end: e.endDate().timeIntervalSince1970() as i64,
+            all_day: e.isAllDay(),
         }
     }
 }
 
 #[cfg(target_os = "macos")]
 fn reminder_of(r: &objc2_event_kit::EKReminder) -> Reminder {
-    use objc2_foundation::NSCalendar;
+    use objc2_foundation::{NSCalendar, NSDateComponentUndefined};
     // SAFETY: plain property reads on an EKReminder returned by EventKit.
     unsafe {
-        let due = r.dueDateComponents().and_then(|c| NSCalendar::currentCalendar().dateFromComponents(&c));
+        let due = r.dueDateComponents().and_then(|c| {
+            let at = NSCalendar::currentCalendar().dateFromComponents(&c)?.timeIntervalSince1970() as i64;
+            Some(if c.hour() == NSDateComponentUndefined { end_of_day(at) } else { at })
+        });
         let list = r.calendar().map(|c| c.title().to_string()).unwrap_or_default();
-        Reminder { title: r.title().to_string(), list, due: due.map(|d| d.timeIntervalSince1970() as i64) }
+        Reminder { title: r.title().to_string(), list, due }
     }
 }
 
@@ -379,18 +432,19 @@ fn read_reminders(now: i64, day_end: i64) -> RemindersView {
     use block2::RcBlock;
     use objc2_event_kit::{EKEntityType, EKEventStore, EKReminder};
     use objc2_foundation::{NSArray, NSDate, NSRunLoop};
-    use std::cell::RefCell;
-    use std::rc::Rc;
+    use std::sync::{Arc, Condvar, Mutex};
 
     let access = access_of(EKEntityType::Reminder);
     if !access.granted() {
         return RemindersView { access, ..Default::default() };
     }
     crate::platform::proc::autorelease(|| {
-        let found: Rc<RefCell<Option<Vec<Reminder>>>> = Rc::new(RefCell::new(None));
-        let sink = Rc::clone(&found);
-        // SAFETY: the store, predicate and block all live on this thread; the run loop is spun
-        // below until the block fires or the deadline passes.
+        // EventKit calls back on a queue of its own, possibly after the deadline below.
+        let found: Arc<(Mutex<Option<Vec<Reminder>>>, Condvar)> = Arc::default();
+        let sink = Arc::clone(&found);
+        let slot = |m: &Mutex<Option<Vec<Reminder>>>| m.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let mut taken = None;
+        // SAFETY: the store and predicate live on this thread; the block owns what it touches.
         unsafe {
             let store = EKEventStore::new();
             let end = NSDate::dateWithTimeIntervalSince1970(day_end as f64);
@@ -400,17 +454,24 @@ fn read_reminders(now: i64, day_end: i64) -> RemindersView {
                 if let Some(array) = array.as_ref() {
                     out.extend((0..array.count()).map(|i| reminder_of(&array.objectAtIndex(i))));
                 }
-                *sink.borrow_mut() = Some(out);
+                *sink.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
+                sink.1.notify_one();
             });
             store.fetchRemindersMatchingPredicate_completion(&predicate, &block);
-            // EventKit delivers the completion on this thread's run loop; give it one to run on.
-            let run_loop = NSRunLoop::currentRunLoop();
             let deadline = Instant::now() + READ_TIMEOUT;
-            while found.borrow().is_none() && Instant::now() < deadline {
-                run_loop.runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.05));
+            while taken.is_none() && Instant::now() < deadline {
+                // This thread's run loop gets a turn too, in case the answer comes through it. With
+                // nothing to do it returns at once, so the waiting is done on the condition.
+                NSRunLoop::currentRunLoop().runUntilDate(&NSDate::now());
+                let guard = found.0.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.is_none() {
+                    drop(found.1.wait_timeout(guard, Duration::from_millis(100)));
+                } else {
+                    drop(guard);
+                }
+                taken = slot(&found.0);
             }
         }
-        let taken = found.borrow_mut().take();
         match taken {
             Some(list) => {
                 let (overdue, due_today, items) = classify_reminders(&list, now, day_end);
@@ -455,8 +516,9 @@ fn read_focus(now: i64) -> FocusView {
     let Some(home) = crate::platform::proc::home() else {
         return FocusView { state: FocusState::NeedsFda, reason: "no home directory".into(), ..Default::default() };
     };
-    match std::fs::read_to_string(home.join("Library/DoNotDisturb/DB/Assertions.json")) {
-        Ok(text) => parse_assertions(&text, now),
+    let db = home.join("Library/DoNotDisturb/DB");
+    match std::fs::read_to_string(db.join("Assertions.json")) {
+        Ok(text) => parse_focus(&text, &std::fs::read_to_string(db.join("ModeConfigurations.json")).unwrap_or_default(), now),
         // EPERM here is the common case: the file needs Full Disk Access. Report it, do not guess.
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
             FocusView { state: FocusState::NeedsFda, reason: e.to_string(), ..Default::default() }
@@ -575,7 +637,25 @@ mod tests {
     use super::*;
 
     fn ev(title: &str, start: i64, end: i64) -> Event {
-        Event { title: title.into(), calendar: "Work".into(), start, end }
+        Event { title: title.into(), calendar: "Work".into(), start, end, all_day: false }
+    }
+
+    #[test]
+    fn an_all_day_event_is_no_meeting() {
+        let holiday = Event { all_day: true, ..ev("Holiday", 0, 5000) };
+        let (next, today) = summarize_meeting(&[holiday.clone(), ev("Later", 2000, 2600)], 1000, 5000);
+        assert_eq!(next.unwrap().title, "Later");
+        assert_eq!(today.len(), 2, "it is still on the list of the day");
+        assert_eq!(summarize_meeting(&[holiday], 1000, 5000).0, None);
+    }
+
+    #[test]
+    fn a_reminder_without_a_time_is_due_until_the_day_ends() {
+        let (now, start, day_end) = day_bounds();
+        assert_eq!(end_of_day(start), day_end - 1);
+        let dated = |due| Reminder { title: "Pay rent".into(), due: Some(end_of_day(due)), ..Default::default() };
+        let (overdue, due_today, _) = classify_reminders(&[dated(start), dated(start - 3600)], now, day_end);
+        assert_eq!((overdue, due_today), (1, 1), "today's is due today, yesterday's is overdue");
     }
 
     #[test]
@@ -595,6 +675,7 @@ mod tests {
     fn meeting_bar_shows_minutes_and_short_title() {
         let v = MeetingView { access: Access::Granted, next: Some(ev("Standup", 1000 + 12 * 60, 1000 + 1800)), ..Default::default() };
         assert_eq!(meeting_bar(&v, 1000), Some(("STANDUP".into(), "12m".into())));
+        assert_eq!(meeting_bar(&v, 1000 - 5 * 3600), Some(("STANDUP".into(), "5h".into())), "hours fit where minutes would not");
         let started = MeetingView { access: Access::Granted, next: Some(ev("Call", 900, 1200)), ..Default::default() };
         assert_eq!(meeting_bar(&started, 1000), Some(("CALL".into(), "now".into())));
         assert_eq!(meeting_bar(&MeetingView::default(), 1000), None, "no event, nothing to show");
@@ -686,6 +767,7 @@ mod tests {
           ]
         }"#;
         let now = apple_time_to_unix(778900000.0);
+        let parse_assertions = |text: &str, now: i64| parse_focus(text, "", now);
         let v = parse_assertions(sample, now);
         assert_eq!(v.state, FocusState::Active);
         assert_eq!(v.name, "Work");
@@ -696,5 +778,45 @@ mod tests {
         assert_eq!(focus_name("com.apple.donotdisturb.mode.work"), "Work");
         assert_eq!(focus_name("com.apple.donotdisturb.mode.default"), "Do Not Disturb");
         assert_eq!(focus_name("com.apple.focus.reading"), "Reading");
+    }
+
+    /// The form of current macOS versions: one store, whose list of records is there only while a Focus
+    /// that was switched on is active.
+    #[test]
+    fn assertions_in_a_store_name_the_focus_by_its_own_name() {
+        let store = |records: &str| format!(r#"{{"data":[{{{records}"storeInvalidationRecords":[]}}],"header":{{"version":2}}}}"#);
+        let on = store(
+            r#""storeAssertionRecords":[{"assertionDetails":{"assertionDetailsModeIdentifier":"com.apple.focus.mode.7A"},"assertionStartDateTimestamp":778900000.0}],"#,
+        );
+        let modes = r#"{"data":[{"modeConfigurations":{"com.apple.focus.mode.7A":{"mode":{"name":"Deep work"}}}}]}"#;
+        let v = parse_focus(&on, modes, 0);
+        assert_eq!((v.state, v.name.as_str(), v.until), (FocusState::Active, "Deep work", None));
+        assert_eq!(parse_focus(&store(""), modes, 0).state, FocusState::Off, "a store without records is no Focus");
+        assert_eq!(parse_focus(&store(r#""storeAssertionRecords":[],"#), modes, 0).state, FocusState::Off);
+    }
+
+    #[test]
+    fn a_focus_can_come_on_by_its_schedule() {
+        use chrono::{Local, TimeZone};
+        // Wednesday 6 January 2027.
+        let at = |d, h, m| Local.with_ymd_and_hms(2027, 1, d, h, m, 0).unwrap().timestamp();
+        let modes = |from: i64, to: i64, days: i64, on: i64| {
+            serde_json::json!({"data": [{"modeConfigurations": {"com.apple.sleep": {"mode": {"name": "Night"}, "triggers": {"triggers": [{
+                "enabledSetting": on, "timePeriodStartTimeHour": from, "timePeriodStartTimeMinute": 30,
+                "timePeriodEndTimeHour": to, "timePeriodEndTimeMinute": 0, "timePeriodWeekdays": days,
+            }]}}}}]})
+            .to_string()
+        };
+        let read = |modes: &str, now| parse_focus(r#"{"data":[{}]}"#, modes, now);
+        let office = modes(9, 17, 0b0111110, 2);
+        assert_eq!((read(&office, at(6, 10, 0)).name.as_str(), read(&office, at(6, 10, 0)).until), ("Night", Some(at(6, 17, 0))));
+        assert_eq!(read(&office, at(6, 9, 0)).state, FocusState::Off, "it starts at half past");
+        assert_eq!(read(&office, at(9, 10, 0)).state, FocusState::Off, "not on a Saturday");
+        assert_eq!(read(&modes(9, 17, 0b0111110, 1), at(6, 10, 0)).state, FocusState::Off, "the schedule is off");
+        // Wednesday evening into Thursday morning.
+        let night = modes(22, 6, 0b0001000, 2);
+        assert_eq!(read(&night, at(6, 23, 0)).until, Some(at(7, 6, 0)));
+        assert_eq!(read(&night, at(7, 5, 0)).state, FocusState::Active, "still Wednesday's night");
+        assert_eq!(read(&night, at(6, 5, 0)).state, FocusState::Off, "Tuesday's night is not on the list");
     }
 }
