@@ -1310,10 +1310,18 @@ fn applied(on: bool, mut state: impl FnMut() -> Option<bool>) -> bool {
 }
 
 /// Low Power Mode as macOS reports it (`pmset -g` needs no root to read). `None` = could not tell.
+/// Macs that also have a High Power Mode list a `powermode` instead: there the system's own property
+/// has the answer.
 pub fn low_power_state() -> Option<bool> {
     let out = Command::new("/usr/bin/pmset").arg("-g").output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines().find_map(|l| {
+    let listed = low_power_listed(&String::from_utf8_lossy(&out.stdout));
+    #[cfg(target_os = "macos")]
+    let listed = listed.or_else(|| Some(crate::system::thermal().1));
+    listed
+}
+
+fn low_power_listed(pmset: &str) -> Option<bool> {
+    pmset.lines().find_map(|l| {
         let mut it = l.split_whitespace();
         (it.next()? == "lowpowermode").then(|| it.next() == Some("1"))
     })
@@ -1854,6 +1862,14 @@ mod tests {
     }
 
     /// The helper's `sleep` ends its own Low Power Mode, so a timer that is still running asks again.
+    #[test]
+    fn low_power_mode_is_read_from_the_power_settings() {
+        let listed = |row: &str| low_power_listed(&format!("System-wide power settings:\nCurrently in use:\n standby 1\n{row}\n womp 0\n"));
+        assert_eq!(listed(" lowpowermode         1"), Some(true));
+        assert_eq!(listed(" lowpowermode         0"), Some(false));
+        assert_eq!(listed(" powermode            0"), None, "a Mac with a High Power Mode: ask macOS");
+    }
+
     #[test]
     fn letting_the_mac_sleep_keeps_low_power_mode_for_a_running_timer() {
         assert_eq!(allow_sleep_command(false), "sleep");
