@@ -38,15 +38,15 @@ pub struct Session {
     pub since: Option<u64>,
 }
 
-/// Parsed `scutil --nc list`: one entry per line, skipping the header.
+/// Parsed `scutil --nc list`: one entry per line, skipping the header. Every state is listed: a service
+/// that is `(Connecting)` or `(Disconnecting)` has not gone away.
 pub fn parse_nc_list(text: &str) -> Vec<Entry> {
     text.lines()
         .filter_map(|line| {
-            let enabled = line.trim_start().starts_with('*');
-            let connected = line.contains("(Connected)");
-            if !connected && !line.contains("(Disconnected)") {
-                return None;
-            }
+            let line = line.trim_start();
+            let enabled = line.starts_with('*');
+            let state = line.trim_start_matches('*').trim_start().strip_prefix('(')?.split_once(')')?.0;
+            let connected = state == "Connected";
             // The service name is the quoted part; `[VPN:bundle]` follows it.
             let name = line.split('"').nth(1)?.to_string();
             if name.is_empty() {
@@ -66,10 +66,16 @@ pub fn parse_nc_status(text: &str) -> String {
     text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string()
 }
 
+/// Whether an interface name is a tunnel's: `utun` (apps, WireGuard), `ipsec` (macOS's own IKEv2 and
+/// Cisco IPSec) or `ppp` (L2TP).
+fn tunnel(iface: &str) -> bool {
+    ["utun", "ipsec", "ppp"].iter().any(|p| iface.starts_with(p))
+}
+
 /// The `InterfaceName : utun4` line of an extended `scutil --nc status`, when present.
 pub fn parse_nc_interface(text: &str) -> Option<String> {
     let v = text.lines().find_map(|l| l.trim().strip_prefix("InterfaceName"))?.trim_start().strip_prefix(':')?.trim();
-    v.starts_with("utun").then(|| v.to_string())
+    tunnel(v).then(|| v.to_string())
 }
 
 /// The `LastStatusChangeTime : 12/17/2026 13:52:51` line as Unix seconds (local time), when it
@@ -138,10 +144,10 @@ pub fn session_for(_name: &str) -> Option<Session> {
     None
 }
 
-/// Bytes received and sent on `iface` (a `utun*` tunnel), from `netstat -ib`.
+/// Bytes received and sent on `iface` (a tunnel), from `netstat -ib`.
 #[cfg(target_os = "macos")]
 pub fn interface_bytes(iface: &str) -> Option<(u64, u64)> {
-    if !iface.starts_with("utun") {
+    if !tunnel(iface) {
         return None;
     }
     let out = tools::run_timeout(NETSTAT, &["-ib"], 4)?;
@@ -196,6 +202,23 @@ mod tests {
         assert!(!e[1].connected && !e[1].enabled);
         assert!(parse_nc_list("Available network connection services in the current set (*=enabled):").is_empty());
         assert!(parse_nc_list("").is_empty());
+    }
+
+    #[test]
+    fn a_service_in_between_states_stays_in_the_list() {
+        for state in ["Connecting", "Disconnecting"] {
+            let e = parse_nc_list(&NC_LIST.replace("(Connected)", &format!("({state})")));
+            assert_eq!(e.len(), 2, "{state}");
+            assert!(!e[0].connected && e[0].enabled, "{state} is not connected yet");
+        }
+    }
+
+    #[test]
+    fn the_builtin_vpn_types_have_a_tunnel_too() {
+        let on = |iface: &str| parse_nc_interface(&NC_STATUS.replace("utun4", iface));
+        assert_eq!(on("ipsec0").as_deref(), Some("ipsec0"), "IKEv2");
+        assert_eq!(on("ppp0").as_deref(), Some("ppp0"), "L2TP");
+        assert_eq!(on("en0"), None, "not a tunnel");
     }
 
     #[test]

@@ -108,7 +108,8 @@ impl Window {
 
     fn push(&mut self, at: Instant, procs: Vec<Proc>) {
         self.samples.push_back((at, procs));
-        while self.samples.len() > self.capacity {
+        // A sample from before the dashboard was closed would spread that whole gap over the rate.
+        while self.samples.len() > self.capacity || self.samples.front().is_some_and(|(t, _)| at.duration_since(*t) > MAX_AGE) {
             self.samples.pop_front();
         }
     }
@@ -167,6 +168,9 @@ impl Window {
 /// Samples the window keeps. Eight readings at the dashboard's couple-of-seconds cadence is a
 /// window of a dozen-odd seconds: long enough to smooth a rate, short enough to feel live.
 const WINDOW: usize = 8;
+/// The oldest sample a rate may use. Nobody polls while the dashboard is closed, so without a limit
+/// the first readings after opening it again would average over the hours in between.
+const MAX_AGE: Duration = Duration::from_secs(60);
 /// A first call has nothing to diff; take a second reading this much later so the very first reply
 /// still carries a rate instead of a lifetime total.
 const FIRST_RATE_GAP: Duration = Duration::from_millis(400);
@@ -283,6 +287,19 @@ time                                                                          in
         assert_eq!((a.rx, a.tx), (2000, 1200));
         assert_eq!((a.rx_bps, a.tx_bps), (1000.0, 600.0));
         assert_eq!(a.bps, 1600.0);
+    }
+
+    #[test]
+    fn samples_from_before_a_pause_are_dropped() {
+        let mut w = Window::new(8);
+        let t0 = Instant::now();
+        w.push(t0, parse(&sample(&[("node", 77, 0, 0)])));
+        // The dashboard was closed for an hour in which the process moved a gigabyte.
+        let later = t0 + Duration::from_secs(3600);
+        w.push(later, parse(&sample(&[("node", 77, 1_000_000_000, 0)])));
+        assert_eq!(w.len(), 1, "a lone sample: the caller takes a second one");
+        w.push(later + Duration::from_secs(2), parse(&sample(&[("node", 77, 1_000_004_000, 0)])));
+        assert_eq!(w.report().apps[0].bps, 2000.0);
     }
 
     #[test]

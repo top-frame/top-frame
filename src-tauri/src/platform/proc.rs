@@ -52,7 +52,7 @@ pub fn kill(pid: i32, sig: i32) -> i32 {
 /// app needs no extra Win32 bindings for it.
 #[cfg(windows)]
 fn terminate_pid(pid: u32) -> bool {
-    Command::new("taskkill")
+    no_window(&mut Command::new("taskkill"))
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -194,6 +194,21 @@ pub fn with_mode(options: &mut OpenOptions, mode: u32) -> &mut OpenOptions {
     options
 }
 
+/// `CREATE_NO_WINDOW`: the GUI build has no console, so a console program it starts would open one.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Starts a console program (curl, PowerShell...) without a console window flashing up. Windows
+/// only; a no-op on unix, where a child never opens a window by itself.
+pub fn no_window(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 /// Starts `cmd` as the leader of its own process group, so the whole tree can be ended together.
 pub fn own_group(cmd: &mut Command) {
     #[cfg(unix)]
@@ -205,7 +220,7 @@ pub fn own_group(cmd: &mut Command) {
     {
         use std::os::windows::process::CommandExt;
         // CREATE_NEW_PROCESS_GROUP: the child does not share our Ctrl+C group.
-        cmd.creation_flags(0x0000_0200);
+        cmd.creation_flags(0x0000_0200 | CREATE_NO_WINDOW);
     }
 }
 
@@ -344,15 +359,105 @@ pub fn reveal(path: &Path) {
     }
 }
 
+/// The program and its fixed arguments that open a link or a file with the user's default app.
+/// None of them is a shell, so nothing in the address is interpreted.
+const OPENER: (&str, &[&str]) = if cfg!(target_os = "macos") {
+    ("/usr/bin/open", &[])
+} else if cfg!(windows) {
+    ("rundll32", &["url.dll,FileProtocolHandler"])
+} else {
+    ("xdg-open", &[])
+};
+
+/// Opens a link, a file or (macOS) a System Settings page with the default app. Waits for the opener,
+/// which returns at once, because a child nobody waits for stays a zombie.
+pub fn open(target: &str) -> io::Result<()> {
+    let (program, args) = OPENER;
+    no_window(&mut Command::new(program)).args(args).arg(target).status().map(|_| ())
+}
+
+/// `command` as the system's shell runs it: `/bin/sh -c`, or `cmd /C` on Windows.
+pub fn shell(command: &str) -> Command {
+    #[cfg(not(windows))]
+    {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c").arg(command);
+        cmd
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = Command::new("cmd");
+        // As typed: `cmd` does not undo the quoting Rust adds to an argument.
+        no_window(&mut cmd).arg("/C").raw_arg(command);
+        cmd
+    }
+}
+
+/// Programs that put their standard input on the clipboard, in the order they are tried.
+const CLIPBOARD: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+    &[("/usr/bin/pbcopy", &[])]
+} else if cfg!(windows) {
+    &[("clip", &[])]
+} else {
+    // Wayland first: on a Wayland session `xclip` only reaches the X11 clipboard bridge.
+    &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"]), ("xsel", &["--clipboard", "--input"])]
+};
+
+/// The bytes the clipboard program expects: Windows' `clip` reads UTF-16LE (anything else is taken as
+/// the console's code page), the others read UTF-8.
+fn clipboard_bytes(text: &str, utf16: bool) -> Vec<u8> {
+    if utf16 {
+        text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    } else {
+        text.as_bytes().to_vec()
+    }
+}
+
+/// Puts `text` on the clipboard. False when no clipboard program is installed or all refused.
+pub fn copy_text(text: &str) -> bool {
+    use std::{io::Write, process::Stdio};
+    let bytes = clipboard_bytes(text, cfg!(windows));
+    CLIPBOARD.iter().any(|(program, args)| {
+        // The Linux programs stay behind to serve the clipboard: they must not hold our streams open.
+        let spawned =
+            no_window(&mut Command::new(program)).args(*args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        let Ok(mut child) = spawned else { return false };
+        let written = child.stdin.take().is_some_and(|mut i| i.write_all(&bytes).is_ok());
+        child.wait().is_ok_and(|s| s.success()) && written
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shell_runs_a_whole_command_line() {
+        let out = shell("echo one && echo two").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).split_whitespace().collect::<Vec<_>>(), ["one", "two"]);
+    }
 
     #[test]
     fn random_bytes_fill_the_buffer() {
         let mut a = [0u8; 32];
         random_bytes(&mut a).unwrap();
         assert!(a.iter().any(|b| *b != 0));
+    }
+
+    #[test]
+    fn the_clipboard_text_is_encoded_for_the_platforms_program() {
+        assert_eq!(clipboard_bytes("é1", false), "é1".as_bytes());
+        // Windows' `clip` reads UTF-16LE: é is 0x00E9, an emoji is a surrogate pair.
+        assert_eq!(clipboard_bytes("é1", true), [0xE9, 0x00, 0x31, 0x00]);
+        assert_eq!(clipboard_bytes("🔋", true).len(), 4);
+        assert!(clipboard_bytes("", true).is_empty());
+    }
+
+    #[test]
+    fn opening_never_goes_through_a_shell() {
+        // `cmd /c start` or `sh -c` would interpret `&` and `$()` in an address.
+        assert!(!["cmd", "sh", "/bin/sh", "powershell"].contains(&OPENER.0), "{}", OPENER.0);
     }
 
     #[test]

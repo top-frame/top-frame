@@ -27,13 +27,22 @@ pub struct Entry {
     pub pinned: bool,
 }
 
-/// One reading of the general pasteboard: its change count, its types, and the plain text.
+/// The largest copy that is kept, in bytes. A log file or a data dump on the clipboard is not
+/// something to pick from a list, and every later copy would read and write it again.
+pub const MAX_TEXT: usize = 256 << 10;
+/// Bytes of unpinned text the history keeps in total; past it the oldest go, whatever the count.
+const MAX_TOTAL: usize = 8 << 20;
+
+/// One reading of the general pasteboard: its types and the plain text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
     pub types: Vec<String>,
     pub text: String,
-    /// `NSPasteboard.changeCount`; -1 when unknown. A poller records only when this moves.
-    pub change: isize,
+}
+
+/// Whether a pasteboard with these types asks not to be recorded.
+fn concealed(types: &[String]) -> bool {
+    types.iter().any(|t| SKIP_TYPES.contains(&t.as_str()))
 }
 
 pub fn path(data_dir: &Path) -> PathBuf {
@@ -43,11 +52,14 @@ pub fn path(data_dir: &Path) -> PathBuf {
 /// Why a reading is not worth storing, or `None` to store it. `top` is the newest stored entry,
 /// for the duplicate check.
 pub fn skip_reason(types: &[String], text: &str, top: Option<&str>) -> Option<&'static str> {
+    if concealed(types) {
+        return Some("concealed");
+    }
     if text.trim().is_empty() {
         return Some("empty");
     }
-    if SKIP_TYPES.iter().any(|t| types.iter().any(|ty| ty == t)) {
-        return Some("concealed");
+    if text.len() > MAX_TEXT {
+        return Some("too large");
     }
     if top == Some(text) {
         return Some("duplicate");
@@ -67,19 +79,18 @@ pub fn save(data_dir: &Path, entries: &[Entry]) -> Result<(), String> {
     crate::history::replace_file(&tmp, &dest, &bytes).map_err(|e| format!("could not save the clipboard history: {e}"))
 }
 
-/// Puts `entry` at the top and drops the oldest unpinned entries past `remember_n`. Pinned
-/// entries are kept no matter how many there are.
+/// Puts `entry` at the top and drops the oldest unpinned entries past `remember_n` (or past
+/// `MAX_TOTAL` bytes). Pinned entries are kept no matter how many there are.
 pub fn insert(entries: &mut Vec<Entry>, entry: Entry, remember_n: usize) {
     entries.insert(0, entry);
-    let mut unpinned = entries.iter().filter(|e| !e.pinned).count();
-    let mut i = entries.len();
-    while unpinned > remember_n && i > 0 {
-        i -= 1;
-        if !entries[i].pinned {
-            entries.remove(i);
-            unpinned -= 1;
+    let (mut unpinned, mut bytes) = (0, 0);
+    entries.retain(|e| {
+        if e.pinned {
+            return true;
         }
-    }
+        (unpinned, bytes) = (unpinned + 1, bytes + e.text.len());
+        unpinned <= remember_n && bytes <= MAX_TOTAL
+    });
 }
 
 /// Stores a reading unless `skip_reason` rejects it. Returns the reason it was skipped, or `None`
@@ -136,18 +147,32 @@ pub fn clear(data_dir: &Path) {
     let _ = std::fs::remove_file(file);
 }
 
-/// The general pasteboard's current reading (macOS). Off macOS there is nothing to read.
+/// Counts up whenever anything is copied. The poll asks only this: it is a counter, while reading the
+/// content copies all of it. `None` off macOS, where there is nothing to read.
+#[cfg(target_os = "macos")]
+pub fn change_count() -> Option<isize> {
+    crate::platform::proc::autorelease(|| Some(objc2_app_kit::NSPasteboard::generalPasteboard().changeCount()))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn change_count() -> Option<isize> {
+    None
+}
+
+/// The general pasteboard's current reading (macOS). The text of a concealed item is not even read.
 #[cfg(target_os = "macos")]
 pub fn read() -> Option<Reading> {
     use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
     crate::platform::proc::autorelease(|| {
         let pb = NSPasteboard::generalPasteboard();
-        let change = pb.changeCount();
+        let types: Vec<String> = pb.types()?.iter().map(|t| t.to_string()).collect();
+        if concealed(&types) {
+            return Some(Reading { types, ..Reading::default() });
+        }
         // SAFETY: the type constant is AppKit's own string; reading a general pasteboard item does
         // not retain anything past the autorelease pool this call runs in.
-        let types: Vec<String> = pb.types()?.iter().map(|t| t.to_string()).collect();
         let text = unsafe { pb.stringForType(NSPasteboardTypeString) }.map(|s| s.to_string()).unwrap_or_default();
-        Some(Reading { types, text, change })
+        Some(Reading { types, text })
     })
 }
 
@@ -189,7 +214,23 @@ mod tests {
         for marker in SKIP_TYPES {
             let marked = types(&["public.utf8-plain-text", marker]);
             assert_eq!(skip_reason(&marked, "secret", None), Some("concealed"), "{marker}");
+            assert_eq!(skip_reason(&marked, "", None), Some("concealed"), "its text is not read, so it is empty here");
         }
+        assert_eq!(skip_reason(&plain, &"x".repeat(MAX_TEXT), None), None);
+        assert_eq!(skip_reason(&plain, &"x".repeat(MAX_TEXT + 1), None), Some("too large"));
+    }
+
+    #[test]
+    fn the_history_is_capped_in_bytes_as_well_as_in_entries() {
+        let big = |at| Entry { text: "x".repeat(MAX_TEXT), at, pinned: at == 0 };
+        let mut e = Vec::new();
+        for at in 0..60 {
+            insert(&mut e, big(at), 1000);
+        }
+        let unpinned = e.iter().filter(|x| !x.pinned).count();
+        assert_eq!(unpinned, MAX_TOTAL / MAX_TEXT);
+        assert_eq!(e[0].at, 59, "the newest stays");
+        assert!(e.iter().any(|x| x.pinned), "a pinned one stays whatever its age");
     }
 
     #[test]

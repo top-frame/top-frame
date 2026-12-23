@@ -27,7 +27,8 @@ pub fn airdrop() {
     spawn("/usr/bin/open", &["/System/Library/CoreServices/Finder.app/Contents/Applications/AirDrop.app"]);
 }
 
-/// Locks the screen at once, like ⌃⌘Q.
+/// Locks the screen at once, like ⌃⌘Q. Without the private call the display is put to sleep, which
+/// locks as soon as the system's own setting says so.
 pub fn lock_screen() {
     type F = unsafe extern "C" fn() -> i32;
     let path = c"/System/Library/PrivateFrameworks/login.framework/Versions/Current/login";

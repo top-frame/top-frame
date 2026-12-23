@@ -178,6 +178,12 @@ impl Rt {
         let mut failed = Vec::new();
         let mut still = Vec::new();
         for change in self.applied.iter().rev() {
+            // A restore whose password dialog was dismissed left this one behind. It waits for the next
+            // switch by hand: the automatic one must never open that dialog.
+            if !manual && change.knob.needs_admin() {
+                still.push(*change);
+                continue;
+            }
             if !sys.set(change.knob, change.was) {
                 failed.push(change.knob);
                 still.push(*change);
@@ -397,6 +403,34 @@ mod tests {
         }
         let out = Rt::default().select(&Refusing(Fake::new(&ALL_OFF)), Profile::Performance);
         assert_eq!(out.failed, vec![Knob::Spotlight, Knob::TimeMachine]);
+    }
+
+    #[test]
+    fn an_automatic_switch_never_asks_for_a_password_even_after_a_dismissed_restore() {
+        /// The password dialog is dismissed: only the knobs that need none can be set.
+        struct Dismissed(Fake);
+        impl System for Dismissed {
+            fn get(&self, knob: Knob) -> Option<bool> {
+                self.0.get(knob)
+            }
+            fn set(&self, knob: Knob, on: bool) -> bool {
+                !knob.needs_admin() && self.0.set(knob, on)
+            }
+        }
+        let fake = Fake::new(&ALL_OFF);
+        let mut rt = Rt::default();
+        rt.select(&fake, Profile::Performance);
+        let locked = Dismissed(fake);
+        assert_eq!(rt.restore(&locked).failed, [Knob::TimeMachine, Knob::Spotlight]);
+        let Dismissed(fake) = locked;
+        let before = fake.writes().len();
+        // Now the power source decides again: nothing that opens the dialog may be touched.
+        assert!(rt.observe(&fake, true, false).unwrap().failed.is_empty());
+        assert!(fake.writes()[before..].iter().all(|(knob, _)| !knob.needs_admin()), "{:?}", &fake.writes()[before..]);
+        // What the dismissed dialog left paused is still known, so the next Restore puts it back.
+        rt.restore(&fake);
+        assert_eq!((fake.get(Knob::Spotlight), fake.get(Knob::TimeMachine)), (Some(true), Some(true)));
+        assert!(rt.status(true).applied.is_empty());
     }
 
     #[test]

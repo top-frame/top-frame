@@ -421,7 +421,7 @@ pub fn notify_sound(title: &str, body: &str, sound: bool) {
     notify_named(title, body, if sound { "Sosumi" } else { "" });
 }
 
-/// The last notice macOS refused, with the reason, for the doctor report. Cleared by the next one that goes through.
+/// The last notice the system refused, with the reason, for the doctor report. Cleared by the next one that goes through.
 static LAST_FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 pub fn last_failure() -> Option<String> {
@@ -435,15 +435,72 @@ fn delivered(outcome: Result<(), String>) {
     *LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = outcome.err();
 }
 
-pub fn notify_named(title: &str, body: &str, sound: &str) {
+/// The AppleScript that shows a notification. `sound` is one of `ALERT_SOUNDS`; anything else is silent.
+#[cfg(any(target_os = "macos", test))]
+fn applescript(title: &str, body: &str, sound: &str) -> String {
     let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
     let mut script = format!("display notification \"{}\" with title \"Top Frame\" subtitle \"{}\"", esc(body), esc(title));
     if crate::settings::ALERT_SOUNDS.contains(&sound) {
         script += &format!(" sound name \"{sound}\"");
     }
-    match std::process::Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(script)
+    script
+}
+
+/// `notify-send` arguments. The body may carry markup, so `&` and `<` in it are escaped; `--` keeps a
+/// title that starts with a dash from being read as an option.
+#[cfg(any(target_os = "linux", test))]
+fn notify_send_args(title: &str, body: &str) -> Vec<String> {
+    let body = body.replace('&', "&amp;").replace('<', "&lt;");
+    vec!["--app-name=Top Frame".into(), "--".into(), title.into(), body]
+}
+
+/// A Windows toast through the WinRT API Windows PowerShell can reach. Title and body arrive in the
+/// environment, so nothing in them is ever parsed as script. Windows shows toasts only for an app it
+/// knows from the Start menu: our own entry when an installer made one, else PowerShell's.
+#[cfg(windows)]
+const TOAST: &str = "$ErrorActionPreference = 'Stop'; \
+    [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; \
+    $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
+    $text = $xml.GetElementsByTagName('text'); \
+    [void]$text.Item(0).AppendChild($xml.CreateTextNode($env:TOPFRAME_NOTE_TITLE)); \
+    [void]$text.Item(1).AppendChild($xml.CreateTextNode($env:TOPFRAME_NOTE_BODY)); \
+    $app = $env:TOPFRAME_NOTE_APP; \
+    if (-not (Get-StartApps | Where-Object { $_.AppID -eq $app })) { \
+    $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe' }; \
+    $toast = New-Object Windows.UI.Notifications.ToastNotification $xml; \
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show($toast)";
+
+/// The command that shows a notification on this platform.
+fn notifier(title: &str, body: &str, sound: &str) -> std::process::Command {
+    #[cfg(target_os = "macos")]
+    {
+        let mut c = std::process::Command::new("/usr/bin/osascript");
+        c.arg("-e").arg(applescript(title, body, sound));
+        c
+    }
+    #[cfg(windows)]
+    {
+        let _ = sound; // the names are macOS sounds; Windows plays its own
+        let mut c = std::process::Command::new("powershell");
+        c.args(["-NoProfile", "-NonInteractive", "-Command", TOAST])
+            .env("TOPFRAME_NOTE_TITLE", title)
+            .env("TOPFRAME_NOTE_BODY", body)
+            .env("TOPFRAME_NOTE_APP", crate::hide::OWN_ID);
+        c
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = sound; // the names are macOS sounds; the desktop plays its own
+        let mut c = std::process::Command::new("notify-send");
+        c.args(notify_send_args(title, body));
+        c
+    }
+}
+
+pub fn notify_named(title: &str, body: &str, sound: &str) {
+    let mut cmd = notifier(title, body, sound);
+    match crate::platform::proc::no_window(&mut cmd)
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -487,8 +544,7 @@ pub fn webhook_send(url: &str, title: &str, text: &str, time: u64) -> Result<(),
     use std::io::Write;
     let body = serde_json::json!({ "title": title, "text": text, "time": time }).to_string();
     let config = webhook_config(url, &body);
-    let curl = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
-    let mut child = std::process::Command::new(curl)
+    let mut child = crate::platform::proc::no_window(&mut std::process::Command::new(crate::tools::CURL))
         .args([
             "-q",
             "-sS",
@@ -529,6 +585,28 @@ mod tests {
 
     fn on() -> AlertSettings {
         AlertSettings { enabled: true, ..Default::default() }
+    }
+
+    #[test]
+    fn notification_text_cannot_leave_its_quotes_or_become_an_option() {
+        assert_eq!(
+            applescript("CPU", "say \"hi\" \\ bye", "Ping"),
+            "display notification \"say \\\"hi\\\" \\\\ bye\" with title \"Top Frame\" subtitle \"CPU\" sound name \"Ping\""
+        );
+        assert!(!applescript("a", "b", "not a sound").contains("sound name"));
+        assert_eq!(notify_send_args("-u critical", "a < b & c"), ["--app-name=Top Frame", "--", "-u critical", "a &lt; b &amp; c"]);
+    }
+
+    /// The toast script is only ever run on Windows, so at least PowerShell must accept it there.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_parses_the_toast_script() {
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", "[void][scriptblock]::Create($env:TOPFRAME_SCRIPT)"])
+            .env("TOPFRAME_SCRIPT", TOAST)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 
     #[test]

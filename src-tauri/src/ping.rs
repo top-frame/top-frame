@@ -388,13 +388,13 @@ impl Prober {
                 // refuses anything but HTTP(S), and no shell is involved.
                 let out = timeout(
                     Duration::from_secs(7),
-                    tokio::process::Command::new(if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" })
+                    curl()
                         .args([
                             "-q",
                             "-s",
                             "-I",
                             "-o",
-                            if cfg!(windows) { "NUL" } else { "/dev/null" },
+                            crate::tools::NULL_DEVICE,
                             "--proto",
                             "=http,https",
                             "--max-time",
@@ -756,11 +756,18 @@ async fn route_watch(checks: Vec<Arc<Notify>>) {
     }
 }
 
+/// The system's curl, started without a console window on Windows.
+fn curl() -> tokio::process::Command {
+    let mut c = std::process::Command::new(crate::tools::CURL);
+    crate::platform::proc::no_window(&mut c);
+    c.into()
+}
+
 /// The public address over HTTPS (curl, as the web probes use), so a network on the path cannot fake it.
 async fn public_ip() -> Option<String> {
     let out = timeout(
         Duration::from_secs(7),
-        tokio::process::Command::new(if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" })
+        curl()
             .args(["-q", "-s", "--proto", "=https", "--max-time", "6", "-A", "TopFrame", "--", "https://api.ipify.org/"])
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

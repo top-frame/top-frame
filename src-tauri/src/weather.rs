@@ -154,10 +154,21 @@ pub fn valid_location(s: &str) -> bool {
     parse_coords(s).is_some() || s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | ',' | '.' | '-' | '\'' | '’'))
 }
 
-/// `(lat, lon, "City, CC")` from a geocoding reply.
-pub fn parse_geocode(text: &str) -> Option<(f64, f64, String)> {
+/// US states by postal code: the usual way to name an American city is `Austin, TX`.
+const US_STATES: &str = "AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming";
+
+/// Whether a geocoding result lies in `area`: its country (name or code) or its region, any case.
+fn lies_in(result: &Value, area: &str) -> bool {
+    let is = |key: &str, want: &str| result.get(key).and_then(Value::as_str).is_some_and(|v| v.eq_ignore_ascii_case(want));
+    let state = US_STATES.split('|').filter_map(|s| s.split_once(' ')).find(|(code, _)| code.eq_ignore_ascii_case(area));
+    ["country_code", "country", "admin1", "admin2"].iter().any(|k| is(k, area))
+        || state.is_some_and(|(_, name)| is("country_code", "US") && is("admin1", name))
+}
+
+/// `(lat, lon, "City, CC")` from a geocoding reply: the first result that lies in every one of `areas`.
+pub fn parse_geocode(text: &str, areas: &[&str]) -> Option<(f64, f64, String)> {
     let v: Value = serde_json::from_str(text).ok()?;
-    let first = v.get("results")?.as_array()?.first()?;
+    let first = v.get("results")?.as_array()?.iter().find(|r| areas.iter().all(|a| lies_in(r, a)))?;
     let lat = first.get("latitude")?.as_f64()?;
     let lon = first.get("longitude")?.as_f64()?;
     let name = first.get("name")?.as_str()?.trim().to_string();
@@ -195,13 +206,12 @@ pub fn parse_forecast(text: &str, place: &str, now: u64) -> Option<Reading> {
             Some(Hour { time: t.as_str()?.to_string(), temp_c, code, condition: condition(code).into() })
         })
         .collect();
-    // Without an hourly list there is no day range to report; the current temperature is the only
-    // one known, so high and low fall back to it rather than to a made-up number.
-    let (high_c, low_c) = if all.is_empty() {
-        (temp_c, temp_c)
-    } else {
-        (all.iter().map(|h| h.temp_c).fold(f64::MIN, f64::max), all.iter().map(|h| h.temp_c).fold(f64::MAX, f64::min))
-    };
+    // The reply also holds tomorrow's hours (for the list below): high and low are today's. Without
+    // an hourly list there is no day range to report; the current temperature is the only one known,
+    // so both fall back to it rather than to a made-up number.
+    let day = time.get(..10).unwrap_or("");
+    let today = || all.iter().filter(|h| h.time.starts_with(day)).map(|h| h.temp_c);
+    let (high_c, low_c) = (today().fold(temp_c, f64::max), today().fold(temp_c, f64::min));
 
     // "Next hours": the current hour on, up to twelve, by local time string comparison (both are
     // the same `YYYY-MM-DDTHH:MM` shape, so lexicographic order is chronological).
@@ -224,9 +234,8 @@ pub fn parse_forecast(text: &str, place: &str, now: u64) -> Option<Reading> {
 }
 
 fn curl(url: &str, secs: u64) -> Option<String> {
-    let bin = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
     let m = secs.to_string();
-    tools::run_timeout(bin, &["-q", "-fsS", "-m", &m, "-H", "User-Agent: TopFrame", url], secs + 1).filter(|b| !b.trim().is_empty())
+    tools::run_timeout(tools::CURL, &["-q", "-fsS", "-m", &m, "-H", "User-Agent: TopFrame", url], secs + 1).filter(|b| !b.trim().is_empty())
 }
 
 /// Resolve the configured location (a city name or `lat,lon`) to coordinates. No coordinates and
@@ -239,18 +248,29 @@ pub fn resolve(location: &str) -> Result<Spot, String> {
     match parse_coords(location) {
         Some((lat, lon)) => Ok(Spot { lat, lon, place: format!("{lat:.2},{lon:.2}") }),
         None => {
-            let url = format!("{GEOCODE}?name={}&count=1&language=en&format=json", urlencode(location));
-            let body = curl(&url, 5).ok_or("weather: could not reach the geocoding service")?;
-            let (lat, lon, place) = parse_geocode(&body).ok_or_else(|| format!("weather: no place named \u{201c}{location}\u{201d}"))?;
+            let ask = |name: &str, count: u8| {
+                curl(&format!("{GEOCODE}?name={}&count={count}&language=en&format=json", urlencode(name)), 5)
+                    .ok_or("weather: could not reach the geocoding service")
+            };
+            let mut found = parse_geocode(&ask(location, 1)?, &[]);
+            // The service only knows place names, so `Berlin, DE` or `Austin, TX` finds nothing: look the
+            // name up alone and pick the match that lies in the rest.
+            if let (None, Some((name, rest))) = (&found, location.split_once(',')) {
+                let areas: Vec<&str> = rest.split(',').map(str::trim).filter(|a| !a.is_empty()).collect();
+                if !name.trim().is_empty() {
+                    found = parse_geocode(&ask(name.trim(), 20)?, &areas);
+                }
+            }
+            let (lat, lon, place) = found.ok_or_else(|| format!("weather: no place named \u{201c}{location}\u{201d}"))?;
             Ok(Spot { lat, lon, place })
         }
     }
 }
 
-/// The forecast for a resolved spot.
+/// The forecast for a resolved spot. Two days, or the next twelve hours would end at midnight.
 pub fn forecast(spot: &Spot, now: u64) -> Result<Reading, String> {
     let url = format!(
-        "{FORECAST}?latitude={:.4}&longitude={:.4}&current=temperature_2m,weather_code,apparent_temperature,precipitation&hourly=temperature_2m,weather_code&timezone=auto&forecast_days=1",
+        "{FORECAST}?latitude={:.4}&longitude={:.4}&current=temperature_2m,weather_code,apparent_temperature,precipitation&hourly=temperature_2m,weather_code&timezone=auto&forecast_days=2",
         spot.lat, spot.lon
     );
     let body = curl(&url, 5).ok_or("weather: could not reach the forecast service")?;
@@ -310,9 +330,43 @@ mod tests {
 
     #[test]
     fn geocode_reads_the_first_result() {
-        assert_eq!(parse_geocode(GEOCODE_REPLY), Some((52.52437, 13.41053, "Berlin, DE".into())));
-        assert_eq!(parse_geocode(r#"{"results":[]}"#), None, "no results");
-        assert_eq!(parse_geocode("not json"), None);
+        assert_eq!(parse_geocode(GEOCODE_REPLY, &[]), Some((52.52437, 13.41053, "Berlin, DE".into())));
+        assert_eq!(parse_geocode(r#"{"results":[]}"#, &[]), None, "no results");
+        assert_eq!(parse_geocode("not json", &[]), None);
+    }
+
+    #[test]
+    fn a_country_or_state_picks_the_right_city_of_that_name() {
+        let reply = r#"{"results":[
+            {"name":"Paris","latitude":48.85,"longitude":2.35,"country_code":"FR","country":"France","admin1":"Île-de-France"},
+            {"name":"Paris","latitude":33.66,"longitude":-95.55,"country_code":"US","country":"United States","admin1":"Texas"},
+            {"name":"Paris","latitude":36.3,"longitude":-88.32,"country_code":"US","country":"United States","admin1":"Tennessee"}]}"#;
+        let lat = |areas: &[&str]| parse_geocode(reply, areas).map(|(lat, ..)| lat);
+        assert_eq!(lat(&[]), Some(48.85));
+        // The form the app shows a place in, a country name, a state, its postal code, and both.
+        assert_eq!(lat(&["fr"]), Some(48.85));
+        assert_eq!(lat(&["United States"]), Some(33.66));
+        assert_eq!(lat(&["Tennessee"]), Some(36.3));
+        assert_eq!(lat(&["TX"]), Some(33.66));
+        assert_eq!(lat(&["tn", "US"]), Some(36.3));
+        assert_eq!(lat(&["OH"]), None, "a wrong state finds nothing rather than another Paris");
+    }
+
+    #[test]
+    fn the_next_hours_run_past_midnight_and_the_day_range_does_not() {
+        let hours: Vec<String> = (0..48).map(|h| format!("\"2026-12-{}T{:02}:00\"", 17 + h / 24, h % 24)).collect();
+        // Today is 0..23 degrees, tomorrow a cold -10.
+        let temps: Vec<String> = (0..48).map(|h| if h < 24 { h.to_string() } else { "-10".into() }).collect();
+        let reply = format!(
+            r#"{{"current":{{"time":"2026-12-17T22:15","temperature_2m":21.5,"weather_code":0}},"hourly":{{"time":[{}],"temperature_2m":[{}],"weather_code":[{}]}}}}"#,
+            hours.join(","),
+            temps.join(","),
+            ["0"; 48].join(",")
+        );
+        let r = parse_forecast(&reply, "x", 0).unwrap();
+        assert_eq!(r.hourly.len(), HOURS);
+        assert_eq!((r.hourly[0].time.as_str(), r.hourly[11].time.as_str()), ("2026-12-17T22:00", "2026-12-18T09:00"));
+        assert_eq!((r.high_c, r.low_c), (23.0, 0.0), "today's range only");
     }
 
     #[test]

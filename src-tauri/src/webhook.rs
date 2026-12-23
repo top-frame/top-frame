@@ -308,14 +308,6 @@ fn deliver(url: &str, secret: &str, body: &str) -> Delivery {
     last
 }
 
-fn curl_bin() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "/usr/bin/curl"
-    } else {
-        "curl"
-    }
-}
-
 /// The curl config handed to curl on stdin: the secret rides in a header here, never in argv.
 fn curl_config(url: &str, secret: &str, body: &str, ts: u64) -> String {
     let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
@@ -329,7 +321,7 @@ fn curl_config(url: &str, secret: &str, body: &str, ts: u64) -> String {
 }
 
 fn attempt_once(url: &str, secret: &str, body: &str, ts: u64) -> Delivery {
-    let out = Command::new(curl_bin())
+    let out = crate::platform::proc::no_window(&mut Command::new(crate::tools::CURL))
         // `-g`: brackets and braces in the address are the address, not a pattern for several.
         .args([
             "-q",
@@ -342,7 +334,8 @@ fn attempt_once(url: &str, secret: &str, body: &str, ts: u64) -> Delivery {
             "--connect-timeout",
             "5",
             "-o",
-            "/dev/null",
+            // On Windows `/dev/null` cannot be written: every answer with a body would read as failed.
+            crate::tools::NULL_DEVICE,
             "-w",
             "%{http_code}",
             "-K",
@@ -353,10 +346,10 @@ fn attempt_once(url: &str, secret: &str, body: &str, ts: u64) -> Delivery {
         .stderr(Stdio::piped())
         .spawn()
         .and_then(|mut child| {
-            {
-                let mut stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
-                stdin.write_all(curl_config(url, secret, body, ts).as_bytes())?;
-            } // drop stdin so curl sees EOF and starts
+            if let Some(mut stdin) = child.stdin.take() {
+                // A curl that stopped before reading this says why on stderr, which is the better answer.
+                let _ = stdin.write_all(curl_config(url, secret, body, ts).as_bytes());
+            } // dropped here, so curl sees the end and starts
             child.wait_with_output()
         });
     match out {

@@ -78,24 +78,26 @@ pub fn parse_login_items(out: &str) -> Vec<Item> {
 pub fn launch_items() -> Vec<Item> {
     use crate::tools::run_timeout;
     let uid = crate::platform::proc::current_uid();
-    let disabled =
-        run_timeout("/bin/launchctl", &["print-disabled", &format!("gui/{uid}")], 5).map(|o| parse_disabled(&o)).unwrap_or_default();
+    let disabled_in =
+        |domain: &str| run_timeout("/bin/launchctl", &["print-disabled", domain], 5).map(|o| parse_disabled(&o)).unwrap_or_default();
+    // Agents are switched off per user, daemons for the whole Mac.
+    let (user, system) = (disabled_in(&format!("gui/{uid}")), disabled_in("system"));
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    let mut dirs: Vec<(std::path::PathBuf, &'static str)> = vec![];
+    let mut dirs: Vec<(std::path::PathBuf, &'static str, &[String])> = vec![];
     if let Some(h) = home {
-        dirs.push((h.join("Library/LaunchAgents"), "Launch agent (you)"));
+        dirs.push((h.join("Library/LaunchAgents"), "Launch agent (you)", &user));
     }
-    dirs.push(("/Library/LaunchAgents".into(), "Launch agent (all users)"));
-    dirs.push(("/Library/LaunchDaemons".into(), "Launch daemon"));
+    dirs.push(("/Library/LaunchAgents".into(), "Launch agent (all users)", &user));
+    dirs.push(("/Library/LaunchDaemons".into(), "Launch daemon", &system));
     let mut out = vec![];
-    for (dir, kind) in dirs {
+    for (dir, kind, disabled) in dirs {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "plist")).collect();
         paths.sort();
         for p in paths {
             let Some(path) = p.to_str() else { continue };
             let item = run_timeout("/usr/bin/plutil", &["-convert", "json", "-o", "-", path], 5)
-                .and_then(|j| parse_plist(&j, path, kind, &disabled));
+                .and_then(|j| parse_plist(&j, path, kind, disabled));
             out.push(item.unwrap_or_else(|| Item {
                 name: p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
                 path: path.into(),

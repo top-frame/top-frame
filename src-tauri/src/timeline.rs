@@ -17,6 +17,8 @@ const DAY: u64 = 86_400;
 /// The recorder writes one bucket every 10 s and keeps two days, so a wide window is under 18 000
 /// rows. The cap only stops a clock-skewed range from allocating without bound.
 const MAX_SAMPLES: usize = 30_000;
+/// Day files looked for in one query, however far back it asks.
+const MAX_DAYS: u64 = 31;
 
 #[derive(Serialize, Debug, Default)]
 pub struct Window {
@@ -40,7 +42,9 @@ fn segment(dir: &Path, day: u64) -> PathBuf {
 /// Samples whose `ts` is inside `[from, to]`, read line by line so a day file is never held whole.
 fn samples(dir: &Path, from: u64, to: u64) -> std::io::Result<Vec<serde_json::Value>> {
     let mut out = Vec::new();
-    for day in from / DAY..=to / DAY {
+    // Only the newest days of an endless range: the recorder keeps two, so older ones are never there.
+    let last = (to / DAY).min(history::unix_now() / DAY + 1);
+    for day in (from / DAY).max(last.saturating_sub(MAX_DAYS))..=last {
         let file = match std::fs::File::open(segment(dir, day)) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
