@@ -1248,25 +1248,25 @@ test("the tab highlight never leaves the tab bar while it slides", async ({ page
 
 // Motion budget: a switch is one composited fade. Every finite animation may only move transform and
 // opacity, use a cubic-bezier (never linear(), which WebKit runs on the main thread), and end within 260 ms.
-// The click (or the key) and the reading both happen in the page: on a busy machine a second call could come
-// after the fade is over.
-const animationsAfter = (target, key) => target.evaluate(async (node, key) => {
-  if (key) node.dispatchEvent(new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true }));
-  else node.click();
+// The click (or the key) and the reading both happen in the page, and the reading as soon as the page changes:
+// on a busy machine WebKit's next frame, or a second call from here, can come after the fade is over.
+const animationsAfter = (target, key) => target.evaluate((node, key) => new Promise((resolve) => {
+  const before = new Set(document.getAnimations());
   const read = () => document.getAnimations()
-    .filter((a) => a.effect.getComputedTiming().iterations !== Infinity)
+    .filter((a) => !before.has(a) && a.effect.getComputedTiming().iterations !== Infinity)
     .map((a) => ({
       props: a.effect.getKeyframes().flatMap((k) => Object.keys(k)).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
       easing: a.effect.getComputedTiming().easing,
       end: a.effect.getComputedTiming().endTime,
     }));
-  let seen = read();
-  for (let frame = 0; frame < 10 && !seen.length; frame++) {
-    await new Promise(requestAnimationFrame);
-    seen = read();
-  }
-  return seen;
-}, key);
+  const finish = (seen) => { changes.disconnect(); clearTimeout(late); resolve(seen); };
+  const look = () => { const seen = read(); if (seen.length) finish(seen); };
+  const changes = new MutationObserver(look), late = setTimeout(() => finish([]), 5000);
+  changes.observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+  if (key) node.dispatchEvent(new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true }));
+  else node.click();
+  look();
+}), key);
 async function expectSwitchMotion(target, key) {
   const seen = await animationsAfter(target, key);
   expect(seen.length).toBeGreaterThan(0);
