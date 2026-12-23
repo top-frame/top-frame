@@ -614,8 +614,9 @@ fn render(w: usize, colour: bool, draw: impl FnOnce(&NSGraphicsContext)) -> Img 
             rgba[y * w * 4..(y + 1) * w * 4].copy_from_slice(&src[y * stride..y * stride + w * 4]);
             continue;
         }
-        let row = src[y * stride..y * stride + w * 4].chunks_exact(4);
-        for (out, ink) in rgba[y * w * 4..(y + 1) * w * 4].chunks_exact_mut(4).zip(row) {
+        let (row, _) = src[y * stride..y * stride + w * 4].as_chunks::<4>();
+        let (out, _) = rgba[y * w * 4..(y + 1) * w * 4].as_chunks_mut::<4>();
+        for (out, ink) in out.iter_mut().zip(row) {
             out[3] = ink[3];
         }
     }
