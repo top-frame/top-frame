@@ -2,13 +2,14 @@
 {% block head %}
 <script>document.documentElement.dataset.theme='dark'</script>
 <script defer src="{{ get_url(path='tf2.js', cachebust=true) }}"></script>
+<script defer src="{{ get_url(path='tf2-proto.js', cachebust=true) }}"></script>
 <noscript><style>.js-only,.tf2-lanes,.tf2-hours,.tf2-now,.tf2-ask,.tf2-flow,.tf2-agents{display:none!important}</style></noscript>
 {% endblock %}
 {% block main %}
 <main id="main" class="vision tf2">
 <section class="content-wrap tf2-hero" aria-labelledby="tf2-title">
 <h1 id="tf2-title" class="vision-title">{{ page.extra.h1 }}</h1>
-<p class="vision-lead">Top Frame 2 is the next generation, expected in early 2027. Here are four of its ideas, playable today. They all run on one sample day, so start by dragging through it.</p>
+<p class="vision-lead">Top Frame 2 is the next generation, expected in early 2027. Here are four of its ideas, playable today — and <a href="#prototype-bench">twenty-five more prototypes</a> further down. They all run on one sample day, so start by dragging through it.</p>
 {% include "tf2-replay.html" %}
 </section>
 
@@ -52,6 +53,8 @@ and
 </ul>
 </div>
 </section>
+
+{% include "tf2-bench.html" %}
 
 <section class="content-wrap" aria-labelledby="eight-title">
 <h2 id="eight-title">All eight ideas, drawn out</h2>

@@ -40,6 +40,9 @@
     return ["All quiet", "Light work, nothing unusual."];
   }
 
+  // ---- Prototype bench: the same sample day, shared with tf2-proto.js ---------------------------
+  const api = (window.TF2 = { N, at, clock, day, during, swell, story, EVENTS });
+
   // ---- 1. Replay: drag anywhere on the day -----------------------------------------------------
   const replay = document.querySelector("[data-tf2-replay]");
   let seek = () => {};
@@ -82,6 +85,7 @@
     };
     const settle = (p) => 1 - (1 - p) ** 4;
     seek = (i) => { stop(); if (calm.matches) show(i); else glide(+range.value, i, 700, settle); };
+    api.jump = (i) => { replay.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "center" }); seek(i); };
     const drag = (e) => { const r = chart.getBoundingClientRect(); show((e.clientX - r.left) / r.width * (N - 1)); };
     chart.addEventListener("pointerdown", (e) => { if (e.button) return; stop(); chart.setPointerCapture(e.pointerId); drag(e); });
     chart.addEventListener("pointermove", (e) => { if (chart.hasPointerCapture(e.pointerId)) drag(e); });

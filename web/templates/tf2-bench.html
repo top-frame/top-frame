@@ -1,0 +1,395 @@
+<section class="content-wrap tf2-bench js-only" id="prototype-bench" aria-labelledby="bench-title" data-tf2-bench>
+<header class="tf2-bench-head">
+<div>
+<p class="tf2-bench-kicker">The prototype bench · cards 09–33</p>
+<h2 id="bench-title">Twenty-five more prototypes, playable now</h2>
+<p class="tf2-sub">Every roster card from the build plan is a small working demo below, all reading the same made-up sample day as the replay above. Rough on purpose: no model, no network, nothing reads your Mac.</p>
+</div>
+<div class="tf2-bench-filter" role="group" aria-label="Filter prototypes by lane">
+<button type="button" data-lane-filter="all" aria-pressed="true">All 25</button>
+<button type="button" data-lane-filter="a" aria-pressed="false">A · Answers</button>
+<button type="button" data-lane-filter="b" aria-pressed="false">B · Replay</button>
+<button type="button" data-lane-filter="c" aria-pressed="false">C · Agents</button>
+<button type="button" data-lane-filter="d" aria-pressed="false">D · Surfaces</button>
+<button type="button" data-lane-filter="e" aria-pressed="false">E · Energy</button>
+</div>
+</header>
+<p class="tf2-bench-status" role="status" data-bench-count>Showing all 25 prototypes.</p>
+<div class="tf2-bench-grid">
+
+<article class="tf2-proto" data-proto="09" data-lane="a" aria-labelledby="proto-09-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">09</span><span class="tf2-proto-lane">A · Answers</span></header>
+<h3 id="proto-09-title">Why now?</h3>
+<p class="tf2-proto-what">One honest sentence on why the Mac is slow this second, and the three readings it rests on.</p>
+<div class="tf2-proto-stage">
+<p class="proto-hero-out"><span data-why-clock>14:32</span> · <span data-why-said></span></p>
+<label class="proto-range">Time of day <input type="range" min="0" max="719" value="436" data-why-time aria-label="Why now moment"></label>
+<dl class="proto-facts" data-why-facts></dl>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="10" data-lane="a" aria-labelledby="proto-10-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">10</span><span class="tf2-proto-lane">A · Answers</span></header>
+<h3 id="proto-10-title">Baseline compare</h3>
+<p class="tf2-proto-what">Today’s curve against your own last 14 days, hour by hour: what is actually unusual.</p>
+<div class="tf2-proto-stage">
+<p class="proto-out" data-base-out aria-live="polite"></p>
+<svg class="proto-chart" viewBox="0 0 240 74" aria-hidden="true" focusable="false" data-base-chart></svg>
+<div class="proto-seg" role="group" aria-label="Baseline metric">
+<button type="button" data-base-metric="cpu" aria-pressed="true">Processor</button>
+<button type="button" data-base-metric="temp" aria-pressed="false">Temperature</button>
+<button type="button" data-base-metric="net" aria-pressed="false">Network</button>
+</div>
+<label class="proto-range">Hour <input type="range" min="0" max="23" value="14" data-base-hour aria-label="Baseline hour"><output data-base-hour-out>14:00</output></label>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="11" data-lane="a" aria-labelledby="proto-11-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">11</span><span class="tf2-proto-lane">A · Answers</span></header>
+<h3 id="proto-11-title">Ask without a model</h3>
+<p class="tf2-proto-what">A plain question about yesterday answered from the hourly digest — no model, no network.</p>
+<div class="tf2-proto-stage">
+<div class="proto-inline">
+<label class="sr-only" for="proto-digest-q">Search the hourly digest</label>
+<input id="proto-digest-q" type="search" placeholder="Search yesterday’s digest" data-digest-q autocomplete="off">
+<button type="button" data-digest-clear>Clear</button>
+</div>
+<div class="proto-chips" role="group" aria-label="Digest searches">
+<button type="button" data-digest-chip="Wi-Fi" aria-pressed="false">Wi-Fi</button>
+<button type="button" data-digest-chip="battery" aria-pressed="false">battery</button>
+<button type="button" data-digest-chip="agents" aria-pressed="false">agents</button>
+</div>
+<p class="proto-out" data-digest-count role="status"></p>
+<ul class="proto-digest-list" data-digest-list></ul>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="12" data-lane="a" aria-labelledby="proto-12-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">12</span><span class="tf2-proto-lane">A · Answers</span></header>
+<h3 id="proto-12-title">Weekly letter</h3>
+<p class="tf2-proto-what">A Monday note from your Mac: what ran hot, what it cost, what it warned about.</p>
+<div class="tf2-proto-stage">
+<fieldset class="proto-checks">
+<legend class="sr-only">Sections in the weekly letter</legend>
+<label><input type="checkbox" data-letter-sec="hot" checked> What ran hot</label>
+<label><input type="checkbox" data-letter-sec="cost" checked> What it cost</label>
+<label><input type="checkbox" data-letter-sec="warnings" checked> What it warned about</label>
+</fieldset>
+<div class="proto-letter" data-letter-text aria-live="polite"></div>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="13" data-lane="a" aria-labelledby="proto-13-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">13</span><span class="tf2-proto-lane">A · Answers</span></header>
+<h3 id="proto-13-title">Change log of your Mac</h3>
+<p class="tf2-proto-what">What appeared since last week: new apps, login items and listening ports.</p>
+<div class="tf2-proto-stage">
+<div class="proto-seg" role="group" aria-label="Filter change log">
+<button type="button" data-change-filter="all" aria-pressed="true">All</button>
+<button type="button" data-change-filter="app" aria-pressed="false">Apps</button>
+<button type="button" data-change-filter="login" aria-pressed="false">Login</button>
+<button type="button" data-change-filter="port" aria-pressed="false">Ports</button>
+</div>
+<ul class="proto-log" data-change-list>
+<li data-change-kind="app"><span><b>New app</b> · Cursor</span><button type="button" data-change-ok data-change-item="Cursor" aria-label="That was me: Cursor" aria-pressed="false">That was me</button></li>
+<li data-change-kind="login"><span><b>New login item</b> · Backup helper</span><button type="button" data-change-ok data-change-item="Backup helper" aria-label="That was me: Backup helper" aria-pressed="false">That was me</button></li>
+<li data-change-kind="port"><span><b>New listening port</b> · 4321, local dev server</span><button type="button" data-change-ok data-change-item="Port 4321" aria-label="That was me: Port 4321" aria-pressed="false">That was me</button></li>
+<li data-change-kind="login"><span><b>New launch agent</b> · com.acme.updater</span><button type="button" data-change-ok data-change-item="Updater agent" aria-label="That was me: Updater agent" aria-pressed="false">That was me</button></li>
+<li data-change-kind="app"><span><b>New app</b> · Warp</span><button type="button" data-change-ok data-change-item="Warp" aria-label="That was me: Warp" aria-pressed="false">That was me</button></li>
+</ul>
+<p class="proto-out" data-change-out role="status"></p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="14" data-lane="a" aria-labelledby="proto-14-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">14</span><span class="tf2-proto-lane">A · Answers</span></header>
+<h3 id="proto-14-title">Anomaly diary</h3>
+<p class="tf2-proto-what">A nightly pass that writes down only the hours that were unlike this Mac — and nothing else.</p>
+<div class="tf2-proto-stage">
+<button type="button" data-diary-run>Run the nightly pass</button>
+<p class="proto-out" data-diary-out role="status">Tonight’s pass hasn’t run yet.</p>
+<ul class="proto-diary-list" data-diary-list></ul>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="15" data-lane="b" aria-labelledby="proto-15-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">15</span><span class="tf2-proto-lane">B · Replay</span></header>
+<h3 id="proto-15-title">Saved moments</h3>
+<p class="tf2-proto-what">Pin a moment — 14:32, the fan spike — with its 60 seconds of samples, into a small local file.</p>
+<div class="tf2-proto-stage">
+<label class="proto-field">Moment <select data-saved-pick aria-label="Moment to pin">
+<option value="14:32">14:32 · Fan spike</option>
+<option value="18:30">18:30 · Call drain</option>
+<option value="10:34">10:34 · Wi-Fi drop</option>
+</select></label>
+<p class="proto-out" data-saved-now aria-live="polite"></p>
+<div class="proto-inline"><button type="button" data-saved-pin aria-pressed="false">Pin this moment</button><button type="button" data-saved-jump>Show in replay</button></div>
+<p class="proto-fine" role="status" data-saved-count></p>
+<ul class="proto-saved-list" data-saved-list></ul>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="16" data-lane="b" aria-labelledby="proto-16-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">16</span><span class="tf2-proto-lane">B · Replay</span></header>
+<h3 id="proto-16-title">Yesterday, scrubbed</h3>
+<p class="tf2-proto-what">The day’s five loudest moments, each with a jump link into the replay window.</p>
+<div class="tf2-proto-stage">
+<label class="proto-field">Loud moment <select data-loud-pick aria-label="Loud moment"></select></label>
+<p class="proto-out" data-loud-out aria-live="polite"></p>
+<button type="button" data-loud-jump>Show in replay</button>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="17" data-lane="b" aria-labelledby="proto-17-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">17</span><span class="tf2-proto-lane">B · Replay</span></header>
+<h3 id="proto-17-title">Clock of the day</h3>
+<p class="tf2-proto-what">One day as a 24-hour heat map: every sample of the DVR at a glance.</p>
+<div class="tf2-proto-stage">
+<div class="proto-seg" role="group" aria-label="Clock metric">
+<button type="button" data-clock-metric="cpu" aria-pressed="true">Processor</button>
+<button type="button" data-clock-metric="temp" aria-pressed="false">Temperature</button>
+<button type="button" data-clock-metric="net" aria-pressed="false">Network</button>
+</div>
+<svg class="proto-heatmap" viewBox="0 0 240 150" preserveAspectRatio="none" role="img" aria-label="Heat map of the sample day, one column per hour" data-clock-map></svg>
+<label class="proto-range">Time <input type="range" min="0" max="719" value="436" data-clock-time aria-label="Clock of the day time"></label>
+<p class="proto-out" data-clock-out aria-live="polite"></p>
+<button type="button" data-clock-jump>Show in replay</button>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="18" data-lane="b" aria-labelledby="proto-18-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">18</span><span class="tf2-proto-lane">B · Replay</span></header>
+<h3 id="proto-18-title">While you were away</h3>
+<p class="tf2-proto-what">What happened between lid closed and lid open: the summary you want, not the 400 rows.</p>
+<div class="tf2-proto-stage">
+<div class="proto-two">
+<label class="proto-field">Lid closed at <select data-away-from aria-label="Lid closed at"></select></label>
+<label class="proto-field">Lid opened at <select data-away-to aria-label="Lid opened at"></select></label>
+</div>
+<p class="proto-out" data-away-out aria-live="polite"></p>
+<ul class="proto-away-list" data-away-list></ul>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="19" data-lane="c" aria-labelledby="proto-19-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">19</span><span class="tf2-proto-lane">C · Agents</span></header>
+<h3 id="proto-19-title">Agent ledger</h3>
+<p class="tf2-proto-what">Per agent, per day: minutes running, cores used, how often it went busy and idle.</p>
+<div class="tf2-proto-stage">
+<div class="proto-seg" role="group" aria-label="Sort agent ledger">
+<button type="button" data-ledger-sort="minutes" aria-pressed="true">Minutes</button>
+<button type="button" data-ledger-sort="coreMin" aria-pressed="false">Core-minutes</button>
+<button type="button" data-ledger-sort="name" aria-pressed="false">Name</button>
+</div>
+<ol class="proto-ledger" data-ledger-list></ol>
+<p class="proto-out" data-ledger-out role="status"></p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="20" data-lane="c" aria-labelledby="proto-20-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">20</span><span class="tf2-proto-lane">C · Agents</span></header>
+<h3 id="proto-20-title">Agent guard</h3>
+<p class="tf2-proto-what">“Warn me if Claude Code holds half a core for five minutes” — a rule and a notification. No command.</p>
+<div class="tf2-proto-stage">
+<div class="proto-two">
+<label class="proto-field">Agent <select data-guard-agent aria-label="Guard agent">
+<option>Claude Code</option><option>Codex</option><option>OpenCode</option><option>Gemini CLI</option>
+</select></label>
+<label class="proto-field">Guard trigger <select data-guard-cond aria-label="Guard trigger">
+<option value="0.5">holds half a core</option><option value="1">holds a whole core</option><option value="2">holds two cores</option>
+</select></label>
+</div>
+<label class="proto-range">For <input type="range" min="1" max="20" value="5" data-guard-mins aria-label="Guard minutes"><output data-guard-mins-out>5 min</output></label>
+<p class="proto-out" data-guard-out aria-live="polite"></p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="21" data-lane="c" aria-labelledby="proto-21-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">21</span><span class="tf2-proto-lane">C · Agents</span></header>
+<h3 id="proto-21-title">Agent wrap-up</h3>
+<p class="tf2-proto-what">When an agent goes idle: how long it ran, what it used, one click through to its terminal.</p>
+<div class="tf2-proto-stage">
+<div class="proto-seg" role="group" aria-label="Agent wrap-up">
+<button type="button" data-wrap-agent="Claude Code" aria-pressed="true">Claude Code</button>
+<button type="button" data-wrap-agent="Codex" aria-pressed="false">Codex</button>
+<button type="button" data-wrap-agent="OpenCode" aria-pressed="false">OpenCode</button>
+<button type="button" data-wrap-agent="Gemini CLI" aria-pressed="false">Gemini CLI</button>
+</div>
+<div class="proto-notice" data-wrap-card aria-live="polite"></div>
+<div class="proto-inline"><button type="button" data-wrap-terminal>Open its terminal</button></div>
+<p class="proto-fine" data-wrap-note role="status">One click would open its terminal. Demo only.</p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="22" data-lane="c" aria-labelledby="proto-22-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">22</span><span class="tf2-proto-lane">C · Agents</span></header>
+<h3 id="proto-22-title">Agent budget</h3>
+<p class="tf2-proto-what">A daily CPU-minute budget per agent. When it is gone the prototype says so — it never kills anything.</p>
+<div class="tf2-proto-stage">
+<ul class="proto-budget" data-budget-list></ul>
+<p class="proto-out" data-budget-out role="status"></p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="23" data-lane="c" aria-labelledby="proto-23-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">23</span><span class="tf2-proto-lane">C · Agents</span></header>
+<h3 id="proto-23-title">Flow phrasebook</h3>
+<p class="tf2-proto-what">A fixed grammar for “when this holds, if that, then do this” — and a dry run of what would fire now.</p>
+<div class="tf2-proto-stage">
+<label class="proto-field">Phrase <select data-phrase-pick aria-label="Flow phrase">
+<option value="0">When an agent is working and it is on battery, pause the agents.</option>
+<option value="1">When the Mac gets hot and it is plugged in, tell me.</option>
+<option value="2">When a video call starts, keep the Mac awake.</option>
+<option value="3">When the Wi-Fi drops, tell me.</option>
+<option value="4">When an agent is working and the battery is below 60%, pause the agents.</option>
+</select></label>
+<p class="proto-phrase" data-phrase-said></p>
+<label class="proto-range">Now <input type="range" min="0" max="719" value="436" data-phrase-now aria-label="Phrasebook now"><output data-phrase-clock>14:32</output></label>
+<p class="proto-out" data-phrase-out aria-live="polite"></p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="24" data-lane="c" aria-labelledby="proto-24-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">24</span><span class="tf2-proto-lane">C · Agents</span></header>
+<h3 id="proto-24-title">Action palette</h3>
+<p class="tf2-proto-what">Everything Top Frame can do today, one searchable row each, runnable by hand behind the approve dialog.</p>
+<div class="tf2-proto-stage">
+<label class="sr-only" for="proto-palette-q">Search actions</label>
+<div class="proto-inline"><input id="proto-palette-q" type="search" placeholder="Search actions" data-palette-q autocomplete="off"></div>
+<p class="proto-out" data-palette-count role="status">Showing 8 of 8 actions.</p>
+<ul class="proto-actions" data-palette-list></ul>
+<div class="proto-approve" data-palette-approve hidden>
+<p><b data-palette-title></b> needs your approval. This is a demo: nothing on your Mac changes.</p>
+<div class="proto-inline"><button type="button" data-palette-ok>Approve (demo)</button><button type="button" data-palette-cancel>Cancel</button></div>
+</div>
+<p class="proto-out" data-palette-out role="status"></p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="25" data-lane="d" aria-labelledby="proto-25-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">25</span><span class="tf2-proto-lane">D · Surfaces</span></header>
+<h3 id="proto-25-title">Menu bar mini-HUD</h3>
+<p class="tf2-proto-what">The dropdown you already click becomes live: readings, the reason, three actions. No window.</p>
+<div class="tf2-proto-stage">
+<div class="proto-menubar">
+<button type="button" class="proto-menubar-btn" data-hud-toggle aria-expanded="false" aria-controls="proto-hud-panel"><span aria-hidden="true">◐</span> <span data-hud-summary>2 agents</span></button>
+<div class="proto-hud-panel" id="proto-hud-panel" data-hud-panel hidden>
+<p class="proto-hud-why" data-hud-why></p>
+<dl class="proto-facts" data-hud-facts></dl>
+<div class="proto-inline"><button type="button" data-hud-pause>Pause agents</button><button type="button" data-hud-cool>Cool down</button><button type="button" data-hud-replay>Replay 14:32</button></div>
+<p class="proto-fine" data-hud-note role="status"></p>
+</div>
+</div>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="26" data-lane="d" aria-labelledby="proto-26-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">26</span><span class="tf2-proto-lane">D · Surfaces</span></header>
+<h3 id="proto-26-title">Agent lane</h3>
+<p class="tf2-proto-what">One status item for the agents: a spinner while one works, a count while several do.</p>
+<div class="tf2-proto-stage">
+<div class="proto-agents-lane" data-agents-lane>
+<span class="proto-lane-icon" aria-hidden="true">◌</span>
+<b data-lane-count aria-live="polite">2 agents working</b>
+</div>
+<div class="proto-checks" role="group" aria-label="Agents working">
+<label><input type="checkbox" data-agent-toggle checked> Claude Code</label>
+<label><input type="checkbox" data-agent-toggle checked> Codex</label>
+<label><input type="checkbox" data-agent-toggle> OpenCode</label>
+<label><input type="checkbox" data-agent-toggle> Gemini CLI</label>
+</div>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="27" data-lane="d" aria-labelledby="proto-27-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">27</span><span class="tf2-proto-lane">D · Surfaces</span></header>
+<h3 id="proto-27-title">Hotkey tour</h3>
+<p class="tf2-proto-what">One shortcut lists everything the bar can do; type three letters, press return.</p>
+<div class="tf2-proto-stage">
+<label class="sr-only" for="proto-hotkey-input">Type to find a command</label>
+<input id="proto-hotkey-input" type="text" placeholder="Type three letters…" data-hotkey-input autocomplete="off" spellcheck="false">
+<ul class="proto-hotkey-list" id="proto-hotkey-list" data-hotkey-list></ul>
+<p class="proto-out" data-hotkey-out role="status"></p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="28" data-lane="d" aria-labelledby="proto-28-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">28</span><span class="tf2-proto-lane">D · Surfaces</span></header>
+<h3 id="proto-28-title">Pocket page over the LAN</h3>
+<p class="tf2-proto-what">An opt-in page on your own network behind a QR token: vitals, agents, sleep and lock.</p>
+<div class="tf2-proto-stage">
+<div class="proto-phone">
+<div class="proto-phone-top"><span>Top Frame pocket</span><span class="proto-phone-badge" data-pocket-badge>Not paired</span></div>
+<p class="proto-phone-msg" data-pocket-msg aria-live="polite">Pair to see this Mac on your phone.</p>
+<div class="proto-qr" data-pocket-qr hidden></div>
+<div class="proto-inline proto-phone-actions"><button type="button" data-pocket-pair>Pair this phone</button><button type="button" data-pocket-sleep disabled>Sleep Mac</button><button type="button" data-pocket-lock disabled>Lock Mac</button></div>
+</div>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="29" data-lane="d" aria-labelledby="proto-29-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">29</span><span class="tf2-proto-lane">D · Surfaces</span></header>
+<h3 id="proto-29-title">Notch pill</h3>
+<p class="tf2-proto-what">A live pill in the notch. Timeboxed to one day: either it looks right or it is shelved.</p>
+<div class="tf2-proto-stage">
+<div class="proto-notchbar" data-proto-notch>
+<button type="button" class="proto-notch" data-notch-toggle aria-expanded="false" aria-label="Notch pill preview"><span data-notch-label>2 agents</span></button>
+</div>
+<p class="proto-out" data-notch-out aria-live="polite"></p>
+<div class="proto-inline" role="group" aria-label="Notch pill verdict"><button type="button" data-notch-verdict="keep" aria-pressed="false">Keep it</button><button type="button" data-notch-verdict="shelve" aria-pressed="false">Shelve it</button></div>
+<p class="proto-fine" data-notch-note role="status">Timeboxed to one day: either it looks right, or it gets shelved.</p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="30" data-lane="e" aria-labelledby="proto-30-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">30</span><span class="tf2-proto-lane">E · Energy</span></header>
+<h3 id="proto-30-title">Charge orbit</h3>
+<p class="tf2-proto-what">“Leave at 15:00” → hold at 80% now, top up before you go. Set through macOS, not by poking the SMC.</p>
+<div class="tf2-proto-stage">
+<label class="proto-field">Leave at <select data-charge-leave aria-label="Leave at"></select></label>
+<label class="proto-range">Battery now <input type="range" min="30" max="95" value="52" data-charge-now aria-label="Battery now"><output data-charge-now-out>52%</output></label>
+<div class="proto-orbit" aria-hidden="true"><i data-charge-hold>Hold at 80%</i><i data-charge-top>Top up</i></div>
+<p class="proto-out" data-charge-out aria-live="polite"></p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="31" data-lane="e" aria-labelledby="proto-31-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">31</span><span class="tf2-proto-lane">E · Energy</span></header>
+<h3 id="proto-31-title">Heat pause</h3>
+<p class="tf2-proto-what">Battery hot: stop charging, resume below the threshold. A rule with two actions, visible in the bar.</p>
+<div class="tf2-proto-stage">
+<label class="proto-range">Battery temperature <input type="range" min="30" max="44" step="0.5" value="36" data-heat-temp aria-label="Battery temperature"><output data-heat-temp-out>36 °C</output></label>
+<p class="proto-state" data-heat-state role="status">Charging</p>
+<p class="proto-out" data-heat-out></p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="32" data-lane="e" aria-labelledby="proto-32-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">32</span><span class="tf2-proto-lane">E · Energy</span></header>
+<h3 id="proto-32-title">Battery wear outlook</h3>
+<p class="tf2-proto-what">Cycles and health from your own battery history, carried forward as a range — not a single number.</p>
+<div class="tf2-proto-stage">
+<div class="proto-seg" role="group" aria-label="Charge limit">
+<button type="button" data-wear-limit="80" aria-pressed="true">Hold at 80%</button>
+<button type="button" data-wear-limit="100" aria-pressed="false">Charge to 100%</button>
+</div>
+<label class="proto-range">Cycles per week <input type="range" min="2" max="14" value="7" data-wear-cycles aria-label="Cycles per week"><output data-wear-cycles-out>7/week</output></label>
+<p class="proto-hero-out" data-wear-out aria-live="polite"></p>
+<div class="proto-wearbar" aria-hidden="true"><i data-wear-bar></i></div>
+<p class="proto-fine">A range from your own battery history, not a promise.</p>
+</div>
+</article>
+
+<article class="tf2-proto" data-proto="33" data-lane="e" aria-labelledby="proto-33-title">
+<header class="tf2-proto-head"><span class="tf2-proto-num">33</span><span class="tf2-proto-lane">E · Energy</span></header>
+<h3 id="proto-33-title">Energy budget per app</h3>
+<p class="tf2-proto-what">A daily energy budget per app from the session ranking; one notification when an app is over.</p>
+<div class="tf2-proto-stage">
+<ul class="proto-energy" data-energy-list></ul>
+<p class="proto-out" data-energy-out role="status"></p>
+</div>
+</article>
+
+</div>
+<p class="tf2-note">Concept prototypes only — not shipping software. Every number is synthetic, every action stays inside this page, and nothing is sent anywhere. On a real Mac each card would be a separate module behind the approve dialog.</p>
+</section>
