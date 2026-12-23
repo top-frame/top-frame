@@ -1219,7 +1219,7 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
 /// Puts a new picture on a status item. Main thread. The image goes straight onto the
 /// item's button (no PNG round trip); tray-icon's own path is the fallback.
 #[cfg(target_os = "macos")]
-fn set_picture(tray: &TrayIcon, img: widget::Img) {
+pub fn set_picture(tray: &TrayIcon, img: widget::Img) {
     use objc2::MainThreadMarker;
     let done = tray.with_inner_tray_icon(move |t| {
         let (Some(item), Some(mtm)) = (t.ns_status_item(), MainThreadMarker::new()) else { return Err(img) };

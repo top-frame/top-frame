@@ -3290,8 +3290,11 @@ fn spawn_sampler(app: AppHandle) {
             let (mut locked, mut lock_checked) = (false, Instant::now());
             // Icons held back by hiding, and when they were last counted.
             let mut held: (usize, Option<Instant>) = (0, None);
+            let mut clocks = (Instant::now(), SystemTime::now());
             loop {
                 n += 1;
+                let before = std::mem::replace(&mut clocks, (Instant::now(), SystemTime::now()));
+                let woke = hide::slept(clocks.0 - before.0, clocks.1.duration_since(before.1).unwrap_or_default());
                 if debug && n % 5 == 3 {
                     let b = a.clone();
                     let _ = a.run_on_main_thread(move || {
@@ -3323,7 +3326,9 @@ fn spawn_sampler(app: AppHandle) {
                     locked = system::screen_locked();
                 }
                 let dark = !ui && (locked || system::display_asleep());
-                st.dark.store(dark, Relaxed);
+                if st.dark.swap(dark, Relaxed) && !dark || woke {
+                    PLUGINS_WAKE.notify_one();
+                }
                 let timer = timer_left(&st);
                 let timer_running = lock(&st.timer).is_some();
                 let mut on_battery = false;
@@ -4247,33 +4252,54 @@ async fn charge_set_json(st: &AppState, p: &str) -> Result<Value, String> {
     Ok(v)
 }
 
+/// Has the plugin loop look at once: a plugin was switched, or the screen can be seen again.
+static PLUGINS_WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Runs the plugins that are due. Sleeps until the next one is, so with none switched on it costs nothing.
 fn spawn_plugins(app: &AppHandle, path: PathBuf) {
+    const IDLE: Duration = Duration::from_secs(300);
+    // Plugins run in macOS's sandbox only.
+    if !cfg!(target_os = "macos") {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let mut wait = Duration::from_secs(5);
         loop {
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            let _ = tokio::time::timeout(wait, PLUGINS_WAKE.notified()).await;
             let st = app.state::<AppState>();
-            if st.dark.load(Relaxed) || powerbank_on(&st) || active_mode(&st).is_some_and(|m| m.cost() != modes::Cost::Normal) {
+            if st.dark.load(Relaxed) {
+                wait = IDLE;
+                continue;
+            }
+            if powerbank_on(&st) || active_mode(&st).is_some_and(|m| m.cost() != modes::Cost::Normal) {
+                wait = Duration::from_secs(15);
                 continue;
             }
             let path = path.clone();
             // The menu bar items follow only what ran or was switched since the last look.
-            if let Ok(Some(list)) = blocking(move || {
-                let ran = plugins::run_due(&path);
-                (plugins::take_changed() || ran).then(|| plugins::list(&path).ok()).flatten()
-            })
-            .await
-            {
-                let a = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    crate::platform::proc::autorelease(|| {
-                        if let Err(e) = plugins::sync_trays(&a, &list) {
-                            eprintln!("topframe: plugin menu: {e}");
-                        }
-                    })
-                });
+            let looked = blocking(move || {
+                let (ran, next) = plugins::run_due(&path);
+                ((plugins::take_changed() || ran).then(|| plugins::bar_list(&path)), next)
+            });
+            let (list, next) = looked.await.unwrap_or_default();
+            wait = next.unwrap_or(IDLE).clamp(Duration::from_secs(5), IDLE);
+            if let Some(list) = list {
+                sync_plugin_trays(&app, list);
             }
         }
+    });
+}
+
+/// Brings the plugins' menu bar items in line with `list` (`plugins::bar_list`).
+fn sync_plugin_trays(app: &AppHandle, list: Value) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        crate::platform::proc::autorelease(|| {
+            if let Err(e) = plugins::sync_trays(&a, &list) {
+                eprintln!("topframe: plugin menu: {e}");
+            }
+        })
     });
 }
 
@@ -6466,7 +6492,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             // sees it appear (and places it) instead of leaving a never-placed, invisible item.
             // Never rebuild the built-in items here: a burst of destroy/create is what wedged
             // macOS 27's menu bar agent.
-            if let Ok(list) = plugins::list(&st.data_dir.join("plugins")) {
+            let path = st.data_dir.join("plugins");
+            if let Ok(list) = blocking(move || plugins::bar_list(&path)).await {
                 let found = list.as_array().and_then(|all| {
                     all.iter().find(|p| {
                         p["id"].as_str().is_some_and(|v| v.eq_ignore_ascii_case(who))
@@ -6675,7 +6702,7 @@ async fn theme_install(app: &AppHandle, st: &AppState, source: &str) -> Result<V
 async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, String> {
     let cmd = cmd.to_owned();
     let root = path.join("plugins");
-    blocking(move || match cmd.as_str() {
+    let done = blocking(move || match cmd.as_str() {
         "plugin_list" => plugins::list(&root),
         "plugin_gallery" => plugins::gallery_status(&root),
         "plugin_store" => Ok(plugins::store_entries()),
@@ -6696,8 +6723,12 @@ async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, S
         "plugin_remove" => plugins::remove(&root, str_arg(&args, "id")?),
         "plugin_clear_cache" => plugins::clear_cache(&root, str_arg(&args, "id")?),
         _ => Err("unknown plugin command".into()),
-    })
-    .await?
+    });
+    let done = done.await?;
+    if plugins::changed() {
+        PLUGINS_WAKE.notify_one();
+    }
+    done
 }
 
 /// Every request from the UI process and the command line lands here.
@@ -6729,15 +6760,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let out = plugin_action(st.data_dir.clone(), cmd, args).await?;
             // One sync of the status items, so the new order shows at once rather than on the next tick.
             let path = st.data_dir.join("plugins");
-            if let Ok(Ok(list)) = blocking(move || plugins::list(&path)).await {
-                let a = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    crate::platform::proc::autorelease(|| {
-                        if let Err(e) = plugins::sync_trays(&a, &list) {
-                            eprintln!("topframe: plugin menu: {e}");
-                        }
-                    })
-                });
+            if let Ok(list) = blocking(move || plugins::bar_list(&path)).await {
+                sync_plugin_trays(app, list);
             }
             Ok(out)
         }
@@ -7973,10 +7997,10 @@ pub fn run() {
             let st = handle.state::<AppState>();
             // Plugin items first: macOS puts each new status item at the left end, so creating
             // them before the built-ins keeps them out of the overflow when the bar is full.
-            if let Ok(list) = plugins::list(&st.data_dir.join("plugins")) {
-                if let Err(e) = plugins::sync_trays(&handle, &list) {
-                    eprintln!("topframe: plugin menu: {e}");
-                }
+            let store = st.data_dir.join("plugins");
+            plugins::tidy(&store);
+            if let Err(e) = plugins::sync_trays(&handle, &plugins::bar_list(&store)) {
+                eprintln!("topframe: plugin menu: {e}");
             }
             bar::rebuild(&handle, &mut lock(&st.bar), &mode_cfg(&st, Arc::new(cfg.clone())), &parts.menu)?;
             layouts::sync_tray(&handle, &cfg.layouts, true)?;
@@ -8004,7 +8028,7 @@ pub fn run() {
             spawn_charge_watch(&handle);
             let a = handle.clone();
             let _ = plugins::STATUS.set(Box::new(move || plugin_status(&a.state::<AppState>())));
-            spawn_plugins(&handle, st.data_dir.join("plugins"));
+            spawn_plugins(&handle, store);
             #[cfg(target_os = "macos")]
             if cfg.dock_icon {
                 let _ = handle.set_dock_visibility(true);

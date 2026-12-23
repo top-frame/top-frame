@@ -198,7 +198,9 @@ fn valid_url_scheme(scheme: &str) -> bool {
     let ok_body = scheme.len() >= 2
         && scheme.len() <= 32
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '-' | '.'));
-    ok_start && ok_body && !matches!(scheme, "http" | "https" | "file" | "data" | "javascript" | "blob" | "topframe" | "topframe-lid")
+    ok_start
+        && ok_body
+        && !matches!(scheme, "http" | "https" | "file" | "data" | "javascript" | "blob" | "topframe" | "topframe-lid" | "barwatch")
 }
 
 fn valid_env_key(s: &str) -> bool {
@@ -392,14 +394,10 @@ fn fetch_https(url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
         .arg(url)
         .status();
     let bytes = match result {
-        Ok(status) if status.success() => {
-            let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
-            if meta.len() > max_bytes {
-                Err("gallery asset exceeds size limit".into())
-            } else {
-                fs::read(&path).map_err(|e| e.to_string())
-            }
-        }
+        Ok(status) if status.success() => match fs::metadata(&path) {
+            Ok(meta) if meta.len() > max_bytes => Err("gallery asset exceeds size limit".into()),
+            _ => fs::read(&path).map_err(|e| e.to_string()),
+        },
         _ => Err("gallery download failed".into()),
     };
     let _ = fs::remove_file(path);
@@ -591,11 +589,11 @@ fn gallery_parts(source: &str) -> Result<(Manifest, Vec<u8>), String> {
 /// installed script's SHA-256 is not the pinned one.
 pub fn gallery_status(base: &Path) -> Result<Value, String> {
     let mut index = gallery()?;
-    let installed = dirs(base)?;
+    let installed = all(base);
     if let Some(entries) = index["plugins"].as_array_mut() {
         for entry in entries.iter_mut() {
             let Some(id) = entry["manifest"]["id"].as_str() else { continue };
-            let Some((p, m)) = installed.iter().find(|(_, m)| m.id == id) else { continue };
+            let Some((p, m, _)) = installed.iter().find(|(_, m, _)| m.id == id) else { continue };
             let pinned = entry["sha256"].as_str().unwrap_or_default().to_owned();
             let differs = fs::read(p.join(&m.entry)).ok().and_then(|bytes| sha256_bytes(&bytes).ok()).is_some_and(|h| h != pinned);
             entry["installed"] = json!(true);
@@ -687,6 +685,8 @@ fn swap_in(staging: &Path, dst: &Path, manifest: &Manifest) -> Result<(), String
     if let Some(old) = old_entry.filter(|old| *old != manifest.entry) {
         let _ = fs::remove_file(dst.join(old));
     }
+    // The menu bar item shows the manifest's name and links.
+    CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
     Ok(())
 }
 
@@ -852,7 +852,7 @@ fn paste_parts(text: &str) -> Result<(Manifest, String, Vec<String>), String> {
 /// environment values, run history and state are never included. A plugin with more than one file
 /// cannot be carried in one paste, so it is refused rather than exported without the rest.
 pub fn export(base: &Path, id: &str) -> Result<Value, String> {
-    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    let (p, m) = installed(base, id)?;
     let only_entry = |name: &std::ffi::OsStr| {
         name == "plugin.json" || name == "cache" || name.to_string_lossy().starts_with('.') || name == m.entry.as_str()
     };
@@ -871,20 +871,34 @@ pub fn export(base: &Path, id: &str) -> Result<Value, String> {
     Ok(json!({"id": m.id, "json": text, "network": m.permissions.network}))
 }
 
-fn dirs(base: &Path) -> Result<Vec<(PathBuf, Manifest)>, String> {
-    let Ok(rd) = fs::read_dir(root(base)) else { return Ok(vec![]) };
-    let mut out = vec![];
-    for ent in rd.flatten() {
-        let p = ent.path();
-        if ent.file_type().map(|t| t.is_dir() && !t.is_symlink()).unwrap_or(false) {
-            if let Ok(m) = checked_manifest(&p) {
-                out.push((p, m));
-            }
+/// The plugin folders in the store. A name with a leading dot is a copy an update is working on.
+fn folders(base: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = fs::read_dir(root(base)) else { return vec![] };
+    rd.flatten()
+        .filter(|ent| !ent.file_name().to_string_lossy().starts_with('.') && ent.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|ent| ent.path())
+        .collect()
+}
+
+/// The installed plugin `id`. Its folder has the same name, so the others are read only when that one
+/// does not hold it.
+fn installed(base: &Path, id: &str) -> Result<(PathBuf, Manifest), String> {
+    let own = root(base).join(id);
+    if valid_id(id) && fs::symlink_metadata(&own).is_ok_and(|m| m.is_dir()) {
+        if let Some(m) = checked_manifest(&own).ok().filter(|m| m.id == id) {
+            return Ok((own, m));
         }
     }
+    all(base).into_iter().find(|(_, m, _)| m.id == id).map(|(p, m, _)| (p, m)).ok_or_else(|| "plugin not found".into())
+}
+
+/// Every working plugin with its folder and saved state, in menu bar order.
+fn all(base: &Path) -> Vec<(PathBuf, Manifest, Value)> {
+    let read = |p: PathBuf| checked_manifest(&p).ok().map(|m| (state(&p), m)).map(|(s, m)| (p, m, s));
+    let mut out: Vec<_> = folders(base).into_iter().filter_map(read).collect();
     // A stored menu bar order comes first; plugins without one keep alphabetical order after it.
-    out.sort_by_cached_key(|(p, m)| (state(p)["order"].as_u64().unwrap_or(u64::MAX), m.name.to_lowercase()));
-    Ok(out)
+    out.sort_by_cached_key(|(_, m, s)| (s["order"].as_u64().unwrap_or(u64::MAX), m.name.to_lowercase()));
+    out
 }
 fn state_path(p: &Path) -> PathBuf {
     p.join(".topframe-state.json")
@@ -901,22 +915,21 @@ fn write_state(p: &Path, v: &Value) -> Result<(), String> {
     // Replaced whole: a half-written state file reads as "off", and the plugin would quietly stop.
     crate::history::replace_file(&path, &path, &serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
-/// The granted variables that hold a saved value, by name only: the values stay in `.env.json`.
-fn env_saved(p: &Path, m: &Manifest) -> Vec<String> {
-    let saved: serde_json::Map<String, Value> =
-        fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    m.environment.iter().filter(|key| saved.contains_key(key.as_str())).cloned().collect()
-}
-/// The saved values Settings may show: only those the manifest calls plain.
-fn plain_values(p: &Path, m: &Manifest) -> serde_json::Map<String, Value> {
-    let mut saved: serde_json::Map<String, Value> =
-        fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    saved.retain(|key, _| m.plain_settings.contains(key));
-    saved
+/// The saved values of a plugin's variables.
+fn saved_env(p: &Path) -> serde_json::Map<String, Value> {
+    fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 fn record(p: &Path, m: &Manifest) -> Value {
-    let s = state(p);
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"openTarget":open_url(m, &s["items"]),"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"envSaved":env_saved(p, m),"plainSettings":m.plain_settings,"settings":plain_values(p, m),"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"order":s["order"],"truncated":s["truncated"].as_bool().unwrap_or(false),"droppedBytes":s["droppedBytes"],"droppedLines":s["droppedLines"],"cacheBytes":cache_bytes(&p.join("cache"))})
+    record_of(p, m, &state(p))
+}
+fn record_of(p: &Path, m: &Manifest, s: &Value) -> Value {
+    let mut plain = saved_env(p);
+    // The granted variables that hold a saved value, by name only: the values stay in `.env.json`.
+    let env_saved: Vec<&String> = m.environment.iter().filter(|key| plain.contains_key(key.as_str())).collect();
+    let env_saved = json!(env_saved);
+    // The saved values Settings may show: only those the manifest calls plain.
+    plain.retain(|key, _| m.plain_settings.contains(key));
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"openTarget":open_url(m, &s["items"]),"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"envSaved":env_saved,"plainSettings":m.plain_settings,"settings":plain,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"order":s["order"],"truncated":s["truncated"].as_bool().unwrap_or(false),"droppedBytes":s["droppedBytes"],"droppedLines":s["droppedLines"],"cacheBytes":cache_bytes(&p.join("cache"))})
 }
 /// Where the plugins that ship with Top Frame are read from. `TOPFRAME_PLUGINS_DIR` overrides it
 /// (the sandbox and tests use that); a bundled app keeps them in Contents/Resources/plugins, and a
@@ -941,9 +954,16 @@ pub fn bundled_dir() -> Option<PathBuf> {
     repo.is_dir().then_some(repo)
 }
 
-fn bundled_manifests() -> Vec<(PathBuf, Manifest)> {
-    let Some(dir) = bundled_dir() else { return vec![] };
-    let Ok(rd) = fs::read_dir(&dir) else { return vec![] };
+/// The bundled plugins, read once per folder: it only changes when the app is updated.
+fn bundled_manifests() -> std::sync::Arc<Vec<(PathBuf, Manifest)>> {
+    type Bundled = Option<(PathBuf, std::sync::Arc<Vec<(PathBuf, Manifest)>>)>;
+    static CACHE: std::sync::Mutex<Bundled> = std::sync::Mutex::new(None);
+    let Some(dir) = bundled_dir() else { return Default::default() };
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, known)) = cache.as_ref().filter(|(from, _)| *from == dir) {
+        return known.clone();
+    }
+    let Ok(rd) = fs::read_dir(&dir) else { return Default::default() };
     let mut out: Vec<(PathBuf, Manifest)> = rd
         .flatten()
         .map(|ent| ent.path())
@@ -951,6 +971,8 @@ fn bundled_manifests() -> Vec<(PathBuf, Manifest)> {
         .filter_map(|p| checked_manifest(&p).ok().map(|m| (p, m)))
         .collect();
     out.sort_by_key(|a| a.1.name.to_lowercase());
+    let out = std::sync::Arc::new(out);
+    *cache = Some((dir, out.clone()));
     out
 }
 
@@ -990,10 +1012,10 @@ pub fn store_entries() -> Value {
 
 fn build_store_entries() -> Value {
     let out: Vec<Value> = bundled_manifests()
-        .into_iter()
+        .iter()
         .map(|(dir, m)| {
-            let readme = read_readme(&dir);
-            let mut e = store_entry(&m);
+            let readme = read_readme(dir);
+            let mut e = store_entry(m);
             e["bundled"] = json!(true);
             // The store lists only plugins that ship with the app and pass `scripts/plugin-lint.sh`
             // in CI, so every entry is verified; folders, pasted JSON and gallery ids installed by
@@ -1002,7 +1024,7 @@ fn build_store_entries() -> Value {
             e["verified"] = json!(true);
             e["addsRamMb"] = json!(0);
             e["license"] = json!("GPL-3.0-or-later");
-            e["preview"] = json!(preview_svg(&m, &sample_output(&readme)));
+            e["preview"] = json!(preview_svg(m, &sample_output(&readme)));
             e
         })
         .collect();
@@ -1015,8 +1037,9 @@ pub fn readme(id: &str) -> Result<Value, String> {
     if id.is_empty() || id.contains('/') || id.contains('\\') {
         return Err("invalid plugin id".into());
     }
-    let (dir, _) = bundled_manifests().into_iter().find(|(_, m)| m.id == id).ok_or("no bundled plugin with that id")?;
-    Ok(json!({"id": id, "text": read_readme(&dir)}))
+    let bundled = bundled_manifests();
+    let (dir, _) = bundled.iter().find(|(_, m)| m.id == id).ok_or("no bundled plugin with that id")?;
+    Ok(json!({"id": id, "text": read_readme(dir)}))
 }
 
 fn read_readme(dir: &Path) -> String {
@@ -1102,11 +1125,16 @@ fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
     if id.is_empty() || id.contains('/') || id.contains('\\') || id == "." || id == ".." {
         return None;
     }
-    let (path, new) = bundled_manifests().into_iter().find(|(_, m)| m.id == id)?;
+    let path = bundled_manifests().iter().find(|(_, m)| m.id == id)?.0.clone();
     let dst = base.join(id);
     if !dst.is_dir() {
         return Some(install_dir(base, &path));
     }
+    // Read again, not from the list: it decides whether the copy about to be installed needs consent.
+    let new = match checked_manifest(&path) {
+        Ok(new) => new,
+        Err(e) => return Some(Err(e)),
+    };
     if is_running(&dst) {
         return Some(Err("wait for plugin run to finish before updating it".into()));
     }
@@ -1163,10 +1191,10 @@ fn install_bundled(base: &Path, id: &str) -> Option<Result<Value, String>> {
 
 pub fn list(base: &Path) -> Result<Value, String> {
     let bundled = bundled_manifests();
-    let mut out: Vec<Value> = dirs(base)?
+    let mut out: Vec<Value> = all(base)
         .iter()
-        .map(|(p, m)| {
-            let mut r = record(p, m);
+        .map(|(p, m, s)| {
+            let mut r = record_of(p, m, s);
             if let Some((dir, new)) = bundled.iter().find(|(_, b)| b.id == m.id) {
                 // Installing the id again is the update; it keeps the saved values and the state.
                 let same = fs::read(p.join(&m.entry)).ok() == fs::read(dir.join(&new.entry)).ok()
@@ -1181,6 +1209,17 @@ pub fn list(base: &Path) -> Result<Value, String> {
     Ok(Value::Array(out))
 }
 
+/// What the menu bar needs of every plugin. Read after each run, so it skips what only Settings shows.
+pub fn bar_list(base: &Path) -> Value {
+    all(base)
+        .into_iter()
+        .map(|(_, m, mut s)| {
+            let on = s["enabled"].as_bool().unwrap_or(false);
+            json!({"id": m.id, "name": m.name, "enabled": on, "render": m.render, "urlScheme": m.url_scheme, "items": s["items"].take()})
+        })
+        .collect()
+}
+
 /// What `new` asks for and the installed `old` did not have.
 fn new_permissions(o: &Permissions, n: &Permissions) -> Vec<&'static str> {
     [("network", n.network && !o.network), ("data", n.data && !o.data)].into_iter().filter(|p| p.1).map(|p| p.0).collect()
@@ -1190,15 +1229,10 @@ fn new_permissions(o: &Permissions, n: &Permissions) -> Vec<&'static str> {
 /// and the reason, so an installed plugin that goes bad stays visible with its Remove button
 /// instead of quietly disappearing from the store.
 fn broken_entries(base: &Path) -> Vec<Value> {
-    let Ok(rd) = fs::read_dir(root(base)) else { return vec![] };
     let mut out = vec![];
-    for ent in rd.flatten() {
-        let p = ent.path();
-        if !ent.file_type().map(|t| t.is_dir() && !t.is_symlink()).unwrap_or(false) {
-            continue;
-        }
+    for p in folders(base) {
         if let Err(e) = checked_manifest(&p) {
-            let id = ent.file_name().to_string_lossy().to_string();
+            let id = p.file_name().unwrap_or_default().to_string_lossy().to_string();
             out.push(json!({"id": id, "name": id, "broken": true, "error": e, "enabled": false, "output": null, "items": [], "cacheBytes": cache_bytes(&p.join("cache"))}));
         }
     }
@@ -1296,20 +1330,26 @@ pub fn clear_cache(base: &Path, id: &str) -> Result<Value, String> {
 /// Move a menu bar plugin one place up or down among the menu bar plugins. Every plugin's position
 /// is then stored as `order` in its state file, so the new order survives a restart.
 pub fn move_plugin(base: &Path, id: &str, up: bool) -> Result<Value, String> {
-    let mut all = dirs(base)?;
+    let mut all = all(base);
     let bar = |m: &Manifest| matches!(m.render.as_str(), "menu-bar" | "both");
-    let at = all.iter().position(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    let at = all.iter().position(|(_, m, _)| m.id == id).ok_or("plugin not found")?;
     if !bar(&all[at].1) {
         return Err("only menu bar plugins can be moved".into());
     }
-    let neighbour =
-        if up { all[..at].iter().rposition(|(_, m)| bar(m)) } else { all[at + 1..].iter().position(|(_, m)| bar(m)).map(|i| at + 1 + i) };
+    let neighbour = if up {
+        all[..at].iter().rposition(|(_, m, _)| bar(m))
+    } else {
+        all[at + 1..].iter().position(|(_, m, _)| bar(m)).map(|i| at + 1 + i)
+    };
     let Some(other) = neighbour else { return Ok(json!({"id":id,"moved":false})) };
     all.swap(at, other);
-    for (i, (p, _)) in all.iter().enumerate() {
+    for (i, (p, ..)) in all.iter().enumerate() {
+        // Read again: a run may have finished since the list was made.
         let mut s = state(p);
-        s["order"] = json!(i);
-        write_state(p, &s)?;
+        if s["order"] != json!(i) {
+            s["order"] = json!(i);
+            write_state(p, &s)?;
+        }
     }
     Ok(json!({"id":id,"moved":true}))
 }
@@ -1331,7 +1371,7 @@ pub fn remove(base: &Path, id: &str) -> Result<Value, String> {
     Ok(json!({"removed":id}))
 }
 pub fn set_enabled(base: &Path, id: &str, enabled: bool) -> Result<Value, String> {
-    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    let (p, m) = installed(base, id)?;
     if is_running(&p) {
         return Err("wait for plugin run to finish before changing its state".into());
     }
@@ -1346,7 +1386,7 @@ pub fn set_enabled(base: &Path, id: &str, enabled: bool) -> Result<Value, String
 
 /// Store only manifest-granted variables in a user-only file; values never enter logs or list output.
 pub fn set_env(base: &Path, id: &str, values: &Value) -> Result<Value, String> {
-    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    let (p, m) = installed(base, id)?;
     if is_running(&p) {
         return Err("wait for plugin run to finish before changing its environment".into());
     }
@@ -1534,7 +1574,7 @@ pub fn preview(base: &Path, id: &str) -> Result<Value, String> {
     execute(base, id, true)
 }
 fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
-    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    let (p, m) = installed(base, id)?;
     let p = fs::canonicalize(p).map_err(|e| format!("cannot resolve installed plugin path: {e}"))?;
     let mut s = state(&p);
     if !preview {
@@ -1633,6 +1673,8 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
     let mut timed_out = false;
     let pid = child.id() as i32;
     let mut leader_status = None;
+    // Looked at often at first, as most scripts are done in a blink, then less and less.
+    let mut pause = Duration::from_millis(5);
     let status = loop {
         if leader_status.is_none() {
             leader_status = child.try_wait().map_err(|e| e.to_string())?;
@@ -1650,7 +1692,8 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
             leader_status = child.wait().ok();
             break leader_status;
         }
-        thread::sleep(Duration::from_millis(30));
+        thread::sleep(pause.min(deadline.saturating_sub(started.elapsed())));
+        pause = (pause * 2).min(Duration::from_millis(100));
     };
     let (stdout, out_dropped) = drained(ot);
     let stdout = redact_secrets(stdout, &env_values, &m.plain_settings);
@@ -1695,27 +1738,78 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
     Ok(json!({"id":id,"exitCode":exit,"durationMs":duration,"stderr":s["stderr"],"output":stdout,"items":parse_output(&stdout)}))
 }
 
+/// When a plugin that is on last ran and how often it runs (ms), with the times of the files that say so.
+#[derive(Clone, Copy)]
+struct Turn {
+    read: [Option<SystemTime>; 2],
+    /// `None` while the plugin is off or paused.
+    last_every: Option<(u64, u64)>,
+}
+static TURNS: std::sync::Mutex<std::collections::BTreeMap<PathBuf, Turn>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// How long until the plugin in `p` is due, `None` while it is off. A state file holds the whole output of
+/// the last run, so it is read again only when it was written.
+fn due_in(p: &Path, now: u64) -> Option<u64> {
+    let time = |f: PathBuf| fs::metadata(f).and_then(|m| m.modified()).ok();
+    let read = [time(state_path(p)), time(p.join("plugin.json"))];
+    let known = TURNS.lock().unwrap_or_else(|e| e.into_inner()).get(p).copied().filter(|t| t.read == read);
+    let last_every = match known {
+        Some(turn) => turn.last_every,
+        None => {
+            let s = state(p);
+            let on = s["enabled"].as_bool().unwrap_or(false) && !s["paused"].as_bool().unwrap_or(false);
+            // A broken plugin is not remembered: what is wrong may be put right without touching these files.
+            let every = if on { u64::from(checked_manifest(p).ok()?.refresh_seconds) * 1000 } else { 0 };
+            let last_every = on.then(|| (s["lastRunMs"].as_u64().unwrap_or(0), every));
+            TURNS.lock().unwrap_or_else(|e| e.into_inner()).insert(p.to_path_buf(), Turn { read, last_every });
+            last_every
+        }
+    };
+    let (last, every) = last_every?;
+    // A clock set back must not stop a plugin until the old time comes round again.
+    Some(if last > now { 0 } else { (last + every).saturating_sub(now) })
+}
+
 /// Called by an isolated blocking worker; runs enabled plugins only when refresh period elapsed.
-/// Answers whether any did. The state file is looked at first, so a plugin that is off costs one small read.
-pub fn run_due(base: &Path) -> bool {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-    let Ok(rd) = fs::read_dir(root(base)) else { return false };
+/// Answers whether any did, and how long until the next one is due (`None`: none is on).
+pub fn run_due(base: &Path) -> (bool, Option<Duration>) {
+    let now = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let folders = folders(base);
+    TURNS.lock().unwrap_or_else(|e| e.into_inner()).retain(|p, _| p.parent() != Some(root(base)) || folders.contains(p));
     let mut ran = false;
-    for p in rd.flatten().filter(|ent| ent.file_type().is_ok_and(|t| t.is_dir())).map(|ent| ent.path()) {
-        let s = state(&p);
-        if !s["enabled"].as_bool().unwrap_or(false) || s["paused"].as_bool().unwrap_or(false) {
-            continue;
+    for p in &folders {
+        if due_in(p, now()) == Some(0) {
+            let Ok(m) = checked_manifest(p) else { continue };
+            let _ = run(base, &m.id);
+            ran = true;
         }
-        let Ok(m) = checked_manifest(&p) else { continue };
-        // A clock set back must not stop a plugin until the old time comes round again.
-        let last = s["lastRunMs"].as_u64().filter(|t| *t <= now).unwrap_or(0);
-        if now - last < u64::from(m.refresh_seconds) * 1000 {
-            continue;
-        }
-        let _ = run(base, &m.id);
-        ran = true;
     }
-    ran
+    (ran, folders.iter().filter_map(|p| due_in(p, now())).min().map(Duration::from_millis))
+}
+
+/// Puts back or clears what an update that was cut short left behind: a `.previous-` copy is the plugin
+/// itself when its folder is gone. Copies of this very process belong to an update that may be running.
+/// Called once at start-up.
+pub fn tidy(base: &Path) {
+    let Ok(rd) = fs::read_dir(root(base)) else { return };
+    for ent in rd.flatten().filter(|ent| ent.file_type().is_ok_and(|t| t.is_dir())) {
+        let name = ent.file_name().to_string_lossy().into_owned();
+        // `.previous-<id>-<pid>-<time>`: an id may hold dashes itself.
+        let mut parts = name.rsplitn(3, '-');
+        let (Some(_), Some(pid), Some(rest)) = (parts.next(), parts.next(), parts.next()) else { continue };
+        if pid == std::process::id().to_string() {
+            continue;
+        }
+        if let Some(id) = rest.strip_prefix(".previous-").filter(|id| valid_id(id)) {
+            let own = root(base).join(id);
+            if !own.exists() && fs::rename(ent.path(), &own).is_ok() {
+                continue;
+            }
+        } else if !rest.starts_with(".reinstall-") {
+            continue;
+        }
+        let _ = fs::remove_dir_all(ent.path());
+    }
 }
 
 /// What `TOPFRAME_STATUS` holds, set at start-up. `None` until there is a first sample.
@@ -1726,11 +1820,28 @@ static CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 pub fn take_changed() -> bool {
     CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
+/// `take_changed` without taking it.
+pub fn changed() -> bool {
+    CHANGED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// One plugin's status item.
+struct PluginTray {
+    id: String,
+    tray: TrayIcon,
+    /// What it shows, as `bar_plugins` gave it.
+    shows: Value,
+}
 
 thread_local! {
-    static PLUGIN_TRAYS: RefCell<Vec<(String, TrayIcon)>> = const { RefCell::new(Vec::new()) };
-    static PLUGIN_TRAY_SNAPSHOT: RefCell<String> = const { RefCell::new(String::new()) };
+    static PLUGIN_TRAYS: RefCell<Vec<PluginTray>> = const { RefCell::new(Vec::new()) };
     static PLUGIN_LINK_TARGETS: RefCell<HashMap<String,String>> = RefCell::new(HashMap::new());
+}
+
+/// Forgets the links of one plugin's dropdown.
+fn drop_links(id: &str) {
+    let prefix = format!("plugin-link:{id}:");
+    PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().retain(|key, _| !key.starts_with(&prefix)));
 }
 
 fn safe_href(value: &str, allowed_scheme: Option<&str>) -> Option<String> {
@@ -1771,12 +1882,12 @@ fn bar_plugins(list: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// Tooltip text, dropdown menu, face image, and whether the face is a template (tints with
-/// the menu bar) — everything one plugin's status item needs.
-type TrayParts = (String, Menu<Wry>, Image<'static>, bool);
+/// Everything one plugin's status item needs: tooltip text, dropdown menu and face.
+type TrayParts = (String, Menu<Wry>, crate::widget::Img);
 
-/// Everything one plugin's status item needs: tooltip text, dropdown, and face.
+/// What `plugin` puts on the bar. Its dropdown's links replace the ones it had.
 fn tray_parts(app: &AppHandle, id: &str, plugin: &Value) -> tauri::Result<Option<TrayParts>> {
+    drop_links(id);
     let name = safe_title(plugin["name"].as_str().unwrap_or(id));
     let Some(lines) = plugin["items"].as_array() else { return Ok(None) };
     let Some(first) = lines
@@ -1815,18 +1926,24 @@ fn tray_parts(app: &AppHandle, id: &str, plugin: &Value) -> tauri::Result<Option
         }
     }
     let face = crate::widget::compose(&[crate::widget::Part::Value { text: top.chars().take(24).collect(), reserve: "".into() }]);
-    let icon = Image::new_owned(face.rgba, face.w, face.h);
-    Ok(Some((name, menu, icon, face.template)))
+    Ok(Some((name, menu, face)))
+}
+
+/// Puts a new status item on the bar.
+fn build_tray(app: &AppHandle, id: &str, (name, menu, face): TrayParts) -> tauri::Result<TrayIcon> {
+    let (template, icon) = (face.template, Image::new_owned(face.rgba, face.w, face.h));
+    let builder = TrayIconBuilder::with_id(format!("plugin-{id}"));
+    let builder = if template { builder.icon_templated(icon) } else { builder.icon(icon) };
+    builder.tooltip(&name).menu(&menu).show_menu_on_left_click(true).build(app)
 }
 
 /// Remove every plugin status item. Used when the whole layout has to be re-created.
-pub fn reset_trays(app: &AppHandle) {
+fn reset_trays(app: &AppHandle) {
     PLUGIN_TRAYS.with(|trays| {
-        for (_, tray) in trays.borrow_mut().drain(..) {
-            app.remove_tray_by_id(tray.id());
+        for shown in trays.borrow_mut().drain(..) {
+            app.remove_tray_by_id(shown.tray.id());
         }
     });
-    PLUGIN_TRAY_SNAPSHOT.with(|s| s.borrow_mut().clear());
     PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().clear());
 }
 
@@ -1836,16 +1953,15 @@ pub fn reset_trays(app: &AppHandle) {
 /// `move <plugin> visible` changes exactly the item it was asked about. Returns whether an
 /// item was there to remove.
 pub fn remove_one(app: &AppHandle, id: &str) -> bool {
-    let tray = PLUGIN_TRAYS.with(|trays| {
+    let shown = PLUGIN_TRAYS.with(|trays| {
         let mut trays = trays.borrow_mut();
-        let pos = trays.iter().position(|(tid, _)| tid == id)?;
-        Some(trays.remove(pos).1)
+        let pos = trays.iter().position(|shown| shown.id == id)?;
+        Some(trays.remove(pos))
     });
-    let Some(tray) = tray else { return false };
-    app.remove_tray_by_id(tray.id());
+    let Some(shown) = shown else { return false };
+    app.remove_tray_by_id(shown.tray.id());
     // The rows of this plugin's dropdown go with it; other plugins keep their links.
-    let prefix = format!("plugin-link:{id}:");
-    PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().retain(|key, _| !key.starts_with(&prefix)));
+    drop_links(id);
     true
 }
 
@@ -1858,118 +1974,94 @@ pub fn place_one(app: &AppHandle, list: &Value, id: &str) -> tauri::Result<bool>
     let visible = bar_plugins(list);
     let order: Vec<&str> = visible.iter().filter_map(|p| p["id"].as_str()).collect();
     let Some(plugin) = visible.iter().find(|p| p["id"].as_str() == Some(id)) else { return Ok(false) };
-    let prefix = format!("plugin-link:{id}:");
-    PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().retain(|key, _| !key.starts_with(&prefix)));
-    let Some((name, menu, icon, template)) = tray_parts(app, id, plugin)? else { return Ok(false) };
+    let Some(parts) = tray_parts(app, id, plugin)? else { return Ok(false) };
+    with_icons_shown(app, || {
+        let shown = PluginTray { id: id.to_string(), tray: build_tray(app, id, parts)?, shows: plugin.clone() };
+        PLUGIN_TRAYS.with(|trays| {
+            let mut trays = trays.borrow_mut();
+            trays.retain(|t| t.id != id);
+            let place = |of: &str| order.iter().position(|o| *o == of);
+            let at = place(id).and_then(|mine| trays.iter().position(|t| place(&t.id).is_none_or(|other| other > mine)));
+            let at = at.unwrap_or(trays.len());
+            trays.insert(at, shown);
+        });
+        Ok(true)
+    })
+}
+
+/// Runs `make`, which creates status items. macOS never places an item that is created while icons are
+/// hidden, so the hiding is lifted meanwhile and put back once the items are on the bar, also when `make`
+/// fails.
+fn with_icons_shown<T>(app: &AppHandle, make: impl FnOnce() -> tauri::Result<T>) -> tauri::Result<T> {
     let mode = crate::hide::mode();
     let lifted = crate::hide::is_active();
     if lifted {
         crate::hide::deactivate();
     }
-    let builder = TrayIconBuilder::with_id(format!("plugin-{id}"));
-    let builder = if template { builder.icon_templated(icon) } else { builder.icon(icon) };
-    let tray = match builder.tooltip(&name).menu(&menu).show_menu_on_left_click(true).build(app) {
-        Ok(tray) => tray,
-        Err(e) => {
-            if lifted {
-                crate::app::hide_after_placed(app, mode);
-            }
-            return Err(e);
-        }
-    };
-    PLUGIN_TRAYS.with(|trays| {
-        let mut trays = trays.borrow_mut();
-        trays.retain(|(tid, _)| tid != id);
-        let at = order
-            .iter()
-            .position(|other| *other == id)
-            .map(|mine| {
-                trays.iter().position(|(tid, _)| order.iter().position(|o| o == tid).unwrap_or(usize::MAX) > mine).unwrap_or(trays.len())
-            })
-            .unwrap_or(trays.len());
-        trays.insert(at, (id.to_string(), tray));
-    });
+    let made = make();
     if lifted && mode != crate::hide::Mode::All {
         crate::app::hide_after_placed(app, mode);
     }
-    Ok(true)
+    made
 }
 
 /// Synchronize xbar-style menu bar items from the plugin output snapshot. Call on the main thread.
-/// Snapshot comparison avoids touching native status items when output is stable; when only text
-/// changed the items are updated in place, because macOS places a re-created item leftmost (under
-/// the overflow chevron). Creation order decides where an item lands: the newest item is the
-/// leftmost, so plugin items are created before Top Frame's own items to keep them on the visible
-/// side of the bar.
+/// Only an item whose plugin says something else is touched, and in place, because macOS places a
+/// re-created item leftmost (under the overflow chevron). Creation order decides where an item lands: the
+/// newest item is the leftmost, so plugin items are created before Top Frame's own items to keep them on
+/// the visible side of the bar.
 pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
     let visible = bar_plugins(list);
-    let snapshot = serde_json::to_string(&visible).unwrap_or_default();
-    if PLUGIN_TRAY_SNAPSHOT.with(|s| *s.borrow() == snapshot) {
-        return Ok(());
-    }
-    PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().clear());
-    let mut wanted = Vec::new();
-    for plugin in &visible {
-        let id = plugin["id"].as_str().unwrap_or("plugin").to_string();
-        if let Some((name, menu, icon, template)) = tray_parts(app, &id, plugin)? {
-            wanted.push((id, (name, menu, icon, template)));
-        }
-    }
-    let reuse = PLUGIN_TRAYS.with(|trays| {
-        let trays = trays.borrow();
-        trays.len() == wanted.len() && trays.iter().zip(wanted.iter()).all(|((id, _), (want, _))| id == want)
+    let ids: Vec<&str> = visible.iter().map(|p| p["id"].as_str().unwrap_or("plugin")).collect();
+    // One that went leaves the others where they are.
+    let shown: Vec<String> = PLUGIN_TRAYS.with(|trays| trays.borrow().iter().map(|t| t.id.clone()).collect());
+    shown.iter().filter(|id| !ids.contains(&id.as_str())).for_each(|id| {
+        remove_one(app, id);
     });
-    // Items created while icons are hidden are never placed by macOS. Lift the hiding for the
-    // moment the new status items are made, then put it back once they are on the bar.
-    let mode = crate::hide::mode();
-    let lifted = crate::hide::is_active() && !reuse;
-    if lifted {
-        crate::hide::deactivate();
-    }
+    let reuse = PLUGIN_TRAYS.with(|trays| trays.borrow().iter().map(|t| t.id.as_str()).eq(ids.iter().copied()));
     if reuse {
-        PLUGIN_TRAYS.with(|trays| {
-            let trays = trays.borrow();
-            for ((_, tray), (_, (name, menu, icon, template))) in trays.iter().zip(wanted) {
-                if template {
-                    tray.set_icon_templated(Some(icon))?;
-                } else {
-                    tray.set_icon(Some(icon))?;
-                }
-                tray.set_menu(Some(menu))?;
-                tray.set_tooltip(Some(name))?;
+        return PLUGIN_TRAYS.with(|trays| {
+            for (shown, plugin) in trays.borrow_mut().iter_mut().zip(&visible).filter(|(shown, plugin)| shown.shows != **plugin) {
+                let Some((name, menu, face)) = tray_parts(app, &shown.id, plugin)? else { continue };
+                shown.tray.set_menu(Some(menu))?;
+                shown.tray.set_tooltip(Some(name))?;
+                set_face(&shown.tray, face);
+                shown.shows = plugin.clone();
             }
-            Ok::<(), tauri::Error>(())
-        })?;
-    } else {
-        // tray_parts() just registered every dropdown link above; reset_trays() clears that map
-        // along with the old trays, so put the freshly built links back after it (Astra F18).
-        let fresh_links = PLUGIN_LINK_TARGETS.with(|links| links.borrow().clone());
+            Ok(())
+        });
+    }
+    with_icons_shown(app, || {
         reset_trays(app);
-        PLUGIN_LINK_TARGETS.with(|links| *links.borrow_mut() = fresh_links);
         let mut built = Vec::new();
-        for (id, (name, menu, icon, template)) in wanted.into_iter().rev() {
-            let builder = TrayIconBuilder::with_id(format!("plugin-{id}"));
-            let builder = if template { builder.icon_templated(icon) } else { builder.icon(icon) };
-            let tray = builder.tooltip(&name).menu(&menu).show_menu_on_left_click(true).build(app)?;
-            built.push((id, tray));
-        }
-        // Stored in display order: the reuse check compares ids position by position.
+        let made = visible.iter().zip(&ids).rev().try_for_each(|(plugin, id)| {
+            if let Some(parts) = tray_parts(app, id, plugin)? {
+                built.push(PluginTray { id: id.to_string(), tray: build_tray(app, id, parts)?, shows: plugin.clone() });
+            }
+            Ok(())
+        });
+        // Stored in display order: the reuse check compares ids position by position. Items made before a
+        // failure are kept too, so the next look replaces them.
         built.reverse();
         PLUGIN_TRAYS.with(|trays| *trays.borrow_mut() = built);
         // Created last = leftmost = first into the overflow. Give the built-in items to macOS
         // after the plugin items so the plugins keep the visible end of the bar.
         crate::app::rebuild_own_bar(app);
-    }
-    PLUGIN_TRAY_SNAPSHOT.with(|s| *s.borrow_mut() = snapshot);
-    if lifted && mode != crate::hide::Mode::All {
-        crate::app::hide_after_placed(app, mode);
-    }
-    Ok(())
+        made
+    })
+}
+
+/// Changes the picture of a status item that is on the bar.
+fn set_face(tray: &TrayIcon, face: crate::widget::Img) {
+    #[cfg(target_os = "macos")]
+    crate::bar::set_picture(tray, face);
+    #[cfg(not(target_os = "macos"))]
+    let _ = tray.set_icon(Some(Image::new_owned(face.rgba, face.w, face.h)));
 }
 
 /// Where macOS put each plugin status item, for diagnostics (`topframe plugin_rects`).
 pub fn rects() -> Vec<Value> {
-    PLUGIN_TRAYS.with(|trays| trays.borrow().iter().map(|(id, tray)| json!({"id": id, "rect": tray.rect().ok().flatten()})).collect())
+    PLUGIN_TRAYS.with(|trays| trays.borrow().iter().map(|t| json!({"id": t.id, "rect": t.tray.rect().ok().flatten()})).collect())
 }
 
 /// Resolve only links validated during the latest tray synchronization.
@@ -1981,7 +2073,7 @@ pub fn link_for_menu_id(id: &str) -> Option<String> {
 /// dropdown row that carries an `href`. Both are checked against the scheme the plugin declared,
 /// so the button can never open anything the dropdown itself could not.
 pub fn open_target(base: &Path, id: &str) -> Result<Option<String>, String> {
-    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    let (p, m) = installed(base, id)?;
     Ok(open_url(&m, &state(&p)["items"]))
 }
 
@@ -2448,6 +2540,73 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
     }
 
     #[test]
+    fn a_plugin_is_due_by_its_own_clock() {
+        let (root, source) = fixture(5, &[], "#!/bin/sh\necho hi\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        let dir = base.join("runner-test");
+        assert_eq!(due_in(&dir, 1_000_000), None, "off");
+        let save = |v: Value| write_state(&dir, &v).unwrap();
+        save(json!({"enabled":true}));
+        assert_eq!(due_in(&dir, 1_000_000), Some(0), "on and never ran");
+        save(json!({"enabled":true,"lastRunMs":1_000_000}));
+        assert_eq!(due_in(&dir, 1_010_000), Some(50_000), "it runs every minute");
+        assert_eq!(due_in(&dir, 1_060_000), Some(0), "the same file, a minute later");
+        assert_eq!(due_in(&dir, 900_000), Some(0), "a clock set back does not hold it");
+        save(json!({"enabled":true,"paused":true,"lastRunMs":1_000_000}));
+        assert_eq!(due_in(&dir, 9_000_000), None, "paused");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn leftovers_of_a_cut_short_update_are_no_plugins() {
+        let (root, source) = fixture(5, &[], "#!/bin/sh\necho hi\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        let ids = |v: Value| v.as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let own = base.join("runner-test");
+        for left in [".previous-runner-test-0-1", ".reinstall-runner-test-0-1"] {
+            fs::create_dir(base.join(left)).unwrap();
+            fs::copy(own.join("plugin.json"), base.join(left).join("plugin.json")).unwrap();
+        }
+        let ours = base.join(format!(".reinstall-other-{}-1", std::process::id()));
+        fs::create_dir(&ours).unwrap();
+        assert_eq!(ids(list(&base).unwrap()), ["runner-test"], "listed once, and no broken entries");
+        tidy(&base);
+        assert!(ours.is_dir(), "an update of this process may still be running");
+        assert_eq!(folders(&base), [own.clone()]);
+        assert!(!base.join(".previous-runner-test-0-1").exists() && !base.join(".reinstall-runner-test-0-1").exists());
+        // The app went away between the two moves: the old copy is the plugin.
+        fs::rename(&own, base.join(".previous-runner-test-0-2")).unwrap();
+        tidy(&base);
+        assert_eq!(ids(list(&base).unwrap()), ["runner-test"]);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_plugin_is_found_by_its_id_also_in_a_renamed_folder() {
+        let (root, source) = fixture(5, &[], "#!/bin/sh\necho hi\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        assert_eq!(installed(&base, "runner-test").unwrap().0, base.join("runner-test"));
+        fs::rename(base.join("runner-test"), base.join("mine")).unwrap();
+        assert_eq!(installed(&base, "runner-test").unwrap().0, base.join("mine"));
+        assert!(installed(&base, "mine").is_err() && installed(&base, "../store").is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_bar_reads_only_what_it_shows() {
+        let (root, source) = fixture(5, &[], "#!/bin/sh\necho hi\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        write_state(&base.join("runner-test"), &json!({"enabled":true,"output":"hi","items":[{"title":"hi"}]})).unwrap();
+        let want = json!([{"id":"runner-test","name":"Runner Test","enabled":true,"render":"dashboard","urlScheme":null,"items":[{"title":"hi"}]}]);
+        assert_eq!(bar_list(&base), want);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn a_lock_left_by_a_crash_does_not_block_a_plugin_for_good() {
         let (root, source) = fixture(5, &[], "#!/bin/sh\necho hi\n");
         let base = root.join("store");
@@ -2467,19 +2626,21 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
     fn only_enabled_and_due_plugins_run() {
         let (root, source) = fixture(5, &[], "#!/bin/sh\necho hi\n");
         let base = root.join("store");
-        assert!(!run_due(&base), "nothing installed");
+        assert_eq!(run_due(&base), (false, None), "nothing installed");
         install(&base, source.to_str().unwrap()).unwrap();
-        assert!(!run_due(&base), "installed but off");
+        assert_eq!(run_due(&base), (false, None), "installed but off");
         set_enabled(&base, "runner-test", true).unwrap();
         assert!(take_changed(), "switching it on is a change the menu bar has to follow");
-        assert!(run_due(&base), "on and never ran");
-        assert!(!run_due(&base), "ran a moment ago");
+        let (ran, next) = run_due(&base);
+        assert!(ran, "on and never ran");
+        assert!(next.is_some_and(|t| t > Duration::from_secs(50) && t <= Duration::from_secs(60)), "next in a minute: {next:?}");
+        assert!(!run_due(&base).0, "ran a moment ago");
         // The clock was set back since the last run: run now instead of waiting for the old time.
         let dir = base.join("runner-test");
         let mut s = state(&dir);
         s["lastRunMs"] = json!(u64::MAX);
         write_state(&dir, &s).unwrap();
-        assert!(run_due(&base));
+        assert!(run_due(&base).0);
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2793,7 +2954,8 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         let base = std::env::temp_dir().join(format!("topframe-consent-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         // A bundled plugin that uses the network, installed as an older copy that did not.
-        let (_, new) = bundled_manifests().into_iter().find(|(_, m)| m.permissions.network).expect("one bundled plugin uses the network");
+        let bundled = bundled_manifests();
+        let (_, new) = bundled.iter().find(|(_, m)| m.permissions.network).expect("one bundled plugin uses the network");
         install_bundled(&base, &new.id).unwrap().unwrap();
         let dir = base.join(&new.id);
         let current = list(&base).unwrap()[0].clone();
