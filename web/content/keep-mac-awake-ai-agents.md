@@ -40,9 +40,9 @@ Turn on **Keep agents working with the lid closed** and a long run can continue 
 
 ## Also useful for agents
 
-- **Agent sessions.** Turn on **Track agent sessions** under **Settings, Dashboard** to keep a local timeline of each run with its CPU and GPU peaks.
+- **Agent sessions.** Turn on **Track agent sessions** under **Settings, System history** to keep a local timeline of each run with its CPU and GPU peaks.
 - **A shortcut.** Option-Command-A starts or stops a keep-awake session by hand; `topframe awake 30` does the same from a terminal.
-- **A local MCP bridge.** `topframe mcp` gives an agent five read-only tools for your Mac's status over stdio. Writes are off unless you enable them, need a token, and ask for confirmation on the Mac every time. To add it to Claude Code:
+- **A local MCP bridge.** `topframe mcp` gives an agent six read-only tools for your Mac's status over stdio. Writes are off unless you enable them, need a token, and ask for confirmation on the Mac every time. To add it to Claude Code:
 
 ```
 claude mcp add topframe -- "/Applications/Top Frame.app/Contents/MacOS/barwatch" mcp

@@ -18,7 +18,7 @@ Facts about other apps come from their App Store pages and GitHub repositories. 
 
 ## The built-in command: caffeinate
 
-`caffeinate` is a command-line tool that comes with macOS. The manual page on this Mac lists these options:
+`caffeinate` is a command-line tool that comes with macOS. Its manual page lists these options:
 
 - `-d` prevents the display from sleeping.
 - `-i` prevents the system from sleeping when idle.

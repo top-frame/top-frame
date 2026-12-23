@@ -24,7 +24,7 @@ Top Frame shows ping latency, packet loss and DNS speed in the Mac menu bar, for
 
 - Packet loss (passive or active), jitter, min, average and max, a quality grade and a sparkline with loss marks.
 - **DNS latency** for the system resolver and the public resolvers 1.1.1.1, 8.8.8.8 and 9.9.9.9 when resolver probing is on.
-- One-click **DNS presets** (Cloudflare, Google, Quad9, 114DNS, dnscrypt-proxy), custom servers and cache flush.
+- One-click **DNS presets** (Cloudflare, Google, Quad9, NextDNS, AdGuard, 114DNS, dnscrypt-proxy), custom servers and cache flush.
 - **Captive portal** detection with an Open login button, and an **outage log** that survives restarts.
 - A **speed test** using macOS's `networkQuality`: download and upload, latency under load, a bufferbloat grade and a verdict on whether the Wi-Fi link or the internet line is the bottleneck.
 - **Per-app data usage** for today, 7 or 30 days, with CSV or JSON export.

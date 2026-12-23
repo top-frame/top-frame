@@ -419,6 +419,7 @@
 }
 
 .site-header nav a {
+  white-space: nowrap;
   align-items: center;
   gap: .12rem;
   min-height: 2.75rem;
@@ -3058,6 +3059,7 @@ svg {
 /* Header with six links and the quick-nav button */
 .header-content { grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.5rem; }
 .desktop-nav { justify-content: center; gap: clamp(.68rem, 1.05vw, 1.3rem); }
+@media (max-width: 80rem) { .desktop-nav .hide-md { display: none; } }
 .header-actions { gap: 0.5rem; }
 
 /* The 5.0 release tab in the main nav (home, guides and the release page) */
