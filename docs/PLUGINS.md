@@ -10,7 +10,7 @@ need macOS.
 
 ## The store
 
-**Settings › Plugins** lists the 34 plugins that ship with Top Frame 5.0. Click **Install**, fill in the
+**Settings › Plugins** lists the 35 plugins that ship with Top Frame 5.0. Click **Install**, fill in the
 settings if it has any, and switch it on. It starts switched off.
 
 Each one is checked before a release: the manifest is valid, it runs inside the sandbox, its output can
@@ -30,6 +30,7 @@ Frame's own memory.
 | Chip and cores, macOS version | What this Mac is and runs |
 | **Battery** | |
 | Battery health, Battery plus | Health, cycles, charger power, last night's drain |
+| Charging a device | Charging speed of a phone or other USB-C device on the Mac, its battery level, and what that costs the Mac |
 | **Network** | |
 | Local IP address, Public IP address * | Addresses, router, VPN |
 | Server check * | Whether a server answers on a port, and how fast |
