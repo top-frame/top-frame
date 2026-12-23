@@ -2,7 +2,8 @@ name: macOS
 
 # The Rust side on a Mac. GitHub's macOS runners are scarce: a job can wait 15 minutes and then be
 # dropped ("not acquired by Runner"). So this is one job, and it runs only when a change can affect
-# it. Everything that does not need a Mac is in ci.yml, on Linux.
+# it. Everything that does not need a Mac is in ci.yml, on Linux. When a job was dropped, run it by hand
+# on an Intel Mac: `gh workflow run macos.yml --ref BRANCH -f runner=macos-26-intel`.
 
 on:
   push:
@@ -11,6 +12,12 @@ on:
   pull_request:
     paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, .github/workflows/macos.yml]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac that runs it. macos-26-intel has the same macOS and Xcode; use it when no Apple silicon Mac is free
+        type: choice
+        options: [macos-latest, macos-26-intel]
+        default: macos-latest
 
 concurrency:
   group: macos-${{ github.ref }}
@@ -22,7 +29,7 @@ permissions:
 jobs:
   check:
     name: check (macos)
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
