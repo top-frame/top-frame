@@ -177,9 +177,8 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
     let mid = H as f64 / 2.0;
     match p {
         Part::Mini { label, value, .. } => {
-            let (cap_l, cap_v) = (f.label.cap(), f.value.cap());
-            f.label.draw(label, x, H as f64 - 3.0 * S / 2.0 - cap_l);
-            f.value.draw(value, x, 4.0 + 0.0 * cap_v);
+            f.label.draw(label, x, H as f64 - 3.0 * S / 2.0 - f.label.cap());
+            f.value.draw(value, x, 4.0);
         }
         Part::Value { text: t, .. } => f.single.draw(t, x, (H as f64 - f.single.cap()) / 2.0),
         Part::Rows { up, down } => {
@@ -615,8 +614,9 @@ fn render(w: usize, colour: bool, draw: impl FnOnce(&NSGraphicsContext)) -> Img 
             rgba[y * w * 4..(y + 1) * w * 4].copy_from_slice(&src[y * stride..y * stride + w * 4]);
             continue;
         }
-        for x in 0..w {
-            rgba[(y * w + x) * 4 + 3] = src[y * stride + x * 4 + 3];
+        let row = src[y * stride..y * stride + w * 4].chunks_exact(4);
+        for (out, ink) in rgba[y * w * 4..(y + 1) * w * 4].chunks_exact_mut(4).zip(row) {
+            out[3] = ink[3];
         }
     }
     Img { w: w as u32, h: H, rgba, template: !colour }

@@ -3584,11 +3584,8 @@ fn spawn_sampler(app: AppHandle) {
                                 if let Some(procs) = recorded_procs.as_mut() {
                                     // Every process feeds the leak trend, not just the top 12: one that slips out of
                                     // the top for a sample would otherwise lose its history and never be flagged.
-                                    let mut top = procs.top(usize::MAX);
+                                    let mut top = procs.top_and_all_memory(12);
                                     let leaks = recorder.leak_tracker.observe(now, cfg.leak_hours, &top.mem);
-                                    for list in [&mut top.cpu, &mut top.mem, &mut top.disk] {
-                                        list.truncate(12);
-                                    }
                                     if cfg.alerts.enabled {
                                         pending_leaks.extend(leaks);
                                     }
@@ -3597,6 +3594,7 @@ fn spawn_sampler(app: AppHandle) {
                                             rt.leaks.observe(now, &top.mem, u64::from(cfg.insights.leak_floor_mb) * 1_048_576);
                                         }
                                     }
+                                    top.mem.truncate(12);
                                     recorder.top = cfg.dvr_enabled.then_some(top);
                                 } else {
                                     recorded_procs = stats::Procs::new().ok();

@@ -214,8 +214,8 @@ pub fn due(now: u32, full_by: u32, lead: u32) -> bool {
 /// combinations of the three settings, nothing the UI could not set by hand.
 pub const PRESETS: &[(&str, &str, bool, u32, bool)] = &[
     ("hold", "Just hold at the limit", false, 7 * 60, true),
-    ("morning", "Full by 07:00", true, 7 * 60, true),
-    ("early", "Full by 05:30", true, 5 * 60 + 30, true),
+    ("morning", "Full by 07:00", true, 7 * 60, false),
+    ("early", "Full by 05:30", true, 5 * 60 + 30, false),
     ("chill", "Full by 07:00, never while hot", true, 7 * 60, true),
 ];
 
@@ -496,8 +496,9 @@ mod tests {
     #[test]
     fn presets_are_real_setups() {
         assert!(PRESETS.len() >= 3);
-        for &(value, _, _, by, _) in PRESETS {
+        for (i, &(value, _, smart, by, hot)) in PRESETS.iter().enumerate() {
             assert!(by < 1440, "{value}");
+            assert!(!PRESETS[..i].iter().any(|p| (p.2, p.3, p.4) == (smart, by, hot)), "{value} does the same as another one");
         }
         assert_eq!(preset("hold").map(|p| p.1), Some(false));
         assert!(preset("churn").is_none());

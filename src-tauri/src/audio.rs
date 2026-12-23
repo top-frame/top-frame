@@ -80,7 +80,11 @@ mod ca {
         base::TCFType,
         string::{CFString, CFStringRef},
     };
-    use std::{ffi::c_void, sync::OnceLock};
+    use std::{
+        ffi::c_void,
+        sync::{Mutex, OnceLock},
+        time::{Duration, Instant},
+    };
 
     const SYSTEM_OBJECT: u32 = 1;
     const SCOPE_GLOBAL: u32 = fourcc(b"glob");
@@ -237,9 +241,26 @@ mod ca {
             .or_else(|| prop_get(id, MUTE, SCOPE_OUTPUT, 1, &mut v).then_some(v != 0))
     }
 
-    fn osascript_volume() -> Option<(Option<u32>, bool)> {
-        let out = crate::tools::run_ok("/usr/bin/osascript", &["-e", "get volume settings"], 6)?;
-        Some(parse_volume_settings(&out))
+    /// What macOS says about the volume of a device that has no volume property (most HDMI and
+    /// DisplayPort outputs). The answer is nearly always "none", and each question is an `osascript`
+    /// process: it is asked on its own thread, once a minute, and only the last answer is used.
+    fn asked_volume(id: u32) -> (Option<u32>, bool) {
+        /// The device, when it was asked about, and what came back.
+        type Asked = Option<(u32, Instant, (Option<u32>, bool))>;
+        static ASKED: Mutex<Asked> = Mutex::new(None);
+        let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        let known = asked.filter(|(device, ..)| *device == id);
+        if known.is_none_or(|(_, at, _)| at.elapsed() >= Duration::from_secs(60)) {
+            *asked = Some((id, Instant::now(), known.map_or((None, false), |k| k.2)));
+            std::thread::spawn(move || {
+                let Some(out) = crate::tools::run_ok("/usr/bin/osascript", &["-e", "get volume settings"], 6) else { return };
+                let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some((_, _, answer)) = asked.as_mut().filter(|(device, ..)| *device == id) {
+                    *answer = parse_volume_settings(&out);
+                }
+            });
+        }
+        known.map_or((None, false), |k| k.2)
     }
 
     pub fn read() -> Option<Output> {
@@ -249,10 +270,9 @@ mod ca {
         let mut muted = muted(id).unwrap_or(false);
         // Only when the device has no software volume at all: ask macOS itself.
         if volume.is_none() {
-            if let Some((v, m)) = osascript_volume() {
-                volume = v;
-                muted |= m;
-            }
+            let (v, m) = asked_volume(id);
+            volume = v;
+            muted |= m;
         }
         let mut devices = vec![];
         for dev in device_ids().into_iter().filter(|d| is_output(*d)) {

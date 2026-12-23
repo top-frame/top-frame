@@ -285,6 +285,51 @@ fn usage_save_due(new_day: bool, retry: Option<Instant>, saved: Instant, now: In
         }
 }
 
+/// A reading that starts a program and takes a second or more. It is made on its own thread: a tick
+/// takes the last answer and never waits for the next one.
+struct Slow<T>(Arc<Mutex<SlowState<T>>>);
+
+struct SlowState<T> {
+    value: Option<T>,
+    /// When the last reading ended.
+    at: Option<Instant>,
+    busy: bool,
+}
+
+impl<T> Default for Slow<T> {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(SlowState { value: None, at: None, busy: false })))
+    }
+}
+
+impl<T: Clone + PartialEq + Send + 'static> Slow<T> {
+    /// The last answer. Starts the next reading once that one is `every` old, and wakes the calling
+    /// thread when it brings something new. A reading that fails keeps the last answer.
+    fn latest(&self, every: std::time::Duration, read: fn() -> Option<T>) -> Option<T> {
+        let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !s.busy && s.at.is_none_or(|at| at.elapsed() >= every) {
+            let (state, caller) = (Arc::clone(&self.0), std::thread::current());
+            let started = std::thread::Builder::new().name("bw-reader".into()).spawn(move || {
+                let value = crate::platform::proc::autorelease(read);
+                let news = {
+                    let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.at, s.busy) = (Some(Instant::now()), false);
+                    let news = value.is_some() && s.value != value;
+                    if news {
+                        s.value = value;
+                    }
+                    news
+                };
+                if news {
+                    caller.unpark();
+                }
+            });
+            s.busy = started.is_ok();
+        }
+        s.value.clone()
+    }
+}
+
 pub struct Sampler {
     sys: System,
     net_bytes: mach::NetBytes,
@@ -302,8 +347,9 @@ pub struct Sampler {
     up_h: Ring,
     disk: (u64, u64),
     disk_io: (f64, f64),
-    /// Last disk read: I/O counters are bytes since then, not since the last tick.
-    disk_at: Instant,
+    /// The startup disk's byte totals at the last look, and when that was. Without one there is no rate
+    /// yet: the first totals are everything since the Mac started.
+    disk_io_last: Option<((u64, u64), Instant)>,
     /// All physical disks: the last rate, and the last byte totals with when they were read.
     disk_all: Option<(f64, f64)>,
     disk_all_last: Option<((u64, u64), Instant)>,
@@ -319,9 +365,8 @@ pub struct Sampler {
     /// Read every 5th detail tick; the ones between reuse it instead of showing none.
     bt: Vec<iokit::Device>,
     bt_at: Option<Instant>,
-    /// Bluetooth module's own reading and its last-probe time (its probe is a slow process).
-    btbatt: Option<btbatt::Report>,
-    btbatt_at: Option<Instant>,
+    /// The Bluetooth module's own reading.
+    btbatt: Slow<btbatt::Report>,
     /// Default audio output and its last-read time.
     audio: Option<audio::Output>,
     audio_at: Option<Instant>,
@@ -525,6 +570,17 @@ fn startup_name(root: &str) -> String {
     }
 }
 
+/// The disk the system starts from: the writable half of the macOS pair where there is one, `/`
+/// elsewhere, and the system drive on Windows (`C:\\`).
+fn startup_disk(disks: &Disks) -> Option<&sysinfo::Disk> {
+    let at = |mount: &Path| disks.iter().find(|d| d.mount_point() == mount);
+    if cfg!(windows) {
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        return at(Path::new(&format!("{drive}\\"))).or_else(|| disks.iter().next());
+    }
+    at(Path::new("/System/Volumes/Data")).or_else(|| at(Path::new("/")))
+}
+
 fn volumes(disks: &Disks) -> Vec<Vol> {
     let mut out: Vec<Vol> = vec![];
     let root = disks.iter().find(|d| d.mount_point() == Path::new("/")).map(|d| d.name().to_string_lossy().into_owned());
@@ -536,7 +592,11 @@ fn volumes(disks: &Disks) -> Vec<Vol> {
         if plumbing || mount.starts_with("/private") || d.total_space() == 0 {
             continue;
         }
-        let name = if mount == "/System/Volumes/Data" || mount == "/" { startup.clone() } else { d.name().to_string_lossy().into_owned() };
+        let mut name =
+            if mount == "/System/Volumes/Data" || mount == "/" { startup.clone() } else { d.name().to_string_lossy().into_owned() };
+        if name.is_empty() {
+            name.clone_from(&mount); // a Windows drive without a label
+        }
         // Mount paths distinguish two real volumes even when both are named "Untitled" and
         // report the same capacity. Only collapse duplicate reports of the same mount.
         if out.iter().any(|v| same_volume_mount(v, &mount)) {
@@ -599,7 +659,7 @@ impl Sampler {
             up_h: Ring::default(),
             disk: (0, 0),
             disk_io: (0.0, 0.0),
-            disk_at: Instant::now(),
+            disk_io_last: None,
             disk_all: None,
             disk_all_last: None,
             vm_prev: None,
@@ -609,8 +669,7 @@ impl Sampler {
             ticks: mach::cpu_ticks(),
             bt: Vec::new(),
             bt_at: None,
-            btbatt: None,
-            btbatt_at: None,
+            btbatt: Slow::default(),
             audio: None,
             audio_at: None,
             load: mach::CpuLoad::default(),
@@ -759,27 +818,27 @@ impl Sampler {
             if space {
                 self.vols = volumes(&self.disks);
             }
-            let data = self
-                .disks
-                .iter()
-                .find(|d| d.mount_point() == Path::new("/System/Volumes/Data"))
-                .or_else(|| self.disks.iter().find(|d| d.mount_point() == Path::new("/")));
-            if let Some(d) = data {
+            let now = Instant::now();
+            if let Some(d) = startup_disk(&self.disks) {
                 if space {
                     self.disk = (d.total_space().saturating_sub(d.available_space()), d.total_space());
                 }
-                let (io, secs) = (d.usage(), self.disk_at.elapsed().as_secs_f64().max(0.05));
-                self.disk_io = (io.read_bytes as f64 / secs, io.written_bytes as f64 / secs);
+                let io = d.usage();
+                let total = (io.total_read_bytes, io.total_written_bytes);
+                self.disk_io =
+                    self.disk_io_last.map_or((0.0, 0.0), |(prev, at)| rate_between(prev, total, now.duration_since(at).as_secs_f64()));
+                self.disk_io_last = Some((total, now));
             }
-            self.disk_at = Instant::now();
             // Every block storage driver is one physical disk, so the sum counts each byte once.
             if let Some(total) = iokit::disk_totals() {
-                let now = Instant::now();
                 if let Some((prev, at)) = self.disk_all_last {
                     self.disk_all = Some(rate_between(prev, total, now.duration_since(at).as_secs_f64()));
                 }
                 self.disk_all_last = Some((total, now));
             }
+        } else if !want.disk {
+            // Nothing reads the rates any more: the last ones must not stand there as if they were current.
+            (self.disk_io, self.disk_io_last, self.disk_all, self.disk_all_last) = ((0.0, 0.0), None, None, None);
         }
         self.detail = want.detail;
 
@@ -902,7 +961,10 @@ impl Sampler {
             }
             (s.cpu_temp, s.gpu_temp) = summarize_temps(&self.temps);
             (s.cpu_temp_max, s.gpu_temp_max) = hottest(&self.temps);
-            s.temps = self.temps.clone();
+            // The whole list is only shown in a window.
+            if want.detail {
+                s.temps.clone_from(&self.temps);
+            }
         } else {
             self.comps = None;
         }
@@ -979,17 +1041,10 @@ impl Sampler {
             self.bt_at = Some(Instant::now());
             s.bluetooth = self.bt.clone();
         }
-        // Bluetooth module: its own probe (`system_profiler`, ~1 s) at the settings' refresh, so
-        // it is not read on every tick. Nothing is read while the module is off.
+        // Bluetooth module: its own probe (`system_profiler`, ~1 s) at the settings' refresh, on its
+        // own thread. Nothing is read while the module is off.
         if want.btbatt {
-            let due = self.btbatt_at.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(want.btbatt_s.max(1) as u64));
-            if due {
-                if let Some(r) = btbatt::read() {
-                    self.btbatt = Some(r);
-                }
-                self.btbatt_at = Some(Instant::now());
-            }
-            s.btbatt = self.btbatt.clone();
+            s.btbatt = self.btbatt.latest(std::time::Duration::from_secs(u64::from(want.btbatt_s.max(1))), btbatt::read);
         }
         // Audio output: a handful of CoreAudio property reads, on its own (short) refresh.
         if want.audio {
@@ -1105,17 +1160,18 @@ impl Walk<'_> {
                 self.scan.cancelled = true;
                 break;
             }
-            let path = entry.path();
-            let Ok(meta) = fs::symlink_metadata(&path) else {
+            // The type comes with the listing; `metadata` does not follow links either.
+            if entry.file_type().is_ok_and(|t| t.is_symlink()) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else {
                 self.scan.unreadable += 1;
                 continue;
             };
-            if meta.file_type().is_symlink() {
-                continue;
-            }
             if !meta.is_dir() {
                 total += allocated(&meta);
             } else if self.dev.is_none_or(|d| Some(d) == volume(&meta)) {
+                let path = entry.path();
                 let size = self.dir(&path);
                 total += size;
                 self.keep(path, size);
@@ -1199,15 +1255,18 @@ pub struct TopProcs {
 /// counts shared framework pages and reads several times too high for most apps. `None` for
 /// processes of other users, which only root may inspect.
 #[cfg(target_os = "macos")]
-fn footprint(pid: u32) -> Option<u64> {
+fn memory_of(p: &sysinfo::Process) -> Option<u64> {
     // SAFETY: zeroed POD out-struct of the size the V4 flavour writes.
     let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
-    let r = unsafe { libc::proc_pid_rusage(pid as i32, libc::RUSAGE_INFO_V4, (&mut info as *mut libc::rusage_info_v4).cast()) };
+    let pid = p.pid().as_u32() as i32;
+    let r = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, (&mut info as *mut libc::rusage_info_v4).cast()) };
     (r == 0).then_some(info.ri_phys_footprint)
 }
+
+/// Windows and Linux: the resident (working set) size.
 #[cfg(not(target_os = "macos"))]
-fn footprint(_: u32) -> Option<u64> {
-    None
+fn memory_of(p: &sysinfo::Process) -> Option<u64> {
+    Some(p.memory())
 }
 
 /// Process table. Created on demand and dropped when the Processes tab closes: it is
@@ -1215,6 +1274,14 @@ fn footprint(_: u32) -> Option<u64> {
 pub struct Procs {
     sys: System,
     last: Instant,
+}
+
+/// The numbers of one process, before the few that are shown get their names.
+struct Usage<'a> {
+    process: &'a sysinfo::Process,
+    cpu: f32,
+    mem: u64,
+    io: f64,
 }
 
 impl Procs {
@@ -1225,71 +1292,78 @@ impl Procs {
         Ok(p)
     }
 
+    /// The `n` largest processes by CPU, by memory and by disk traffic.
     pub fn top(&mut self, n: usize) -> TopProcs {
+        self.top_of(n, n)
+    }
+
+    /// Like `top`, with every process in the memory list: a memory trend needs each one each time.
+    pub fn top_and_all_memory(&mut self, n: usize) -> TopProcs {
+        self.top_of(n, usize::MAX)
+    }
+
+    fn top_of(&mut self, n: usize, n_mem: usize) -> TopProcs {
         let dt = self.last.elapsed().as_secs_f64().max(0.2);
         self.last = Instant::now();
-        self.sys.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage(),
-        );
-        let parent_map: std::collections::HashMap<u32, (Option<u32>, String)> = self
+        let kind = ProcessRefreshKind::nothing().with_cpu().with_disk_usage();
+        #[cfg(not(target_os = "macos"))]
+        let kind = kind.with_memory();
+        self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+        let all: Vec<Usage> = self
             .sys
             .processes()
-            .iter()
-            .map(|(pid, p)| (pid.as_u32(), (p.parent().map(|pp| pp.as_u32()), p.name().to_string_lossy().into_owned())))
-            .collect();
-        let all: Vec<Proc> = self
-            .sys
-            .processes()
-            .iter()
-            .map(|(pid, p)| {
+            .values()
+            .map(|p| {
                 let io = p.disk_usage();
-                let mut group_pid = pid.as_u32();
-                for _ in 0..32 {
-                    let Some(Some(parent)) = parent_map.get(&group_pid).map(|x| x.0) else { break };
-                    if parent <= 1 || parent == group_pid || !parent_map.contains_key(&parent) {
-                        break;
-                    }
-                    group_pid = parent;
-                }
-                let name = parent_map.get(&pid.as_u32()).map(|x| x.1.clone()).unwrap_or_else(|| p.name().to_string_lossy().into_owned());
-                let group_name = if group_pid == pid.as_u32() {
-                    name.clone()
-                } else {
-                    parent_map.get(&group_pid).map(|x| x.1.clone()).unwrap_or_else(|| name.clone())
-                };
-                Proc {
-                    pid: pid.as_u32(),
-                    name,
-                    parent_pid: p.parent().map(|pp| pp.as_u32()),
-                    group_pid,
-                    group_name,
-                    start_secs: p.start_time(),
+                Usage {
+                    process: p,
                     cpu: p.cpu_usage(),
                     // Unmeasured rows stay at 0: ranked last, and never mixed with footprints.
-                    mem: footprint(pid.as_u32()).unwrap_or(0),
+                    mem: memory_of(p).unwrap_or(0),
                     io: (io.read_bytes + io.written_bytes) as f64 / dt,
                 }
             })
             .collect();
-        TopProcs { cpu: top_by(&all, n, &|p| p.cpu as f64), mem: top_by(&all, n, &|p| p.mem as f64), disk: top_by(&all, n, &|p| p.io) }
+        let named = |n: usize, key: &dyn Fn(&Usage) -> f64| top_by(&all, n, key).into_iter().map(|u| self.named(u)).collect();
+        TopProcs { cpu: named(n, &|u| f64::from(u.cpu)), mem: named(n_mem, &|u| u.mem as f64), disk: named(n, &|u| u.io) }
+    }
+
+    /// The row as shown, with the app it belongs to: its topmost ancestor below launchd.
+    fn named(&self, u: &Usage) -> Proc {
+        let name = |p: &sysinfo::Process| p.name().to_string_lossy().into_owned();
+        let parent = |p: &sysinfo::Process| p.parent().filter(|pp| pp.as_u32() > 1 && *pp != p.pid()).and_then(|pp| self.sys.process(pp));
+        let mut group = u.process;
+        for _ in 0..32 {
+            let Some(up) = parent(group) else { break };
+            group = up;
+        }
+        Proc {
+            pid: u.process.pid().as_u32(),
+            name: name(u.process),
+            parent_pid: u.process.parent().map(|pp| pp.as_u32()),
+            group_pid: group.pid().as_u32(),
+            group_name: name(group),
+            start_secs: u.process.start_time(),
+            cpu: u.cpu,
+            mem: u.mem,
+            io: u.io,
+        }
     }
 }
 
 /// The `n` rows with the largest `key`, largest first.
-fn top_by(all: &[Proc], n: usize, key: &dyn Fn(&Proc) -> f64) -> Vec<Proc> {
+fn top_by<'a, T>(all: &'a [T], n: usize, key: &dyn Fn(&T) -> f64) -> Vec<&'a T> {
     if n == 0 || all.is_empty() {
         return Vec::new();
     }
-    let mut idx: Vec<usize> = (0..all.len()).collect();
-    let cmp = |&a: &usize, &b: &usize| key(&all[b]).total_cmp(&key(&all[a]));
-    if idx.len() > n {
-        idx.select_nth_unstable_by(n - 1, cmp);
-        idx.truncate(n);
+    let mut rows: Vec<&T> = all.iter().collect();
+    let cmp = |a: &&T, b: &&T| key(b).total_cmp(&key(a));
+    if rows.len() > n {
+        rows.select_nth_unstable_by(n - 1, cmp);
+        rows.truncate(n);
     }
-    idx.sort_unstable_by(cmp);
-    idx.into_iter().map(|i| all[i].clone()).collect()
+    rows.sort_unstable_by(cmp);
+    rows
 }
 
 #[cfg(test)]
@@ -1364,21 +1438,41 @@ mod tests {
 
     #[test]
     fn unmeasured_memory_ranks_after_measured_rows() {
-        let row = |name: &str, mem: u64| Proc {
-            pid: 1,
-            name: name.into(),
-            parent_pid: None,
-            group_pid: 1,
-            group_name: name.into(),
-            start_secs: 1,
-            cpu: 0.0,
-            mem,
-            io: 0.0,
-        };
-        let all = vec![row("root daemon", 0), row("Safari", 500 << 20), row("Mail", 200 << 20)];
-        let names = |v: Vec<Proc>| v.into_iter().map(|p| p.name).collect::<Vec<_>>();
-        assert_eq!(names(top_by(&all, 3, &|p| p.mem as f64)), ["Safari", "Mail", "root daemon"]);
-        assert_eq!(names(top_by(&all, 2, &|p| p.mem as f64)), ["Safari", "Mail"]);
+        let all = [("root daemon", 0u64), ("Safari", 500 << 20), ("Mail", 200 << 20)];
+        let names = |n: usize| top_by(&all, n, &|p| p.1 as f64).into_iter().map(|p| p.0).collect::<Vec<_>>();
+        assert_eq!(names(3), ["Safari", "Mail", "root daemon"]);
+        assert_eq!(names(2), ["Safari", "Mail"]);
+        assert!(names(0).is_empty());
+    }
+
+    #[test]
+    fn this_process_is_in_the_table_with_its_memory_and_its_app() {
+        let mut procs = Procs::new().unwrap();
+        let top = procs.top_and_all_memory(1);
+        assert_eq!((top.cpu.len(), top.disk.len()), (1, 1));
+        let me = top.mem.iter().find(|p| p.pid == std::process::id()).expect("every process is in the memory list");
+        assert!(me.mem > 1 << 20 && me.start_secs > 0 && !me.name.is_empty() && !me.group_name.is_empty());
+        assert!(top.mem.windows(2).all(|w| w[0].mem >= w[1].mem));
+    }
+
+    #[test]
+    fn a_slow_reading_never_blocks_and_wakes_its_caller() {
+        fn read() -> Option<u32> {
+            Some(7)
+        }
+        let slow = Slow::default();
+        let hour = std::time::Duration::from_secs(3600);
+        assert_eq!(slow.latest(hour, read), None, "the first answer is still on its way");
+        std::thread::park_timeout(std::time::Duration::from_secs(20));
+        assert_eq!(slow.latest(hour, read), Some(7), "the reader woke this thread once it had one");
+    }
+
+    #[test]
+    fn the_first_disk_rate_is_not_everything_since_start_up() {
+        let dir = std::env::temp_dir().join(format!("topframe-diskrate-{}", std::process::id()));
+        let mut s = Sampler::new(&dir.join("usage.json"));
+        let first = s.tick(&Want { disk_io: true, quiet: true, ..Want::default() });
+        assert_eq!((first.disk_read, first.disk_write), (0.0, 0.0));
     }
 
     #[test]
@@ -1419,13 +1513,6 @@ mod tests {
         let stopped = large_folders(&root, 2, &AtomicBool::new(true));
         assert!(stopped.cancelled && stopped.folders.is_empty());
         fs::remove_dir_all(root).unwrap();
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn own_footprint_is_read() {
-        let fp = footprint(std::process::id()).expect("own footprint");
-        assert!(fp > 1 << 20, "footprint {fp}");
     }
 
     /// Same interfaces and addresses sysinfo lists (order aside).

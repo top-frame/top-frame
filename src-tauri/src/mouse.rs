@@ -289,7 +289,8 @@ mod imp {
         static LIVE: Cell<Option<bool>> = const { Cell::new(None) };
     }
 
-    fn zones(mtm: MainThreadMarker) -> Vec<Zone> {
+    /// Whether `f` holds for the bar of any screen. Runs on every mouse move, so it copies nothing.
+    fn any_zone(mtm: MainThreadMarker, f: impl Fn(&Zone) -> bool) -> bool {
         ZONES.with(|z| {
             let mut z = z.borrow_mut();
             // Screens rarely change; reading them on every mouse move would be wasteful.
@@ -318,7 +319,7 @@ mod imp {
                     .collect();
                 *z = Some((Instant::now(), list));
             }
-            z.as_ref().map(|(_, l)| l.clone()).unwrap_or_default()
+            z.as_ref().is_some_and(|(_, list)| list.iter().any(f))
         })
     }
 
@@ -338,15 +339,16 @@ mod imp {
             // SAFETY: AppKit hands us a live event for the duration of the callback.
             let ev = unsafe { e.as_ref() };
             let p = NSEvent::mouseLocation();
-            let (zs, p) = (zones(mtm), (p.x, p.y));
+            let p = (p.x, p.y);
             let kind = ev.r#type();
             // NSEvent mouseLocation and Zone both use Quartz global coordinates (bottom-left origin).
             if kind == NSEventType::MouseMoved {
-                let inside = zs.iter().any(|z| in_trigger_zone(p, z, HOVER_PCT.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0));
+                let part = HOVER_PCT.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0;
+                let inside = any_zone(mtm, |z| in_trigger_zone(p, z, part));
                 if INSIDE.with(|i| i.replace(inside)) != inside {
                     on_event(if inside { Event::Entered } else { Event::Left });
                 }
-            } else if zs.iter().any(|z| in_bar(p, z)) {
+            } else if any_zone(mtm, |z| in_bar(p, z)) {
                 if kind == NSEventType::OtherMouseDown && ev.buttonNumber() == 2 {
                     on_event(Event::MiddleClick);
                 } else if kind == NSEventType::LeftMouseDown || kind == NSEventType::RightMouseDown {
@@ -362,7 +364,7 @@ mod imp {
                         });
                     }
                 }
-            } else if kind != NSEventType::OtherMouseDown && zs.iter().any(|z| below_bar(p, z)) {
+            } else if kind != NSEventType::OtherMouseDown && any_zone(mtm, |z| below_bar(p, z)) {
                 let cg: *mut std::ffi::c_void = unsafe { objc2::msg_send![ev, CGEvent] };
                 if !cg.is_null() {
                     // SAFETY: `cg` is the live CGEvent associated with `ev` for this callback.
