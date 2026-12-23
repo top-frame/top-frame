@@ -30,6 +30,10 @@ switch it on.
   latest rows (up to eight) under its name — the same preview the Settings plugin list has — so a
   plugin like Charging a device reads its readings right on the Overview.
 
+### Fixed in beta.15
+
+- The "Settings › Battery" link in the Battery card looks like a link again, not like a button.
+
 ### Changed in beta.14
 
 - **Moving through the app is smooth.** Switching tabs, opening a Settings section and the command
