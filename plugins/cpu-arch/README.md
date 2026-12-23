@@ -18,4 +18,6 @@ Model: Mac16,8
 
 ## Good to know
 
+- The two core groups carry the names macOS gives them: performance and efficiency, or super and performance on newer
+  chips.
 - Handy when you help someone else or look after several Macs.

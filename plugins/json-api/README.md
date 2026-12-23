@@ -19,7 +19,7 @@ URL: http://sensor.local/state.json
 | Setting | What it does |
 | --- | --- |
 | `JSON_API_URL` | The address, starting with `http://` or `https://`. Required |
-| `JSON_API_PATH` | Where the value is, with dots: `data.temperature`, or `items.0.name` for the first item of a list. Required |
+| `JSON_API_PATH` | Where the value is, with dots: `data.temperature`, or `items.0.name` for the first item of a list (`items[0].name` works too). Required |
 | `JSON_API_UNIT` | Text added after the value, for example ` °C` |
 
 ## Good to know

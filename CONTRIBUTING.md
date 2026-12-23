@@ -6,13 +6,13 @@ CPU.** Ideas are welcome; the smallest version of an idea is the one that ships.
 ## Setup
 
 You need **Rust (stable)** and the **Xcode command line tools** on macOS. The oldest supported Rust is the
-`rust-version` in `src-tauri/Cargo.toml` (1.92); CI also checks the code on that toolchain, so code that
+`rust-version` in `src-tauri/Cargo.toml`; CI also checks the code on that toolchain, so code that
 needs a newer compiler fails the step "Check on the minimum Rust version". Windows and Linux build
 from the same tree; see [docs/PLATFORMS.md](docs/PLATFORMS.md) for what each one supports.
 
 ```bash
 git clone https://github.com/top-frame/top-frame && cd top-frame
-npm install                      # only pulls the Tauri CLI
+npm install                      # the Tauri CLI and the browser tests
 cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
 cargo run  --manifest-path src-tauri/Cargo.toml --features custom-protocol      # the tray process
 ```
@@ -90,6 +90,8 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, and
   rename them in a normal change: `scripts/check-frozen-identity.sh` fails the build if you do.
 - `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` must pass (CI runs them).
 - `for f in ui/*.js; do node --check "$f" || break; done` (every UI script).
+- `npm run test:ui` runs the dashboard and website tests in a browser (`npx playwright install` once), and
+  `python3 -m unittest discover -s scripts -p 'test_*.py'` tests the scripts and the bundled plugins.
 
 ## Making a change
 
