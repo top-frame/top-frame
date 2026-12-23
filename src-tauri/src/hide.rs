@@ -549,7 +549,7 @@ mod imp {
                 let mut ids = ids.borrow_mut();
                 let id = match ids.get(app) {
                     Some(id) => Some(id.clone()),
-                    None => bundle_id(app).inspect(|id| {
+                    None => crate::extras::info(app, "CFBundleIdentifier").inspect(|id| {
                         ids.insert(app.to_path_buf(), id.clone());
                     }),
                 };
@@ -565,21 +565,6 @@ mod imp {
             }
         }
         out
-    }
-
-    /// The bundle's identifier from its `Info.plist`. Not through `NSBundle`, which keeps every bundle it
-    /// was ever asked about in memory: that is hundreds of apps here.
-    fn bundle_id(app: &std::path::Path) -> Option<String> {
-        let cls = AnyClass::get(c"NSDictionary")?;
-        let path = NSString::from_str(app.join("Contents/Info.plist").to_str()?);
-        let key = NSString::from_str("CFBundleIdentifier");
-        // SAFETY: documented NSDictionary class method and getter; both may return nil. The value is
-        // used only when it is a string.
-        unsafe {
-            let info: Option<Retained<AnyObject>> = msg_send![cls, dictionaryWithContentsOfFile: &*path];
-            let id: Option<Retained<AnyObject>> = msg_send![&*info?, objectForKey: &*key];
-            Some(id?.downcast::<NSString>().ok()?.to_string())
-        }
     }
 
     pub fn is_active() -> bool {
@@ -730,7 +715,7 @@ mod imp {
     }
 
     /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also draws each
-    /// app's icon; when macOS does not deliver those, the list comes without them.
+    /// app's icon (some 60 ms: not for the main thread); without them when macOS does not deliver.
     pub fn running_apps(icons: bool) -> Vec<AppInfo> {
         icons
             .then(|| crate::extras::drawn(Duration::from_secs(5), || running_apps_in_pool(true)))
@@ -836,6 +821,15 @@ mod tests {
         assert!(always_running(&cfg, &ids(&["com.other", "com.secret"])));
         assert!(!always_running(&cfg, &ids(&["com.other"])));
         assert!(!always_running(&HideSettings::default(), &ids(&["com.secret"])));
+    }
+
+    /// With icons the list is made on another thread, and it is as long when macOS does not draw them.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_app_list_comes_with_or_without_icons() {
+        let apps = running_apps(true);
+        assert_eq!(apps[0].id, SYSTEM_UI_SERVER);
+        assert!(apps.iter().filter_map(|a| a.icon.as_ref()).all(|i| i.starts_with("data:image/png;base64,iVBORw0KGgo")));
     }
 
     #[test]

@@ -7665,7 +7665,6 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "running_apps_light" => to_json(on_main(app, || hide::running_apps(false)).await.ok_or("timed out listing running apps")?),
         "bluetooth_names" => to_json(json!({ "names": bt_connected_names() })),
         "running_apps" => {
-            // Not on the main thread: drawing all these icons there holds up every window.
             let apps = blocking(|| hide::running_apps(true)).await?;
             st.trim_in.store(2, Relaxed); // the icons are big, short-lived allocations
             to_json(apps)

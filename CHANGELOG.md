@@ -76,7 +76,7 @@ switch it on.
 
 - **No more freezes** when two things touch the menu bar at once: opening Settings › Menu bar, muting a
   module or switching power bank mode while the dashboard is open, or a profile that waits for a password.
-  An app icon that macOS never delivers no longer stops Top Frame either: the app's name stands there.
+  An app icon that macOS never delivers no longer stops Top Frame either: it takes the one inside the app.
 - An item that was hidden and comes back shows its picture right away, and one that shows a paused
   reading says so.
 - Icon names can be as long as Apple's, any single emoji works as an icon, and `topframe doctor` is right
