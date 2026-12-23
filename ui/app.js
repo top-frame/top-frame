@@ -1243,7 +1243,7 @@
         const r = await call("timeline", { from, to });
         if (!ok(r)) { say(when, r); readout.replaceChildren(); return; }
         lastData = r;
-        if (!r.enabled) { when.textContent = "Off — turn on Timeline replay in Dashboard settings."; readout.replaceChildren(); return; }
+        if (!r.enabled) { when.textContent = "Off. Turn on Timeline replay in Settings › System history."; readout.replaceChildren(); return; }
         paint();
       }
     })();
@@ -3225,6 +3225,10 @@
     const fields = [last.spare_pct != null && `spare ${last.spare_pct}%`, last.critical_warning != null && `critical warning ${last.critical_warning}`, last.media_errors != null && `media errors ${last.media_errors}`].filter(Boolean);
     if (fields.length) detail.textContent += ` · ${fields.join(" · ")}`;
   }
+  /** What an empty history page says: nothing recorded yet, or that recording is off. */
+  function noHistory() {
+    if (tools.dvr && !dvrRows.length) set(tools.dvr.summary, S?.dvr_enabled || S?.timeline_enabled ? "No history recorded yet." : "Recording is off. Switch it on above to look back at the last 24 hours.");
+  }
   async function loadDvr(force = false) {
     if (!tools.dvr || (dvrRows.length && !force && historyLoaded)) return;
     const [r, battery, disk] = await Promise.all([call("dvr", { minutes: 1440 }), call("battery_history"), call("disk_history")]); if (!ok(r)) { set(tools.dvr.summary, errText(r)); return; }
@@ -3233,7 +3237,7 @@
     const n = Math.min(96, dvrRows.length), marks = Array.from({ length: n }, (_, j) => { const i = n < 2 ? 0 : Math.round(j * (dvrRows.length - 1) / (n - 1)), x = dvrRows[i], b = el("button", "dvr-mark"); b.type = "button"; b.title = `${new Date(x.ts * 1000).toLocaleTimeString()} · CPU ${Math.round(x.cpu)}%${x.marks?.length ? " · " + x.marks.join(", ") : ""}`; b.setAttribute("aria-label", b.title); b.style.setProperty("--v", Math.max(5, Math.min(100, x.cpu || 0)) + "%"); b.classList.toggle("marked", !!x.marks?.length); b.addEventListener("click", () => { dvrIndex = i; tools.dvr.range.value = i; tools.dvr.drawDvrPoint(); }); return b; });
     tools.dvr.track.replaceChildren(...marks);
     tools.dvr.exportBtn.disabled = !dvrRows.length;
-    if (dvrRows.length) tools.dvr.drawDvrPoint(); else set(tools.dvr.summary, "No history recorded yet.");
+    if (dvrRows.length) tools.dvr.drawDvrPoint(); else noHistory();
     historyChart(tools.dvr.batteryCard, ok(battery) ? battery : [], "health", "%"); historyChart(tools.dvr.diskCard, ok(disk) ? disk : [], "wear_used_pct", "%"); nvmeDetail(tools.dvr.diskCard, ok(disk) ? disk : []); historyChart(tools.dvr.powerCard, dvrRows, "system_watts", " W"); historyLoaded = true;
   }
 
@@ -3830,7 +3834,6 @@
         row("Dashboard style", "Simple shows numbers with small graphs. Also on the Overview tab", viewSel),
         row("Tile size", "Compact fits three tiles per row", prefSelect([["", "Large"], ["compact", "Compact"]], "tilesize", "")),
         tiles, cards, note("Click a tile to see its details. Cards with no data on this Mac (no GPU, no battery…) stay hidden either way.")),
-      group("History", row("Record local system history", "Stores a sample every 10 seconds on this Mac", onoff(S, "dvr_enabled")), row("Timeline replay", "Look back at any moment of the last two days on the dashboard", onoff(S, "timeline_enabled")), row("Keep recordings for", "Days, today included. Older recordings are deleted once a day", amount(S, "dvr_keep_days", 1, 30, "days")), (() => { const u = el("div", "sub", "Reading disk use…"); call("dvr_usage").then((n) => { u.textContent = ok(n) ? `Recordings are using ${size(n)} on disk.` : ""; }); return u; })(), row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")), row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h"))),
       group("Units",
         row("Temperature", null, prefSelect([["c", "Celsius"], ["f", "Fahrenheit"]], "temp", "c")),
         row("Network speeds", null, prefSelect([["bytes", "Bytes (MB/s)"], ["bits", "Bits (Mbit/s)"]], "units", "bytes"))),
@@ -4879,7 +4882,7 @@
       out.push(b);
     }
     if (window.__WELCOME) {
-      const w = tpl(`<div class="hero-card"><div><h2>Welcome to Top Frame</h2><p>Your Mac, at a glance, in about 21 MB.</p><ol><li>CPU, memory and ping now live in your menu bar, top right.</li><li>Click any of them for the dashboard, right-click for the menu.</li><li data-mac="1">Allow Top Frame under <b>System Settings › Menu Bar</b> if items are hidden.</li></ol><p data-mac="1">Wi-Fi names need optional Location Services access. Experimental icon hiding can be enabled later in Settings › Hide icons.</p><div class="pill" data-r="act"></div><div class="msg" data-r="setup-msg"></div></div></div>`);
+      const w = tpl(`<div class="hero-card"><div><h2>Welcome to Top Frame</h2><p>Your Mac, at a glance, in about 16 MB.</p><ol><li>CPU, memory and ping now live in your menu bar, top right.</li><li>Click any of them for the dashboard, right-click for the menu.</li><li data-mac="1">Allow Top Frame under <b>System Settings › Menu Bar</b> if items are hidden.</li></ol><p data-mac="1">Wi-Fi names need optional Location Services access. Experimental icon hiding can be enabled later in Settings › Hide icons.</p><div class="pill" data-r="act"></div><div class="msg" data-r="setup-msg"></div></div></div>`);
       const act = $("[data-r=act]", w);
       const setupMsg = $(`[data-r=setup-msg]`, w);
       act.append(...[btn("Open Menu Bar settings", () => call("open_menubar_settings").then(failToast)), btn("Optional: allow Wi-Fi name", async () => { const r = await call("wifi_name_access"); setupMsg.textContent = r === "asked" ? "Answer the macOS permission prompt." : r === "settings" ? "Enable Top Frame in Location Services." : ok(r) ? "Wi-Fi name access is ready." : errText(r); }), btn("All permissions", () => $("#permissions")?.scrollIntoView?.({ block: "start" }))].map(macOnly), btn("Got it", async () => { await saveNow(); if (!saveStatus.childElementCount) closeWindow(); }, "primary"));
@@ -5157,7 +5160,7 @@
   const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, battery: batteryGroups, thanks: thanksGroups, about: aboutGroups };
 
   const SECTION_FIELDS = {
-    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles", "paused_until", "screenshot_clipboard", "speed_every_h"], plugins: ["plugins_ov", "plugins_tools"], dashboard: ["dvr_enabled", "dvr_keep_days", "agent_history", "leak_hours", "ui_keep_s", "timeline_enabled", "insights"],
+    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles", "paused_until", "screenshot_clipboard", "speed_every_h"], plugins: ["plugins_ov", "plugins_tools"], dashboard: ["ui_keep_s", "insights"], dvr: ["dvr_enabled", "timeline_enabled", "dvr_keep_days", "agent_history", "leak_hours"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
     alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
@@ -5456,10 +5459,21 @@
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.
+  function recordingGroup() {
+    const used = el("div", "sub", "Reading disk use…");
+    call("dvr_usage").then((n) => { used.textContent = ok(n) ? `Recordings are using ${size(n)} on disk.` : ""; });
+    const sw = (key) => { const c = onoff(S, key); c.addEventListener("change", noHistory); return c; };
+    return group("Recording",
+      row("Record local system history", "Stores a sample every 10 seconds on this Mac", sw("dvr_enabled")),
+      row("Timeline replay", "Look back at any moment of the last two days on the dashboard", sw("timeline_enabled")),
+      row("Keep recordings for", "Days, today included. Older recordings are deleted once a day", amount(S, "dvr_keep_days", 1, 30, "days")), used,
+      row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")),
+      row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h")));
+  }
   function dvrGroups() {
     const host = el("div", "dvr-host");
     buildDvr(host); loadDvr(true);
-    return [host];
+    return [recordingGroup(), host];
   }
   // Settings › Plugins: a searchable, checksum-verified gallery you can install from in one click.
   // Each card names the plugin, what it does and the permission it asks for, so the choice is
@@ -5822,7 +5836,7 @@
       if (!q) { index = null; show(cur); applyAdv(); return; }
       $$(".nav", shell).forEach((n) => n.classList.toggle("on", false));
       const parts = [el("h1", "", "Search"), el("p", "lead", "Settings matching “" + find.value.trim() + "”")];
-      if (!index) index = sections.map(([id, title]) => [id, title, LIVE_SECTIONS.has(id) ? null : BUILDERS[id]()]);
+      if (!index) index = sections.map(([id, title]) => [id, title, id === "dvr" ? [recordingGroup()] : LIVE_SECTIONS.has(id) ? null : BUILDERS[id]()]);
       index.forEach(([id, title, built]) => {
         if (!built) {
           if (title.toLowerCase().includes(q)) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; index = null; show(id); applyAdv(); }); parts.push(h); }

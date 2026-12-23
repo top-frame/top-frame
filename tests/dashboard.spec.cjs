@@ -448,6 +448,24 @@ test("process actions sit behind More and priority rejects raising", async ({ pa
   await expect(page.getByText(/Enter a priority from 0 to 20/)).toBeVisible();
 });
 
+test("recording is switched on where the plugins and the guides say: System history", async ({ page }) => {
+  await answers(page, () => { window.__own = { dvr: () => [] }; });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await expect(page.getByText("Dashboard style")).toBeVisible();
+  await expect(page.getByText("Record local system history")).toHaveCount(0);
+  await page.getByRole("button", { name: "System history" }).click();
+  await expect(page.getByText("Recording is off. Switch it on above to look back at the last 24 hours.")).toBeVisible();
+  const record = page.locator(".set", { hasText: "Record local system history" }).locator("input");
+  await expect(record).not.toBeChecked();
+  await record.click();
+  await expect(page.getByText("No history recorded yet.")).toBeVisible();
+  // The search still finds the switch by its text.
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("record local");
+  await expect(page.getByRole("button", { name: "System history ›" })).toBeVisible();
+  await expect(record).toBeChecked();
+});
+
 test("system history power card has an icon", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "System history" }).click();
@@ -1079,7 +1097,7 @@ test("webhooks can be added, tested and removed from Alerts", async ({ page }) =
 
 test("settings rows name their control from the visible title", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
-  await page.getByRole("button", { name: "Dashboard" }).click();
+  await page.getByRole("button", { name: "System history" }).click();
   const input = page.locator(".set", { hasText: "Memory leak window" }).first().locator("input");
   await expect(input).toHaveAccessibleName(/Memory leak window/);
 });
@@ -1230,15 +1248,27 @@ test("the tab highlight never leaves the tab bar while it slides", async ({ page
 
 // Motion budget: a switch is one composited fade. Every finite animation may only move transform and
 // opacity, use a cubic-bezier (never linear(), which WebKit runs on the main thread), and end within 260 ms.
-const finiteAnimations = (page) => page.evaluate(() => document.getAnimations()
-  .filter((a) => a.effect.getComputedTiming().iterations !== Infinity)
-  .map((a) => ({
-    props: a.effect.getKeyframes().flatMap((k) => Object.keys(k)).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
-    easing: a.effect.getComputedTiming().easing,
-    end: a.effect.getComputedTiming().endTime,
-  })));
-async function expectSwitchMotion(page) {
-  const seen = await finiteAnimations(page);
+// The click (or the key) and the reading both happen in the page: on a busy machine a second call could come
+// after the fade is over.
+const animationsAfter = (target, key) => target.evaluate(async (node, key) => {
+  if (key) node.dispatchEvent(new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true }));
+  else node.click();
+  const read = () => document.getAnimations()
+    .filter((a) => a.effect.getComputedTiming().iterations !== Infinity)
+    .map((a) => ({
+      props: a.effect.getKeyframes().flatMap((k) => Object.keys(k)).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)),
+      easing: a.effect.getComputedTiming().easing,
+      end: a.effect.getComputedTiming().endTime,
+    }));
+  let seen = read();
+  for (let frame = 0; frame < 10 && !seen.length; frame++) {
+    await new Promise(requestAnimationFrame);
+    seen = read();
+  }
+  return seen;
+}, key);
+async function expectSwitchMotion(target, key) {
+  const seen = await animationsAfter(target, key);
   expect(seen.length).toBeGreaterThan(0);
   for (const a of seen) {
     expect(a.props.every((p) => p === "transform" || p === "opacity"), JSON.stringify(a)).toBe(true);
@@ -1249,19 +1279,16 @@ async function expectSwitchMotion(page) {
 
 test("tab, settings and palette motion is one transform/opacity fade", async ({ page }) => {
   await page.goto("/index.html#mock");
-  await page.getByRole("tab", { name: "Network" }).click();
-  await expectSwitchMotion(page);
-  await page.getByRole("tab", { name: "Tools" }).click();
-  await expectSwitchMotion(page);
+  await expectSwitchMotion(page.getByRole("tab", { name: "Network" }));
+  await expectSwitchMotion(page.getByRole("tab", { name: "Tools" }));
   const settings = await page.context().newPage(); // a hash-only goto would keep the popover
   await settings.goto("/index.html#mock-settings");
-  await settings.locator(".nav[data-id=battery]").click();
-  await expectSwitchMotion(settings);
+  await expectSwitchMotion(settings.locator(".nav[data-id=battery]"));
   const palette = await page.context().newPage();
   await palette.goto("/index.html#mock");
-  await palette.keyboard.press("Meta+k");
+  await expect(palette.getByRole("tab", { name: "Network" })).toBeVisible();
+  await expectSwitchMotion(palette.locator("body"), { key: "k", metaKey: true });
   await expect(palette.locator(".cmdk")).toBeVisible();
-  await expectSwitchMotion(palette);
 });
 
 test("ten rapid tab clicks end on the last pane with one visible pane and nothing animating", async ({ page }) => {
