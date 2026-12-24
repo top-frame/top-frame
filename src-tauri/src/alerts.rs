@@ -4,7 +4,7 @@
 
 use crate::{history::Event, ping, settings::AlertSettings, stats::Snapshot};
 use serde::Serialize;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Alert {
@@ -84,7 +84,8 @@ pub struct Engine {
     pub idle_s: f64,
     /// When the current stretch at the Mac began (break reminder).
     work_since: Option<u64>,
-    bluetooth_low: HashSet<String>,
+    /// Devices already warned about, and whether each is an audio accessory.
+    bluetooth_low: HashMap<String, bool>,
     /// Consecutive readings with a fan stalled while the CPU is hot.
     fan_stall_run: u32,
 }
@@ -148,13 +149,15 @@ impl Engine {
     /// Emits one low battery alert per connected peripheral until it recovers or disconnects.
     /// Each device is keyed by its `id`; the name is only for the text, since two can share one.
     pub fn evaluate_bluetooth(&mut self, devices: &[(String, String, u32)], low_pct: u32) -> Vec<Alert> {
-        self.bluetooth_low.retain(|id| devices.iter().any(|(i, _, pct)| i == id && *pct <= low_pct));
+        // Audio accessories (their id is their name) are read only while the dashboard is open, so one that
+        // is missing has not gone away: only a higher reading re-arms it.
+        self.bluetooth_low.retain(|id, audio| devices.iter().find(|(i, ..)| i == id).map_or(*audio, |(_, _, pct)| *pct <= low_pct));
         // One combined alert for everything that newly dropped low: the delivery queue dedupes by
         // `key`, so separate alerts with the same key would overwrite one another and lose a
         // warning the latch would not repeat (Astra F31/F24).
         let mut fresh: Vec<String> = Vec::new();
         for (id, name, percent) in devices.iter().filter(|(_, _, pct)| *pct <= low_pct) {
-            if self.bluetooth_low.insert(id.clone()) {
+            if self.bluetooth_low.insert(id.clone(), id == name).is_none() {
                 fresh.push(format!("{name} is at {percent}%"));
             }
         }
@@ -753,6 +756,17 @@ mod tests {
         e.evaluate_bluetooth(&[("aa".into(), "Keyboard".into(), 16)], 15);
         assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
         e.evaluate_bluetooth(&[], 15);
+        assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
+    }
+
+    #[test]
+    fn headphones_do_not_alert_again_each_time_the_dashboard_opens() {
+        let mut e = Engine::default();
+        let low = vec![("Buds".into(), "Buds".into(), 12)];
+        assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
+        e.evaluate_bluetooth(&[], 15);
+        assert!(e.evaluate_bluetooth(&low, 15).is_empty());
+        e.evaluate_bluetooth(&[("Buds".into(), "Buds".into(), 90)], 15);
         assert_eq!(e.evaluate_bluetooth(&low, 15).len(), 1);
     }
 

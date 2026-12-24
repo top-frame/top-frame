@@ -53,12 +53,14 @@ pub struct Sample {
 /// Merges duplicate names (helper processes of one app), names an unnamed row "unknown", ranks by
 /// bytes and collapses everything past `n` into a single "other" row. The one place both the
 /// stored sample and the hourly buckets are shaped, so they stay the same.
-fn rank(by: BTreeMap<String, (u64, u64)>, n: usize) -> Vec<AppBytes> {
+fn rank(mut by: BTreeMap<String, (u64, u64)>, n: usize) -> Vec<AppBytes> {
+    // Stored samples carry an "other" row of their own: it joins this one instead of making a second.
+    let other = by.remove("other");
     let mut v: Vec<AppBytes> = by.into_iter().map(|(name, (sent, received))| AppBytes { name, sent, received }).collect();
     v.sort_by(|a, b| (b.sent + b.received).cmp(&(a.sent + a.received)).then_with(|| a.name.cmp(&b.name)));
-    if v.len() > n {
-        let tail = v.split_off(n);
-        let (sent, received) = tail.iter().fold((0u64, 0u64), |(s, r), a| (s + a.sent, r + a.received));
+    if v.len() > n || other.is_some() {
+        let tail = v.split_off(n.min(v.len()));
+        let (sent, received) = tail.iter().fold(other.unwrap_or_default(), |(s, r), a| (s + a.sent, r + a.received));
         v.push(AppBytes { name: "other".into(), sent, received });
     }
     v

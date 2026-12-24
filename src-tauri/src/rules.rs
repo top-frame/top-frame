@@ -161,9 +161,9 @@ struct Watch {
 
 /// A gap between rule evaluations longer than this is unobserved time (monitoring paused, the Mac
 /// slept, a long sampler stall): a sustained condition starts timing afresh instead of counting it.
-/// Sampler ticks are about a second apart, so 30 s is well beyond normal jitter while still catching
-/// a real pause.
-const MAX_OBSERVATION_GAP_S: u64 = 30;
+/// Must stay above the slowest tick, two minutes on battery (`battery_interval_s`), or no rule could
+/// ever hold at that pace.
+const MAX_OBSERVATION_GAP_S: u64 = 150;
 
 impl Store {
     pub fn load(path: &Path) -> Self {

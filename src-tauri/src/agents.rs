@@ -357,8 +357,9 @@ impl Agents {
                 }
                 Some(r) => {
                     let was = r.working;
-                    // New processes started since the last scan count in full.
-                    let used: u64 = cpu.iter().map(|(p, c)| c.saturating_sub(r.cpu.get(p).copied().unwrap_or(0))).sum();
+                    // The whole tree, not each process: the time of a child that ended moves to its parent,
+                    // where it would count a second time, all at once.
+                    let used = cpu.values().sum::<u64>().saturating_sub(r.cpu.values().sum());
                     let secs = now.duration_since(r.at).as_secs_f64().max(0.5);
                     let pct = used as f64 / 1e9 / secs * 100.0;
                     r.peak_cpu_pct = r.peak_cpu_pct.max(pct);

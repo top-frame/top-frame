@@ -682,7 +682,8 @@ fn swap_in(staging: &Path, dst: &Path, manifest: &Manifest) -> Result<(), String
         fs::copy(staging.join(&rel), &tmp).map_err(|e| e.to_string())?;
         fs::rename(&tmp, dst.join(&rel)).map_err(|e| e.to_string())?;
     }
-    if let Some(old) = old_entry.filter(|old| *old != manifest.entry) {
+    // Any case: on a Mac's usual disk `Check.sh` and `check.sh` are one file, the one just written.
+    if let Some(old) = old_entry.filter(|old| !old.eq_ignore_ascii_case(&manifest.entry)) {
         let _ = fs::remove_file(dst.join(old));
     }
     // The menu bar item shows the manifest's name and links.
@@ -1578,8 +1579,9 @@ pub fn preview(base: &Path, id: &str) -> Result<Value, String> {
 fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
     let (p, m) = installed(base, id)?;
     let p = fs::canonicalize(p).map_err(|e| format!("cannot resolve installed plugin path: {e}"))?;
-    let mut s = state(&p);
+    let _run_lock = acquire_run_lock(&p)?;
     if !preview {
+        let s = state(&p);
         if !s["enabled"].as_bool().unwrap_or(false) {
             return Err("enable plugin before running".into());
         }
@@ -1587,7 +1589,6 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
             return Err("plugin paused after exceeding its runtime budget".into());
         }
     }
-    let _run_lock = acquire_run_lock(&p)?;
     let sandbox = Path::new("/usr/bin/sandbox-exec");
     if !sandbox.is_file() {
         return Err("plugin sandbox unavailable; refusing to execute".into());
@@ -1609,7 +1610,19 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
         let parent = base.parent().unwrap_or(base);
         fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
     });
-    let read_data = data_dir.as_ref().map(|d| format!("(allow file-read* (subpath \"{}\"))", quote_path(d))).unwrap_or_default();
+    // The same folder holds what no recording is: the other plugins with their saved keys, the clipboard
+    // history and the MCP token. The last matching rule wins, so the plugin's own folder is opened again.
+    let read_data = data_dir
+        .as_ref()
+        .map(|d| {
+            let d = quote_path(d);
+            format!(
+                "(allow file-read* (subpath \"{d}\"))\
+                (deny file-read-data (subpath \"{d}/plugins\") (literal \"{d}/clipboard.json\") (literal \"{d}/mcp.token\"))\
+                (allow file-read-data (subpath \"{plugin_profile_path}\"))"
+            )
+        })
+        .unwrap_or_default();
     let profile = format!(
         "(version 1)(deny default)\
         (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/private/var/db/timezone\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (subpath \"/private/etc/ssl\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\") (literal \"/private/etc/localtime\"))\
@@ -1711,6 +1724,8 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
         );
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    // Read now, not before the run: the plugin may have been moved in the menu bar meanwhile.
+    let mut s = state(&p);
     s["lastRunMs"] = json!(now);
     s["durationMs"] = json!(duration);
     s["exitCode"] = json!(exit);
@@ -2312,13 +2327,18 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
     fn a_granted_data_permission_reads_the_recordings_and_cannot_rewrite_them() {
         let script = "#!/bin/sh\n\
 if /bin/cat \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" > \"$TOPFRAME_CACHE/probe\" 2>/dev/null; then printf 'DATA_READ_OK '; else printf 'DATA_READ_BLOCKED '; fi\n\
-if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; then printf 'DATA_WRITE_ALLOWED '; else printf 'DATA_WRITE_BLOCKED '; fi\n";
+if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; then printf 'DATA_WRITE_ALLOWED '; else printf 'DATA_WRITE_BLOCKED '; fi\n\
+for f in plugins/other/.env.json clipboard.json mcp.token; do if /bin/cat \"$TOPFRAME_CONFIG_DIR/$f\" >/dev/null 2>&1; then printf 'SECRET_READ '; else printf 'SECRET_BLOCKED '; fi; done\n";
         let (root, source) = fixture(9, &[], script);
         let mut manifest: Value = serde_json::from_slice(&fs::read(source.join("plugin.json")).unwrap()).unwrap();
         manifest["permissions"] = json!({"data": true});
         fs::write(source.join("plugin.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
-        let base = root.join("store");
+        let base = root.join("plugins");
         // `base` is `<data_dir>/plugins`, so the data directory the permission opens is `root`.
+        fs::create_dir_all(base.join("other")).unwrap();
+        fs::write(base.join("other/.env.json"), "{}").unwrap();
+        fs::write(root.join("clipboard.json"), "[]").unwrap();
+        fs::write(root.join("mcp.token"), "token").unwrap();
         let history = root.join("battery_history.jsonl");
         fs::write(&history, "{\"day\":\"2026-12-17\"}\n").unwrap();
         install(&base, source.to_str().unwrap()).unwrap();
@@ -2329,6 +2349,7 @@ if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; t
         assert!(output.contains("DATA_READ_OK"), "the granted data permission did not open the recordings: {output}");
         assert!(output.contains("DATA_WRITE_BLOCKED"), "a plugin rewrote the recordings: {output}");
         assert_eq!(fs::read_to_string(&history).unwrap(), "{\"day\":\"2026-12-17\"}\n", "the recordings changed");
+        assert_eq!(output.matches("SECRET_BLOCKED").count(), 3, "a plugin read what is not a recording: {output}");
         let _ = fs::remove_dir_all(root);
     }
 

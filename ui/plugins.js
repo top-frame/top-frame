@@ -136,7 +136,7 @@
             if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
             if (window.__applyInstalledTheme) { window.__applyInstalledTheme(r.theme_install || r); message.className = "msg"; message.textContent = `${theme.name} applied`; return; }
           }
-          try { localStorage.setItem("bw-theme", theme.id); localStorage.removeItem("bw-theme-install"); location.reload(); } catch (_) { message.className = "msg err"; message.textContent = "Could not save theme preference"; }
+          try { localStorage.setItem("bw-theme", theme.id); location.reload(); } catch (_) { message.className = "msg err"; message.textContent = "Could not save theme preference"; }
         }));
         themes.append(row);
       });

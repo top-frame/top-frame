@@ -1539,7 +1539,7 @@
       case "timemachine": {
         const tm = d.timemachine;
         if (!tm) { set("Time Machine", "—", "No reading"); break; }
-        set("Time Machine", tm.off ? "Off" : tm.running ? (tm.percent != null ? tm.percent + "%" : "Running") : tm.last ? agoText(tm.last).replace(" ago", "") : "—", tm.running ? (tm.phase || "Backing up") : tm.off ? "No destinations configured" : "Last backup");
+        set("Time Machine", tm.off ? "Off" : tm.running ? (tm.percent != null ? Math.round(tm.percent) + "%" : "Running") : tm.last ? agoText(tm.last).replace(" ago", "") : "—", tm.running ? (tm.phase || "Backing up") : tm.off ? "No destinations configured" : "Last backup");
         kv(["Running", tm.running ? "Yes — " + (tm.phase || "working") : "No"]); kv(["Last backup", tm.last ? agoText(tm.last) : "unknown"]); kv(["Destinations", String((tm.destinations || []).length)]);
         (tm.destinations || []).forEach((x) => extra.push([x.name || "Backup", [x.kind, x.mount].filter(Boolean).join(" · ")]));
         if (tm.error) kv(["Note", tm.error]);
@@ -1703,12 +1703,12 @@
     hide(ov.tm, !tm);
     if (!tm) return;
     const now = Math.floor(Date.now() / 1000);
-    set(ov.tm.cv, tm.off ? "Off" : tm.running ? (tm.percent != null ? tm.percent + "%" : "Running") : tm.last ? agoText(tm.last).replace(" ago", "") : "—");
+    set(ov.tm.cv, tm.off ? "Off" : tm.running ? (tm.percent != null ? Math.round(tm.percent) + "%" : "Running") : tm.last ? agoText(tm.last).replace(" ago", "") : "—");
     swap(ov.tm.body, JSON.stringify([tm, staleH]) + "|" + Math.floor(now / 60), () => {
       const out = [];
       if (tm.off) return [el("div", "sub", "Time Machine off — no backup destinations are configured.")];
       const rows = [];
-      if (tm.running) rows.push(["Backup", (tm.phase || "Running") + (tm.percent != null ? ` — ${tm.percent}%` : "")]);
+      if (tm.running) rows.push(["Backup", (tm.phase || "Running") + (tm.percent != null ? ` — ${Math.round(tm.percent)}%` : "")]);
       rows.push(["Last backup", tm.last ? `${agoText(tm.last)} · ${new Date(tm.last * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "last backup unknown"]);
       out.push(kvEl(rows));
       if (!tm.running && tm.last && staleH > 0 && now - tm.last > staleH * 3600) out.push(el("div", "msg err", `No backup for more than ${staleH} h.`));
@@ -2530,7 +2530,7 @@
   function drawApps(s) {
     const u = tools.usage, n = Number(u.range.value), tot = new Map();
     const add = (list) => (list || []).forEach(([a, dn, up]) => { const t = tot.get(a) || [0, 0]; tot.set(a, [t[0] + dn, t[1] + up]); });
-    if (n > 1) appDays.slice(-(n - 1)).forEach(([, list]) => add(list));
+    if (n > 1) appDays.filter(([day]) => day >= isoDay(n - 1)).forEach(([, list]) => add(list));
     add(s.apps_today);
     const rows = [...tot].sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]).slice(0, 8).map(([a, [dn, up]]) => [a, `↓ ${size(dn)} ↑ ${size(up)}`]);
     const [ad, au] = s.apps_total || [0, 0], other = s.today_down + s.today_up - ad - au;
@@ -2558,7 +2558,7 @@
     // "Last 1 days" is not a range; with only today, the row above already says it.
     const rows = [["Today", `↓ ${size(s.today_down)} ↑ ${size(s.today_up)}`]];
     if (week.length > 1) rows.push([`Last ${week.length} days`, size(sum(week))]);
-    if (usageDays.length > week.length) rows.push([`Last ${usageDays.length} days`, size(sum(usageDays))]);
+    if (usageDays.length > week.length) rows.push([`Last ${usageDays.length + 1} days`, size(sum(usageDays) + s.today_down + s.today_up)]);
     u.kv.replaceChildren(kvEl(rows));
   }
   // Cards of the Network tab live across ticks: only what changed is touched, so nothing flickers.
@@ -3212,10 +3212,12 @@
     const chart = $(".history-chart", c); if (!chart) return;
     const values = (rows || []).filter((x) => Number.isFinite(x[field]));
     if (!values.length) { chart.replaceChildren(el("div", "sub", "No history available")); return; }
-    const max = Math.max(1, ...values.map((x) => x[field]));
-    chart.replaceChildren(...values.slice(-120).map((x) => { const b = el("i", "history-mark"); b.style.setProperty("--v", Math.max(4, 100 * x[field] / max) + "%"); b.title = `${x.date || ""} · ${x[field]}${unit}`; return b; }));
+    // At most 120 bars, spread over the whole history: a day of power readings is thousands of rows.
+    const n = Math.min(120, values.length), shown = Array.from({ length: n }, (_, i) => values[n < 2 ? 0 : Math.round(i * (values.length - 1) / (n - 1))]);
+    const max = Math.max(1, ...shown.map((x) => x[field])), num = (v) => String(+v.toFixed(1));
+    chart.replaceChildren(...shown.map((x) => { const b = el("i", "history-mark"); b.style.setProperty("--v", Math.max(4, 100 * x[field] / max) + "%"); b.title = `${x.date || new Date(x.ts * 1000).toLocaleTimeString()} · ${num(x[field])}${unit}`; return b; }));
     c.querySelectorAll(".history-detail").forEach((n) => n.remove());
-    const last = values.at(-1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date || "Latest"} · ${last[field]}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
+    const last = values.at(-1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date || "Latest"} · ${num(last[field])}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
     chart.after(detail);
   }
   /** NVMe health the disk history stores (spare, critical warning, media errors), from the latest row that has them. */
@@ -3350,7 +3352,7 @@
       out.push(el("div", "sub", "Disk fill forecast"));
       const df = r.disk_forecast;
       if (df) {
-        out.push(kvEl([["Free", `${size(df.free)} of ${size(df.total)}${df.used_pct != null ? " (" + df.used_pct + "% used)" : ""}`],
+        out.push(kvEl([["Free", `${size(df.free)} of ${size(df.total)}${df.used_pct != null ? " (" + Math.round(df.used_pct) + "% used)" : ""}`],
           ["Trend", df.days_left != null ? `${size(df.per_day)}/day · full in ${Math.round(df.days_left)} days (${df.full_by})` : (df.note || "not shrinking")]]));
       } else out.push(el("div", "sub", "—"));
       out.push(el("div", "sub", "Disk health (SMART)"));
@@ -5003,7 +5005,14 @@
       const f = $("button.theme-card", moreBox) || $("button", themeDlg);
       if (f) { try { f.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
     }
-    const onEsc = (e) => { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); closeMore(); };
+    const onEsc = (e) => {
+      if (e.key === "Tab") { // Tab stays inside the sheet while it is open.
+        const f = $$("button", themeDlg); if (!f.length) return;
+        const i = f.indexOf(document.activeElement);
+        e.preventDefault(); f[e.shiftKey ? (i <= 0 ? f.length : i) - 1 : (i + 1) % f.length].focus(); return;
+      }
+      if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); closeMore();
+    };
     const closeMore = () => { if (!themeDlg || themeDlg.hidden) return; themeDlg.hidden = true; themeDlg.remove(); document.removeEventListener("keydown", onEsc, true); try { moreBtn.focus({ preventScroll: true }); } catch (_) { /* gone */ } };
     const galRow = el("div", "set col"); galRow.append(el("div", "t", "Theme"), gal, wrapEl("pill", moreBtn));
     const pick = el("input"), sw = el("div", "swatches");
@@ -5165,11 +5174,11 @@
     alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
   };
-  const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp", "animation"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme", "theme-install"] };
+  const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp", "animation"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme"] };
   function resetSection(id, refresh) {
     if (!DEFAULTS) return;
     (SECTION_FIELDS[id] || []).forEach((key) => { if (key in DEFAULTS) S[key] = JSON.parse(JSON.stringify(DEFAULTS[key])); });
-    const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: CARDS_OFF, "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy", lights: "", snow: "", "schedule-dark": "20:00", "schedule-light": "07:00", "focus-theme": "", "theme-install": "" };
+    const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: CARDS_OFF, "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy", lights: "", snow: "", "schedule-dark": "20:00", "schedule-light": "07:00", "focus-theme": "" };
     (sectionPrefKeys[id] || []).forEach((key) => setPref(key, defaults[key]));
     if (sectionPrefKeys[id]) { applyTheme(); applyMotion(); } // a reset is visible at once, not on the next tick (#79)
     if (refresh) saveNow().then(() => refresh());
@@ -5591,7 +5600,7 @@
       installed.add(entry.id);
       // The manager below keeps its own copy of the list: rebuild it so a new install shows at once.
       if (window.TopFramePlugins) { tools.plugin.loaded = false; loadPlugins(); }
-      msg.className = "msg"; msg.textContent = `${r.name || nameOf(entry)} installed, switched off. Turn it on below.`;
+      msg.className = "msg"; msg.textContent = `${r.name || nameOf(entry)} ${r.enabled ? "installed again. It is still on." : "installed, switched off. Turn it on below."}`;
       drawList();
       if (openEntry && openEntry.id === entry.id) drawDetail(entry);
     };

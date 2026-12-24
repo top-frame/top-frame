@@ -7,6 +7,11 @@ test("system history renders byte memory, event scrubber and charts", async ({ p
   await expect(page.getByText("Memory", { exact: true }).last()).toBeVisible();
   await expect(page.getByText("45.0 GB")).toBeVisible();
   await expect(page.getByText("System power · 24 hours")).toBeVisible();
+  // The power chart spans the whole day in at most 120 bars, each with its time.
+  const bars = page.locator(".card", { hasText: "System power · 24 hours" }).last().locator(".history-mark");
+  await expect(bars).toHaveCount(120);
+  const oldest = await page.evaluate(() => new Date(Date.now() - 143 * 600e3).toLocaleTimeString([], { hour: "numeric" }).match(/\d+/)[0]);
+  await expect(bars.first()).toHaveAttribute("title", new RegExp(`^0?${oldest}:.* W$`));
   await page.getByRole("combobox", { name: "Incident report format" }).selectOption("json");
   await page.getByRole("button", { name: "Export incident report" }).click();
   await expect(page.getByText("Incident report exported")).toBeVisible();
@@ -1692,4 +1697,31 @@ test("a row's Reset keeps the page where it was", async ({ page }) => {
   await expect(box).toBeChecked();
   await page.waitForTimeout(300); // lists that load on their own are back
   expect(Math.abs((await y()) - before)).toBeLessThan(5);
+});
+
+test("Tab stays inside the More themes sheet", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Appearance" }).click();
+  await page.getByRole("button", { name: /^More themes/ }).click();
+  const inSheet = () => page.evaluate(() => !!document.activeElement.closest(".theme-dlg"));
+  await page.locator(".theme-dlg button").last().focus();
+  await page.keyboard.press("Tab");
+  expect(await inSheet()).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  expect(await inSheet()).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".theme-dlg")).toHaveCount(0);
+});
+
+test("a gallery theme installed earlier does not come back after another choice", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const theme = () => page.evaluate(() => localStorage.getItem("bw-theme"));
+  const record = { id: "matcha", installed_at: 1 };
+  await page.evaluate((r) => window.__applyInstalledTheme(r), record);
+  expect(await theme()).toBe("matcha");
+  await page.getByRole("button", { name: "Appearance" }).click();
+  await page.getByRole("button", { name: "Reset section" }).click();
+  await expect.poll(theme).not.toBe("matcha");
+  await page.evaluate((r) => window.__applyInstalledTheme(r), record);
+  expect(await theme()).not.toBe("matcha");
 });

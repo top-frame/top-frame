@@ -25,6 +25,8 @@ const POWER_EVENTS_MAX: usize = 400;
 const PMS_TIMEOUT_S: u64 = 40;
 /// Half a day is the widest window worth a look for the charge graph and the overnight drain.
 const MAX_WINDOW_MIN: u64 = 1440;
+/// Before 07:00 the last completed night began up to 32 hours ago.
+const NIGHT_WINDOW_MIN: u64 = 33 * 60;
 
 // ------------------------------------------------------------------ F15 charger wattage
 
@@ -566,7 +568,7 @@ pub fn report(
     eol_pct: u8,
     now: u64,
 ) -> Report {
-    let samples = if recording { dvr::timeline(dir, now, MAX_WINDOW_MIN, 30).unwrap_or_default() } else { vec![] };
+    let samples = if recording { dvr::timeline(dir, now, NIGHT_WINDOW_MIN, 30).unwrap_or_default() } else { vec![] };
     let days = dvr::battery(dir).unwrap_or_default();
     let days: Vec<Value> = days.into_iter().filter_map(|d| serde_json::to_value(d).ok()).collect();
     Report {

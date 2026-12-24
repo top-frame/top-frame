@@ -432,8 +432,12 @@ pub fn copy_text(text: &str) -> bool {
     let bytes = clipboard_bytes(text, cfg!(windows));
     CLIPBOARD.iter().any(|(program, args)| {
         // The Linux programs stay behind to serve the clipboard: they must not hold our streams open.
-        let spawned =
-            no_window(&mut Command::new(program)).args(*args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        let mut command = Command::new(program);
+        // `pbcopy` reads its input in the locale's encoding, and an app started by Finder or at login has
+        // no locale: "é" and "·" would arrive garbled.
+        #[cfg(target_os = "macos")]
+        command.env("LC_ALL", "en_US.UTF-8");
+        let spawned = no_window(&mut command).args(*args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         let Ok(mut child) = spawned else { return false };
         let written = child.stdin.take().is_some_and(|mut i| i.write_all(&bytes).is_ok());
         child.wait().is_ok_and(|s| s.success()) && written

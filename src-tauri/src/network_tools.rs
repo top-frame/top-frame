@@ -170,6 +170,8 @@ fn dns_exchange(host: &str, addr: SocketAddr, qtype: u16) -> Option<(f64, Vec<u8
         q.push(label.len() as u8);
         q.extend_from_slice(label.as_bytes());
     }
+    // The empty root label ends the name; without it no server understands the question.
+    q.push(0);
     q.extend_from_slice(&qtype.to_be_bytes());
     q.extend_from_slice(&[0, 1]);
     let bind: SocketAddr = if addr.is_ipv4() { "0.0.0.0:0".parse().ok()? } else { "[::]:0".parse().ok()? };
@@ -985,6 +987,8 @@ mod tests {
         let fake = std::thread::spawn(move || {
             let mut buf = [0u8; 512];
             let (n, peer) = server.recv_from(&mut buf).unwrap();
+            // The question is what a real server parses: both labels, the empty root, type A, class IN.
+            assert_eq!(&buf[12..n], b"\x07example\x03com\0\0\x01\0\x01");
             // A stray datagram with another ID arrives first; the real reply is NXDOMAIN (RCODE 3).
             server.send_to(&[0xde, 0xad, 0x81, 0x80, 0, 0, 0, 0, 0, 0, 0, 0], peer).unwrap();
             let mut reply = buf[..n].to_vec();

@@ -1,20 +1,13 @@
 # Roadmap
 
 Ideas and plans, not promises. What ships depends on time, on a clear problem to solve, and on whether it
-fits an app that stays small. Last updated: 22 December 2026.
+fits an app that stays small. Last updated: 24 December 2026.
 
 ## Now: 5.0
 
-5.0 is in beta. It brings weather, meetings, reminders and countdowns to the menu bar, automation rules,
-webhooks, energy profiles and a plugin store. The [changelog](CHANGELOG.md) has every
-change, the [releases page](https://github.com/top-frame/top-frame/releases) has the beta. The stable
-version is 2.9.
-
-Before 5.0 becomes the stable version:
-
-- No known bug that loses settings, blocks sleep or hides icons for good.
-- Every setting does what it says, on a clean Mac and after an update from 2.9.
-- Idle memory and processor use measured and published in [docs/RAM.md](docs/RAM.md).
+5.0 is the stable version since 24 December 2026. It brings weather, meetings, reminders and countdowns to
+the menu bar, automation rules, webhooks, energy profiles and a plugin store. The [changelog](CHANGELOG.md)
+has every change, the [releases page](https://github.com/top-frame/top-frame/releases) has the download.
 
 ## Next
 
