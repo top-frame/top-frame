@@ -439,7 +439,7 @@ pub fn overnight(samples: &[Value], now: u64, recording: bool) -> Overnight {
         to: Some(b),
         drop_pct: Some(ca - cb),
         hours: Some(hours),
-        rate_pct_per_h: (hours > 0.0).then(|| (ca - cb) / hours),
+        rate_pct_per_h: (hours > 0.0).then_some((ca - cb) / hours),
         top_drainer: top_drainer(samples, a, b),
     }
 }

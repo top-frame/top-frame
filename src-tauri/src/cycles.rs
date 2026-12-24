@@ -169,7 +169,7 @@ fn calendar_cycles(high_soc_s: f64, i: usize, rated_cycles: f64) -> f64 {
 
 /// Design voltage in volts from `DesignVoltage` (mV), if the value is plausible for a Li-ion pack.
 pub fn design_voltage_v(mv: u32) -> Option<f64> {
-    (5_000..=25_000).contains(&mv).then(|| mv as f64 / 1000.0)
+    (5_000..=25_000).contains(&mv).then_some(mv as f64 / 1000.0)
 }
 
 /// The band as pure math: `(avoided, calendar)`, each `[low, central, high]`. Calendar is ordered

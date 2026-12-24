@@ -1113,7 +1113,7 @@ fn contains_ascii_nocase(haystack: &str, needle: &[u8]) -> bool {
 pub fn summarize_temps(t: &[Temp]) -> (Option<f32>, Option<f32>) {
     let average = |is_it: fn(&str) -> bool| {
         let (sum, n) = t.iter().filter(|x| is_it(&x.label)).fold((0.0_f32, 0u32), |(s, n), x| (s + x.c, n + 1));
-        (n > 0).then(|| sum / n as f32)
+        (n > 0).then_some(sum / n as f32)
     };
     (average(is_cpu_sensor), average(is_gpu_sensor))
 }
