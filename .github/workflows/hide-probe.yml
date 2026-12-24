@@ -9,10 +9,25 @@ permissions:
 concurrency:
   group: hide-probe-${{ github.sha }}
 jobs:
-  more:
+  real:
     runs-on: xcode-27
-    timeout-minutes: 14
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - run: bash .github/hide-probe/more.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, shared-key: hide-probe }
+      - run: cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked 2>&1 | tail -3
+      - name: Test
+        run: scripts/hide-test/run.sh src-tauri/target/debug/barwatch pictures
+      - name: More
+        if: always()
+        run: |
+          bash .github/hide-probe/extra.sh || true
+      - name: Pictures
+        if: always()
+        run: |
+          mkdir -p /tmp/strips; for f in pictures/*.png; do cp "$f" "/tmp/strips/strip-$(basename "$f")"; done
+          swiftc -O -o /tmp/sheet .github/hide-probe/sheet.swift; SHOTS=/tmp/strips /tmp/sheet /tmp/pictures.png
+          echo BEGINPICTURES; base64 -b 4000 -i /tmp/pictures.png; echo ENDPICTURES

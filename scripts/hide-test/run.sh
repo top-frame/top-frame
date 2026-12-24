@@ -1,0 +1,127 @@
+#!/bin/bash
+# run.sh PROGRAM FOLDER: hides icons with the real app on a real macOS 27 menu bar and checks on screenshots which ones
+# macOS draws. PROGRAM is a built `barwatch`, the pictures of the menu bar go to FOLDER.
+#
+# Small apps with one coloured icon each stand in for other people's. macOS knows an app outside the Applications folder
+# by its path and treats it differently, so there are some of both. Top Frame is driven with its command line.
+#
+# For a CI Mac: it puts apps into /Applications and takes over the menu bar.
+set -u
+[ -n "${CI:-}" ] || { echo "This writes to /Applications and takes over the menu bar. Set CI=1 to run it anyway."; exit 1; }
+here=$(cd "$(dirname "$0")" && pwd); program=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); mkdir -p "$2"; pictures=$(cd "$2" && pwd)
+work=$(mktemp -d /tmp/hide.XXXXXX); cd "$work" || exit 1
+export ICONS="a=ff0000 b=00c800 c=0050ff d=ff00ff e=ff9600 f=00ffff"
+export TOPFRAME_CONFIG_DIR=$work/config TOPFRAME_SOCK=$work/socket TOPFRAME_NO_WELCOME=1 TOPFRAME_ISOLATED=1 TOPFRAME_DEBUG=1
+sw_vers
+swiftc -O -o icon "$here/icon.swift" & swiftc -O -o look "$here/look.swift" & wait
+[ -x icon ] && [ -x look ] || { echo "FAIL the test programs did not build"; exit 1; }
+
+bundle() { # bundle APP ID PROGRAM [COLOUR]
+  mkdir -p "$1/Contents/MacOS"; cp "$3" "$1/Contents/MacOS/"
+  cat > "$1/Contents/Info.plist" <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>$2</string><key>CFBundleName</key><string>$(basename "$1" .app)</string>
+<key>CFBundleExecutable</key><string>$(basename "$3")</string><key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string><key>LSUIElement</key><true/><key>IconColour</key><string>${4:-}</string>
+</dict></plist>
+P
+  codesign -s - -f "$1" 2> /dev/null
+}
+colour() { tr ' ' '\n' <<< "$ICONS" | sed -n "s/^$1=//p"; }
+launch() { "$@" > /dev/null 2>&1 & disown; }
+bundle /Applications/IconA.app test.icon.a icon "$(colour a)"
+bundle /Applications/IconB.app test.icon.b icon "$(colour b)"
+bundle "$HOME/Applications/IconC.app" test.icon.c icon "$(colour c)"
+bundle "$work/IconD.app" test.icon.d icon "$(colour d)"
+bundle "$work/IconF.app" test.icon.f icon "$(colour f)"
+app="/Applications/Top Frame.app"; bundle "$app" io.github.ollama123.barwatch "$program"
+for a in /Applications/IconA.app /Applications/IconB.app "$HOME/Applications/IconC.app" "$work/IconD.app"; do launch "$a/Contents/MacOS/icon"; done
+ICON_COLOUR=$(colour e) launch "$work/icon"
+
+fails=0 shots=0
+result() { echo "$1"; [[ $1 == PASS* ]] || fails=$((fails + 1)); }
+soon() { # soon NAME WANTED…: right within a few seconds
+  local out; shots=$((shots + 1))
+  for _ in $(seq "${TRIES:-8}"); do out=$(./look "$pictures" "$(printf %02d $shots)-$1" "${@:2}") && break; sleep .5; done
+  result "$out"
+}
+still() { # still NAME WANTED…: right now, and in every look of the next few seconds
+  local out; shots=$((shots + 1))
+  for _ in 1 2 3 4 5 6; do out=$(./look "$pictures" "$(printf %02d $shots)-$1" "${@:2}") || break; sleep .3; done
+  result "$out"
+}
+topframe() { "$app/Contents/MacOS/barwatch" "$@" > cli.txt 2>&1 || result "FAIL topframe $*: $(head -c 300 cli.txt)"; }
+ask() { # ask COMMAND [JSON]: what the dashboard would get
+  python3 - "$TOPFRAME_SOCK" "$1" "${2:-null}" <<'P'
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect(sys.argv[1])
+s.sendall((json.dumps({"v": 1, "cmd": sys.argv[2], "args": json.loads(sys.argv[3])}) + "\n").encode())
+print(s.makefile().readline().strip())
+P
+}
+settings() { # settings SCHEMA HIDE: a fresh settings file
+  rm -rf "$TOPFRAME_CONFIG_DIR/settings.json"; mkdir -p "$TOPFRAME_CONFIG_DIR"
+  printf '{"schema":%s,"ping_hosts":["127.0.0.1"],"dns_probe":false,"captive_check":false,"update_check":false,"bar":["cpu"],"hide":%s}' "$1" "$2" \
+    > "$TOPFRAME_CONFIG_DIR/settings.json"
+}
+start() {
+  "$app/Contents/MacOS/barwatch" >> app.txt 2>&1 & pid=$!; disown
+  for _ in $(seq 75); do "$app/Contents/MacOS/barwatch" bar-rects > /dev/null 2>&1 && return; sleep .2; done
+  result "FAIL Top Frame did not start"
+}
+stop() { kill "$pid"; for _ in $(seq 40); do kill -0 "$pid" 2> /dev/null || return; sleep .2; done; result "FAIL Top Frame did not quit"; }
+own() { # Top Frame's own icons are on the bar: macOS gives one it never placed no height
+  "$app/Contents/MacOS/barwatch" bar-rects | python3 -c '
+import json, sys
+bad = [i["module"] for i in json.load(sys.stdin) if i["parts"] and not (i["rect"] and next(iter(i["rect"]["size"].values()))["height"])]
+print("FAIL not on the bar: " + ", ".join(bad) if bad else "PASS own icons")' > own.txt; result "$(cat own.txt)"
+}
+
+soon start a+ b+ c+ d+ e+
+echo "== one icon is picked: it goes, and no other one"
+settings 5 '{"enabled":true,"hidden":["test.icon.a"],"auto_rehide_s":3,"click_away":false}'; start
+soon one-pick a- b+ c+ d+ e+
+still one-pick-stays a- b+ c+ d+ e+
+own
+topframe reveal; soon reveal a+ b+ c+ d+ e+
+soon hidden-again a- b+ c+ d+ e+
+echo "== a pick after Reveal all, from outside the Applications folder"
+topframe reveal-all; soon reveal-all a+ b+ c+ d+ e+
+topframe move test.icon.d hidden; soon second-pick a- b+ c+ d- e+
+topframe move test.icon.a visible; soon first-visible-again a+ b+ c+ d- e+
+echo "== several changes at once"
+topframe move test.icon.b hidden; topframe move test.icon.b visible; topframe move test.icon.c hidden; topframe move test.icon.a hidden
+soon several a- b+ c- d- e+
+still several-stay a- b+ c- d- e+
+echo "== Always hidden: only Reveal all brings it back"
+topframe move test.icon.d always-hidden; topframe reveal; soon reveal-keeps-always a+ b+ c+ d- e+
+topframe reveal-all; soon reveal-all-always a+ b+ c+ d+ e+
+topframe hide; soon hide-all-picks a- b+ c- d- e+
+echo "== an app that is picked before macOS has ever seen it"
+topframe move test.icon.f hidden; launch "$work/IconF.app/Contents/MacOS/icon"; TRIES=25 soon picked-before a- b+ c- d- e+ f-
+pkill -f IconF.app; sleep 1; launch "$work/IconF.app/Contents/MacOS/icon"; sleep 1; still starts-hidden a- f- b+
+echo "== a meeting hides the rest, and gives it back"
+topframe mode meeting; soon meeting a- b- c- d- e- f-; topframe mode off; soon after-meeting a- b+ c- d- e+ f-; own
+echo "== Top Frame is stopped: every icon is back"
+stop; soon stopped a+ b+ c+ d+ e+ f+
+echo "== it is killed while icons are hidden: the next start knows about them"
+pkill -f IconF.app
+settings 5 '{"enabled":true,"hidden":["test.icon.a"],"always_hidden":["test.icon.d"]}'; start; soon before-crash a- b+ c+ d- e+
+kill -9 "$pid"; sleep 1; settings 5 '{"enabled":false,"hidden":["test.icon.a"],"always_hidden":["test.icon.d"]}'; start
+soon back-after-crash a+ b+ c+ d+ e+; stop
+echo "== settings from before 2.1: a Visible list, then one pick"
+settings 4 '{"enabled":true,"visible":["test.icon.b"],"hidden":["test.icon.a"],"show_new":false}'; start; soon old-settings a- b+ c+ d+ e+; stop
+echo "== every app that is not in Visible"
+settings 5 '{"enabled":true,"visible":["test.icon.b"],"show_new":false,"auto_rehide_s":0,"click_away":false}'; start; soon only-visible a- b+ c- d- e-; own
+topframe reveal; soon only-visible-reveal a+ b+ c+ d+ e+; topframe hide; soon only-visible-again a- b+ c- d- e-
+stop; soon only-visible-stopped a+ b+ c+ d+ e+
+echo "== the clock is hidden: only an allow-list can do that, and Top Frame names what goes with it"
+settings 5 '{"enabled":true,"hidden":["test.icon.a"],"system_items":[0,1,3,4,5,6,7,8],"auto_rehide_s":0,"click_away":false}'; start; soon clock a- b+
+gone=$(ask hide_status); case $gone in *'"gone_too":['*IconC*IconD*) echo "PASS names them";; *) result "FAIL gone_too: $gone";; esac
+topframe reveal; soon clock-reveal a+ b+ c+ d+ e+; topframe hide; soon clock-again a- b+
+stop; soon end a+ b+ c+ d+ e+
+[ "$fails" = 0 ] && echo "All right." || { echo "$fails wrong. What Top Frame said:"; grep -v '^chevron\|^cpu\|status items' app.txt | tail -60; }
+pkill -f 'Icon[A-F].app'; pkill -f "$work/icon"
+exit $((fails > 0))

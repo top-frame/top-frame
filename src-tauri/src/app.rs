@@ -11,7 +11,7 @@ use crate::{
     ping::lock,
     plugins, profiles, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
-    stats, system, timeline, timemachine, tools, ui, vpn, weather, webhook, wifi,
+    stats, switches, system, timeline, timemachine, tools, ui, vpn, weather, webhook, wifi,
 };
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
@@ -3211,9 +3211,11 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
             crate::platform::proc::autorelease(|| {
                 let st = a.state::<AppState>();
                 let cfg = lock(&st.cfg).clone();
-                hide::deactivate();
                 if cfg.hide.enabled {
+                    hide::lift();
                     hide_after_placed(&a, hide::Mode::Hidden);
+                } else {
+                    hide::deactivate();
                 }
             })
         });
@@ -3310,8 +3312,11 @@ fn spawn_sampler(app: AppHandle) {
                 if base_cfg.layouts.has_rule() && n % 3 == 1 {
                     let external = lid::external_displays() > 0;
                     if st.external_layout.swap(external, Relaxed) != external {
+                        // With the allow-list held, the rebuild lifts it and hides again with the new lists once the
+                        // new items are placed: a list put in place before that would swallow them.
+                        let listed = hide::is_active();
                         rebuild_bar(&a);
-                        if hide::mode() != hide::Mode::All {
+                        if hide::mode() != hide::Mode::All && !listed {
                             hide_post(&a, hide::mode());
                         }
                     }
@@ -3871,7 +3876,7 @@ fn spawn_sampler(app: AppHandle) {
                     personal_tick(&a, &st, &cfg);
                     if !dark {
                         // Only the chevron's tooltip shows this count, and it lists every running app.
-                        if !hide::is_active() {
+                        if !hide::holding() {
                             held = (0, None);
                         } else if held.1.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
                             let n = hide::hidden_now(&cfg.hide);
@@ -4988,11 +4993,11 @@ fn rebuild_bar(app: &AppHandle) {
         crate::platform::proc::autorelease(|| {
             let st = a.state::<AppState>();
             let cfg = st.effective_cfg();
-            // Items created while icons are hidden are never placed by macOS (Top Frame's own
-            // included): lift the hiding, rebuild, and hide again once they are on the bar.
+            // Items created while the allow-list is held are never placed by macOS (Top Frame's own
+            // included): let go of it, rebuild, and hide again once they are on the bar.
             let mode = hide::mode();
             if hide::is_active() {
-                hide::deactivate();
+                hide::lift();
             }
             if let Some(m) = st.menu.get() {
                 if let Err(e) = bar::rebuild(&a, &mut lock(&st.bar), &cfg, &m.menu) {
@@ -5027,20 +5032,24 @@ pub(crate) fn rebuild_own_bar(app: &AppHandle) {
 pub(crate) fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
     let a = app.clone();
     let gen = app.state::<AppState>().hide_gen.load(Relaxed);
-    tauri::async_runtime::spawn(async move {
-        let started = Instant::now();
-        while mouse::own_status_items_placed() == 0 && started.elapsed() < Duration::from_secs(3) {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
-                return;
+    // From the main thread, so behind a rebuild that is still queued there: the wait must not take the
+    // items that are about to go for the new ones.
+    let _ = app.run_on_main_thread(move || {
+        tauri::async_runtime::spawn(async move {
+            let started = Instant::now();
+            while mouse::own_status_items_placed() == 0 && started.elapsed() < Duration::from_secs(3) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
+                    return;
+                }
             }
-        }
-        // Placement is seen before the frames settle: a short pause keeps the assertion from
-        // landing mid-layout.
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        if hide::mode() == hide::Mode::All {
-            hide_post_as(&a, mode, gen);
-        }
+            // Placement is seen before the frames settle: a short pause keeps the assertion from
+            // landing mid-layout.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if hide::mode() == hide::Mode::All {
+                hide_post_as(&a, mode, gen);
+            }
+        });
     });
 }
 
@@ -5103,7 +5112,7 @@ fn watch_display(app: &AppHandle) {
 /// Periodic reconcile of the hide state, every 2 s while hiding is on. Main thread.
 /// - After a sleep or a display change macOS drops the menu bar items: they are rebuilt, and hiding
 ///   is applied again once they are placed.
-/// - Hidden without a live assertion (a failed call, or one macOS dropped): applied again, backing off.
+/// - Hiding not all in place (`hide::unfinished`): applied again, backing off.
 /// - Apps launching or quitting (#73, #68): hiding is applied again once the change is seen twice.
 /// - Input Monitoring granted after start (#114): the mouse monitor is installed.
 fn watch_apps(app: &AppHandle) {
@@ -5146,40 +5155,49 @@ fn watch_apps(app: &AppHandle) {
             let apps_changed = WATCH.with(|w| w.borrow_mut().apps.observe(running));
             let mode = hide::mode();
             let rules = hide_rules(&st, &cfg.hide);
-            match mode {
-                hide::Mode::All => WATCH.with(|w| w.borrow_mut().retry.settled()),
-                // Icons are still coming back after a release: `reapply_soon` hides again.
-                hide::Mode::Hidden if !hide::is_active() && (hide::settling() || hide::hides_nothing(&rules)) => {}
-                hide::Mode::Hidden if !hide::is_active() => {
-                    if WATCH.with(|w| w.borrow().retry.due(now)) {
-                        debug("menu bar: hiding is not in place, applying it again");
-                        after_put(&a, hide::apply(&rules, mode, false));
-                        WATCH.with(|w| w.borrow_mut().retry.attempted(now));
-                    }
-                }
-                hide::Mode::Hidden => {
-                    WATCH.with(|w| w.borrow_mut().retry.settled());
-                    if apps_changed {
-                        // The Dimble way hides every app not in Visible, so a new app is not on the list:
-                        // a fresh assertion makes sure its icon goes too (#73). Otherwise only a list
-                        // change is applied (a new app gets allowed), so the bar is not re-laid out, and
-                        // open menus closed, every time an app starts or quits.
-                        debug("menu bar: running apps changed, checking the hiding");
-                        after_put(&a, hide::apply(&rules, mode, rules.show_new == Some(false)));
-                        let started: Vec<String> =
-                            WATCH.with(|w| w.borrow().apps.seen().iter().filter(|id| !before.contains(id)).cloned().collect());
-                        announce_new_hidden(&a, &cfg, &rules, &started);
-                    }
-                }
-                hide::Mode::Revealed => {
-                    if apps_changed {
-                        debug("menu bar: running apps changed, checking the Always Hidden apps");
-                        after_put(&a, hide::rehide_always(&rules));
-                    }
-                }
+            if mode == hide::Mode::All {
+                WATCH.with(|w| w.borrow_mut().retry.settled());
+                return;
+            }
+            // Icons are still coming back after a release: `reapply_soon` hides again.
+            if !hide::is_active() && hide::settling() {
+                return;
+            }
+            let unfinished = hide::unfinished();
+            if !unfinished {
+                WATCH.with(|w| w.borrow_mut().retry.settled());
+            }
+            let again = unfinished && WATCH.with(|w| w.borrow().retry.due(now));
+            if !apps_changed && !again {
+                return;
+            }
+            debug("menu bar: running apps changed or hiding is not all in place, checking it");
+            // The Dimble way hides every app not in Visible, so a new app is not on the list: a fresh assertion
+            // makes sure its icon goes too (#73). Otherwise only a change is applied, so the bar is not re-laid
+            // out, and open menus closed, every time an app starts or quits.
+            let hidden = mode == hide::Mode::Hidden;
+            after_put(&a, hide::apply(&rules, mode, hidden && apps_changed && rules.show_new == Some(false)));
+            if again {
+                WATCH.with(|w| w.borrow_mut().retry.attempted(now));
+                announce_problem();
+            }
+            if hidden && apps_changed {
+                let started: Vec<String> =
+                    WATCH.with(|w| w.borrow().apps.seen().iter().filter(|id| !before.contains(id)).cloned().collect());
+                announce_new_hidden(&a, &cfg, &rules, &started);
             }
         })
     });
+}
+
+/// Says once per run that macOS keeps icons from being hidden: nothing on the bar would tell.
+fn announce_problem() {
+    static TOLD: AtomicBool = AtomicBool::new(false);
+    if let Some(why) = hide::problem() {
+        if !TOLD.swap(true, Relaxed) {
+            alerts::notify("macOS did not hide the icons", &why);
+        }
+    }
 }
 
 /// Names a new accessory app whose icon is held back because it is in no section, once per app
@@ -5261,14 +5279,11 @@ fn reapply_soon(app: &AppHandle) {
                 }
                 let rules = hide_rules(&st, &st.effective_cfg().hide);
                 let r = match hide::mode() {
-                    _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(&st.effective_cfg().hide),
-                    hide::Mode::Hidden => hide::apply(&rules, hide::Mode::Hidden, false),
-                    hide::Mode::Revealed => hide::rehide_always(&rules),
+                    _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(&rules),
                     hide::Mode::All => return,
+                    mode => hide::apply(&rules, mode, false),
                 };
-                if let Err(e) = r {
-                    eprintln!("topframe: hide: {e}");
-                }
+                after_put(&a2, r);
             })
         });
     });
@@ -5307,11 +5322,7 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, force: bo
     let cfg = hide_rules(&st, settings);
     // Meeting mode's bare bar wins over every hide action until the meeting ends; before, a
     // rebuild or a re-hide put the normal hiding back in the middle of it.
-    let result = if active_mode(&st) == Some(modes::Mode::Meeting) {
-        hide::meeting(&st.effective_cfg().hide)
-    } else {
-        hide::apply(&cfg, mode, force)
-    };
+    let result = if active_mode(&st) == Some(modes::Mode::Meeting) { hide::meeting(&cfg) } else { hide::apply(&cfg, mode, force) };
     if result == Ok(hide::Applied::Released) {
         reapply_soon(app);
     }
@@ -5982,7 +5993,7 @@ fn diagnostics(st: &AppState, (items, unplaced): (String, Vec<String>)) -> Strin
         .join("; ");
     let held = hide::hidden_now(&cfg.hide);
     let mut out = format!(
-        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {}\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}\nHeld back now: {} apps, {} system items\nAlert notices: {}",
+        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {}\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {}{})\nMenu bar items: {}\nHeld back now: {} apps, {} system items\nAlert notices: {}",
         env!("CARGO_PKG_VERSION"),
         s.os,
         s.host,
@@ -6009,6 +6020,7 @@ fn diagnostics(st: &AppState, (items, unplaced): (String, Vec<String>)) -> Strin
         hide::mode(),
         hide::supported(),
         mouse::input_monitoring(),
+        hide::problem().map_or(String::new(), |why| format!(", problem: {why}")),
         if items.is_empty() { "none".to_string() } else { items },
         held.apps_hidden,
         held.system_hidden,
@@ -7670,6 +7682,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if let Some(secs) = rehide_delay(mode, secs) {
                 schedule_rehide(app, gen, secs);
             }
+            // macOS answers a few milliseconds later, and a refusal belongs in this reply.
+            tokio::time::sleep(Duration::from_millis(100)).await;
             to_json(hide::status(&st.effective_cfg().hide))
         }
         // Kept for older UI code: `on = true` hides, `false` reveals everything.
@@ -7935,6 +7949,24 @@ fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
     }
 }
 
+/// Quits properly when something ends the app with a signal (`kill`, `pkill`, the install script, a shutdown):
+/// the switches of the hidden apps outlive this process and have to go back on first.
+#[cfg(target_os = "macos")]
+fn quit_on_signals(app: &AppHandle) {
+    use tokio::signal::unix::{signal, SignalKind};
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let kinds = [SignalKind::terminate(), SignalKind::interrupt(), SignalKind::hangup()];
+        let [Ok(mut term), Ok(mut int), Ok(mut hup)] = kinds.map(signal) else { return };
+        tokio::select! { _ = term.recv() => {}, _ = int.recv() => {}, _ = hup.recv() => {} }
+        a.exit(0);
+        // The main thread may be stuck. Then the icons come back from here, and the process ends all the same.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let _ = switches::release();
+        std::process::exit(0);
+    });
+}
+
 pub fn run() {
     // One tray process per user: a second launch just exits.
     if rpc::another_instance_running() {
@@ -7959,6 +7991,9 @@ pub fn run() {
                 handle.path().app_config_dir()?
             };
             let cfg_path = data_dir.join("settings.json");
+            switches::init(&data_dir.join("menu-bar-off.json"));
+            #[cfg(target_os = "macos")]
+            quit_on_signals(&handle);
             let usage_checkpoint = Arc::new(Mutex::new(history::Usage::load(&data_dir.join("usage.json"))));
             let first_run = !cfg_path.exists();
             let cfg = Settings::load(&cfg_path);
@@ -8104,6 +8139,9 @@ pub fn run() {
                 if cfg.hide.enabled && hide::supported() {
                     hide_after_placed(&handle, hide::Mode::Hidden);
                     sync_mouse(&handle, &cfg.hide);
+                } else {
+                    // What a run that crashed left switched off.
+                    hide::deactivate();
                 }
             }
             // First launch: write the defaults (so this happens once) and say hello.
@@ -8190,7 +8228,8 @@ pub fn run() {
             lock(&st.mode_effects).clear();
             modes::unhide_others();
             ui::close_all(app);
-            // Releasing the assertion explicitly is polite; macOS also drops it when we exit.
+            // The switches of the hidden apps outlive this process, so they go back on here. Releasing the
+            // assertion explicitly is polite; macOS also drops it when we exit.
             hide::deactivate();
             let _ = std::fs::remove_file(rpc::socket_path());
         }
