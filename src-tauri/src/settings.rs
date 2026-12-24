@@ -46,7 +46,9 @@ pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line"
 /// Version of the settings file layout this build writes. A file without `schema` is version 0.
 /// New migrations go in `Settings::migrate`, and each one is covered by a test that starts from a
 /// fixture of the release it came from.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
+/// Migrating the settings brought back icons that used to hide (step 5): said once, after they are saved.
+pub static ONLY_PICKS_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
 static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
@@ -1222,6 +1224,8 @@ impl Settings {
             }
         }
         self.migrate();
+        // A file without it means the default. Settings would draw the switch as off.
+        self.hide.show_new.get_or_insert(true);
         changed
     }
 
@@ -1252,6 +1256,15 @@ impl Settings {
             // The phone hotspot module is on by default; older files get it once, and can untick it.
             if !self.bar.iter().any(|m| m == "hotspot") {
                 self.bar.push("hotspot".into());
+            }
+        }
+        if self.schema < 5 && self.hide.show_new == Some(false) && !self.hide.visible.is_empty() {
+            // Step 1 put everyone with a Visible list on "hide every app not in Visible". Apps picked for
+            // Hidden mean the opposite, only those go, but the picks hid the whole menu bar. With hiding off
+            // nobody relies on it either. Once; it can be switched off again, and app.rs says so.
+            if !self.hide.enabled || !self.hide.hidden.is_empty() {
+                self.hide.show_new = Some(true);
+                ONLY_PICKS_NOW.store(self.hide.enabled, std::sync::atomic::Ordering::Relaxed);
             }
         }
         self.schema = SCHEMA_VERSION;
@@ -2175,7 +2188,8 @@ mod tests {
 
     #[test]
     fn partial_json_keeps_defaults() {
-        let mut s: Settings = serde_json::from_str(r#"{"bar_labels":false,"unknown":1,"hide":{"keep_visible":["x.y"]}}"#).unwrap();
+        let mut s: Settings =
+            serde_json::from_str(r#"{"bar_labels":false,"unknown":1,"hide":{"enabled":true,"keep_visible":["x.y"]}}"#).unwrap();
         s.sanitize();
         assert!(!s.bar_labels);
         assert_eq!(s.ping_interval_s, 2);
@@ -2251,6 +2265,27 @@ mod tests {
         assert_eq!(Settings::load(&path).bar, vec!["cpu", "mem"]);
         assert!(Settings::default().bar.contains(&"hotspot".to_string()), "new installs show the hotspot module");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn older_files_with_picked_apps_hide_only_those_once() {
+        let load = |json: &str| {
+            let mut s: Settings = serde_json::from_str(json).unwrap();
+            s.sanitize();
+            s.hide.show_new
+        };
+        let picked = r#""hide":{"enabled":true,"visible":["a.b"],"hidden":["c.d"],"show_new":false}"#;
+        assert_eq!(load(&format!(r#"{{"schema":4,{picked}}}"#)), Some(true), "picks hide only themselves");
+        assert_eq!(load(&format!(r#"{{"schema":{SCHEMA_VERSION},{picked}}}"#)), Some(false), "switched off again: it stays off");
+        assert_eq!(
+            load(r#"{"schema":4,"hide":{"enabled":true,"visible":["a.b"],"show_new":false}}"#),
+            Some(false),
+            "nothing in Hidden: kept"
+        );
+        assert_eq!(load(r#"{"schema":4,"hide":{"enabled":false,"visible":["a.b"],"show_new":false}}"#), Some(true), "hiding is off");
+        let chosen = r#"{"schema":4,"hide":{"enabled":true,"hidden":["c.d"],"show_new":false}}"#;
+        assert_eq!(load(chosen), Some(false), "without a Visible list step 1 never set this: it was chosen");
+        assert_eq!(load(r#"{"schema":5,"hide":{"enabled":true}}"#), Some(true), "a missing value is the default");
     }
 
     #[test]

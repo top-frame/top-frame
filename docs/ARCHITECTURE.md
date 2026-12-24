@@ -34,7 +34,14 @@ Ping, DNS probing, captive-portal checks and the public-IP lookup are async task
 
 ## Hide
 
-macOS 27 hides menu bar items per app with a private "assessment mode" assertion in `MenuBarClientCore`. `hide.rs` loads it with `dlopen`, checks every selector before sending a message, and holds one assertion whose allow-list is the Visible section (Hidden mode) or every running app except Always Hidden (Revealed mode). Releasing the assertion shows everything. The assertion belongs to the process, so quitting or crashing never leaves the bar hidden. `mouse.rs` adds a global mouse monitor for hover reveal and click-away, only while those options are on.
+macOS 27 only. There are two ways to hide an icon, because each does what the other cannot:
+
+- **The switch of one app** (`switches.rs`), the one under System Settings › Menu Bar. It takes away the icons of the apps in Hidden and Always Hidden and nothing else. macOS keeps these switches in the preferences of Control Center's group (`trackedApplications`); Top Frame changes only `isAllowed` of the apps you picked, through `cfprefsd`, and the menu bar follows at once. The switches outlive the process, so every app switched off is first written to `menu-bar-off.json`, and switched on again when Top Frame quits, also on `SIGTERM`, or when it starts after a crash. macOS forgets the switch of an app it knows by path when that app quits, so `watch_apps` switches a picked app off again when it sees a new process.
+- **An allow-list** (`hide.rs`): a private "assessment mode" assertion in `MenuBarClientCore`, loaded with `dlopen`, with every selector checked before a message is sent. While it is held, every icon that is not on the list is gone. Only this can hide macOS's own items and every app that is not in Visible, so it is held for those alone (`needs_list`). macOS ignores the list for icons it knows by the path of their program, which is how it knows many apps outside the Applications folder. The assertion ends with the process.
+
+`mouse.rs` adds a global mouse monitor for hover reveal and click-away, only while those options are on.
+
+`scripts/hide-test/run.sh` checks all this with the real app on a real menu bar: small apps with coloured icons stand in for other people's, and screenshots show which ones macOS draws. The `Hide icons` workflow runs it on macOS 27.
 
 ## RPC
 

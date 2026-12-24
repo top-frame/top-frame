@@ -974,6 +974,65 @@ test("changing the unsorted policy redraws the hide layout immediately", async (
   await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
 });
 
+test("the hide layout says when hiding is off or takes every other app along", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const lanes = page.locator(".lanes .lane"), onlyPicks = page.getByRole("button", { name: "Hide only my picks" });
+  const toggle = page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input");
+  await page.getByRole("button", { name: "Turn on hiding" }).click();
+  await expect(page.getByRole("button", { name: "Turn on hiding" })).toHaveCount(0);
+  await expect(onlyPicks).toHaveCount(0);
+  await toggle.uncheck();
+  await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
+  await expect(page.getByText("Every app that is not in Visible is hidden, not only the ones you pick.")).toBeVisible();
+  await onlyPicks.click();
+  await expect(toggle).toBeChecked();
+  await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
+  await expect(onlyPicks).toHaveCount(0);
+});
+
+test("hiding off does not keep quiet about the other apps that will hide", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input").uncheck();
+  await expect(page.getByText("Every app that is not in Visible will hide, not only the ones you pick.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn on hiding" })).toBeVisible();
+});
+
+test("Hide now switches hiding on, and the page follows", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const hiding = page.locator(".set", { has: page.getByText("Hide menu bar icons", { exact: true }) }).locator("input");
+  await expect(hiding).not.toBeChecked();
+  await page.getByRole("button", { name: "Hide now" }).click();
+  await expect(hiding).toBeChecked();
+  await expect(page.getByText("Hiding is off, so every icon shows.")).toHaveCount(0);
+});
+
+test("the hints of the hide layout work from the search results", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("drag apps");
+  await page.getByRole("button", { name: "Turn on hiding" }).click();
+  await expect(page.getByRole("button", { name: "Turn on hiding" })).toHaveCount(0);
+  await expect.poll(async () => (await page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }))).hide.enabled).toBe(true);
+});
+
+test("Settings names the icons macOS takes away along with a system item, and says when it refuses to hide", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Turn on hiding" }).click();
+  const gone = page.getByText("Hidden by macOS as well now: iStat Menus Menubar.");
+  await expect(gone).toBeVisible(); // the clock and Control Center are hidden in the sample settings
+  for (const item of ["Clock", "Control Center"]) await page.locator(".sysrow", { hasText: item }).getByRole("combobox").selectOption("visible");
+  await expect(gone).toHaveCount(0);
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async (name, args) => (args?.cmd === "hide_mode" ? { supported: true, mode: "hidden", problem: "macOS refused to hide icons: not permitted" } : invoke(name, args));
+  });
+  await page.getByRole("button", { name: "Hide now" }).click();
+  await expect(page.getByText("macOS refused to hide icons: not permitted")).toBeVisible();
+});
+
 test("folder and snapshot names use in-app dialogs without browser prompts", async ({ page }) => {
   await page.addInitScript(() => {
     window.prompt = () => { throw new Error("prompt is unavailable in WKWebView"); };

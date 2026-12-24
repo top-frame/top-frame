@@ -2012,14 +2012,13 @@ pub fn place_one(app: &AppHandle, list: &Value, id: &str) -> tauri::Result<bool>
     })
 }
 
-/// Runs `make`, which creates status items. macOS never places an item that is created while icons are
-/// hidden, so the hiding is lifted meanwhile and put back once the items are on the bar, also when `make`
-/// fails.
+/// Runs `make`, which creates status items. macOS never places an item that is created while the allow-list
+/// is held, so that is lifted meanwhile and put back once the items are on the bar, also when `make` fails.
 fn with_icons_shown<T>(app: &AppHandle, make: impl FnOnce() -> tauri::Result<T>) -> tauri::Result<T> {
     let mode = crate::hide::mode();
     let lifted = crate::hide::is_active();
     if lifted {
-        crate::hide::deactivate();
+        crate::hide::lift();
     }
     let made = make();
     if lifted && mode != crate::hide::Mode::All {

@@ -1,7 +1,7 @@
 +++
 title = "How to hide menu bar icons on a Mac (free)"
 description = "Three ways to hide menu bar icons on a Mac: System Settings, Command-drag, or Top Frame, a free app that tucks them away on macOS 27 until you need them."
-updated = 2026-12-22
+updated = 2026-12-24
 template = "page.html"
 [extra]
 short = "Hide menu bar icons"
@@ -44,8 +44,9 @@ All of these remove the icon for good. You cannot look at it for a moment and ha
 ## Limits you should know
 
 - **It needs macOS 27.** On macOS 12 to 26 Top Frame runs, but cannot hide other apps' icons.
-- **It is experimental.** It uses an interface Apple does not document, so a macOS update can break it. Quitting Top Frame always brings every icon back.
+- **It is experimental.** It uses interfaces Apple does not document, so a macOS update can break it. Quitting Top Frame always brings every icon back.
 - **It works per app.** Two icons of the same app go together.
+- **Hiding one of macOS's own items hides more.** If you hide the clock or Wi-Fi, macOS also takes away Focus, AirDrop and the icons of apps that run from outside the Applications folder. Hiding apps does not do that.
 - An app you just started can flash its icon for a moment.
 
 On an older macOS, a dedicated app is the better choice: [Ice](https://github.com/jordanbaird/Ice) is free and needs macOS 14, and Bartender 7 supports macOS 26 and 27.

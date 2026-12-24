@@ -5,6 +5,41 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.0.4
+
+**Hiding one icon hides that icon, and no other.** Until now Top Frame gave macOS a list of the apps whose icons may
+stay. macOS 27 ignores that list for many apps that run from outside the Applications folder, so one pick took their
+icons away too. An app you pick now goes by its own switch, the one under System Settings › Menu Bar.
+
+### Fixed
+
+- **The other icons stay,** wherever their apps run from. So do Focus, AirDrop and a running timer, which macOS also
+  took away while anything was hidden.
+- **No more blinking** when you reveal, hide or move an app: only that one icon changes, and Always hidden icons no
+  longer flash on a reveal.
+- Picking an icon after **Reveal all** hides it. It used to do nothing.
+- Settings from before 2.1 could stay on "hide every app that is not in Visible", so the first pick emptied the menu
+  bar. If you have a Visible list and also apps in Hidden, or hiding is off, **Keep other apps visible** is switched on
+  once, with a notice. You can switch it off again.
+- An Always hidden system item, such as the clock, no longer comes back with a normal reveal.
+- Meeting mode keeps the clock, as it says. It kept the battery instead.
+- **Battery on macOS 27:** the temperature of the battery is read again, so the wear estimate uses it and charging
+  pauses for a hot battery. Exact cycle counts are no longer marked as estimated.
+
+### New
+
+- **Settings › Hide icons says what is going on:** when hiding is off, when every other app hides too, and when macOS
+  refuses to hide.
+- Hiding is now tested on a real macOS 27 menu bar, with the app itself and screenshots.
+
+### Known limits
+
+- Hiding one of **macOS's own items**, or switching **Keep other apps visible** off, still needs the list. macOS then
+  takes the icons of some other apps away as well, which Settings names, and icons can blink when you change something.
+- A picked app can show its icon for a few seconds when it starts.
+- The switches are macOS's own, so Top Frame puts them back when it quits. If it crashes, that happens the next time it
+  starts. You can also do it yourself under System Settings › Menu Bar.
+
 ## 5.0.3
 
 - **Squircles everywhere:** cards, buttons, switches, fields, sheets, icons and the dashboard window itself have the

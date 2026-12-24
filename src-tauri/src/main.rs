@@ -81,6 +81,7 @@ mod sensors;
 mod settings;
 mod startup;
 mod stats;
+mod switches;
 #[cfg(target_os = "macos")]
 mod system;
 #[cfg(not(target_os = "macos"))]

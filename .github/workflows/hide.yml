@@ -1,0 +1,74 @@
+name: Hide icons
+
+# Hiding, on a real macOS 27 menu bar: puts small apps with coloured icons next to Top Frame and checks on
+# screenshots which icons macOS draws (scripts/hide-test/run.sh). The Macs of macos.yml run macOS 26, which
+# cannot hide icons. macOS 27 runners are scarce as well: a job can wait 15 minutes and then be dropped. So
+# this runs only when a change can affect hiding. When a job was dropped, run it by hand:
+# `gh workflow run hide.yml --ref BRANCH`. With `-f version=5.0.4` it tests that published version instead.
+
+on:
+  pull_request:
+    paths:
+      - src-tauri/src/app.rs
+      - src-tauri/src/hide.rs
+      - src-tauri/src/layouts.rs
+      - src-tauri/src/mouse.rs
+      - src-tauri/src/switches.rs
+      - scripts/hide-test/**
+      - .github/workflows/hide.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Test this published version, such as 5.0.4, instead of the code of the branch
+        type: string
+        default: ""
+
+concurrency:
+  group: hide-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: hide icons (macOS 27)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !inputs.version }}
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ !inputs.version }}
+        with:
+          workspaces: src-tauri
+      - name: The test programs are fine
+        run: for file in scripts/hide-test/*.swift; do swiftc -typecheck "$file"; done
+      # The optimised build, because that is the one people get.
+      - name: Build
+        if: ${{ !inputs.version }}
+        run: |
+          cargo build --release --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+          cp src-tauri/target/release/barwatch barwatch
+      - name: Get the published version
+        if: ${{ inputs.version }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          curl -sSfL --retry 3 -o app.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Top-Frame-$VERSION-macOS.zip"
+          ditto -x -k app.zip published
+          cp published/Barwatch.app/Contents/MacOS/barwatch barwatch
+      - name: Hide icons and look
+        run: |
+          ./barwatch --version
+          scripts/hide-test/run.sh barwatch pictures
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: menu-bar
+          path: pictures
+          retention-days: 7

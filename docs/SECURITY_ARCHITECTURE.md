@@ -88,9 +88,14 @@ session ends, when Top Frame quits or crashes, and at every start of the helper.
 - **DNS changes and cache flushes** run through macOS's own `osascript … with administrator
   privileges` dialog. Service names and server addresses are validated before they reach a command
   string, and a bad value is refused.
-- **Hiding menu bar icons** uses a **private macOS 27 API** (`MenuBarClientCore` assessment mode)
-  loaded with `dlopen` through the Objective-C runtime. Every selector is checked before it is sent.
-  The assertion belongs to the tray process, so quitting or crashing never leaves the bar hidden.
+- **Hiding the icon of an app** flips that app's own switch under System Settings › Menu Bar. macOS keeps
+  those switches in the preferences of Control Center's group, and Top Frame reaches them through three
+  private `CFPreferences` calls, looked up by name. It changes one value, `isAllowed`, of the apps you picked;
+  a list that looks different than expected is left alone. Which apps it switched off is kept in
+  `menu-bar-off.json`, so they are switched on again when it quits, or when it starts after a crash.
+- **Hiding macOS's own items**, or every app that is not in Visible, uses a **private macOS 27 API**
+  (`MenuBarClientCore` assessment mode) loaded with `dlopen` through the Objective-C runtime. Every selector
+  is checked before it is sent. The assertion belongs to the tray process, so it ends with it.
 - **Charge limit** loads a private framework in a **short-lived child process**, never in the menu bar
   process, and only when you change the limit.
 - **The password is never stored.** Top Frame does not keep your password anywhere, and never types

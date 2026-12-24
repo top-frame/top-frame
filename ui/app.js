@@ -3699,6 +3699,7 @@
     catchUp();
   }
   let saving = null;
+  let afterSave = () => {}; // set by a section that shows what a change led to
   function saveNow() {
     clearTimeout(saveTimer); saveTimer = null;
     // Never let a slower earlier write overwrite a newer one.
@@ -3715,7 +3716,7 @@
     // request is in flight are not mistaken for already-saved live settings.
     const sent = structuredClone(S);
     const r = await call("settings_set", { settings: sent });
-    if (ok(r)) { base = sent; seen = r; }
+    if (ok(r)) { base = sent; seen = r; afterSave(); }
     flash(ok(r) ? "Saved" : "Could not save: " + errText(r));
     // The toast fades; a failure stays on screen with a Retry until a save goes through.
     if (ok(r)) saveStatus.replaceChildren();
@@ -4126,7 +4127,7 @@
         row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive")),
         rule("Data used today above", "Download and upload together, once a day. 0 = off", "data_gb", "GB", 0, 10000),
         row("Wi-Fi network changed", null, onoff(A, "wifi_change")), row("VPN connected or disconnected", null, onoff(A, "vpn"))),
-      group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active", onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal"))),
+      group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active" + (ok(ctxData.hide) && ctxData.hide?.supported ? ". Hides the other apps' menu bar icons meanwhile" : ""), onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal"))),
       rulesGroup(),
       webhooksGroup(),
     ];
@@ -4379,11 +4380,20 @@
     const folderEditor = ctxData.platform?.native === false ? null : window.TopFrameLayouts?.editor(S, apps || [], save, () => redrawLanes());
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
-    const showNew = onoff(H, "show_new");
-    showNew.addEventListener("change", () => redrawLanes());
+    // What macOS makes of the settings: whether it refuses to hide, and which icons it takes away on top.
+    const trouble = el("div"), goneToo = el("div");
+    const drawState = (status) => {
+      Object.assign(hide, status);
+      trouble.replaceChildren(...(hide.problem ? [note(hide.problem, true)] : []));
+      goneToo.replaceChildren(...(hide.gone_too?.length ? [note("Hidden by macOS as well now: " + hide.gone_too.join(", ") + ".")] : []));
+    };
+    drawState({});
+    afterSave = () => setTimeout(async () => { if (!goneToo.isConnected) return; const s = await call("hide_status"); if (ok(s)) drawState(s); }, 1000);
+    const showNew = onoff(H, "show_new"), hideOn = onoff(H, "enabled");
+    for (const c of [showNew, hideOn]) c.addEventListener("change", () => redrawLanes());
     const out = [group("Hiding",
-      note("Experimental (macOS 27). A newly launched app's icon can blink, and Always hidden icons can flash on a reveal."),
-      row("Hide menu bar icons", "Pick the apps under Layout below. Hidden ones come back on reveal.", onoff(H, "enabled")),
+      note("Experimental (macOS 27). Top Frame hides an app you pick with that app's own switch in System Settings › Menu Bar, so no other icon goes with it. It can show for a moment when that app starts. Quitting Top Frame brings every icon back."),
+      row("Hide menu bar icons", "Pick the apps under Layout below. Hidden ones come back on reveal.", hideOn),
       row("Keep other apps visible", "Off: every app that is not in Visible hides", showNew),
       row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
@@ -4420,7 +4430,16 @@
         const clock = el("span", "mbclock", new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
         preview.replaceChildren(el("b", "", "Top Frame"), el("span", "grow"), ...(H.chevron ? [el("span", "mbchev", "›")] : []), ...vis.map((a) => { const i = appIcon(a); i.title = a.name; return i; }), clock);
       };
-      const draw = () => { drawPreview(); rebuild(lanes, () => LANES.map(([id, title, sub, ico], li) => {
+      // Says why a pick seems to do nothing (hiding is off) or to hide everything (the rest hides too).
+      const why = el("div");
+      const drawWhy = () => {
+        const hints = [
+          H.show_new === false && [`Every app that is not in Visible ${H.enabled ? "is hidden" : "will hide"}, not only the ones you pick.`, "Hide only my picks", "show_new", showNew],
+          !H.enabled && ["Hiding is off, so every icon shows.", "Turn on hiding", "enabled", hideOn]].filter(Boolean);
+        // Set here, not by a click on the switch: search results show this group without the one the switch is in.
+        why.replaceChildren(...hints.map(([text, label, key, control], i) => wrapEl("perm-hint", note(text), btn(label, () => { H[key] = control.checked = true; save(); draw(); }, i ? "" : "primary"))));
+      };
+      const draw = () => { drawPreview(); drawWhy(); rebuild(lanes, () => LANES.map(([id, title, sub, ico], li) => {
         const lane = el("div", "lane"), box = el("div", "lane-box"), hd = tpl(`<div class="lane-hd">${icon(ico)}<b></b><small></small></div>`);
         $("b", hd).textContent = title; $("small", hd).textContent = sub; lane.append(hd, box);
         const move = (app, to) => { moveApp(H, app, to); save(); draw(); };
@@ -4445,7 +4464,7 @@
       })); };
       redrawLanes = draw;
       draw();
-      const r1 = el("div", "set col"); r1.append(preview, el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
+      const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
       out.push(group("Layout", r1));
     }
     // System items (#657): the clock, Control Center and macOS's other items get the same three
@@ -4453,7 +4472,7 @@
     // could not be read.
     H.system_always_hidden ||= [];
     const sysAt = (id) => (H.system_items.includes(id) ? "visible" : H.system_always_hidden.includes(id) ? "always" : "hidden");
-    out.push(group("System items", note("Always hidden items only come back with Reveal all."), ...SYS.map(([id, label]) => {
+    out.push(group("System items", note("Always hidden items only come back with Reveal all. While one of these is hidden, macOS also takes away what it cannot keep: Focus, AirDrop, and apps that run from outside the Applications folder."), goneToo, ...SYS.map(([id, label]) => {
       const r = row(label, null, select([["visible", "Visible"], ["hidden", "Hidden"], ["always", "Always hidden"]], () => sysAt(id), (to) => {
         H.system_items = H.system_items.filter((x) => x !== id); H.system_always_hidden = H.system_always_hidden.filter((x) => x !== id);
         if (to === "visible") H.system_items.push(id); else if (to === "always") H.system_always_hidden.push(id);
@@ -4488,8 +4507,13 @@
     out.push(displays);
     // The quick actions come first: they are what you open this page for most often.
     const now = el("div", "pill");
-    [["hidden", "Hide now"], ["revealed", "Reveal"], ["all", "Reveal all"]].forEach(([m, label]) => now.append(btn(label, async () => { const r = await call("hide_mode", { mode: m }); flash(ok(r) ? "Done" : errText(r)); })));
-    out.unshift(group(null, row("Right now", null, now)));
+    [["hidden", "Hide now"], ["revealed", "Reveal"], ["all", "Reveal all"]].forEach(([m, label]) => now.append(btn(label, async () => {
+      const picked = (H.hidden || []).length + H.always_hidden.length + (S.layouts?.folders || []).flatMap((f) => f.apps).length;
+      const r = await call("hide_mode", { mode: m });
+      if (ok(r)) { drawState(r); await pull(); afterSave(); } // the first hide switches hiding on
+      flash(!ok(r) ? errText(r) : r.problem ? "Did not work as it should" : m === "hidden" && !picked && H.show_new !== false && H.system_items.length === SYS.length ? "Nothing is picked to hide yet" : "Done");
+    })));
+    out.unshift(group(null, row("Right now", null, now), trouble));
     return out;
   }
 

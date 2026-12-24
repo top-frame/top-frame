@@ -435,7 +435,7 @@ On macOS 26 and later, allow Top Frame under System Settings › Menu Bar. A ful
 
 ### Hidden icons do not come back, or hover does nothing
 
-<kbd>⌃⌥⌘,</kbd> or `topframe reveal-all` shows every icon. So does quitting Top Frame. Hover, middle click and "hide when I click elsewhere" need **Input Monitoring**; the shortcuts and the chevron do not.
+<kbd>⌃⌥⌘,</kbd> or `topframe reveal-all` shows every icon. So does quitting Top Frame. If it crashed, open it again, or switch the app on under System Settings › Menu Bar. Hover, middle click and "hide when I click elsewhere" need **Input Monitoring**; the shortcuts and the chevron do not.
 
 ### macOS says Top Frame is "damaged" or cannot be opened
 
@@ -490,11 +490,11 @@ How the pieces fit together, and what each process is allowed to do: **[docs/SEC
 
 ## Transparency and limits
 
-- **Icon hiding is experimental.** It works per app, needs macOS 27, and uses a private API (`MenuBarClientCore`, the same mechanism Dimble relies on) that Apple may change in any point release. Hotkeys, `topframe reveal` and `topframe://reveal-all` always work, even if the icons are gone.
+- **Icon hiding is experimental.** It works per app and needs macOS 27. Apps you pick go by macOS's own switch under System Settings › Menu Bar, which Top Frame puts back when it quits. The clock and the other system items, and every app at once with *Keep other apps visible* off, go by a private API (`MenuBarClientCore`, the same mechanism Dimble relies on). Apple may change either in any point release. Hotkeys, `topframe reveal` and `topframe://reveal-all` always work, even if the icons are gone.
 - **Not notarized.** The build is ad-hoc signed; see the Gatekeeper note above.
 - **Apple silicon first.** Release builds are universal but have only been tested on arm64.
 - **macOS first; Windows and Linux are previews.** Since 2.0 each release ships a Windows installer (`setup.exe`, `msi`) and Linux packages (`deb`, `AppImage`). They are built and tested in CI but not yet tried by hand, and they have one tray icon, no icon hiding, no Wi-Fi details, no charge control and no plugins; temperatures and fans are read on Linux only. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
-- **Some Control Center extras** (AirDrop, Focus, a running timer) are removed by macOS itself while hiding is active and return when it ends.
+- **Hiding a system item hides more.** While one is hidden, or *Keep other apps visible* is off, macOS itself also takes away some Control Center extras (AirDrop, Focus, a running timer) and icons of apps that run from outside the Applications folder. Settings › Hide icons names those apps.
 - **Notifications** are delivered with `osascript`, so macOS attributes them to *Script Editor*.
 - **Wi-Fi network names** need a one-time Location Services permission (macOS rule); Top Frame never reads your location. Fan control is not offered.
 - **Menu bar space is finite**: macOS silently drops items that do not fit. Show fewer modules or use Hide.
