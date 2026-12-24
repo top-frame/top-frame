@@ -200,11 +200,17 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 /* Each core is a full-height track with its load as the background: it reads at 0% too, and a change
    repaints one bar without laying anything out. The bars step with the data, like Activity Monitor. */
 .cores { display: flex; gap: 4px; height: 28px; margin-top: 5px; }
-.cores i { flex: 0 0 auto; width: 9px; border-radius: 3px; background: linear-gradient(var(--accent), var(--accent)) bottom / 100% var(--h, 2px) no-repeat, var(--track); }
+.cores i { flex: 0 1 9px; border-radius: 3px; background: linear-gradient(var(--accent), var(--accent)) bottom / 100% var(--h, 2px) no-repeat, var(--track); }
 .msg:empty, .list:empty, .kv:empty { display: none; }
 .pill + .sub, .pill + .msg { margin-top: 8px; }
 .coreswrap { display: flex; gap: 14px; }
 .coregroup { margin-top: 11px; min-width: 0; }
+/* More than 24 cores (Ultra chips, a Mac Pro) never fit side by side in a small window: one group below the other. */
+.coreswrap.many, .many .cores { flex-wrap: wrap; }
+.coreswrap.many { row-gap: 0; }
+.coreswrap.many .coregroup { flex-basis: 100% !important; } /* the script sets `flex` on each group */
+.many .cores { height: auto; }
+.many .cores i { height: 28px; }
 .coregroup small { font-size: 11px; color: var(--fg2); white-space: nowrap; }
 .bar { height: 7px; border-radius: 99px; background: var(--track); overflow: hidden; }
 .bar > i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--accent); }
@@ -226,6 +232,10 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 .list .li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .li > span:last-child { font-variant-numeric: tabular-nums; flex: none; }
 .list .li > span:last-child:not(.chip) { color: var(--fg2); }
+/* IP addresses and the ping figures can be longer than the line: they go on below, and the name beside them stays. */
+.list .li.copy > span:first-child, .ov-pop-p[data-of=ping] .li > span:first-child { flex: 1 0 auto; }
+.list .li.copy > span:last-child, .ov-pop-p[data-of=ping] .li > span:last-child { flex: 0 1 auto; text-align: right; overflow-wrap: anywhere; }
+.ov-pop-p[data-of=ping] .li > span:first-child { max-width: 45%; }
 .sub + .list { margin-top: 8px; }
 .vol + .vol { margin-top: 11px; }
 .vol .top { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
@@ -634,10 +644,10 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .large-text .hrow .btn { margin-left: auto; }
 .large-text :is(.hrow b, .hrow small, .hfoot .sub) { white-space: normal; }
 .large-text .hfoot .sub { flex-basis: 120px; }
-.large-text .coregroup { flex-basis: 150px !important; margin-top: 4px; } /* the script sets `flex` on each group */
+.large-text .coregroup { flex-basis: 150px !important; margin-top: 4px; }
 .large-text .coregroup small { display: flex; align-items: flex-end; min-height: 2.7em; white-space: normal; } /* room for two lines: the average has one, two or three digits */
 .large-text .coreswrap { gap: 0 14px; }
-.large-text .cores { flex-wrap: wrap; height: auto; } /* an Ultra chip has 24 in a group */
+.large-text .cores { flex-wrap: wrap; height: auto; }
 .large-text .cores i { height: 28px; }
 /* Label and value share a line while the value needs less than half of it; a longer one goes under
    its label. Two labels never fit on one line, so the pairs stay together. */

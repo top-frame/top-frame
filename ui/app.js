@@ -1352,7 +1352,7 @@
       let prevFocus = null, cur = "";
       const LOAD = { bt: () => freshBt(), audio: () => freshAudio(), countdown: () => loadCountdowns(), battin: () => loadBattInsights(false), plugins: () => pluginList() }; // each keeps its own pace
       const draw = () => {
-        LOAD[cur]?.();
+        LOAD[cur]?.(); panel.dataset.of = cur;
         const st = popStats(cur), extra = st.extra.slice(0, 12), vals = [...st.rows, ...extra].map((r) => String(r[1]));
         set(hTitle, st.title); set(bigEl, st.big); set(subEl, st.sub); hide(subEl, !st.sub);
         // Rebuilt only when other figures appear; a new reading is written into its place.
@@ -1472,7 +1472,7 @@
       case "ping": {
         const ts = (d.ping && d.ping.targets) || [], t = bestTarget(ts);
         set("Ping", t ? ms(t.last) : "—", t ? `${t.host} · ${fixed(t.loss, t.loss < 1 && t.loss > 0 ? 1 : 0)}% loss` : "No ping targets answered");
-        ts.forEach((x) => extra.push([x.host || "target", x.last == null ? `no reply · ${fixed(x.loss, 0)}% loss` : `${ms(x.last)} · avg ${ms(x.avg)} · min ${ms(x.min)} · max ${ms(x.max)} · jitter ${ms(x.jitter)} · loss ${fixed(x.loss, 1)}%`]));
+        ts.forEach((x) => extra.push([x.host || "target", x.last == null ? `no reply · ${fixed(x.loss, 0)}% loss` : `${ms(x.last)} · avg ${ms(x.avg)} · min ${ms(x.min)} · max ${ms(x.max)} · jitter ${ms(x.jitter)} · loss ${fixed(x.loss, 1)}%`.replace(/ /g, "\u00a0").replace(/·\u00a0/g, "· ")])); // the line breaks only after a "·"
         break;
       }
       case "net": {
@@ -2091,7 +2091,7 @@
     if (!s.cores.length) return;
     const groups = s.ecores && s.pcores && s.ecores + s.pcores === s.cores.length ? [[coreNames(s)[1], s.cores.slice(0, s.ecores), "e"], [coreNames(s)[0], s.cores.slice(s.ecores), "p"]] : [["Cores", s.cores, "e"]];
     if (cr.coreswrap.children.length !== groups.length || +cr.coreswrap.dataset.n !== s.cores.length) {
-      cr.coreswrap.dataset.n = s.cores.length;
+      cr.coreswrap.dataset.n = s.cores.length; cr.coreswrap.classList.toggle("many", s.cores.length > 24);
       cr.coreswrap.replaceChildren(...groups.map(([name, cs, k]) => { const g = el("div", "coregroup"); g.style.flex = cs.length + " 1 auto"; g.append(el("small", "", `${name} · ${cs.length}`)); const cores = el("div", "cores " + k); cs.forEach(() => cores.append(el("i"))); g.append(cores); return g; }));
       cr.coreEls = $$(".cores i", cr.coreswrap);
     }

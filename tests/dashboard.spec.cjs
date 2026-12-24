@@ -367,8 +367,8 @@ test("keyboard tabs remain reachable with large text and reduced motion", async 
 
 // What the shown page draws past the left or right edge of its box (a card, a settings group, a tile …) or of the window.
 // Text is looked at on its own: it can run out of an element that fits. What something in between scrolls or shortens with "…" is fine.
-const sticksOut = (page) => page.evaluate(() => {
-  const BOX = ".card, .group, .tile, .banner, .ov-custom, .store-card, .optcard, .theme-card", PAGE = ".pane.on, .content", out = new Set(); let looked = 0;
+const sticksOut = (page, root = ".pane.on, .content") => page.evaluate((PAGE) => {
+  const BOX = ".card, .group, .tile, .banner, .ov-custom, .store-card, .optcard, .theme-card", out = new Set(); let looked = 0;
   const walk = document.createTreeWalker(document.querySelector(PAGE), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
     const n = walk.currentNode, up = n.parentElement, isText = n.nodeType === Node.TEXT_NODE, el = isText ? up : n;
@@ -385,7 +385,7 @@ const sticksOut = (page) => page.evaluate(() => {
     }
   }
   return { looked, out: [...out] };
-});
+}, root);
 // 440 px is the dashboard's usual width, 380 px its smallest, 900 px the Settings window. With large text rows wrap or stack instead.
 for (const size of [100, 125, 150, 200]) for (const [view, width] of [["dashboard", 440], ["dashboard", 380], ["Settings", 900]]) {
   test(`with text at ${size}% nothing sticks out of its box in the ${width} px ${view}`, async ({ page }) => {
@@ -419,6 +419,31 @@ for (const size of [100, 125, 150, 200]) for (const [view, width] of [["dashboar
     expect(found).toEqual({});
   });
 }
+
+// What the demo's Mac does not have: an Ultra chip's 32 cores and full IPv6 addresses. And the figures behind the Ping tile.
+for (const size of [100, 150, 200]) for (const width of [440, 380]) test(`with text at ${size}% many cores, IPv6 addresses and ping figures fit in ${width} px`, async ({ page }) => {
+  await answers(page, () => {
+    window.__own = { dash: async (_, next) => { const d = await next();
+      Object.assign(d.snap, { cores: Array.from({ length: 32 }, (_, i) => 3 * i), pcores: 24, ecores: 8, ifaces: [{ name: "en0", ips: ["192.168.178.124", "2001:db8:8a40:1f00:1c5a:88f1:9d3b:4f2e", "2001:db8:8a40:1f00:55aa:10c4:7e2b:90d1"] }] });
+      return d; } };
+  });
+  await page.setViewportSize({ width, height: 720 });
+  await page.addInitScript((size) => { const on = { textsize: size, cards: ",", tiles: "cpu,ping" }; for (const k in on) localStorage.setItem("bw-" + k, on[k]); }, String(size));
+  await page.goto("/index.html#mock");
+  await page.addStyleTag({ content: "html.mock #root { padding: 0 } html.mock .app { width: 100%; max-height: none }" });
+  await expect(page.locator("#p-ov .cores i")).toHaveCount(32);
+  expect((await sticksOut(page)).out).toEqual([]);
+  await page.getByRole("tab", { name: "Network" }).click();
+  await expect(page.locator("#net-live")).toContainText("90d1");
+  expect((await sticksOut(page)).out).toEqual([]);
+  await page.evaluate(() => localStorage.setItem("bw-view", "simple")); await page.reload();
+  await page.addStyleTag({ content: "html.mock #root { padding: 0 } html.mock .app { width: 100%; max-height: none }" });
+  await page.locator("#p-ov .tiles > .tile", { hasText: "Ping" }).click();
+  await expect(page.locator(".ov-pop-p .li").first()).toContainText("jitter");
+  expect((await sticksOut(page, ".ov-pop-p")).out).toEqual([]);
+  // The server's name is there in full, beside or above its figures.
+  expect(await page.locator(".ov-pop-p .li > span:first-child").evaluateAll((l) => l.map((n) => n.textContent.length > 0 && n.scrollWidth <= n.clientWidth))).not.toContain(false);
+});
 
 test("command palette finds a running menu bar app", async ({ page }) => {
   await page.goto("/index.html#mock");

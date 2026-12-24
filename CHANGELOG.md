@@ -10,6 +10,8 @@ features of its own.**
 - **Large text:** with the text size at 150 % or 200 %, nothing sticks out of its card or the window any more, in the
   dashboard and in Settings. Rows that sit side by side at 100 % wrap or stack instead. Tools also fits a narrow
   window at 125 %.
+- **At any text size:** the CPU card fits all cores of an Ultra chip, full IPv6 addresses go on below instead of
+  running past the Addresses card, and the details behind the Ping tile show each server's name and its packet loss.
 
 ## 5.0.1
 
