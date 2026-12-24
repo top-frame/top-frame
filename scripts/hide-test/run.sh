@@ -91,7 +91,7 @@ print("FAIL not on the bar: " + ", ".join(bad) if bad else "PASS own icons")' > 
 
 # macOS notes where a new icon sits after some 20 seconds. Before that, one that comes back lands at the left end.
 sleep 30
-soon start a+ b+ c+ d+ e+; order=$(sed -n 's/.*from left: \([a-f]*\).*/\1/p' <<< "$out")
+soon start a+ b+ c+ d+ e+ time+; order=$(sed -n 's/.*from left: \([a-f]*\).*/\1/p' <<< "$out")
 echo "== one icon is picked: it goes, and no other one"
 settings 5 '{"enabled":true,"hidden":["test.icon.a"],"auto_rehide_s":3,"click_away":false}'; start
 soon one-pick a- b+ c+ d+ e+
@@ -113,16 +113,19 @@ topframe move test.icon.d always-hidden; topframe reveal; soon reveal-keeps-alwa
 topframe reveal-all; soon reveal-all-always a+ b+ c+ d+ e+
 topframe hide; soon hide-all-picks a- b+ c- d- e+
 echo "== an app that is picked before macOS has ever seen it"
-topframe move test.icon.f hidden; launch "$work/IconF.app/Contents/MacOS/icon"; TRIES=25 soon picked-before a- b+ c- d- e+ f-
-# macOS forgets the switch of an app it knows by path when the app quits, so that icon shows for a moment.
-pkill -f IconF.app; sleep 3; launch "$work/IconF.app/Contents/MacOS/icon"; sleep 1; TRIES=12 soon picked-starts-again a- b+ c- d- e+ f-
+# macOS lists an app once its icon is there, so the icon shows for a moment. (That it exists shows when Top Frame stops.)
+topframe move test.icon.f hidden; launch "$work/IconF.app/Contents/MacOS/icon"; sleep 2
+TRIES=12 soon picked-before a- b+ c- d- e+ f-; still picked-before-stays a- b+ c- d- e+ f-
+echo "== it starts again at once, as after an update of its own: macOS has forgotten its switch by then"
+pkill -f IconF.app; launch "$work/IconF.app/Contents/MacOS/icon"; sleep 2
+TRIES=12 soon starts-again a- b+ c- d- e+ f-; still starts-again-stays a- b+ c- d- e+ f-
 echo "== a folder of apps counts as Always hidden"
 change 's["layouts"]["folders"] = [{"name": "Work", "apps": ["test.icon.b"]}]'; soon folder a- b- c- d- e+ f-
 change 's["layouts"]["folders"] = []'; soon no-folder a- b+ c- d- e+ f-
 echo "== a meeting hides the rest, and gives it back"
-topframe mode meeting; soon meeting a- b- c- d- e- f-; topframe mode off; soon after-meeting a- b+ c- d- e+ f-; own
-echo "== Top Frame is stopped: every icon is back"
-stop; soon stopped a+ b+ c+ d+ e+ f+
+topframe mode meeting; soon meeting a- b- c- d- e- f- time+; topframe mode off; soon after-meeting a- b+ c- d- e+ f-; own
+echo "== Top Frame is stopped: every icon is back, also when nothing can be written any more"
+chmod a-w "$TOPFRAME_CONFIG_DIR"; stop; chmod u+w "$TOPFRAME_CONFIG_DIR"; soon stopped a+ b+ c+ d+ e+ f+
 echo "== it is killed while icons are hidden: the next start knows about them"
 pkill -f IconF.app
 settings 5 '{"enabled":true,"hidden":["test.icon.a"],"always_hidden":["test.icon.d"]}'; start; soon before-crash a- b+ c+ d- e+
@@ -135,10 +138,14 @@ settings 5 '{"enabled":true,"visible":["test.icon.b"],"show_new":false,"auto_reh
 topframe reveal; soon only-visible-reveal a+ b+ c+ d+ e+; topframe hide; soon only-visible-again a- b+ c- d- e-
 stop; soon only-visible-stopped a+ b+ c+ d+ e+
 echo "== the clock is hidden: only an allow-list can do that, and Top Frame names what goes with it"
-settings 5 '{"enabled":true,"hidden":["test.icon.a"],"system_items":[0,1,3,4,5,6,7,8],"auto_rehide_s":0,"click_away":false}'; start; soon clock a- b+
+settings 5 '{"enabled":true,"hidden":["test.icon.a"],"system_items":[0,1,3,4,5,6,7,8],"auto_rehide_s":0,"click_away":false}'; start; soon clock a- b+ c- d- e- time-
 gone=$(ask hide_status); case $gone in *'"gone_too":['*IconC*IconD*) echo "PASS names them";; *) result "FAIL gone_too: $gone";; esac
-topframe reveal; soon clock-reveal a+ b+ c+ d+ e+; topframe hide; soon clock-again a- b+
-change 's["hide"]["system_items"] = list(range(9))'; soon clock-visible-again a- b+ c+ d+ e+; still clock-visible-stays a- b+ c+ d+ e+
+topframe reveal; soon clock-reveal a+ b+ c+ d+ e+ time+
+gone=$(ask hide_status); case $gone in *'"gone_too":[]'*) echo "PASS names nothing while all show";; *) result "FAIL gone_too: $gone";; esac
+topframe hide; soon clock-again a- b+ c- time-
+change 's["hide"]["system_always_hidden"] = [2]'; topframe reveal; soon always-hidden-clock a+ b+ time-; topframe reveal-all; soon clock-reveal-all a+ b+ c+ d+ e+ time+
+topframe hide; soon clock-third a- b+ c- time-
+change 's["hide"]["system_items"] = list(range(9))'; soon clock-visible-again a- b+ c+ d+ e+ time+; still clock-visible-stays a- b+ c+ d+ e+
 change 's["hide"]["enabled"] = False'; soon hiding-off a+ b+ c+ d+ e+; stop
 echo "== the first use, from the menu or the shortcut: it switches hiding on"
 settings 5 '{"enabled":false,"hidden":["test.icon.a"]}'; start; soon not-yet a+ b+ c+ d+ e+

@@ -24,5 +24,15 @@ XY=$("$BIN" bar-rects | python3 -c 'import json,sys; r=[i for i in json.load(sys
 ask open_settings '{"section":"hide"}' | cut -c1-200; sleep 25; KEEP_FULL=1 look settings a- b+ d-
 sips -Z 1024 "shots/full-$N-settings.png" --out settings.png > /dev/null; echo BEGINSCREEN; base64 -b 4000 -i settings.png; echo ENDSCREEN
 kill $TRAY; sleep 2; look all-back a+ b+ d+; tail -5 app.log
+echo "== do icons come back where they were? after 45 s on the bar, each off and on, twice"
+pkill -f Probe; sleep 1; for l in A B; do run "/Applications/Probe$l.app/Contents/MacOS/probe"; done; open -n "$HOME/Applications/ProbeC.app"; open -n "$W/loose/ProbeD.app"; run "$W/item"; run /Applications/ProbeG.app/Contents/Library/LoginItems/ProbeGHelper.app/Contents/MacOS/probe
+sleep 45; look order-start
+for round in 1 2; do for p in "probe.a a" "probe.b b" "probe.c c" "probe.d d" "probe.g.helper g"; do set -- $p
+  ./prefs set $1 0 > /dev/null; sleep .8; ./prefs set $1 1 > /dev/null; sleep 1; look "order-$round-$2-was-away"; done; done
+echo "== what watching costs: CPU time in 25 s, hiding off and with one pick"
+for hide in '{"enabled":false,"hidden":["probe.a"]}' '{"enabled":true,"hidden":["probe.a"],"auto_rehide_s":0}'; do
+  echo "{\"schema\":5,\"ping_hosts\":[\"127.0.0.1\"],\"dns_probe\":false,\"captive_check\":false,\"update_check\":false,\"bar\":[\"cpu\"],\"hide\":$hide}" > "$TOPFRAME_CONFIG_DIR/settings.json"
+  "$BIN" > app2.log 2>&1 & P=$!; disown; sleep 12; a=$(ps -o cputime= -p $P); sleep 25; b=$(ps -o cputime= -p $P); echo "     $hide: $a -> $b"; kill $P; sleep 2
+done
 finish
 # second run: the meeting and folder paths apply the picks again

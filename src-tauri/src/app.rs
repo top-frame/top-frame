@@ -3885,13 +3885,9 @@ fn spawn_sampler(app: AppHandle) {
                     watch_icons(&a);
                 }
                 // Apps launching during a reveal or in Hidden mode (#73, #68): checked every 2 s, and
-                // only while hiding is on.
-                if cfg.hide.enabled
-                    && !dark
-                    && !powerbank_on(&st)
-                    && cost != modes::Cost::Minimal
-                    && apps_watched.elapsed() >= Duration::from_secs(2)
-                {
+                // only while hiding is on (or an icon it hid could not be brought back). Also in Battery
+                // Saver, whose ticks are a minute apart: nothing else hides a picked app that starts.
+                if (cfg.hide.enabled || hide::stuck()) && !dark && !powerbank_on(&st) && apps_watched.elapsed() >= Duration::from_secs(2) {
                     apps_watched = Instant::now();
                     watch_apps(&a);
                 }
@@ -4992,7 +4988,7 @@ fn rebuild_bar(app: &AppHandle) {
             // meeting, whose bare bar needs the list.
             let mode = hide::mode();
             let meeting = active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported();
-            let listed = hide::is_active() || meeting;
+            let listed = hide::is_active() || meeting || hide::needs_list(&hide_rules(&st, &cfg.hide), mode, &[]);
             if listed {
                 hide::lift();
             }
@@ -5062,6 +5058,10 @@ struct Watch {
     /// Monotonic and wall clock at the last check: a sleep shows as wall time with no monotonic time.
     last_tick: Option<(Instant, SystemTime)>,
     screens: Option<Vec<[f64; 4]>>,
+    /// The picked apps that ran at the last look, with their process ids.
+    picked: Vec<(String, i32)>,
+    /// Until when every look applies hiding again: macOS takes a moment to list an app that started.
+    fresh_until: Option<Instant>,
     /// New apps already named as hidden this session, so each is named once (#306).
     told: Vec<String>,
 }
@@ -5114,7 +5114,10 @@ fn watch_display(app: &AppHandle) {
 /// - After a sleep or a display change macOS drops the menu bar items: they are rebuilt, and hiding
 ///   is applied again once they are placed.
 /// - Hiding not all in place (`hide::unfinished`): applied again, backing off.
-/// - Apps launching or quitting (#73, #68): hiding is applied again once the change is seen twice.
+/// - A hidden icon that could not be brought back (`hide::stuck`): tried again, backing off.
+/// - Apps launching or quitting (#73, #68): hiding is applied again once the change is seen twice. A picked
+///   app that starts, or starts again, counts at the first look: macOS forgets the switch of an app it knows
+///   by path when that app quits.
 /// - Input Monitoring granted after start (#114): the mouse monitor is installed.
 fn watch_apps(app: &AppHandle) {
     let a = app.clone();
@@ -5135,10 +5138,18 @@ fn watch_apps(app: &AppHandle) {
                 w.screens = Some(screens);
                 (woke, changed)
             });
+            let meeting = active_mode(&st) == Some(modes::Mode::Meeting);
+            if hide::stuck() && !meeting {
+                if WATCH.with(|w| w.borrow().retry.due(now)) {
+                    hide::deactivate();
+                    WATCH.with(|w| w.borrow_mut().retry.attempted(now));
+                    announce_problem();
+                }
+                return;
+            }
             if !cfg.hide.enabled || !hide::supported() {
                 return;
             }
-            let meeting = active_mode(&st) == Some(modes::Mode::Meeting);
             if woke || screens_changed {
                 debug("menu bar: the Mac woke or the displays changed, rebuilding the items");
                 rebuild_bar(&a);
@@ -5150,29 +5161,37 @@ fn watch_apps(app: &AppHandle) {
             if meeting {
                 return;
             }
-            let running = hide::running_ids();
+            let running = hide::running();
+            let rules = hide_rules(&st, &cfg.hide);
+            let picked = hide::picked(&rules, &running);
+            let running = hide::ids_of(&running);
             let before = WATCH.with(|w| w.borrow().apps.seen().to_vec());
             let started = running.iter().filter(|id| !before.contains(id)).cloned().collect::<Vec<_>>();
             // Looked at in every mode, so the baseline is current when hiding starts again (#73).
-            let apps_changed = WATCH.with(|w| w.borrow_mut().apps.observe(running));
+            let (apps_changed, restarted) = WATCH.with(|w| {
+                let mut w = w.borrow_mut();
+                let restarted = picked.iter().any(|p| !w.picked.contains(p));
+                w.picked = picked;
+                (w.apps.observe(running), restarted)
+            });
             let mode = hide::mode();
-            let rules = hide_rules(&st, &cfg.hide);
-            if mode == hide::Mode::All {
-                WATCH.with(|w| w.borrow_mut().retry.settled());
-                return;
-            }
             // Icons are still coming back after a release: `reapply_soon` hides again.
-            if !hide::is_active() && hide::settling() {
+            if mode == hide::Mode::All || !hide::is_active() && hide::settling() {
                 return;
             }
             let unfinished = hide::unfinished();
-            if !unfinished {
-                WATCH.with(|w| w.borrow_mut().retry.settled());
-            }
-            let again = unfinished && WATCH.with(|w| w.borrow().retry.due(now));
-            // A picked app that starts is switched off at the first look: macOS forgets the switch of an app it
-            // knows by path when that app quits.
-            if !apps_changed && !again && !hide::picks_any(&rules, mode, &started) {
+            let (fresh, again) = WATCH.with(|w| {
+                let mut w = w.borrow_mut();
+                if apps_changed || restarted {
+                    w.fresh_until = Some(now + Duration::from_secs(10));
+                }
+                let fresh = w.fresh_until.is_some_and(|until| now < until);
+                if fresh || !unfinished {
+                    w.retry.settled();
+                }
+                (fresh, unfinished && w.retry.due(now))
+            });
+            if !fresh && !again {
                 return;
             }
             debug("menu bar: running apps changed or hiding is not all in place, checking it");
@@ -5197,7 +5216,7 @@ fn announce_problem() {
     static TOLD: AtomicBool = AtomicBool::new(false);
     if let Some(why) = hide::problem() {
         if !TOLD.swap(true, Relaxed) {
-            alerts::notify("macOS did not hide the icons", &why);
+            alerts::notify("Hide icons", &why);
         }
     }
 }
@@ -8140,6 +8159,12 @@ pub fn run() {
                 if cfg.hide.enabled && hide::supported() {
                     hide_after_placed(&handle, hide::Mode::Hidden);
                     sync_mouse(&handle, &cfg.hide);
+                    if crate::settings::ONLY_PICKS_NOW.load(Relaxed) && cfg.save(&st.cfg_path).is_ok() {
+                        alerts::notify(
+                            "Only the apps you picked are hidden now",
+                            "To hide every app that is not in Visible again, switch off Keep other apps visible in Settings › Hide icons.",
+                        );
+                    }
                 } else {
                     // What a run that crashed left switched off.
                     hide::deactivate();
@@ -8201,6 +8226,9 @@ pub fn run() {
         // Never quit just because no window is open.
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
         RunEvent::Exit => {
+            // First, because it takes milliseconds and some steps below wait for a password: the switches of the
+            // hidden apps outlive this process. Letting go of the allow-list is polite; macOS drops it with us.
+            hide::deactivate();
             // Dashboard stops that Top Frame would undo are continued now, not left frozen.
             network_tools::resume_all();
             let st = app.state::<AppState>();
@@ -8229,9 +8257,6 @@ pub fn run() {
             lock(&st.mode_effects).clear();
             modes::unhide_others();
             ui::close_all(app);
-            // The switches of the hidden apps outlive this process, so they go back on here. Releasing the
-            // assertion explicitly is polite; macOS also drops it when we exit.
-            hide::deactivate();
             let _ = std::fs::remove_file(rpc::socket_path());
         }
         #[cfg(target_os = "macos")]

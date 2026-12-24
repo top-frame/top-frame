@@ -9,9 +9,11 @@ name: Hide icons
 on:
   pull_request:
     paths:
+      - src-tauri/src/app.rs
       - src-tauri/src/hide.rs
-      - src-tauri/src/switches.rs
+      - src-tauri/src/layouts.rs
       - src-tauri/src/mouse.rs
+      - src-tauri/src/switches.rs
       - scripts/hide-test/**
       - .github/workflows/hide.yml
   workflow_dispatch:

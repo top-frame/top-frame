@@ -69,17 +69,15 @@ impl Ledger {
         Self { off, file: Some(file.to_path_buf()) }
     }
 
-    fn keep(&mut self, off: Vec<Off>) -> Result<(), String> {
-        if let Some(file) = &self.file {
-            let saved = if off.is_empty() {
-                std::fs::remove_file(file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
-            } else {
-                serde_json::to_vec(&off).map_err(Into::into).and_then(|b| crate::history::replace_file(file, file, &b))
-            };
-            saved.map_err(|e| format!("could not note which icons are switched off: {e}"))?;
-        }
-        self.off = off;
-        Ok(())
+    /// Writes `off` to the file, or removes the file when there is nothing to remember.
+    fn write(&self, off: &[Off]) -> Result<(), String> {
+        let Some(file) = &self.file else { return Ok(()) };
+        let done = if off.is_empty() {
+            std::fs::remove_file(file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+        } else {
+            serde_json::to_vec(off).map_err(Into::into).and_then(|b| crate::history::replace_file(file, file, &b))
+        };
+        done.map_err(|e| format!("which icons are hidden could not be saved: {e}"))
     }
 }
 
@@ -117,17 +115,32 @@ fn hold_in(list: &impl List, ledger: &mut Ledger, off: &HashSet<String>) -> Resu
     for e in entries.iter_mut().filter(|e| e.id.is_none()) {
         e.id = ledger.off.iter().find(|o| o.place == e.place).map(|o| o.id.clone());
     }
-    let (flips, after) = plan(&entries, off, &ledger.off);
+    let (mut flips, mut after) = plan(&entries, off, &ledger.off);
+    // Noted before macOS is told: after a crash in between, nobody would know to switch the app on again. Without a
+    // note (a full disk) nothing is switched off, but what comes back still does: that needs none.
+    let new: Vec<Off> = after.iter().filter(|o| !ledger.off.contains(o)).cloned().collect();
+    let mut noted = Ok(());
+    if !new.is_empty() {
+        let both = [ledger.off.clone(), new.clone()].concat();
+        noted = ledger.write(&both);
+        if noted.is_ok() {
+            ledger.off = both;
+        } else {
+            flips.retain(|(_, on)| *on);
+            after.retain(|o| !new.contains(o));
+        }
+    }
     if !flips.is_empty() {
-        // Noted before macOS is told: after a crash in between, nobody would know to switch the app on again.
-        let mut both = ledger.off.clone();
-        both.extend(after.iter().filter(|o| !ledger.off.contains(o)).cloned());
-        ledger.keep(both)?;
         list.flip(&flips)?;
     }
     if after != ledger.off {
-        ledger.keep(after)?;
+        // A note that names too much does no harm: an app that is on already is not switched.
+        if let Err(e) = ledger.write(&after) {
+            eprintln!("topframe: hide: {e}");
+        }
+        ledger.off = after;
     }
+    noted?;
     Ok(off.iter().filter(|id| !entries.iter().any(|e| e.id.as_ref() == Some(id))).cloned().collect())
 }
 
@@ -528,6 +541,21 @@ mod tests {
         assert!(ledger.off.is_empty());
         mac.unreadable.set(true);
         assert!(hold_in(&mac, &mut ledger, &ids(&["a"])).is_err(), "the caller has to hide it another way");
+    }
+
+    #[test]
+    fn without_a_note_nothing_goes_but_everything_comes_back() {
+        let mac = mac(vec![by_id("a"), by_id("b")]);
+        let mut ledger = Ledger::default();
+        hold_in(&mac, &mut ledger, &ids(&["a"])).unwrap();
+        // From here on the note cannot be written: a full disk, a folder that is gone.
+        ledger.file = Some(std::env::temp_dir().join("topframe-no-such-folder").join("off.json"));
+        assert!(hold_in(&mac, &mut ledger, &ids(&["b"])).is_err(), "the caller has to know");
+        assert_eq!(shown(&mac), ["a", "b"], "b was not switched off without a note, and a came back all the same");
+        hold_in(&mac, &mut Ledger { file: None, ..Ledger::default() }, &ids(&["b"])).unwrap();
+        ledger.off = vec![Off { place: Place::Bundle("b".into()), id: "b".into() }];
+        assert_eq!(hold_in(&mac, &mut ledger, &ids(&[])), Ok(vec![]), "bringing icons back needs no note");
+        assert_eq!(shown(&mac), ["a", "b"]);
     }
 
     #[test]

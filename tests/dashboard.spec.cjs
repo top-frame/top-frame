@@ -999,6 +999,24 @@ test("hiding off does not keep quiet about the other apps that will hide", async
   await expect(page.getByRole("button", { name: "Turn on hiding" })).toBeVisible();
 });
 
+test("Hide now switches hiding on, and the page follows", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const hiding = page.locator(".set", { has: page.getByText("Hide menu bar icons", { exact: true }) }).locator("input");
+  await expect(hiding).not.toBeChecked();
+  await page.getByRole("button", { name: "Hide now" }).click();
+  await expect(hiding).toBeChecked();
+  await expect(page.getByText("Hiding is off, so every icon shows.")).toHaveCount(0);
+});
+
+test("the hints of the hide layout work from the search results", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("drag apps");
+  await page.getByRole("button", { name: "Turn on hiding" }).click();
+  await expect(page.getByRole("button", { name: "Turn on hiding" })).toHaveCount(0);
+  await expect.poll(async () => (await page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }))).hide.enabled).toBe(true);
+});
+
 test("Settings names the icons macOS takes away along with a system item, and says when it refuses to hide", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
@@ -1009,10 +1027,10 @@ test("Settings names the icons macOS takes away along with a system item, and sa
   await expect(gone).toHaveCount(0);
   await page.evaluate(() => {
     const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async (name, args) => (args?.cmd === "hide_mode" ? { supported: true, mode: "hidden", problem: "Operation not permitted" } : invoke(name, args));
+    window.__TAURI__.core.invoke = async (name, args) => (args?.cmd === "hide_mode" ? { supported: true, mode: "hidden", problem: "macOS refused to hide icons: not permitted" } : invoke(name, args));
   });
   await page.getByRole("button", { name: "Hide now" }).click();
-  await expect(page.getByText("macOS did not hide the icons: Operation not permitted")).toBeVisible();
+  await expect(page.getByText("macOS refused to hide icons: not permitted")).toBeVisible();
 });
 
 test("folder and snapshot names use in-app dialogs without browser prompts", async ({ page }) => {

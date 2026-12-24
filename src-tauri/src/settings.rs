@@ -47,6 +47,8 @@ pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line"
 /// New migrations go in `Settings::migrate`, and each one is covered by a test that starts from a
 /// fixture of the release it came from.
 pub const SCHEMA_VERSION: u32 = 5;
+/// Migrating the settings brought back icons that used to hide (step 5): said once, after they are saved.
+pub static ONLY_PICKS_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
 static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
@@ -1222,6 +1224,8 @@ impl Settings {
             }
         }
         self.migrate();
+        // A file without it means the default. Settings would draw the switch as off.
+        self.hide.show_new.get_or_insert(true);
         changed
     }
 
@@ -1254,11 +1258,14 @@ impl Settings {
                 self.bar.push("hotspot".into());
             }
         }
-        if self.schema < 5 && (!self.hide.enabled || !self.hide.hidden.is_empty()) {
+        if self.schema < 5 && self.hide.show_new == Some(false) && !self.hide.visible.is_empty() {
             // Step 1 put everyone with a Visible list on "hide every app not in Visible". Apps picked for
             // Hidden mean the opposite, only those go, but the picks hid the whole menu bar. With hiding off
-            // nobody relies on it either. Once; it can be switched off again.
-            self.hide.show_new = Some(true);
+            // nobody relies on it either. Once; it can be switched off again, and app.rs says so.
+            if !self.hide.enabled || !self.hide.hidden.is_empty() {
+                self.hide.show_new = Some(true);
+                ONLY_PICKS_NOW.store(self.hide.enabled, std::sync::atomic::Ordering::Relaxed);
+            }
         }
         self.schema = SCHEMA_VERSION;
     }
@@ -2276,6 +2283,9 @@ mod tests {
             "nothing in Hidden: kept"
         );
         assert_eq!(load(r#"{"schema":4,"hide":{"enabled":false,"visible":["a.b"],"show_new":false}}"#), Some(true), "hiding is off");
+        let chosen = r#"{"schema":4,"hide":{"enabled":true,"hidden":["c.d"],"show_new":false}}"#;
+        assert_eq!(load(chosen), Some(false), "without a Visible list step 1 never set this: it was chosen");
+        assert_eq!(load(r#"{"schema":5,"hide":{"enabled":true}}"#), Some(true), "a missing value is the default");
     }
 
     #[test]

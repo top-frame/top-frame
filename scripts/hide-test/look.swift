@@ -1,5 +1,6 @@
 // look FOLDER NAME [a+ b- =ca …]: takes a screenshot and checks which coloured icons are in the menu bar.
 // `a+` means a has to show, `b-` that it must not, `=ca` that c and a show in this order and no other does.
+// `time+` and `time-` are about macOS's clock, the only wide text at the right end of the menu bar.
 // ICONS="a=ff0000 b=00c800" names the colours. The strip of the menu bar is kept in FOLDER. Ends with 1 when
 // something is wrong and with 2 without a screenshot.
 import AppKit
@@ -42,11 +43,21 @@ func left(_ rgb: Int) -> Int? {
     }
     return count >= Int(60 * scale * scale) ? first : nil
 }
+func clock() -> Bool {
+    let columns = (width - Int(165 * scale)..<width - Int(20 * scale)).filter { x in
+        (0..<height).contains { y in (0..<3).allSatisfy { pixels[(y * width + x) * 4 + $0] < 110 } }
+    }
+    return columns.count >= Int(70 * scale)
+}
+let time = clock()
 let seen = icons.compactMap { icon in left(icon.1).map { (icon.0, $0) } }
 let order = seen.sorted { $0.1 < $1.1 }.map(\.0).joined()
-let wrong = wanted.filter { $0.hasPrefix("=") ? order != $0.dropFirst() : order.contains($0.dropLast()) != $0.hasSuffix("+") }
+let wrong = wanted.filter { want in
+    if want.hasPrefix("=") { return order != want.dropFirst() }
+    return (want.hasPrefix("time") ? time : order.contains(want.dropLast())) != want.hasSuffix("+")
+}
 print("\(wrong.isEmpty ? "PASS" : "FAIL") \(name): " + icons.map { "\($0.0)\(order.contains($0.0) ? "+" : "-")" }.joined(separator: " ")
-    + "  from left: \(order)" + (wrong.isEmpty ? "" : "   wanted " + wrong.joined(separator: " ")))
+    + " time\(time ? "+" : "-")  from left: \(order)" + (wrong.isEmpty ? "" : "   wanted " + wrong.joined(separator: " ")))
 if let strip = bar.makeImage() {
     try? NSBitmapImageRep(cgImage: strip).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
 }
