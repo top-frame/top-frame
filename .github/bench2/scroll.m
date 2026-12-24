@@ -111,7 +111,8 @@ int main(int argc, char **argv) { @autoreleasepool {
     BOOL ok = display && [(VDisplay *)display applySettings:s];
     printf("virtual display: %s id %u\n", ok ? "yes" : "no", display ? [(VDisplay *)display displayID] : 0);
   } @catch (NSException *x) { printf("virtual display: %s\n", x.description.UTF8String); }
-  spin(3);
+  spin(1); for (int i = 0; i < 60 && NSScreen.screens.count < 2; i++) spin(.25); // AppKit hears of the new screen a little later
+  spin(1);
   { uint32_t n = 0; CGDirectDisplayID ids[8]; CGGetOnlineDisplayList(8, ids, &n);
     for (uint32_t i = 0; i < n; i++) { CGDisplayModeRef m = CGDisplayCopyDisplayMode(ids[i]); printf("display %u %.0fx%.0f %.0f Hz\n", ids[i], CGDisplayBounds(ids[i]).size.width, CGDisplayBounds(ids[i]).size.height, m ? CGDisplayModeGetRefreshRate(m) : 0); if (m) CGDisplayModeRelease(m); } }
   NSScreen *screen = NSScreen.screens[0];
@@ -177,7 +178,7 @@ int main(int argc, char **argv) { @autoreleasepool {
       }
       fflush(stdout); spin(.2);
     }
-    spin(1);
+    spin(3);
     Use a = use(wp), b = use(gp);
     printf("%s memory %s web %.1f MB, gpu %.1f MB\n", label.UTF8String, settings ? "settings" : "dashboard", a.mb, b.mb); fflush(stdout);
     [link invalidate]; [win close]; web = nil; win = nil; spin(.5);

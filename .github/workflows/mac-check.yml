@@ -1,4 +1,4 @@
-# Temporary, for this branch only: slow and fast scrolling in a real WKWebView, and pictures of the pages.
+# Temporary, for this branch only: slow and fast scrolling in a real WKWebView, old page against new.
 name: Mac check
 on:
   push:
@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   scroll:
+    strategy: { fail-fast: false, matrix: { machine: [1, 2] } }
     runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
@@ -26,14 +27,3 @@ jobs:
           (cd old/ui && python3 -m http.server 8801 > /dev/null 2>&1) & (cd new/ui && python3 -m http.server 8802 > /dev/null 2>&1) &
           sleep 2; ./bench http://127.0.0.1:8802 warm-up | head -8 || true
           for n in 1 2; do ./bench http://127.0.0.1:8801 old || true; ./bench http://127.0.0.1:8802 new || true; done
-  shots:
-    runs-on: macos-26-intel
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          clang -fobjc-arc -O2 -Wno-objc-method-access -Wno-deprecated-declarations -mmacosx-version-min=14.0 -framework Cocoa -framework WebKit .github/bench2/shots.m -o shots
-          (cd ui && python3 -m http.server 8802 > /dev/null 2>&1) &
-          sleep 2; mkdir -p out; ./shots http://127.0.0.1:8802 out
-      - uses: actions/upload-artifact@v7
-        with: { name: shots, path: out, retention-days: 2 }
