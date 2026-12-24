@@ -90,6 +90,7 @@ print("FAIL not on the bar: " + ", ".join(bad) if bad else "PASS own icons")' > 
 }
 
 # macOS notes where a new icon sits after some 20 seconds. Before that, one that comes back lands at the left end.
+# It decides about the place, so the order is only shown below, not tested.
 sleep 30
 soon start a+ b+ c+ d+ e+ time+; order=$(sed -n 's/.*from left: \([a-f]*\).*/\1/p' <<< "$out")
 echo "== one icon is picked: it goes, and no other one"
@@ -97,7 +98,8 @@ settings 5 '{"enabled":true,"hidden":["test.icon.a"],"auto_rehide_s":3,"click_aw
 soon one-pick a- b+ c+ d+ e+
 still one-pick-stays a- b+ c+ d+ e+
 own
-topframe reveal; soon reveal-same-place "=$order"
+topframe reveal; soon reveal a+ b+ c+ d+ e+
+echo "     order before: $order, now:$(sed 's/.*from left://' <<< "$out")"
 soon hidden-again a- b+ c+ d+ e+
 pkill -f IconA.app; sleep 1; launch /Applications/IconA.app/Contents/MacOS/icon; sleep 1; still starts-hidden a- b+
 echo "== a pick after Reveal all, from outside the Applications folder"

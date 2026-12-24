@@ -1,6 +1,5 @@
-// look FOLDER NAME [a+ b- =ca …]: takes a screenshot and checks which coloured icons are in the menu bar.
-// `a+` means a has to show, `b-` that it must not, `=ca` that c and a show in this order and no other does.
-// `time+` and `time-` are about macOS's clock, the only wide text at the right end of the menu bar.
+// look FOLDER NAME [a+ b- time+ …]: takes a screenshot and checks which coloured icons are in the menu bar.
+// `a+` means a has to show, `b-` that it must not. `time+` and `time-` are about macOS's clock.
 // ICONS="a=ff0000 b=00c800" names the colours. The strip of the menu bar is kept in FOLDER. Ends with 1 when
 // something is wrong and with 2 without a screenshot.
 import AppKit
@@ -43,21 +42,47 @@ func left(_ rgb: Int) -> Int? {
     }
     return count >= Int(60 * scale * scale) ? first : nil
 }
-func clock() -> Bool {
-    let columns = (width - Int(165 * scale)..<width - Int(20 * scale)).filter { x in
-        (0..<height).contains { y in (0..<3).allSatisfy { pixels[(y * width + x) * 4 + $0] < 110 } }
+/// Whether macOS's clock shows: one piece of dark text at the right end, wider than any icon there.
+func clockIsThere() -> Bool {
+    let gap = Int(8 * scale)
+    var start = 0
+    var last = -1
+    var widest = 0
+    for x in (width - Int(165 * scale))..<(width - Int(20 * scale)) {
+        var dark = false
+        // Without the edges: under the menu bar the strip shows a bit of the desktop.
+        for y in Int(4 * scale)..<Int(26 * scale) {
+            let i = (y * width + x) * 4
+            if pixels[i] < 110 && pixels[i + 1] < 110 && pixels[i + 2] < 110 { dark = true }
+        }
+        if !dark { continue }
+        if last < 0 || x - last > gap { start = x }
+        last = x
+        widest = max(widest, x - start + 1)
     }
-    return columns.count >= Int(70 * scale)
+    return widest >= Int(36 * scale)
 }
-let time = clock()
-let seen = icons.compactMap { icon in left(icon.1).map { (icon.0, $0) } }
-let order = seen.sorted { $0.1 < $1.1 }.map(\.0).joined()
-let wrong = wanted.filter { want in
-    if want.hasPrefix("=") { return order != want.dropFirst() }
-    return (want.hasPrefix("time") ? time : order.contains(want.dropLast())) != want.hasSuffix("+")
+
+let clockShows = clockIsThere()
+var places: [(name: String, x: Int)] = []
+for icon in icons {
+    if let x = left(icon.1) { places.append((name: icon.0, x: x)) }
 }
-print("\(wrong.isEmpty ? "PASS" : "FAIL") \(name): " + icons.map { "\($0.0)\(order.contains($0.0) ? "+" : "-")" }.joined(separator: " ")
-    + " time\(time ? "+" : "-")  from left: \(order)" + (wrong.isEmpty ? "" : "   wanted " + wrong.joined(separator: " ")))
+places.sort { $0.x < $1.x }
+let order: String = places.map { $0.name }.joined()
+
+var wrong: [String] = []
+for want in wanted {
+    let shows = want.hasPrefix("time") ? clockShows : order.contains(String(want.dropLast()))
+    if shows != want.hasSuffix("+") { wrong.append(want) }
+}
+let verdict = wrong.isEmpty ? "PASS" : "FAIL"
+var line = "\(verdict) \(name):"
+for icon in icons { line += " " + icon.0 + (order.contains(icon.0) ? "+" : "-") }
+line += clockShows ? " time+" : " time-"
+line += "  from left: " + order
+if !wrong.isEmpty { line += "   wanted " + wrong.joined(separator: " ") }
+print(line)
 if let strip = bar.makeImage() {
     try? NSBitmapImageRep(cgImage: strip).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
 }
