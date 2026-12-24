@@ -687,6 +687,28 @@ test("tile and card pop-outs cover fans, Network and Calendar & Focus", async ({
   await expect(page.locator(".ov-pop-p")).toContainText("Next meeting");
 });
 
+test("a double-click on its header opens the details of every Overview card", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 760, height: 2200 });
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "detailed"); localStorage.setItem("bw-cards", "none"); });
+  await page.goto("/index.html#mock");
+  const cards = page.locator("#p-ov > .card[data-order-id]:visible"), title = page.locator("#ov-pop-t");
+  await expect.poll(() => cards.count()).toBeGreaterThan(20);
+  for (const id of await cards.evaluateAll((all) => all.map((c) => c.dataset.orderId))) {
+    await page.locator(`#p-ov > .card[data-order-id="${id}"] .ct`).dispatchEvent("dblclick");
+    await expect(title, id).toBeVisible();
+    await expect(title, id).not.toHaveText("Details"); // the fallback for a module without details of its own
+    if (id === "rings") {
+      await expect(page.locator(".ov-pop-p .kv > :nth-child(odd)")).toHaveText(["CPU", "Memory", "Disk", "Battery"]);
+      await expect(page.locator(".ov-pop-p .kv > :nth-child(even)")).toHaveText([/^\d+%$/, /^\d+%$/, /^\d+%$/, /^\d+%$/]);
+    }
+    await page.keyboard.press("Escape");
+    await expect(title, id).toBeHidden();
+  }
+  expect(errors).toEqual([]);
+});
+
 test("Find a card (⌘F) opens that card's stats pop-out and restores focus", async ({ page }) => {
   await page.goto("/index.html#mock");
   await page.keyboard.press("Meta+f");

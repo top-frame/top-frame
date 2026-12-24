@@ -1422,7 +1422,7 @@
       }
       case "rings": {
         set("At a glance", pct(s.cpu), "CPU, memory, disk and battery");
-        RINGS.forEach(([k, label, , , f]) => { const v = f(s); kv([k === "batt" && !s.battery ? "GPU" : label, v == null ? "—" : pct(v)]); });
+        RINGS.forEach(([k, label, , f]) => { const v = f(s); kv([k === "batt" && !s.battery ? "GPU" : label, v == null ? "—" : pct(v)]); });
         break;
       }
       case "mem": {
