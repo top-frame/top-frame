@@ -5168,11 +5168,15 @@ fn watch_apps(app: &AppHandle) {
             let before = WATCH.with(|w| w.borrow().apps.seen().to_vec());
             let started = running.iter().filter(|id| !before.contains(id)).cloned().collect::<Vec<_>>();
             // Looked at in every mode, so the baseline is current when hiding starts again (#73).
-            let (apps_changed, restarted) = WATCH.with(|w| {
+            let apps_changed = WATCH.with(|w| {
                 let mut w = w.borrow_mut();
                 let restarted = picked.iter().any(|p| !w.picked.contains(p));
                 w.picked = picked;
-                (w.apps.observe(running), restarted)
+                let changed = w.apps.observe(running);
+                if changed || restarted {
+                    w.fresh_until = Some(now + Duration::from_secs(10));
+                }
+                changed
             });
             let mode = hide::mode();
             // Icons are still coming back after a release: `reapply_soon` hides again.
@@ -5182,9 +5186,6 @@ fn watch_apps(app: &AppHandle) {
             let unfinished = hide::unfinished();
             let (fresh, again) = WATCH.with(|w| {
                 let mut w = w.borrow_mut();
-                if apps_changed || restarted {
-                    w.fresh_until = Some(now + Duration::from_secs(10));
-                }
                 let fresh = w.fresh_until.is_some_and(|until| now < until);
                 if fresh || !unfinished {
                     w.retry.settled();
