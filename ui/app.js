@@ -1062,20 +1062,26 @@
     defs.forEach((h) => add(accelText(ok(s) && s.hotkeys && h.id in s.hotkeys ? s.hotkeys[h.id] : h.default), h.what));
   }
 
-  // A switch is one composited fade of the incoming pane (transform and opacity only, cubic-bezier).
-  // Starting it cancels whatever is still fading, so fast clicks never queue or jump.
-  const SWITCH_MS = { snappy: 160, expressive: 240 };
-  let switching = null;
-  function enterNode(node, dx = 0) {
-    switching?.cancel(); // not node.getAnimations(): that lays the page out once more
+  // A switch is a dissolve: the new page is there at once, and the one you leave fades off the top of it.
+  // Only the opacity of a layer that is already painted changes, so the display animates it at its full
+  // rate and nothing slides, blinks or waits for the new page. Starting one ends the one before, so fast
+  // clicks never queue.
+  const FADE_MS = { snappy: 130, expressive: 220 };
+  let endFade = null;
+  /** Fades `old` out, away from clicks, focus and VoiceOver from the start, then calls `done`. */
+  function dissolve(old, done) {
+    endFade?.();
     const m = document.documentElement.dataset.motion;
-    if (m === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    switching = node.animate([{ opacity: .55, transform: `translate(${dx}px, 6px)` }, { opacity: 1, transform: "none" }],
-      { duration: SWITCH_MS[m] || 180, easing: "cubic-bezier(.2, .8, .2, 1)" });
+    if (m === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+    old.classList.add("out"); old.inert = true; old.setAttribute("aria-hidden", "true"); // both: inert needs Safari 15.5
+    // fill: it stays at 0 until the clean-up below, which can come a little after the last frame.
+    const a = old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS[m] || FADE_MS.snappy, easing: "cubic-bezier(.3, 0, .6, 1)", fill: "forwards" });
+    const end = () => { if (endFade !== end) return; endFade = null; old.classList.remove("out"); old.inert = false; old.removeAttribute("aria-hidden"); a.cancel(); done(); };
+    endFade = end; a.onfinish = end;
   }
   function selectTab(t, instant) {
     if (t === "dvr" || t === "plugins") { call("open_settings", { section: t }); return; } // moved into Settings
-    const from = TABS.indexOf(tab);
+    const old = $("#p-" + tab), pane = $("#p-" + t), y = pane.parentElement.scrollTop;
     tab = t;
     if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); tools.visit(); loadMode(); loadAgentAudit(); tools.refreshNotes?.(); }
     const i = TABS.indexOf(t);
@@ -1084,11 +1090,12 @@
     if (instant) thumb.style.transition = "none";
     thumb.style.transform = `translateX(${i * 100}%)`;
     if (instant) requestAnimationFrame(() => (thumb.style.transition = ""));
-    $$(".pane").forEach((p) => p.classList.toggle("on", p.id === "p-" + t));
-    // Fade in on tab switches only: the very first show must never wait for an animation.
-    if (!instant) enterNode($("#p-" + t), Math.sign(i - from) * 18);
+    // Not for the very first show, which must never wait for an animation. In a wide window the Overview
+    // scrolls with `main`, which starts at the top for the next pane: the one that fades keeps its place.
+    if (!instant && old !== pane) { old.style.top = y ? -y + "px" : ""; dissolve(old, () => (old.style.top = "")); }
+    $$(".pane").forEach((p) => p.classList.toggle("on", p === pane));
     clearInterval(procTimer);
-    if (t === "proc") { pollProcs(); procTimer = setInterval(pollProcs, 2000); } else call("procs_stop");
+    if (t === "proc") { if (!procSnapshot) renderProcs({ cpu: [], mem: [], disk: [] }); pollProcs(); procTimer = setInterval(pollProcs, 2000); } else call("procs_stop");
     if (t === "net") { tools.netOpen(); if (!netInit && !portable()) { netInit = true; loadDns(); } }
     if (lastDash) render(lastDash);
   }
@@ -2765,12 +2772,13 @@
     else if (tools.procErr) { tools.procErr.remove(); tools.procErr = null; }
     // One row per process, kept while it stays in the ranking: a click, an open "More" panel, the hover and
     // the focus survive every new sample, and only the values and the order change.
-    const mk = (title, ico, a, b, rows, f, empty = "Nothing to show") => {
+    // The cards are there from the first click; their rows follow with the first sample.
+    const mk = (title, ico, rows, f, empty = "Nothing to show") => {
       let c = procCards[title];
-      if (!c) { c = procCards[title] = card(title, ico, a, b); c.rows = new Map(); c.list = el("div", "list"); c.none = el("div", "sub", empty); c.append(c.list, c.none); }
+      if (!c) { c = procCards[title] = card(title, ico); c.rows = new Map(); c.list = el("div", "list"); c.none = el("div", "sub"); c.append(c.list, c.none); }
       c.rows = new Map(rows.map((r) => { const key = r.pid + ":" + r.name, li = c.rows.get(key) || procRow(r); li.sync(f(r)); return [key, li]; }));
       arrange(c.list, [...c.rows.values()]);
-      hide(c.list, !c.list.children.length); hide(c.none, !c.list.hidden);
+      hide(c.list, !c.list.children.length); hide(c.none, !c.list.hidden); set(c.none, procSnapshot ? empty : "Measuring…");
       return c;
     };
     let live = $("#proc-live");
@@ -2989,7 +2997,7 @@
     tools.macRefresh = async () => {
       if (portable()) return;
       const [t, b] = await Promise.all([call("sys_toggles"), call("time_machine")]);
-      togs.replaceChildren(...MAC_ACTIONS.map((a, i) => macBtn(a, i < 3 ? (ok(t) ? t : {}) : null)));
+      swap(togs, JSON.stringify(ok(t) ? t : {}), () => MAC_ACTIONS.map((a, i) => macBtn(a, i < 3 ? (ok(t) ? t : {}) : null)));
       set(tmLine, !ok(b) ? errText(b) : !b ? "Time Machine: not set up" : b.running ? `Time Machine: backing up${b.phase ? " (" + b.phase + ")" : ""}${b.percent != null ? " · " + Math.round(b.percent) + "%" : ""}` : "Time Machine: idle");
     };
     mac.append(togs, tmLine, macMsg);
@@ -3088,8 +3096,9 @@
       const byId = new Map(appsCache.map((a) => [a.id, a]));
       const rows = folder ? folder.apps.map((id) => byId.get(id) || { id, name: id.split(".").pop() }) :
         appsCache.filter((a) => !q || [a.id, a.name, scopes.get(a.id)].some((key) => key?.toLowerCase().includes(q))).slice(0, q ? 40 : 8);
-      hList.replaceChildren(...rows.map((a) => {
-        const sec = hideCfg ? SECTION_OF(hideCfg, a.id) : "hidden", r = el("button", "li approw");
+      const secOf = (a) => (hideCfg ? SECTION_OF(hideCfg, a.id) : "hidden");
+      swap(hList, JSON.stringify(rows.map((a) => [a.id, a.name, secOf(a), scopes.get(a.id)])), () => [...rows.map((a) => {
+        const sec = secOf(a), r = el("button", "li approw");
         const inFolder = scopes.get(a.id);
         r.append(appIcon(a), el("span", "grow", a.name), el("span", "tag " + sec, inFolder || SECTION_NAME[sec]));
         if (!inFolder && sec !== "visible") r.title = sec === "always" ? "Reveals everything, Always hidden included" : "Reveals the Hidden section";
@@ -3098,7 +3107,7 @@
           if (ok(x)) closeWindow(); else toast(errText(x), true);
         });
         return r;
-      }), ...(rows.length ? [] : [el("div", "sub", "No running app matches.")]));
+      }), ...(rows.length ? [] : [el("div", "sub", "No running app matches.")])]);
       hSel = Math.min(hSel, hRows().length - 1); hRows().forEach((r, k) => r.classList.toggle("hi", k === hSel));
     };
     hFind.addEventListener("input", () => { hSel = -1; drawApps(); });
@@ -5806,20 +5815,22 @@
 
     const shell = tpl(`<div class="shell"><aside class="side"><div class="brand">${brandLogo}<div><b>Top Frame</b><span data-r="ver"></span></div></div><div data-r="nav" style="display:contents"></div></aside><div class="content" data-r="content"></div></div>`);
     const r = refs(shell); set(r.ver, ctxData.version ? "Version " + ctxData.version : "");
-    let cur = "general";
+    let cur = "";
     const show = (id) => {
-      const switched = id !== cur; cur = id;
-      const [, title, , , lead] = SECTIONS.find((s) => s[0] === id);
+      clearTimeout(search.t); // a search still waiting for the typing to stop must not redraw the section picked since
+      const [, title, , , lead] = SECTIONS.find((s) => s[0] === id), old = r.content;
+      const groups = BUILDERS[id]();
+      // Another section is another page, so the one you leave can fade over it. A setting changed in place redraws its own.
+      if (cur && id !== cur) { r.content = el("div", old.className); old.before(r.content); dissolve(old, () => old.remove()); }
+      cur = id;
       $$(".nav", shell).forEach((n) => n.classList.toggle("on", n.dataset.id === id));
       r.content.classList.remove("q");
-      const groups = BUILDERS[id]();
       const heading = wrapEl("settings-heading", el("h1", "", title), btn("Reset section", () => resetSection(id, () => show(id)), "mini"));
       if (!SECTION_FIELDS[id]?.length && !sectionPrefKeys[id]) $(".btn", heading)?.remove(); // nothing to reset
       r.content.replaceChildren(heading, el("p", "lead", lead), ...groups);
       const changed = !!$$(".modified", r.content).length;
       const nav = $(`.nav[data-id=${id}]`, shell); if (nav) { nav.classList.toggle("changed", changed); nav.title = changed ? "Has settings changed from defaults" : title; }
       r.content.scrollTop = 0;
-      if (switched) enterNode(r.content); // a section switch fades once; a setting changed in place does not
       try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
     };
     sections.forEach(([id, title, ico, color]) => {
@@ -5896,14 +5907,20 @@
     setTimeout(() => { if (lastDash && tab !== "net") renderNet(lastDash, true); }, 400);
   };
   let renderFrame = 0, pendingDash = null;
-  // The 1 s tick waits for a running switch to finish: no DOM writes land in the middle of a fade.
+  // The 1 s tick waits for a dissolve to finish and for a pause in scrolling, so its layout and paint never
+  // take the time a scroll frame needs. Steady scrolling holds it for 1.5 s at most.
+  let scrolledAt = -1e9;
+  addEventListener("scroll", () => (scrolledAt = performance.now()), { capture: true, passive: true });
   const scheduleRender = (d) => {
     pendingDash = d; if (renderFrame) return;
-    renderFrame = requestAnimationFrame(() => {
+    const asked = performance.now();
+    const go = () => {
+      const now = performance.now();
+      if ((endFade || now - scrolledAt < 120) && now - asked < 1500) { setTimeout(go, 50); return; }
       renderFrame = 0;
-      if (switching && switching.playState === "running") { switching.finished.then(() => pendingDash && scheduleRender(pendingDash), () => {}); return; }
       const next = pendingDash; pendingDash = null; if (next) render(next);
-    });
+    };
+    renderFrame = requestAnimationFrame(go);
   };
   async function tick() {
     if (window.__hidden || tick.busy) return; // kept ready after closing: no work until shown again

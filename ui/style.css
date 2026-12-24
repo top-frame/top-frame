@@ -122,12 +122,13 @@ html[data-m=solid], html[data-m=solid] body { background: var(--panel); }
 .seg button.drag-on { color: var(--sel-t); }
 
 main { position: relative; z-index: 0; min-height: 0; border-top: .5px solid var(--edge); }
-.pane { position: absolute; inset: 0; overflow-y: auto; padding: 14px 14px 18px; display: none; flex-direction: column; gap: 12px; scrollbar-width: none; }
+.pane { position: absolute; inset: 0; overflow-y: auto; padding: 14px 14px 18px; display: none; flex-direction: column; gap: 12px; scrollbar-width: none; background: var(--panel); }
 .pane.on, .pane.out { display: flex; }
 .pane::-webkit-scrollbar { width: 0; }
-/* The pane you leave fades off the top of the new one, which is already there: nothing slides, and
-   nothing is blank in between. */
-.pane.out, .content.out { z-index: 1; pointer-events: none; background: var(--panel); }
+/* The page you leave fades off the top of the new one, which is already there: nothing slides, and
+   nothing is blank in between. Both have a background of their own all the time, so a switch paints
+   only the new page. */
+.pane.out, .content.out { z-index: 1; pointer-events: none; }
 /* Labelled clusters: a pane full of cards reads as a list, sections read as groups. */
 .tsec { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
 .tsec.one { grid-template-columns: minmax(0, 1fr); }
@@ -322,7 +323,7 @@ body.settings-body { background: var(--panel); }
 .side-find { flex: none; width: auto; margin: 0 0 8px; }
 .shell > .side { grid-area: 1 / 1; }
 .shell > .content { grid-area: 1 / 2; }
-.content { overflow-y: auto; padding: 44px 44px 64px; }
+.content { overflow-y: auto; padding: 44px 44px 64px; background: var(--panel); }
 .content > * { max-width: 760px; }
 .content h1 { margin: 0 0 4px; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
 .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 2px; }

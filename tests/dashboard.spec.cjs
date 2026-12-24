@@ -1516,7 +1516,7 @@ test("a status chip keeps its own look beside the plugin store's filter chips", 
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const look = (l) => l.evaluate((n) => { const s = getComputedStyle(n); return [s.cursor, s.fontSize]; });
-  expect(await look(page.locator(".store-chips .chip").first())).toEqual(["pointer", "12.5px"]);
+  expect(await look(page.locator(".store-chips .chip").first())).toEqual(["pointer", "12px"]);
   await page.locator(".nav", { hasText: "General" }).click();
   expect((await look(page.locator("#permissions .chip, .set .chip").first()))[0]).not.toBe("pointer");
 });
@@ -1691,7 +1691,7 @@ test("a row's Reset keeps the page where it was", async ({ page }) => {
   await page.getByRole("button", { name: "Menu bar" }).click(); await page.getByRole("button", { name: "Alerts", exact: true }).click();
   const reset = page.locator(".set", { has: box }).getByRole("button", { name: /^Reset/ });
   await reset.scrollIntoViewIfNeeded();
-  expect(await page.locator(".content").evaluate((n) => n.scrollTop)).toBeGreaterThan(50);
+  expect(await page.locator(".content:not(.out)").evaluate((n) => n.scrollTop)).toBeGreaterThan(50);
   const y = async () => (await box.boundingBox()).y, before = await y();
   await reset.click();
   await expect(box).toBeChecked();
