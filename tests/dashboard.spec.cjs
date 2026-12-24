@@ -1296,6 +1296,21 @@ test("tab, settings and palette motion is one transform/opacity fade", async ({ 
   await expect(palette.locator(".cmdk")).toBeVisible();
 });
 
+// A very short transition is no answer to Reduce Motion: on `*` it covers every property, so each change on the page
+// would start one per element, every second, and take two more frames.
+for (const [how, prepare] of [["Reduce Motion", (page) => page.emulateMedia({ reducedMotion: "reduce" })], ["motion off", (page) => page.addInitScript(() => localStorage.setItem("bw-animation", "off"))]])
+  test(`with ${how} a switch and a new reading land at once and start nothing`, async ({ page }) => {
+    await prepare(page);
+    await page.goto("/index.html#mock");
+    await expect(page.locator("#p-ov .ring .prg").first()).toBeVisible();
+    const seen = await page.evaluate(() => {
+      const tab = document.querySelector('#tabs [data-t="net"]'), arc = document.querySelector("#p-ov .ring .prg"), was = getComputedStyle(tab).color;
+      arc.style.strokeDashoffset = "100"; tab.click();
+      return { arc: parseFloat(getComputedStyle(arc).strokeDashoffset), selected: getComputedStyle(tab).color !== was, panes: document.querySelectorAll(".pane:is(.on, .out)").length, running: document.getAnimations().length };
+    });
+    expect(seen).toEqual({ arc: 100, selected: true, panes: 1, running: 0 });
+  });
+
 test("ten rapid tab clicks end on the last pane with one visible pane and nothing animating", async ({ page }) => {
   await page.goto("/index.html#mock");
   const order = ["Network", "Processes", "Tools", "Overview", "Network", "Processes", "Tools", "Overview", "Network", "Overview"];

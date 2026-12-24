@@ -6,12 +6,13 @@
 + (NSArray *)_features;
 - (void)_setEnabled:(BOOL)on forFeature:(id)f;
 - (void)_setOverrideDeviceScaleFactor:(CGFloat)f;
+- (void)_setWindowOcclusionDetectionEnabled:(BOOL)on;
 @end
 static void spin(double s) { [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:s]]; }
 static BOOL waitFor(BOOL (^ready)(void)) { NSDate *end = [NSDate dateWithTimeIntervalSinceNow:10]; while (!ready() && end.timeIntervalSinceNow > 0) spin(.02); return ready(); }
 int main(int argc, char **argv) { @autoreleasepool {
   NSString *base = @(argv[1]), *dir = @(argv[2]);
-  [NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; [NSApp finishLaunching];
+  [NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular]; [NSApp finishLaunching];
   NSString *palette = @"document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',metaKey:true,bubbles:true}));const i=document.querySelector('.cmdk input');if(i){i.value='keep awake';i.dispatchEvent(new Event('input',{bubbles:true}))}";
   NSString *rings = @"localStorage.setItem('bw-cards','health,quick,timeline,gpu,temp,power,bt,audio,clock,vpn,weather,timemachine,countdown,personal,battin,wifi');";
   NSMutableArray *shots = [NSMutableArray new]; // name, page, width, height, dark, then, before
@@ -20,8 +21,8 @@ int main(int argc, char **argv) { @autoreleasepool {
   for (NSString *m in @[@"light", @"dark"]) { BOOL d = [m isEqual:@"dark"]; NSString *(^n)(NSString *) = ^(NSString *x) { return [NSString stringWithFormat:@"%@-%@", x, m]; };
     add(n(@"readme-overview"), @"#mock", 440, 780, d, @"", rings); add(n(@"readme-network"), @"#mock-net", 440, 780, d, @"", @""); add(n(@"readme-palette"), @"#mock", 440, 780, d, palette, rings);
     add(n(@"readme-menubar"), @"#mock-settings", 900, 640, d, go(@"menubar"), @""); add(n(@"readme-appearance"), @"#mock-settings", 900, 640, d, go(@"appearance"), @"");
-    add(n(@"site-overview"), @"#mock", 440, 840, d, @"", @""); add(n(@"site-network"), @"#mock-net", 440, 840, d, @"", @""); add(n(@"site-processes"), @"#mock-proc", 440, 840, d, @"", @""); add(n(@"site-tools"), @"#mock-tools", 440, 840, d, @"", @"");
-    add(n(@"site-simple"), @"#mock", 440, 840, d, @"", @"localStorage.setItem('bw-view','simple');"); add(n(@"site-palette"), @"#mock", 440, 840, d, palette, @""); add(n(@"site-general"), @"#mock-settings", 940, 640, d, @"", @""); add(n(@"site-wide"), @"#mock", 1056, 716, d, @"", @"");
+    add(n(@"site-overview"), @"#mock", 440, 875, d, @"", @""); add(n(@"site-network"), @"#mock-net", 440, 875, d, @"", @""); add(n(@"site-processes"), @"#mock-proc", 440, 875, d, @"", @""); add(n(@"site-tools"), @"#mock-tools", 440, 875, d, @"", @"");
+    add(n(@"site-simple"), @"#mock", 440, 875, d, @"", @"localStorage.setItem('bw-view','simple');"); add(n(@"site-palette"), @"#mock", 440, 875, d, palette, @""); add(n(@"site-general"), @"#mock-settings", 908, 608, d, @"", @""); add(n(@"site-wide"), @"#mock", 1020, 680, d, @"", @"");
     add(n(@"check-plugins"), @"#mock-settings", 900, 660, d, go(@"plugins"), @""); add(n(@"check-battery"), @"#mock-settings", 900, 660, d, go(@"battery"), @""); add(n(@"check-640"), @"#mock", 640, 900, d, @"", @""); }
   for (NSString *t in @[@"matcha", @"tokyo-night", @"synthwave-84", @"sakura", @"blueprint"]) add([@"theme-" stringByAppendingString:t], @"#mock", 440, 560, NO, @"", [rings stringByAppendingFormat:@"localStorage.setItem('bw-theme','%@');", t]);
   NSString *css = @"html.mock #root,html.mock-settings #root{padding:0!important}html.mock .app,html.mock-settings .shell{width:100%!important;height:100%!important;max-height:none!important;border-radius:0!important}";
@@ -34,10 +35,11 @@ int main(int argc, char **argv) { @autoreleasepool {
     NSWindow *win = [[NSWindow alloc] initWithContentRect:rect styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     win.releasedWhenClosed = NO; win.appearance = [NSAppearance appearanceNamed:[s[4] boolValue] ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     WKWebView *web = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, rect.size.width, rect.size.height) configuration:cfg];
-    [(id)web _setOverrideDeviceScaleFactor:2]; win.contentView = web; [win orderFrontRegardless];
+    if ([web respondsToSelector:@selector(_setWindowOcclusionDetectionEnabled:)]) [(id)web _setWindowOcclusionDetectionEnabled:NO];
+    [(id)web _setOverrideDeviceScaleFactor:2]; win.level = NSFloatingWindowLevel; win.contentView = web; [win makeKeyAndOrderFront:nil]; [win orderFrontRegardless]; [NSApp activateIgnoringOtherApps:YES];
     [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@/index.html%@", base, s[1]]]]];
     __block BOOL ready = NO; // the page is drawn once it has its cards or its section
-    for (int i = 0; i < 80 && !ready; i++) { __block BOOL told = NO; [web evaluateJavaScript:@"document.readyState=='complete'&&!!document.querySelector('.app .card,.shell .content .nav,.shell .nav')" completionHandler:^(id r, NSError *e) { ready = [r isKindOfClass:NSNumber.class] && [r boolValue]; told = YES; }]; waitFor(^{ return told; }); spin(.15); }
+    for (int i = 0; i < 300 && !ready; i++) { __block BOOL told = NO; [web evaluateJavaScript:@"document.readyState=='complete'&&!!document.querySelector('.app .card,.shell .content .nav,.shell .nav')" completionHandler:^(id r, NSError *e) { ready = [r isKindOfClass:NSNumber.class] && [r boolValue]; told = YES; }]; waitFor(^{ return told; }); spin(.15); }
     if (!ready) printf("%s: the page was not ready\n", [s[0] UTF8String]);
     spin(1.5);
     if ([s[5] length]) { [web evaluateJavaScript:[NSString stringWithFormat:@"%@;1", s[5]] completionHandler:^(id r, NSError *e) { if (e) printf("%s: %s\n", [s[0] UTF8String], e.description.UTF8String); }]; spin(1); }

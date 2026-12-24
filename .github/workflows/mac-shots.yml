@@ -22,5 +22,5 @@ jobs:
           P
           clang -fobjc-arc -O2 -Wno-objc-method-access -Wno-deprecated-declarations -mmacosx-version-min=14.0 -framework Cocoa -framework WebKit -Wl,-sectcreate,__TEXT,__info_plist,Info.plist .github/bench3/shots.m -o shots
           (cd ui && python3 -m http.server 8802 > /dev/null 2>&1) &
-          sleep 2; mkdir -p out; ./shots http://127.0.0.1:8802 out ${{ matrix.part }}
+          for p in 8802; do until curl -sf http://127.0.0.1:$p/index.html > /dev/null; do sleep .3; done; done; mkdir -p out; ./shots http://127.0.0.1:8802 out ${{ matrix.part }}
           (cd out && zip -q ../out.zip *.png); echo BEGIN64; base64 -b 4000 -i out.zip; echo END64

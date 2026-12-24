@@ -128,6 +128,8 @@ int main(int argc, char **argv) { @autoreleasepool {
     if (s.maximumFramesPerSecond > screen.maximumFramesPerSecond) screen = s;
   }
   fflush(stdout);
+  // GitHub's Macs have Reduce Motion on, which the page follows. Most people's do not: say so to the page, and drop its rules for it.
+  NSString *moving = @"{const mm=window.matchMedia.bind(window);window.matchMedia=(q)=>mm(/reduced-motion/.test(q)?'not all':q);const go=()=>{window.__rm=(window.__rm||0);for(const s of document.styleSheets){let r;try{r=s.cssRules}catch(_){continue}for(let i=r.length-1;i>=0;i--)if(r[i].media&&/reduced-motion/.test(r[i].media.mediaText)){s.deleteRule(i);window.__rm++}}};addEventListener('DOMContentLoaded',go);addEventListener('load',go)}";
   struct { const char *hash; int w, h; const char *list; } runs[] = {
     {"#mock-settings", 900, 660, "general,menubar,alerts,plugins"},
     {"#mock", 640, 760, "ov,net,tools"},
@@ -141,6 +143,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     }
     NSString *css = @"html.mock #root,html.mock-settings #root{padding:0!important}html.mock .app{width:100%!important;max-height:none!important;border-radius:0!important}html.mock-settings .shell{width:100%!important;max-height:none!important;border-radius:0!important}";
     [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[NSString stringWithFormat:@"{const s=document.createElement('style');s.textContent=%@;document.documentElement.append(s)}", [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:css options:NSJSONWritingFragmentsAllowed error:nil] encoding:NSUTF8StringEncoding]] injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:moving injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     NSRect rect = NSMakeRect(NSMinX(screen.frame) + 100, NSMinY(screen.frame) + 60, runs[r].w, runs[r].h);
     NSWindow *win = [[NSWindow alloc] initWithContentRect:rect styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     win.releasedWhenClosed = NO; win.level = NSFloatingWindowLevel;
@@ -158,7 +161,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     Driver *d = [Driver new]; d.web = web; d.gaps = [NSMutableArray new];
     CADisplayLink *link = [web displayLinkWithTarget:d selector:@selector(tick:)];
     [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-    if (r == 0) { spin(1); printf("%s: display link %d ticks/s, dpr %s, web pid %d gpu pid %d\n", label.UTF8String, d.ticks, [[js(web, @"String(devicePixelRatio)") description] UTF8String], wp, gp); }
+    if (r == 0) { spin(1); printf("%s: display link %d ticks/s, dpr %s, %s, web pid %d gpu pid %d\n", label.UTF8String, d.ticks, [[js(web, @"String(devicePixelRatio)") description] UTF8String], [[js(web, @"'motion '+(document.documentElement.dataset.motion||'?')+', reduce '+matchMedia('(prefers-reduced-motion: reduce)').matches+', '+window.__rm+' rules dropped'") description] UTF8String], wp, gp); }
     js(web, @"window.__raf=()=>{const g=[],s=window.__s;let on=true,l=0,y=s.scrollTop,m=0;const f=()=>{const n=performance.now(),z=s.scrollTop;if(l)g.push(n-l);l=n;if(z!==y){m++;y=z}if(on)requestAnimationFrame(f)};requestAnimationFrame(f);return()=>{on=false;const t=g.reduce((a,b)=>a+b,0);g.sort((a,b)=>a-b);return JSON.stringify({fps:+(1000*g.length/Math.max(1,t)).toFixed(1),moves:+(1000*m/Math.max(1,t)).toFixed(1),p95:g[Math.floor(g.length*.95)],worst:g[g.length-1]})}};1");
     for (NSString *name in [@(runs[r].list) componentsSeparatedByString:@","]) {
       NSString *click = settings ? [NSString stringWithFormat:@".nav[data-id=\"%@\"]", name] : [NSString stringWithFormat:@"#tabs button[data-t=\"%@\"]", name];

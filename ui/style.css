@@ -447,7 +447,6 @@ input.find { width: 100%; margin-top: 10px; }
 .mbprev { --g: 16; flex: 1 1 180px; display: flex; align-items: center; justify-content: flex-end; gap: calc(var(--g) * 1px); height: 30px; padding: 0 14px; border-radius: 9px; background: var(--well); transition: gap .4s cubic-bezier(.16, 1, .3, 1); }
 .mbprev .ic { font-size: 15px; }
 .mbprev b { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { .mbprev { transition: none; } }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tile { position: relative; display: block; width: 100%; min-width: 0; padding: 12px 14px 11px; border: 0; border-radius: var(--r); background: var(--box); overflow: hidden; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .tile:hover { background: color-mix(in srgb, var(--fg) 7%, var(--panel)); }
@@ -519,17 +518,16 @@ input.find { width: 100%; margin-top: 10px; }
 .plugin-env-fields label { display: flex; justify-content: space-between; gap: 8px; }
 .plugin-env-fields input { min-width: 0; }
 .plugin-error pre { max-height: 120px; overflow: auto; white-space: pre-wrap; }
-:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation: none !important; transition: none !important; }
 #p-ov.simple > .card, #p-ov:not(.simple) > .tiles { display: none; }
 
 /* ---------- settings: advanced switch ---------- */
 .content:not(.adv-on) .adv { display: none; }
 .advsw { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding: 10px 8px 2px; font-size: 12px; color: var(--fg2); cursor: pointer; }
 
-/* Motion is decoration here: with Reduce Motion on, state changes land at once. */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
-}
+/* Motion is decoration here: with motion off, or with Reduce Motion on, state changes land at once. `none`
+   and not a very short time, which would start a transition for every changed property of every element. */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 /* Settings search results, by section. */
 .search-sec { display: block; margin: 18px 2px 6px; padding: 0; border: 0; background: none; color: var(--sel-t); font-size: 13px; font-weight: 600; cursor: pointer; }
 /* A dashboard resized wide lays its cards out in columns. */
@@ -570,7 +568,6 @@ kbd { flex: none; padding: 2px 7px; border-radius: 6px; background: var(--well);
 .cmdk-i.on { background: var(--sel); color: var(--sel-t); }
 .cmdk-i.on .ib { color: inherit; }
 .cmdk-i .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .cmdk-p, .app > .cmdk { animation: none; } }
 
 /* In-app confirmation and name dialogs: WKWebView does not provide prompt/confirm UI. */
 .inapp-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .38); }
@@ -594,7 +591,6 @@ kbd { flex: none; padding: 2px 7px; border-radius: 6px; background: var(--well);
   animation: twinkle 3.4s ease-in-out infinite; animation-delay: var(--d, 0s); }
 .lights i::before { content: ""; position: absolute; left: 50%; top: -5px; width: 5px; height: 6px; margin-left: -2.5px; border-radius: 1.5px 1.5px 0 0; background: #16321f; }
 @keyframes twinkle { 0%, 100% { opacity: 1; } 45% { opacity: .38; } } /* opacity only: stays on the compositor */
-@media (prefers-reduced-motion: reduce) { .lights i { animation: none; } }
 body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 
 /* ---------- Snow (Settings › Appearance ▸ Snow) ----------
@@ -734,7 +730,6 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .ov-pop-p .kv { margin-top: 12px; }
 .ov-pop-p .list { margin-top: 4px; }
 @keyframes popIn { from { opacity: 0; transform: translateY(6px) scale(.98); } }
-@media (prefers-reduced-motion: reduce) { .app > .ov-pop, .ov-pop.in .ov-pop-p { animation: none !important; } }
 
 /* Command palette pin buttons, Overview layout presets, and the What's new panel. */
 .cmdk-i .cmdk-pin { flex: none; border: 0; background: none; padding: 2px 5px; border-radius: 7px; font-size: 14px; line-height: 1; color: var(--fg3); cursor: pointer; }
@@ -837,7 +832,6 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
   .app > .ft .sp { display: none; }
   .app > .ft .btn { justify-content: flex-start; gap: 12px; padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 500; }
 }
-@media (prefers-reduced-motion: reduce) { .qbtn { transition: none; } }
 /* Picture choices: a tiny menu bar on each card shows what the option does. */
 .optcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
 .optcard { display: flex; flex-direction: column; gap: 9px; padding: 8px 8px 10px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--fg) 4%, transparent); color: var(--fg); font-size: 13px; font-weight: 500; }
@@ -856,7 +850,6 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
 .optcard[data-kind=a-auto] .optprev { background: linear-gradient(105deg, #f2f2f7 50%, #1c1c1e 50%); }
 .optcard[data-kind=a-auto] .optbar { background: linear-gradient(105deg, #fff 50%, #2c2c2e 50%); }
 .optcard.on[data-kind^=a-] .optbar i { background: var(--accent); }
-@media (prefers-reduced-motion: reduce) { .optcard .optbar i { animation: none !important; } }
 
 /* Thanks */
 .thanks-hero { display: grid; justify-items: center; gap: 8px; padding: 26px 10px 22px; text-align: center; }
@@ -865,7 +858,6 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
 .thanks-hero .pill { justify-content: center; flex-wrap: wrap; }
 .thanks-heart { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 18px; font-size: 30px; color: color-mix(in srgb, #ff375f 78%, var(--fg)); background: color-mix(in srgb, #ff375f 14%, transparent); animation: beat 1.2s var(--spring) .3s backwards; }
 @keyframes beat { 0% { transform: scale(.8); opacity: 0; } 60% { transform: scale(1.06); opacity: 1; } 100% { transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .thanks-heart { animation: none; } }
 
 .card > .kv + .btn, .card > .kv + .pill, .card > .sub + .t { margin-top: 12px; }
 /* System items (#657): a grey glyph tile per row, like System Settings › Menu Bar. */

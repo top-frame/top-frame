@@ -471,7 +471,7 @@
   const FEATURED_THEMES = ["system", "graphite", "contrast", "midnight", "nord", "dracula", "solarized-light", "solarized-dark", "latte", "mocha", "tokyo-night", "gruvbox", "rose-pine", "monokai", "ocean"];
   function ringsCard() {
     const R = [52, 40, 28, 16], C = R.map((r) => 2 * Math.PI * r);
-    const arcs = RINGS.map(([k, , a], i) => `<circle class="art" cx="60" cy="60" r="${R[i]}" /><circle class="arp" data-k="${k}" cx="60" cy="60" r="${R[i]}" style="stroke:var(${a})" stroke-dasharray="${C[i].toFixed(1)}" stroke-dashoffset="${C[i].toFixed(1)}" transform="rotate(-90 60 60)"/>`).join("");
+    const arcs = RINGS.map(([k, , a], i) => `<circle class="art" cx="60" cy="60" r="${R[i]}"/><circle class="arp" data-k="${k}" cx="60" cy="60" r="${R[i]}" style="stroke:var(${a})" stroke-dasharray="${C[i].toFixed(1)}" stroke-dashoffset="${C[i].toFixed(1)}" transform="rotate(-90 60 60)"/>`).join("");
     const rows = RINGS.map(([k, label, a]) => `<div class="arow" style="--c:var(${a})"><i></i><span data-l="${k}">${label}</span><b data-v="${k}">—</b></div>`).join("");
     const c = nameCard(tpl(`<section class="card rings-card"><div class="ch">${badge("activity")}<div class="ct">At a glance</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
       <div class="rings"><svg viewBox="0 0 120 120">${arcs}</svg><div class="alist">${rows}</div></div></section>`));
