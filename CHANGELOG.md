@@ -23,6 +23,8 @@ icons away too. An app you pick now goes by its own switch, the one under System
   once, with a notice. You can switch it off again.
 - An Always hidden system item, such as the clock, no longer comes back with a normal reveal.
 - Meeting mode keeps the clock, as it says. It kept the battery instead.
+- **Battery on macOS 27:** the temperature of the battery is read again, so the wear estimate uses it and charging
+  pauses for a hot battery. Exact cycle counts are no longer marked as estimated.
 
 ### New
 
