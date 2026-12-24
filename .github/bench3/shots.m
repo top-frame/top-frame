@@ -26,6 +26,7 @@ int main(int argc, char **argv) { @autoreleasepool {
   for (NSString *t in @[@"matcha", @"tokyo-night", @"synthwave-84", @"sakura", @"blueprint"]) add([@"theme-" stringByAppendingString:t], @"#mock", 440, 560, NO, @"", [rings stringByAppendingFormat:@"localStorage.setItem('bw-theme','%@');", t]);
   NSString *css = @"html.mock #root,html.mock-settings #root{padding:0!important}html.mock .app,html.mock-settings .shell{width:100%!important;height:100%!important;max-height:none!important;border-radius:0!important}";
   for (NSArray *s in shots) @autoreleasepool {
+    if (argc > 3 && ![s[0] containsString:@(argv[3])]) continue;
     WKWebViewConfiguration *cfg = [WKWebViewConfiguration new]; cfg.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     for (id f in [(id)WKPreferences.class _features]) if ([[f valueForKey:@"key"] isEqual:@"AcceleratedDrawingEnabled"]) [(id)cfg.preferences _setEnabled:NO forFeature:f];
     [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[NSString stringWithFormat:@"%@{const s=document.createElement('style');s.textContent='%@';document.documentElement.append(s)}", s[6], css] injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
@@ -35,7 +36,10 @@ int main(int argc, char **argv) { @autoreleasepool {
     WKWebView *web = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, rect.size.width, rect.size.height) configuration:cfg];
     [(id)web _setOverrideDeviceScaleFactor:2]; win.contentView = web; [win orderFrontRegardless];
     [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@/index.html%@", base, s[1]]]]];
-    spin(1.8);
+    __block BOOL ready = NO; // the page is drawn once it has its cards or its section
+    for (int i = 0; i < 80 && !ready; i++) { __block BOOL told = NO; [web evaluateJavaScript:@"document.readyState=='complete'&&!!document.querySelector('.app .card,.shell .content .nav,.shell .nav')" completionHandler:^(id r, NSError *e) { ready = [r isKindOfClass:NSNumber.class] && [r boolValue]; told = YES; }]; waitFor(^{ return told; }); spin(.15); }
+    if (!ready) printf("%s: the page was not ready\n", [s[0] UTF8String]);
+    spin(1.5);
     if ([s[5] length]) { [web evaluateJavaScript:[NSString stringWithFormat:@"%@;1", s[5]] completionHandler:^(id r, NSError *e) { if (e) printf("%s: %s\n", [s[0] UTF8String], e.description.UTF8String); }]; spin(1); }
     __block NSImage *img = nil; __block BOOL done = NO;
     [web takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *i, NSError *e) { img = i; done = YES; if (e) printf("%s: %s\n", [s[0] UTF8String], e.description.UTF8String); }];

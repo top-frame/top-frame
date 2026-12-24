@@ -871,7 +871,7 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
 /* System items (#657): a grey glyph tile per row, like System Settings › Menu Bar. */
 .sysrow { justify-content: flex-start; gap: 12px; }
 .sysico { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; font-size: 16px; color: var(--fg2); background: var(--well); }
-#p-net .btn + div > .sub, .mac + .sub, .grid2 + .sub, .card > .btn + .sub { margin-top: 10px; }
+#p-net .btn + div > .sub, .mac + .sub, .card > .btn + .sub { margin-top: 10px; }
 .hero .sub + .stack, .hero .sub + div > .stack { margin-top: 5px; }
 .vol .bar + .btn, .vol .bar + .sub, .card .kv + .sub, .card .list + .sub, .card div > .bar + .kv { margin-top: 10px; }
 .plugin-update { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 13px; }

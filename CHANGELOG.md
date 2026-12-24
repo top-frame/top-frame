@@ -5,6 +5,35 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.0.1
+
+**Switching tabs and scrolling through Settings no longer stutter, and the dashboard now looks like Settings:
+flat boxes, plain icons, one accent colour and one set of text sizes.**
+
+### Faster
+
+- **Scrolling:** every box, button and switch had soft shadows, and the processor blurred them again for each new
+  strip of the page. They are flat now, so a strip costs a small part of what it did.
+- **Overview, Network, Processes and Tools:** the page you pick is there at once, and the one you leave fades out
+  over it in about an eighth of a second. Before, the new page slid in while it was still being drawn. The
+  sections of Settings change the same way. With Reduce Motion, or with motion off, they simply switch.
+- **New readings wait while you scroll** and follow as soon as you stop, after 1.5 seconds at the latest.
+- **Processes** shows its cards from the first click, not an empty page until the first sample is in.
+- The list of menu bar apps and the switches in Tools are only drawn again when something in them changed.
+
+### Changed
+
+- **Less colour.** Icons are plain lines instead of coloured badges. Graphs, rings and what is selected use the
+  accent colour, and green, amber and red are kept for a state: fine, worth a look, a problem.
+- **Text** has the same few sizes and weights everywhere, in the dashboard and in Settings.
+- **Themes** are one short list of ten colours each. Secondary text and state words now have a contrast of at least
+  4.5:1 in every theme, so a few colours moved a little. The theme cards show the page, a bar and the accent.
+  Custom themes still apply; colours the app no longer draws are ignored.
+
+### Fixed
+
+- A section of Settings that you picked right after clearing the search was drawn a second time a moment later.
+
 ## 5.0.0
 
 **The biggest update yet: new menu bar modules, two insight packs (battery and system), automation with
