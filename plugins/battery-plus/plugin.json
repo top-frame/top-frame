@@ -12,7 +12,7 @@
   },
   "render": "both",
   "quality": 5,
-  "ramMb": 3,
+  "ramMb": 6,
   "icon": "batt",
   "category": "battery"
 }

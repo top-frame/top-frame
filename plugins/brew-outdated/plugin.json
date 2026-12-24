@@ -11,7 +11,7 @@
   },
   "render": "both",
   "quality": 4,
-  "ramMb": 8,
+  "ramMb": 11,
   "icon": "box",
   "category": "developer"
 }

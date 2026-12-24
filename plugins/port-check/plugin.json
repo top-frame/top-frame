@@ -18,7 +18,7 @@
   },
   "render": "both",
   "quality": 5,
-  "ramMb": 9,
+  "ramMb": 16,
   "icon": "plug",
   "category": "network"
 }

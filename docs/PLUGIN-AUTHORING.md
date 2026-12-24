@@ -117,6 +117,6 @@ also in `plainSettings` is shown in Settings, may be short, and may appear in th
 - It behaves with no network, with empty settings and with a wrong token.
 - To add it to the store, open a pull request with the folder in `plugins/`, a `README.md` in the form the
   others use (the store preview is drawn from its **Sample output**), and `icon`, `category`, `quality` and
-  `ramMb`.
+  `ramMb`. The lint prints the memory of one run: take the figure of an Apple silicon Mac, Intel ones need less.
 
 The host is `src-tauri/src/plugins.rs`. If this page and the code disagree, the code is right: please report it.

@@ -12,7 +12,7 @@
   },
   "render": "both",
   "quality": 5,
-  "ramMb": 4,
+  "ramMb": 8,
   "icon": "laptop",
   "category": "system"
 }

@@ -157,7 +157,8 @@ switch it on.
 - **Firewall** works on macOS 12, **GPU load** on Intel Macs, where **Chip and cores** now also fits the menu
   bar, and the core groups have the names macOS gives them (Super and Performance on M5 Pro and M5 Max), in
   the app too.
-- The memory shown for a plugin is measured again: Homebrew updates needs about 8 MB a run, not 297.
+- The memory shown for a plugin is measured again, on an Apple silicon Mac: Homebrew updates needs about 11 MB
+  a run, not 297.
 - A switched or updated plugin shows at once, and an update that was cut short is put right at the next
   start.
 
