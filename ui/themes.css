@@ -125,16 +125,16 @@ html[data-theme="frosted"] { color-scheme: light;
 .plugin-install { display:flex; gap:8px; margin:12px 0; }
 .plugin-install .input { flex:1; min-width:0; }
 .plugin-list { display:grid; gap:10px; }
-.plugin-card { padding:13px; border-radius:14px; background:var(--well); }
+.plugin-card { padding:13px; border-radius:calc(14px * var(--sq)); background:var(--well); }
 .plugin-title strong,.plugin-title small { display:block; }
 .plugin-title small,.plugin-meta { overflow-wrap:anywhere; }
 .plugin-toggle { display:flex; align-items:center; gap:6px; white-space:nowrap; font-size:12px; }
 .plugin-error pre { max-height:120px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
-.plugin-output { max-height:160px; overflow:auto; margin-top:8px; padding:6px 9px; border-radius:8px; background:var(--panel); color:var(--fg); font:12px/1.5 ui-monospace,monospace; }
+.plugin-output { max-height:160px; overflow:auto; margin-top:8px; padding:6px 9px; border-radius:calc(8px * var(--sq)); background:var(--panel); color:var(--fg); font:12px/1.5 ui-monospace,monospace; }
 .plugin-output hr { border:0; border-top:1px solid var(--edge); }
 .plugin-env-fields { display:grid; gap:7px; margin:8px 0; }
 .plugin-env-fields label { display:grid; gap:4px; font-size:12px; color:var(--fg2); }
-.plugin-gallery { margin:12px 0; padding:12px; border-radius:12px; background:var(--well); }
+.plugin-gallery { margin:12px 0; padding:12px; border-radius:calc(12px * var(--sq)); background:var(--well); }
 .gallery-group + .gallery-group { margin-top:14px; }
 .gallery-group h3 { margin:0 0 8px; font-size:13px; }
 .gallery-item { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--edge); }
@@ -158,9 +158,9 @@ html.dense .ch { margin-bottom: 7px; }
 
 /* Settings › Appearance: the theme gallery. */
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr)); gap: 10px; }
-.theme-card { position: relative; display: flex; flex-direction: column; gap: 7px; padding: 8px; border: 0; border-radius: 14px; background: var(--well); text-align: left; color: var(--fg); }
-.theme-card .sw4 { display: grid; grid-template-columns: 1.4fr 1fr; gap: 4px; height: 54px; padding: 6px; border-radius: 9px; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .15); }
-.theme-card .sw4 i { border-radius: 5px; }
+.theme-card { position: relative; display: flex; flex-direction: column; gap: 7px; padding: 8px; border: 0; border-radius: calc(14px * var(--sq)); background: var(--well); text-align: left; color: var(--fg); }
+.theme-card .sw4 { display: grid; grid-template-columns: 1.4fr 1fr; gap: 4px; height: 54px; padding: 6px; border-radius: calc(9px * var(--sq)); box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .15); }
+.theme-card .sw4 i { border-radius: calc(5px * var(--sq)); }
 .theme-card span { font-size: 12px; font-weight: 600; }
 .theme-card small { font-size: 11px; color: var(--fg2); margin-top: -6px; }
 .theme-card.on { box-shadow: 0 0 0 2px var(--accent); }
@@ -172,7 +172,7 @@ html.dense .ch { margin-bottom: 7px; }
 .swatches input[type=color] { width: 30px; height: 24px; padding: 0; border: 0; background: none; }
 
 /* Keyboard shortcut recorder and cheat sheet. */
-.keyrec { min-width: 130px; padding: 5px 10px; border-radius: 8px; border: 0; background: var(--well); font: 600 12px/1.3 var(--font); color: var(--fg); text-align: center; }
+.keyrec { min-width: 130px; padding: 5px 10px; border-radius: calc(8px * var(--sq)); border: 0; background: var(--well); font: 600 12px/1.3 var(--font); color: var(--fg); text-align: center; }
 .keyrec.rec { box-shadow: 0 0 0 2px var(--accent); color: var(--sel-t); }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
 .keys kbd { justify-self: start; }

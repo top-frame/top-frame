@@ -5,6 +5,14 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.0.3
+
+- **Squircles everywhere:** cards, buttons, switches, fields, sheets, icons and the dashboard window itself have the
+  smooth corners of a Mac app icon instead of quarter circles. So do the boxes in the menu bar modules, the plugin
+  previews and the whole website. Sizes and positions stay as they were; dots and rings stay round.
+- In the dashboard and Settings this needs a macOS whose web engine can draw them (Safari 27.3 or newer). On an older
+  one the corners inside the window stay round, as before.
+
 ## 5.0.2
 
 - **Large text:** with the text size at 150 % or 200 %, nothing sticks out of its card or the window any more, in the

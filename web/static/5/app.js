@@ -821,14 +821,14 @@ function badges() {
 
 // The same line icons the app's plugin store draws (ui/app.js ICON), never emoji.
 const PLUGIN_ICONS = {
-  news: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7 9h10M7 12.5h10M7 16h6"/>',
-  batt: '<rect x="2.5" y="7" width="17" height="10" rx="2.6"/><path d="M22 10.4v3.2M6 10.5v3"/>',
+  news: '<path d="M7.1 4.5h9.8c3.28 0 3.6 .32 3.6 3.6v7.8c0 3.28 -.32 3.6 -3.6 3.6h-9.8c-3.28 0 -3.6 -.32 -3.6 -3.6v-7.8c0 -3.28 .32 -3.6 3.6 -3.6z"/><path d="M7 9h10M7 12.5h10M7 16h6"/>',
+  batt: '<path d="M7.18 7h7.64c4.26 0 4.68 .42 4.68 4.68v.64c0 4.26 -.42 4.68 -4.68 4.68h-7.64c-4.26 0 -4.68 -.42 -4.68 -4.68v-.64c0 -4.26 .42 -4.68 4.68 -4.68z"/><path d="M22 10.4v3.2M6 10.5v3"/>',
   box: '<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>',
-  disk: '<rect x="3" y="4.5" width="18" height="15" rx="3.2"/><path d="M3 14h18"/><circle cx="17.2" cy="16.9" r=".8"/>',
+  disk: '<path d="M8.76 4.5h6.48c5.24 0 5.76 .52 5.76 5.76v3.48c0 5.24 -.52 5.76 -5.76 5.76h-6.48c-5.24 0 -5.76 -.52 -5.76 -5.76v-3.48c0 -5.24 .52 -5.76 5.76 -5.76z"/><path d="M3 14h18"/><circle cx="17.2" cy="16.9" r=".8"/>',
   moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5z"/>',
   bell: '<path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>',
   temp: '<path d="M10 14.4V5.2a2 2 0 0 1 4 0v9.2a4 4 0 1 1-4 0z"/>',
-  archive: '<rect x="3" y="4" width="18" height="5" rx="1.6"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>'
+  archive: '<path d="M5.5 4h13c2.27 0 2.5 .22 2.5 2.5c0 2.27 -.22 2.5 -2.5 2.5h-13c-2.27 0 -2.5 -.22 -2.5 -2.5c0 -2.27 .22 -2.5 2.5 -2.5z"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>'
 };
 
 function pluginIcon(plugin) {
