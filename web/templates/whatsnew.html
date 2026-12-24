@@ -400,7 +400,7 @@
 <div class="rel-share">
 <span class="rel-share-label">{% if out %}Share the launch{% else %}Share{% endif %}</span>
 <button type="button" class="rel-share-btn rel-share-copy"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy link</button>
-<a class="rel-share-btn" href="https://twitter.com/intent/tweet?text=Top%20Frame%205.0%20%E2%80%94%20the%20biggest%20update%20ever%2C%20unwrapping%20Christmas%20Eve&amp;url={{ url | urlencode }}" target="_blank" rel="noopener">Share on X</a>
+<a class="rel-share-btn" href="https://twitter.com/intent/tweet?text=Top%20Frame%205.0%20%E2%80%94%20the%20biggest%20update%20ever%2C%20{% if out %}out%20now{% else %}unwrapping%20Christmas%20Eve{% endif %}&amp;url={{ url | urlencode }}" target="_blank" rel="noopener">Share on X</a>
 <a class="rel-share-btn" href="https://www.reddit.com/submit?url={{ url | urlencode }}&amp;title=Top%20Frame%205.0%20%E2%80%94%20the%20biggest%20update%20ever" target="_blank" rel="noopener">Share on Reddit</a>
 <a class="rel-share-btn" href="https://news.ycombinator.com/submitlink?u={{ url | urlencode }}&amp;t=Top%20Frame%205.0" target="_blank" rel="noopener">Share on Hacker News</a>
 <span class="rel-share-feedback copy-feedback" role="status"></span>

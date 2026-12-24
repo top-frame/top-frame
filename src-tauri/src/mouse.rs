@@ -17,7 +17,7 @@ pub struct Zone {
 /// Right part of the menu bar, where the status items live: the hover trigger.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn in_trigger_zone(p: (f64, f64), z: &Zone, right_frac: f64) -> bool {
-    p.1 >= z.y + z.h - z.bar_h && p.1 <= z.y + z.h && p.0 >= z.x + z.w * (1.0 - right_frac) && p.0 <= z.x + z.w
+    z.bar_h > 0.0 && p.1 >= z.y + z.h - z.bar_h && p.1 <= z.y + z.h && p.0 >= z.x + z.w * (1.0 - right_frac) && p.0 <= z.x + z.w
 }
 
 /// Share of the menu bar's right side that arms hover reveal, in percent (`hide.hover_width`). The
@@ -37,10 +37,11 @@ pub fn below_bar(p: (f64, f64), z: &Zone) -> bool {
     p.0 >= z.x && p.0 <= z.x + z.w && p.1 >= z.y && p.1 < z.y + z.h - z.bar_h - 4.0
 }
 
-/// Inside the menu bar of one of the screens.
+/// Inside the menu bar of one of the screens. A pointer pushed against the top edge is at exactly
+/// `y + h`, so that belongs to it; a screen without a menu bar has none.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn in_bar(p: (f64, f64), z: &Zone) -> bool {
-    p.0 >= z.x && p.0 <= z.x + z.w && p.1 >= z.y + z.h - z.bar_h && p.1 < z.y + z.h
+    z.bar_h > 0.0 && p.0 >= z.x && p.0 <= z.x + z.w && p.1 >= z.y + z.h - z.bar_h && p.1 <= z.y + z.h
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -476,6 +477,7 @@ mod tests {
         );
         assert!(empty_space_on_screen((1700.0, 10.0), &[(101, [0.0, 24.0, 200.0, 300.0])], [1000.0, 0.0, 1000.0, 800.0]));
         assert!(!empty_space_on_screen((1700.0, 10.0), &[(101, [1500.0, 24.0, 200.0, 300.0])], [1000.0, 0.0, 1000.0, 800.0]));
+        assert!(in_bar((500.0, 800.0), &Z), "pushed against the top edge");
         assert!(in_bar((500.0, 790.0), &Z) && !in_bar((500.0, 700.0), &Z));
         // A display without a menu bar has no bar zone: its top edge is an ordinary window
         let no_bar = Zone { bar_h: 0.0, ..Z };

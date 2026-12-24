@@ -42,7 +42,7 @@
   <img src="docs/screenshots/demo.webp" width="860" alt="Top Frame, a menu bar app for Mac: a click hides the menu bar icons, then the dashboard with Activity Rings, the Network tab, the command palette and the themes">
 </p>
 
-**Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](https://top-frame.github.io/top-frame/bartender-alternative/)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. Version 5.0 is in [beta](https://github.com/top-frame/top-frame/releases) until 24 December 2026; the download is the stable 2.9. No account, no telemetry, no subscription. [Website](https://top-frame.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
+**Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](https://top-frame.github.io/top-frame/bartender-alternative/)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. [Version 5.0](https://github.com/top-frame/top-frame/releases/latest) is the current stable release. No account, no telemetry, no subscription. [Website](https://top-frame.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
 
 The install is one command — [Homebrew](https://brew.sh) is the recommended, default path and clears the quarantine so you never see a “Top Frame is damaged” dialog:
 
@@ -144,13 +144,13 @@ In your pocket (iPhone, iPad, Apple Watch) · Energy autopilot (charge plans and
 
 ---
 
-## What's new in 5.0 (beta)
+## What's new in 5.0
 
-**The biggest update yet**, out as a stable release on 24 December 2026: weather, your next meeting, reminders,
+**The biggest update yet**, released on 24 December 2026: weather, your next meeting, reminders,
 countdowns and Bluetooth batteries in the menu bar, **automation rules** and webhooks, energy profiles, **phone
 hotspot** statistics, **35 bundled plugins**, and a dashboard that moves smoothly.
 [See it on the website](https://top-frame.github.io/top-frame/whats-new-5/) ·
-[read the changelog](CHANGELOG.md#500) · [try the beta](https://github.com/top-frame/top-frame/releases).
+[read the changelog](CHANGELOG.md#500) · [download it](https://github.com/top-frame/top-frame/releases/latest).
 
 ## Folders, modes and the local MCP bridge (since 1.0)
 

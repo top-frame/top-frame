@@ -11,14 +11,15 @@
     let running = false;
     const now = Date.now();
     for (const box of boxes) {
-      const ms = new Date(box.dataset.xmas).getTime() - now;
+      // Released before midnight west of the publisher: the build knows, the visitor's clock does not.
+      const out = box.hasAttribute("data-out"), ms = out ? 0 : new Date(box.dataset.xmas).getTime() - now;
       if (ms > 0) running = true;
       if (box.hasAttribute("data-cd-short")) { // the little chip inside the 5.0 nav tab
         if (ms > 0) {
           const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24;
           box.textContent = d > 0 ? d + "d " + h + "h" : h + "h " + Math.floor(s / 60) % 60 + "m";
         } else box.textContent = "out now";
-        box.hidden = !(ms > 0 || box.hasAttribute("data-out"));
+        box.hidden = !(ms > 0 || out);
         continue;
       }
       const clock = box.querySelector(".rel-clock, .hero-launch-clock");

@@ -12,6 +12,40 @@ conditions and outgoing webhooks, 35 bundled plugins with a plugin gallery, and 
 hardening.** Everything is local-first and opt-in: nothing starts sampling, notifying or sending until you
 switch it on.
 
+### Fixed since beta.15
+
+- **DNS benchmark works again**, and so do the names behind IP addresses: every question the app sent was
+  malformed, so no server answered.
+- **Keep awake:** a session you start in Battery Saver or Cooldown mode ends on time and at its battery and
+  heat limits. Before, it could keep a Mac with a closed lid awake until the battery was empty.
+- **Scheduled shutdown and restart** are no longer skipped when readings are updated only once a minute.
+- **Automation rules** fire when readings are updated less often than every 30 seconds.
+- **Copying** text with accents, emoji or "·" no longer garbles it when the app was started from Finder or at login.
+- **Plugins with the "data" permission** can no longer read other plugins' saved keys, the clipboard history or
+  the MCP token. Moving a plugin while it runs sticks.
+- **Hiding icons** from the dashboard, or after a settings change, uses the layout of the current displays.
+- **Power bank mode** no longer switches itself off while it starts, and always puts Low Power Mode back.
+- **A click at the very top edge of the screen** counts as a click in the menu bar.
+- **Recordings** hold the real disk read and write rates again, not 0. The 24-hour power chart shows all
+  24 hours, not the last 20 minutes.
+- **Overnight drain** is right between midnight and 07:00, and temperatures are at most about ten seconds older
+  than the reading they come with.
+- **Alerts:** a notice from the evening no longer shows up after a night's sleep, and headphones that are low do not
+  alert again each time the dashboard opens.
+- **Network:** "Last 30 days" includes today, traffic from hours when the Network tab was closed is no longer booked in
+  the minute it opens, and "other" is one row.
+- **Agents:** the peak processor use no longer jumps to thousands of percent when a build ends.
+- **Themes:** an installed gallery theme no longer comes back after you chose another one or reset the section.
+  Tab stays inside the "More themes" sheet.
+- A shortcut pressed at the moment shortcuts are saved can no longer freeze the app, long decimals are
+  rounded, and the weather finds `Washington, DC`.
+
+### Faster since beta.15
+
+- With the dashboard open on the charger, no program is started every ten seconds to rank battery use that
+  is not counted there.
+- While recording, the sensor and graphics lists are kept instead of being built again every ten seconds.
+
 ### New in beta.15
 
 - **Phone hotspot statistics, built in and on by default.** A new menu-bar module (`hotspot`) appears

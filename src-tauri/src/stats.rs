@@ -332,6 +332,9 @@ impl<T: Clone + PartialEq + Send + 'static> Slow<T> {
     }
 }
 
+/// How long what a reading needs is kept while nothing asks for it: the recordings ask every ten seconds.
+const KEEP_UNUSED: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub struct Sampler {
     sys: System,
     net_bytes: mach::NetBytes,
@@ -388,6 +391,10 @@ pub struct Sampler {
     temps: Vec<Temp>,
     /// Sensor list, kept between ticks: enumerating it is far dearer than refreshing it.
     comps: Option<Components>,
+    /// When the temperatures were read, and when the sensor and GPU lists were last wanted.
+    temps_at: Instant,
+    comps_used: Instant,
+    gpus_used: Instant,
     /// Last Wi-Fi reading: about 4 ms each, for a name and signal that change slowly.
     wifi: Option<Wifi>,
     hotspot: hotspot::Tracker,
@@ -687,6 +694,9 @@ impl Sampler {
             cycles: cycles::Shared::new(usage_path.parent().unwrap_or(Path::new("."))),
             temps: vec![],
             comps: None,
+            temps_at: Instant::now(),
+            comps_used: Instant::now(),
+            gpus_used: Instant::now(),
             wifi: None,
             hotspot: hotspot::Tracker::default(),
             sensors: SensorReader::default(),
@@ -840,7 +850,12 @@ impl Sampler {
             }
         } else if !want.disk {
             // Nothing reads the rates any more: the last ones must not stand there as if they were current.
-            (self.disk_io, self.disk_io_last, self.disk_all, self.disk_all_last) = ((0.0, 0.0), None, None, None);
+            (self.disk_io, self.disk_all) = ((0.0, 0.0), None);
+            // The recordings look once every ten seconds: their next rate needs these totals.
+            let old = |last: &Option<((u64, u64), Instant)>| last.is_some_and(|(_, at)| at.elapsed() > KEEP_UNUSED);
+            if old(&self.disk_io_last) || old(&self.disk_all_last) {
+                (self.disk_io_last, self.disk_all_last) = (None, None);
+            }
         }
         self.detail = want.detail;
 
@@ -850,6 +865,7 @@ impl Sampler {
             if self.gpus.is_none() {
                 self.gpus = Gpus::new_with_refreshed_list().ok();
             }
+            self.gpus_used = Instant::now();
             if let Some(g) = self.gpus.as_mut() {
                 g.refresh(false);
                 gpus = g.iter().map(|d| GpuDevice { name: d.model().map(str::to_string), usage: d.usage() }).collect();
@@ -858,7 +874,7 @@ impl Sampler {
                     gpu_name = first.name.clone();
                 }
             }
-        } else {
+        } else if self.gpus_used.elapsed() > KEEP_UNUSED {
             // Not shown anywhere: free the GPU list instead of keeping it after the UI closed.
             self.gpus = None;
         }
@@ -952,12 +968,13 @@ impl Sampler {
         s.cycles = self.cycles.lock().report(history::unix_now());
         if want.temps || want.detail {
             // About 45 ms (a round trip per sensor to the system's HID service) for values that
-            // change slowly: every 5th tick.
+            // change slowly: every 5th tick, or after ten seconds when the ticks are far apart.
             let fresh = self.comps.is_none();
             if fresh {
                 self.comps = Components::new_with_refreshed_list().ok();
             }
-            let due = fresh || self.n % 5 == 1;
+            let due = fresh || self.n % 5 == 1 || self.temps_at.elapsed().as_secs() >= 9;
+            self.comps_used = Instant::now();
             if let Some(c) = self.comps.as_mut().filter(|_| due) {
                 if !fresh && want.detail {
                     c.refresh(false);
@@ -966,6 +983,7 @@ impl Sampler {
                     c.iter_mut().filter(|c| is_cpu_sensor(c.label()) || is_gpu_sensor(c.label())).for_each(sysinfo::Component::refresh);
                 }
                 self.temps = read_temps(c);
+                self.temps_at = Instant::now();
             }
             (s.cpu_temp, s.gpu_temp) = summarize_temps(&self.temps);
             (s.cpu_temp_max, s.gpu_temp_max) = hottest(&self.temps);
@@ -973,7 +991,7 @@ impl Sampler {
             if want.detail {
                 s.temps.clone_from(&self.temps);
             }
-        } else {
+        } else if self.comps_used.elapsed() > KEEP_UNUSED {
             self.comps = None;
         }
         if want.sensors || want.detail {
@@ -1478,6 +1496,15 @@ mod tests {
         let mut s = Sampler::new(&dir.join("usage.json"));
         let first = s.tick(&Want { disk_io: true, quiet: true, ..Want::default() });
         assert_eq!((first.disk_read, first.disk_write), (0.0, 0.0));
+    }
+
+    #[test]
+    fn recordings_get_a_disk_rate_although_the_ticks_between_do_not_look() {
+        let dir = std::env::temp_dir().join(format!("topframe-diskgap-{}", std::process::id()));
+        let mut s = Sampler::new(&dir.join("usage.json"));
+        s.disk_io_last = Some(((1, 1), Instant::now()));
+        s.tick(&Want { quiet: true, ..Want::default() });
+        assert!(s.disk_io_last.is_some());
     }
 
     #[test]

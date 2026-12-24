@@ -102,6 +102,8 @@ struct MenuParts {
 struct PowerbankPrev {
     /// Low Power Mode as the system reported it before the mode touched it (`None` = unknown).
     low_power: Option<bool>,
+    /// Whether the mode turned Low Power Mode on (the setting may change while it runs).
+    set_low_power: bool,
 }
 
 pub struct AppState {
@@ -2347,7 +2349,7 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         // The mode leaves the saved settings alone: the lid-closed keep-awake comes from
         // `want_nosleep`, the screen-off from the session's display flag, and the battery floor
         // from `awake_tick`. So a restart in the middle puts nothing back the wrong way.
-        *lock(&st.powerbank_prev) = Some(PowerbankPrev { low_power: tools::low_power_state() });
+        let prev = PowerbankPrev { low_power: tools::low_power_state(), set_low_power: opts.low_power };
         // While the Mac charges in a bag its only job is watching the battery: stop the network
         // probes and icon scans, and close Top Frame's own windows so WebKit adds no heat.
         // The settings in their own statement: `restart_ping` locks more, so none may still be held.
@@ -2355,6 +2357,7 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         restart_ping(&st, &cfg);
         ui::close_all(app);
         awake_start_with(app, None, false, false); // open-ended session, screen may sleep
+        *lock(&st.powerbank_prev) = Some(prev);
         if opts.low_power {
             let _ = tools::set_low_power(true); // slower clocks, less background work, less heat
         }
@@ -2383,7 +2386,7 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         }
         // Put Low Power Mode back the way we found it (only when the mode turned it on).
         if let Some(prev) = lock(&st.powerbank_prev).take() {
-            if opts.low_power {
+            if prev.set_low_power {
                 let _ = tools::set_low_power(prev.low_power.unwrap_or(false));
             }
         }
@@ -2831,11 +2834,9 @@ fn bt_connected_names() -> Vec<String> {
 fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool, privacy: (bool, bool)) {
     // The mode's session ended on its own (the battery floor was reached, or the app was told to
     // stop): leave the mode too, putting the changed settings back.
-    if powerbank_on(st) && !awake_on(st) {
+    // `powerbank_prev` is set once the mode has started its session: before that there is none to miss.
+    if powerbank_on(st) && lock(&st.powerbank_prev).is_some() && !awake_on(st) {
         powerbank_set(app, false);
-    }
-    if !powerbank_on(st) && matches!(active_mode(st), Some(modes::Mode::BatterySaver | modes::Mode::Cooldown)) {
-        return;
     }
     let a = &cfg.awake;
     if lock(&st.awake_rt).active && !awake_on(st) {
@@ -2861,6 +2862,10 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     let max_temp = temp_limit(powerbank_on(st), a.max_temp_c, cfg.powerbank.max_temp_c);
     if max_temp > 0 && awake_on(st) && snap.cpu_temp.is_some_and(|t| t >= max_temp as f32) {
         awake_end(st, "The Mac got too hot.", Some(false));
+    }
+    // These modes start nothing on their own. A session started by hand still ends on time and at its limits.
+    if !powerbank_on(st) && matches!(active_mode(st), Some(modes::Mode::BatterySaver | modes::Mode::Cooldown)) {
+        return;
     }
     // Power bank mode keeps awake on its own: no process scans, no agent bookkeeping.
     let (apps_on, agents_on, finished) =
@@ -3280,7 +3285,7 @@ fn spawn_sampler(app: AppHandle) {
             let mut pending_quotas = Vec::new();
             // Each held notice keeps the time it was held, so a stale one is dropped when the gate opens.
             // The flag: its outcome is already in the alert history (so a mode block is logged once).
-            let mut pending_alerts: Vec<(Instant, alerts::Alert, bool)> = Vec::new();
+            let mut pending_alerts: Vec<(u64, alerts::Alert, bool)> = Vec::new();
             let mut pending_quota_date = String::new();
             let pending_ssd_wear = Arc::new(AtomicBool::new(false));
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
@@ -3521,12 +3526,12 @@ fn spawn_sampler(app: AppHandle) {
                     }
                     // Energy attribution (#289): rank apps by their share of the battery since the
                     // Mac was unplugged. The `ps` reading is taken only while it matters (on
-                    // battery or the dashboard is open) and never in the quiet modes, but the
+                    // battery) and never in the quiet modes, but the
                     // on-battery state is fed every tick so a session still starts and ends on
                     // time and a stale sample clock cannot credit an app with minutes of CPU.
                     let energy_every = if ui { energy::SAMPLE_EVERY_SECS } else { energy::BACKGROUND_EVERY_SECS };
                     let energy_due = energy_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(energy_every));
-                    let samples = if !quiet && (on_battery || ui) && energy_due {
+                    let samples = if !quiet && on_battery && energy_due {
                         energy_at = Some(Instant::now());
                         energy::read()
                     } else {
@@ -3769,9 +3774,9 @@ fn spawn_sampler(app: AppHandle) {
                                         body: calibration::due_message(cadence),
                                     };
                                     if let Some(i) = pending_alerts.iter().position(|old| old.1.key == alert.key) {
-                                        pending_alerts[i] = (Instant::now(), alert, false);
+                                        pending_alerts[i] = (history::unix_now(), alert, false);
                                     } else {
-                                        pending_alerts.push((Instant::now(), alert, false));
+                                        pending_alerts.push((history::unix_now(), alert, false));
                                     }
                                 }
                             }
@@ -3796,15 +3801,15 @@ fn spawn_sampler(app: AppHandle) {
                                     None => false,
                                 };
                                 if let Some(index) = pending_alerts.iter().position(|old| old.1.key == al.key) {
-                                    pending_alerts[index] = (Instant::now(), al, logged);
+                                    pending_alerts[index] = (history::unix_now(), al, logged);
                                 } else {
-                                    pending_alerts.push((Instant::now(), al, logged));
+                                    pending_alerts.push((history::unix_now(), al, logged));
                                 }
                             }
                             if alert_allowed {
                                 let mut remaining = Vec::new();
                                 for (held_at, al, logged) in pending_alerts.drain(..) {
-                                    if !still_relevant(held_at, Instant::now()) {
+                                    if !still_relevant(held_at, history::unix_now()) {
                                         continue;
                                     }
                                     let battery = al.key.starts_with("batt") || al.key.starts_with("bluetooth");
@@ -3940,6 +3945,12 @@ fn spawn_sampler(app: AppHandle) {
                 } else {
                     u64::from(every)
                 };
+                // Ticks can be a minute apart: be awake when the warning of a scheduled shutdown is due.
+                let now = Local::now();
+                let tick = schedule_next_time(&st, &cfg.schedule, now).filter(|t| *t > now).map_or(tick, |t| {
+                    let wait = (t - now).num_seconds() - i64::from(cfg.schedule.warn_s);
+                    tick.min(wait.max(0) as u64 + 1)
+                });
                 thread::park_timeout(Duration::from_secs(tick));
             }
         })
@@ -3960,10 +3971,11 @@ fn update_busy(st: &AppState) -> bool {
 /// Shared notification gate for sampler-side notices that are not driven by the alert engine.
 /// `hour` is supplied by the caller so the predicate is deterministic in tests.
 /// Notices held by quiet hours, Meeting or Gaming are sent when the gate opens only if this recent.
-const HELD_ALERT_MAX_AGE: Duration = Duration::from_secs(30 * 60);
+/// In seconds of the wall clock, because an `Instant` stands still while the Mac sleeps.
+const HELD_ALERT_MAX_AGE_S: u64 = 30 * 60;
 
-fn still_relevant(held_at: Instant, now: Instant) -> bool {
-    now.saturating_duration_since(held_at) <= HELD_ALERT_MAX_AGE
+fn still_relevant(held_at: u64, now: u64) -> bool {
+    now.saturating_sub(held_at) <= HELD_ALERT_MAX_AGE_S
 }
 
 /// Whether a held notice in `group` ("battery", "thermal", "network" or "other") shows in `mode`.
@@ -5706,7 +5718,8 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
                     hide_after_placed(&a, hide::Mode::Hidden);
                 } else if !cfg.enabled || hide::mode() != hide::Mode::All {
                     // Re-applying while hidden picks up allow-list changes.
-                    let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &cfg, false);
+                    let lists = a.state::<AppState>().effective_cfg().hide.clone();
+                    let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &lists, false);
                 }
                 sync_mouse(&a, &cfg);
             })
@@ -5739,7 +5752,10 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         });
     }
     if old.hotkeys != new.hotkeys || old.layouts.folders != new.layouts.folders {
-        register_hotkeys(app, &new);
+        // On the main thread, where the shortcuts are handled too: from here, a shortcut pressed while
+        // they are registered would leave both threads waiting for each other.
+        let (a, cfg) = (app.clone(), new.clone());
+        let _ = app.run_on_main_thread(move || register_hotkeys(&a, &cfg));
         if let Some(m) = st.menu.get() {
             if let Some(h) = &m.hide {
                 let _ = h.set_text(menu_label("Hide menu bar icons", hotkey_of(&new, "toggle")));
@@ -7639,7 +7655,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 hide_enable(app);
                 return to_json(hide::status(&st.effective_cfg().hide));
             }
-            let cfg = lock(&st.cfg).hide.clone();
+            // With the lists of the layout that applies to the displays now.
+            let cfg = st.effective_cfg().hide.clone();
             // Bumps the generation first, so a hide still queued by `rebuild_bar` or `hide_enable` cannot fire over this (#119).
             let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
             let (a, secs) = (app.clone(), cfg.auto_rehide_s);
@@ -8461,9 +8478,9 @@ mod tests {
 
     #[test]
     fn held_notices_expire_instead_of_arriving_late() {
-        let held = Instant::now();
-        assert!(still_relevant(held, held + Duration::from_secs(29 * 60)));
-        assert!(!still_relevant(held, held + Duration::from_secs(8 * 3600)), "an outage from the night is not news at 07:00");
+        let held = history::unix_now();
+        assert!(still_relevant(held, held + 29 * 60));
+        assert!(!still_relevant(held, held + 8 * 3600), "an outage from the night is not news at 07:00");
     }
 
     #[test]

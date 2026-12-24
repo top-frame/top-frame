@@ -180,6 +180,9 @@ static MON: Mutex<Option<Window>> = Mutex::new(None);
 /// Distinct byte totals for the per-app history: consecutive snapshots of the process-lifetime
 /// counters give non-overlapping interval traffic, which `nethist::MinuteAcc` sums per minute.
 struct HistState {
+    /// When `prev` was read. Nobody reads while the Network tab is closed, and hours of traffic must not
+    /// land in the minute it is opened again.
+    at: Instant,
     prev: HashMap<u32, (String, u64, u64)>,
     acc: crate::nethist::MinuteAcc,
 }
@@ -188,8 +191,12 @@ static HIST: Mutex<Option<HistState>> = Mutex::new(None);
 
 fn feed_history(dir: &Path, newest: &[Proc]) {
     let mut hg = HIST.lock().unwrap_or_else(|e| e.into_inner());
-    let st = hg.get_or_insert_with(|| HistState { prev: HashMap::new(), acc: crate::nethist::MinuteAcc::default() });
+    let st = hg.get_or_insert_with(|| HistState { at: Instant::now(), prev: HashMap::new(), acc: crate::nethist::MinuteAcc::default() });
     let mut by: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    if st.at.elapsed() > MAX_AGE {
+        st.prev.clear();
+    }
+    st.at = Instant::now();
     for p in newest {
         if let Some((_, prx, ptx)) = st.prev.get(&p.pid) {
             let rx = p.rx.saturating_sub(*prx);
