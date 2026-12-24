@@ -4379,11 +4379,11 @@
     const folderEditor = ctxData.platform?.native === false ? null : window.TopFrameLayouts?.editor(S, apps || [], save, () => redrawLanes());
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
-    const showNew = onoff(H, "show_new");
-    showNew.addEventListener("change", () => redrawLanes());
+    const showNew = onoff(H, "show_new"), hideOn = onoff(H, "enabled");
+    for (const c of [showNew, hideOn]) c.addEventListener("change", () => redrawLanes());
     const out = [group("Hiding",
       note("Experimental (macOS 27). A newly launched app's icon can blink, and Always hidden icons can flash on a reveal."),
-      row("Hide menu bar icons", "Pick the apps under Layout below. Hidden ones come back on reveal.", onoff(H, "enabled")),
+      row("Hide menu bar icons", "Pick the apps under Layout below. Hidden ones come back on reveal.", hideOn),
       row("Keep other apps visible", "Off: every app that is not in Visible hides", showNew),
       row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
@@ -4420,7 +4420,14 @@
         const clock = el("span", "mbclock", new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
         preview.replaceChildren(el("b", "", "Top Frame"), el("span", "grow"), ...(H.chevron ? [el("span", "mbchev", "›")] : []), ...vis.map((a) => { const i = appIcon(a); i.title = a.name; return i; }), clock);
       };
-      const draw = () => { drawPreview(); rebuild(lanes, () => LANES.map(([id, title, sub, ico], li) => {
+      // Says why a pick seems to do nothing (hiding is off) or to hide everything (the rest hides too).
+      const why = el("div");
+      const drawWhy = () => {
+        const hint = !H.enabled ? ["Hiding is off, so every icon shows.", "Turn on hiding", hideOn]
+          : H.show_new === false ? ["Every app that is not in Visible is hidden, not only the ones you pick.", "Hide only my picks", showNew] : null;
+        why.replaceChildren(...(hint ? [wrapEl("perm-hint", note(hint[0]), btn(hint[1], () => hint[2].click(), "primary"))] : []));
+      };
+      const draw = () => { drawPreview(); drawWhy(); rebuild(lanes, () => LANES.map(([id, title, sub, ico], li) => {
         const lane = el("div", "lane"), box = el("div", "lane-box"), hd = tpl(`<div class="lane-hd">${icon(ico)}<b></b><small></small></div>`);
         $("b", hd).textContent = title; $("small", hd).textContent = sub; lane.append(hd, box);
         const move = (app, to) => { moveApp(H, app, to); save(); draw(); };
@@ -4445,7 +4452,7 @@
       })); };
       redrawLanes = draw;
       draw();
-      const r1 = el("div", "set col"); r1.append(preview, el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
+      const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
       out.push(group("Layout", r1));
     }
     // System items (#657): the clock, Control Center and macOS's other items get the same three

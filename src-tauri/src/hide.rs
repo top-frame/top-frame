@@ -181,6 +181,17 @@ pub fn settling() -> bool {
     RELEASED_AT.with(|r| r.get().is_some_and(|t| t.elapsed() < SETTLE * 2))
 }
 
+/// Whether a release at `released` is too recent to hide again at `now` (see `SETTLE`).
+fn too_soon(released: Option<Instant>, now: Instant) -> bool {
+    released.is_some_and(|t| now.saturating_duration_since(t) < SETTLE)
+}
+
+/// Whether `new` picks an app or system item to hide that `old` did not.
+pub fn picks_more(old: &HideSettings, new: &HideSettings) -> bool {
+    let picked = |cfg: &HideSettings, id: &String| cfg.hidden.contains(id) || cfg.always_hidden.contains(id);
+    new.hidden.iter().chain(&new.always_hidden).any(|id| !picked(old, id)) || old.system_items.iter().any(|i| !new.system_items.contains(i))
+}
+
 /// Whether two allow-lists hold the same items and apps, in any order.
 pub fn same_list(a: &(Vec<i32>, Vec<String>), b: &(Vec<i32>, Vec<String>)) -> bool {
     !lets_back(a, b) && !lets_back(b, a)
@@ -195,6 +206,10 @@ pub fn same_list(a: &(Vec<i32>, Vec<String>), b: &(Vec<i32>, Vec<String>)) -> bo
 ///   that is not running: left out, that app would start hidden and flash back on a release later.
 fn put(list: (Vec<i32>, Vec<String>), force: bool) -> Result<Applied, String> {
     let live = if is_active() { imp::applied() } else { None };
+    // A second change while icons are still coming back: hiding now would strand them off the bar.
+    if live.is_none() && RELEASED_AT.with(|r| too_soon(r.get(), Instant::now())) {
+        return Ok(Applied::Released);
+    }
     let running = if live.is_some() { running_ids() } else { vec![] };
     match decide(live.as_ref(), &list, &running, force) {
         Action::Release => {
@@ -904,6 +919,29 @@ mod tests {
         assert!(same_list(&live, &l(&[8, 2], &["a", "own"])), "order does not matter");
         assert!(!same_list(&live, &l(&[2, 8], &["own", "a", "closed"])), "a closed app newly allowed is a change");
         assert!(!same_list(&live, &l(&[2], &["own", "a"])), "hiding more is a change");
+    }
+
+    #[test]
+    fn hiding_waits_until_released_icons_are_back() {
+        let t0 = Instant::now();
+        assert!(!too_soon(None, t0), "nothing was released");
+        assert!(too_soon(Some(t0), t0 + SETTLE / 2));
+        assert!(!too_soon(Some(t0), t0 + SETTLE), "the retry after `SETTLE` goes through");
+    }
+
+    #[test]
+    fn only_a_new_pick_hides_more() {
+        let old = HideSettings { hidden: vec!["a".into()], ..Default::default() };
+        let with = |hidden: &[&str], always: &[&str]| HideSettings {
+            hidden: hidden.iter().map(|s| s.to_string()).collect(),
+            always_hidden: always.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        assert!(picks_more(&old, &with(&["a", "b"], &[])));
+        assert!(picks_more(&old, &with(&["a"], &["b"])));
+        assert!(!picks_more(&old, &with(&[], &["a"])), "moved between the hidden sections");
+        assert!(!picks_more(&old, &with(&[], &[])), "made visible again");
+        assert!(picks_more(&old, &HideSettings { system_items: vec![0], ..old.clone() }), "a system item");
     }
 
     #[test]

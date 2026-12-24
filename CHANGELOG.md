@@ -5,6 +5,16 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+- **Hiding one icon hides only that icon.** Settings from before 2.1 could stay on "hide every app that is not in
+  Visible", so picking one app emptied the menu bar. If you have apps in Hidden, **Keep other apps visible** is
+  switched on once; you can switch it off again.
+- **Settings › Hide icons says what is going on:** when hiding is off, or when every other app hides too, a line above
+  the sections tells you, with a button to change it.
+- Picking an icon to hide after Reveal or Reveal all hides it right away. After Reveal all it used to do nothing.
+- Moving several apps quickly no longer hides the bar again before macOS has put the released icons back.
+
 ## 5.0.3
 
 - **Squircles everywhere:** cards, buttons, switches, fields, sheets, icons and the dashboard window itself have the

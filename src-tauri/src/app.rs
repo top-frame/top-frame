@@ -5710,12 +5710,18 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     }
     if old.hide != new.hide && hide::supported() {
         let (cfg, was_enabled) = (new.hide.clone(), old.hide.enabled);
+        let picked = hide::picks_more(&old.hide, &new.hide);
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
             crate::platform::proc::autorelease(|| {
                 if cfg.enabled && !was_enabled {
                     // The chevron is being added: hide once macOS has placed it.
                     hide_after_placed(&a, hide::Mode::Hidden);
+                } else if cfg.enabled && picked && hide::mode() == hide::Mode::All {
+                    // Picking an icon to hide ends "Reveal all"; before, the pick did nothing.
+                    hide_after_placed(&a, hide::Mode::Hidden);
+                } else if cfg.enabled && picked && hide::mode() == hide::Mode::Revealed {
+                    hide_to(&a, hide::Mode::Hidden);
                 } else if !cfg.enabled || hide::mode() != hide::Mode::All {
                     // Re-applying while hidden picks up allow-list changes.
                     let lists = a.state::<AppState>().effective_cfg().hide.clone();

@@ -46,7 +46,7 @@ pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line"
 /// Version of the settings file layout this build writes. A file without `schema` is version 0.
 /// New migrations go in `Settings::migrate`, and each one is covered by a test that starts from a
 /// fixture of the release it came from.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 /// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
 static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
@@ -1254,6 +1254,12 @@ impl Settings {
                 self.bar.push("hotspot".into());
             }
         }
+        if self.schema < 5 && !self.hide.hidden.is_empty() {
+            // Step 1 put everyone with a Visible list on "hide every app not in Visible". Apps picked for
+            // Hidden mean the opposite, only those go, but the picks hid the whole menu bar. Once; it can
+            // be switched off again.
+            self.hide.show_new = Some(true);
+        }
         self.schema = SCHEMA_VERSION;
     }
 
@@ -2251,6 +2257,19 @@ mod tests {
         assert_eq!(Settings::load(&path).bar, vec!["cpu", "mem"]);
         assert!(Settings::default().bar.contains(&"hotspot".to_string()), "new installs show the hotspot module");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn older_files_with_picked_apps_hide_only_those_once() {
+        let load = |json: &str| {
+            let mut s: Settings = serde_json::from_str(json).unwrap();
+            s.sanitize();
+            s.hide.show_new
+        };
+        let picked = r#""hide":{"visible":["a.b"],"hidden":["c.d"],"show_new":false}"#;
+        assert_eq!(load(&format!(r#"{{"schema":4,{picked}}}"#)), Some(true), "picks hide only themselves");
+        assert_eq!(load(&format!(r#"{{"schema":{SCHEMA_VERSION},{picked}}}"#)), Some(false), "switched off again: it stays off");
+        assert_eq!(load(r#"{"schema":4,"hide":{"visible":["a.b"],"show_new":false}}"#), Some(false), "nothing in Hidden: kept");
     }
 
     #[test]

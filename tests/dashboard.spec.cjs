@@ -974,6 +974,22 @@ test("changing the unsorted policy redraws the hide layout immediately", async (
   await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
 });
 
+test("the hide layout says when hiding is off or takes every other app along", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const lanes = page.locator(".lanes .lane"), onlyPicks = page.getByRole("button", { name: "Hide only my picks" });
+  const toggle = page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input");
+  await page.getByRole("button", { name: "Turn on hiding" }).click();
+  await expect(page.getByRole("button", { name: "Turn on hiding" })).toHaveCount(0);
+  await expect(onlyPicks).toHaveCount(0);
+  await toggle.uncheck();
+  await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
+  await onlyPicks.click();
+  await expect(toggle).toBeChecked();
+  await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
+  await expect(onlyPicks).toHaveCount(0);
+});
+
 test("folder and snapshot names use in-app dialogs without browser prompts", async ({ page }) => {
   await page.addInitScript(() => {
     window.prompt = () => { throw new Error("prompt is unavailable in WKWebView"); };
