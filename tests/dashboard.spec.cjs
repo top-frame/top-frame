@@ -365,6 +365,61 @@ test("keyboard tabs remain reachable with large text and reduced motion", async 
   await expect(page.getByRole("button", { name: "Benchmark DNS" })).toBeVisible();
 });
 
+// What the shown page draws past the left or right edge of its box (a card, a settings group, a tile …) or of the window.
+// Text is looked at on its own: it can run out of an element that fits. What something in between scrolls or shortens with "…" is fine.
+const sticksOut = (page) => page.evaluate(() => {
+  const BOX = ".card, .group, .tile, .banner, .ov-custom, .store-card, .optcard, .theme-card", PAGE = ".pane.on, .content", out = new Set(); let looked = 0;
+  const walk = document.createTreeWalker(document.querySelector(PAGE), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const n = walk.currentNode, up = n.parentElement, isText = n.nodeType === Node.TEXT_NODE, el = isText ? up : n;
+    if (isText ? !n.data.trim() || up.matches("option, textarea") : n.ownerSVGElement) continue; // an <svg> keeps its drawing inside
+    const range = document.createRange(); range.selectNodeContents(n);
+    const drawn = [...(isText ? range : n).getClientRects()].filter((r) => r.width);
+    if (!drawn.length || getComputedStyle(el).visibility === "hidden") continue;
+    looked++;
+    for (const box of [up.closest(BOX), up.closest(PAGE)]) {
+      let p = up; while (box && p !== box && getComputedStyle(p).overflowX === "visible") p = p.parentElement;
+      if (p !== box) continue;
+      const edge = box.getBoundingClientRect(), past = Math.max(...drawn.map((r) => Math.max(r.right - edge.right, edge.left - r.left)));
+      if (past > 1) out.add(`${el.tagName.toLowerCase()} "${n.textContent.trim().slice(0, 30)}" in "${box.textContent.trim().slice(0, 20)}": ${Math.round(past)} px`);
+    }
+  }
+  return { looked, out: [...out] };
+});
+// 440 px is the dashboard's usual width, 380 px its smallest, 900 px the Settings window. With large text rows wrap or stack instead.
+for (const size of [100, 125, 150, 200]) for (const [view, width] of [["dashboard", 440], ["dashboard", 380], ["Settings", 900]]) {
+  test(`with text at ${size}% nothing sticks out of its box in the ${width} px ${view}`, async ({ page }) => {
+    await page.clock.install();
+    await page.emulateMedia({ reducedMotion: "reduce" }); // a page that is left is gone at once
+    await page.setViewportSize({ width, height: 720 });
+    await page.addInitScript((size) => { // every card, tile and plugin is on
+      const on = { textsize: size, cards: ",", tiles: "cpu,mem,gpu,disk,batt,ping,down,up,temp,wifi,power,fan,load,uptime,swap,thermal,diskio,vpn", "ov-plugins": "1", "tools-plugins": "1", "usage-range": "7" };
+      for (const k in on) localStorage.setItem("bw-" + k, on[k]);
+    }, String(size));
+    const found = {};
+    for (const look of view === "Settings" ? ["advanced"] : ["detailed", "simple"]) {
+      await page.goto("about:blank"); await page.goto(`/index.html#mock${view === "Settings" ? "-settings" : ""}`);
+      if (view === "Settings") await page.locator(".advsw .sw").check();
+      else { await page.evaluate((v) => localStorage.setItem("bw-view", v), look); await page.reload(); }
+      await page.addStyleTag({ content: "html.mock #root { padding: 0 } html.mock :is(.app, .shell) { width: 100%; max-height: none }" }); // the demo's frame is smaller than the window
+      await page.clock.runFor(3000);
+      const places = await page.locator(view === "Settings" ? ".nav[data-id]" : "#tabs [data-t]").all();
+      expect(places.length).toBeGreaterThan(view === "Settings" ? 14 : 3);
+      for (const place of places) {
+        const name = `${await place.evaluate((n) => n.dataset.t || n.dataset.id)}, ${look}`;
+        await place.click(); await page.clock.runFor(2000);
+        const folded = await sticksOut(page);
+        await page.locator(":is(.pane.on, .content) :is([aria-expanded=false], details:not([open]) > summary)").evaluateAll((l) => l.forEach((n) => n.click()));
+        await page.clock.runFor(500);
+        const open = await sticksOut(page);
+        expect(folded.looked, name).toBeGreaterThan(5);
+        const all = [...folded.out, ...open.out]; if (all.length) found[name] = all;
+      }
+    }
+    expect(found).toEqual({});
+  });
+}
+
 test("command palette finds a running menu bar app", async ({ page }) => {
   await page.goto("/index.html#mock");
   await page.keyboard.press("Meta+k");

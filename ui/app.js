@@ -3936,7 +3936,7 @@
             save();
           });
         }
-        r.append(cb, el("span", "grow", name), iconIn || el("span"), sel, up, dn); up.disabled = dn.disabled = !on; return r;
+        r.append(cb, el("span", "grow", name), iconIn || el("span"), sel, wrapEl("updown", up, dn)); up.disabled = dn.disabled = !on; return r;
       }));
     };
     redraw();
@@ -3982,7 +3982,7 @@
         const up = btn("↑", () => { const l = priOrder(); [l[i - 1], l[i]] = [l[i], l[i - 1]]; S.bar_priority = l; save(); drawPri(); }, "mini"), dn = btn("↓", () => { const l = priOrder(); [l[i + 1], l[i]] = [l[i], l[i + 1]]; S.bar_priority = l; save(); drawPri(); }, "mini");
         up.disabled = i === 0; dn.disabled = i === list.length - 1;
         up.setAttribute("aria-label", "Give " + name + " higher priority"); dn.setAttribute("aria-label", "Give " + name + " lower priority");
-        r.append(el("span", "grow", name), el("span", "mut small", i === 0 ? "kept longest" : i === list.length - 1 ? "dropped first" : ""), up, dn); return r;
+        r.append(el("span", "grow", name), el("span", "mut small", i === 0 ? "kept longest" : i === list.length - 1 ? "dropped first" : ""), wrapEl("updown", up, dn)); return r;
       }) : [el("div", "sub", "No fixed modules in the bar yet.")]));
     };
     drawPri();

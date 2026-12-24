@@ -157,7 +157,7 @@ html.dense .pane { gap: 8px; }
 html.dense .ch { margin-bottom: 7px; }
 
 /* Settings › Appearance: the theme gallery. */
-.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr)); gap: 10px; }
 .theme-card { position: relative; display: flex; flex-direction: column; gap: 7px; padding: 8px; border: 0; border-radius: 14px; background: var(--well); text-align: left; color: var(--fg); }
 .theme-card .sw4 { display: grid; grid-template-columns: 1.4fr 1fr; gap: 4px; height: 54px; padding: 6px; border-radius: 9px; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .15); }
 .theme-card .sw4 i { border-radius: 5px; }
