@@ -146,10 +146,10 @@ $$('.commands').forEach(box => {
 const SHOTS = [
   ['settings-dark', 'Settings', 'Top Frame 5.0 Settings in dark mode: General, Appearance, Dashboard, Menu bar, Hide icons, Plugins and the rest of the sidebar sections'],
   ['settings-light', 'Settings in light mode', 'Top Frame 5.0 Settings in light mode, with the sidebar and the General section'],
-  ['wide-dark', 'Detailed dashboard', 'Top Frame activity rings beside CPU, memory and network graphs in the wide dashboard'],
+  ['wide-dark', 'Detailed dashboard', 'Health check, quick actions and CPU beside the disk and battery cards in the wide dashboard'],
   ['menubar', 'Live menu bar', 'A real macOS menu bar with Top Frame reading CPU, memory and ping beside the chevron that reveals hidden icons'],
-  ['overview-dark', 'Overview in dark mode', 'Top Frame activity rings, CPU usage by core and memory use in dark mode'],
-  ['overview-light', 'Overview in light mode', 'CPU, memory, disk and battery activity rings and CPU details in light mode'],
+  ['overview-dark', 'Overview in dark mode', 'Health check, quick actions and CPU usage by core in dark mode'],
+  ['overview-light', 'Overview in light mode', 'Health check, quick actions and CPU details in light mode'],
   ['simple-dark', 'Simple dashboard', 'Compact tiles for CPU, memory, GPU, disk, battery, ping and network speeds'],
   ['network-dark', 'Network diagnostics', 'Latency plots with jitter, packet loss and DNS timings for several resolvers'],
   ['processes-dark', 'Processes', 'Top processes by CPU, memory and disk activity'],
