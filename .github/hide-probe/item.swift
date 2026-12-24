@@ -3,6 +3,7 @@ import AppKit
 
 final class Delegate: NSObject, NSApplicationDelegate {
     var item: NSStatusItem?
+    var watch: NSKeyValueObservation?
     func applicationDidFinishLaunching(_ note: Notification) {
         let hex = (Bundle.main.object(forInfoDictionaryKey: "ProbeColour") as? String)
             ?? ProcessInfo.processInfo.environment["PROBE_COLOUR"] ?? "ff0000"
@@ -19,6 +20,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let it = NSStatusBar.system.statusItem(withLength: 24)
         it.button?.image = image
         item = it
+        // What the app itself is told while macOS hides its icon.
+        guard let log = ProcessInfo.processInfo.environment["PROBE_LOG"] else { return }
+        func note(_ text: String) {
+            let old = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+            try? (old + text + "\n").write(toFile: log, atomically: true, encoding: .utf8)
+        }
+        note("start isVisible=\(it.isVisible)")
+        watch = it.observe(\.isVisible, options: [.new]) { item, _ in note("isVisible became \(item.isVisible)") }
     }
 }
 
