@@ -5219,8 +5219,8 @@
       }, "danger"),
     );
     const health = group("Health", healthRows, healthNote, batActs, batMsg);
-    // Maximum capacity over months (#266): the daily `health` the history file keeps, drawn by the History chart.
-    const trend = group("Health over time", el("div", "sub", "Maximum capacity against design, one point a day"), el("div", "history-chart"));
+    // Full-charge capacity over months (#266): the daily `health` the history file keeps, drawn by the History chart.
+    const trend = group("Health over time", el("div", "sub", "Full-charge capacity against design, one point a day"), el("div", "history-chart"));
     call("battery_history").then((r) => historyChart(trend, ok(r) ? r : [], "health", "%"));
     // The estimates the Overview sums up, opened out: the band, the two halves of it, and the
     // measured AC time they are derived from.
@@ -5369,8 +5369,9 @@
       bar.classList.toggle("low", !b.on_ac && !b.charging && b.percent <= (d.battery_low_pct ?? 20));
       state.textContent = b.full ? "Charged" : b.charging ? (b.minutes != null ? "Charging · " + hm(b.minutes) + " to full" : "Charging")
         : b.plugged && !b.on_ac ? "Plugged in · holding the limit" : b.plugged ? "Plugged in" : b.minutes != null ? "On battery · " + hm(b.minutes) + " left" : "On battery";
-      // Any of the three design values (capacity, cycles, voltage) falling back to a built-in one.
-      const estimated = c && (c.capacity_source === "fallback" || c.cycles_source === "fallback" || c.voltage_source === "fallback") ? " (estimated)" : "";
+      // Only a value whose own input fell back is an estimate. On macOS 27 the pack reports no
+      // design voltage, which is why the cycle counts (which are exact) used to read "(estimated)".
+      const estCyc = c && c.cycles_source === "fallback" ? " (estimated)" : "";
       const measured = c && c.energy_measured;
       const designWh = b.design_mah && b.design_mv ? (b.design_mah / 1000) * (b.design_mv / 1000) : null;
       const sysW = d.snap.sensors && d.snap.sensors.system_w;
@@ -5397,16 +5398,16 @@
       kvs(healthRows, [
         b.health != null ? ["Health", pct(b.health)] : null,
         b.health != null ? ["Condition", b.health >= 80 ? "Normal" : "Service recommended"] : null,
-        c && c.actual_cycles ? ["Cycles", `${c.actual_cycles} used of ${Number(c.design_cycles).toLocaleString()}${estimated}`]
+        c && c.actual_cycles ? ["Cycles", `${c.actual_cycles} used of ${Number(c.design_cycles).toLocaleString()}${estCyc}`]
           : b.cycles != null ? ["Cycles", b.cycles + (b.design_cycles ? " of " + b.design_cycles : "")] : null,
-        c && c.used_pct != null ? ["Rated life used", `${c.used_pct.toFixed(1)}%${estimated}`] : null,
-        c && c.design_cycles && c.actual_cycles ? ["Cycles left", `${c.design_cycles - c.actual_cycles} of ${Number(c.design_cycles).toLocaleString()}${estimated}`] : null,
+        c && c.used_pct != null ? ["Rated life used", `${c.used_pct.toFixed(1)}%${estCyc}`] : null,
+        c && c.design_cycles && c.actual_cycles ? ["Cycles left", `${c.design_cycles - c.actual_cycles} of ${Number(c.design_cycles).toLocaleString()}${estCyc}`] : null,
         b.design_mah ? ["Design capacity", b.design_mah.toLocaleString() + " mAh"] : null,
         b.design_mv ? ["Rated voltage", (b.design_mv / 1000).toFixed(1) + " V"] : null,
         c && c.design_voltage_v ? ["Voltage used", `${c.design_voltage_v.toFixed(1)} V (${c.voltage_source === "pack" ? "from the pack" : "nominal"})`] : null,
       ], ...(life ? [lifeBar] : []));
       healthNote.textContent = b.health != null
-        ? "Health is the pack's maximum capacity against its design capacity, as macOS reports it; Apple calls a battery normal at 80% or above. The bar is the rated charge cycles used so far."
+        ? "Health is the pack's full-charge capacity against its design capacity. macOS's own Maximum Capacity is smoothed against the battery when it was new and can read higher (100% on a young pack); Apple calls a battery normal at 80% or above. The bar is the rated charge cycles used so far."
         : "This pack does not report a capacity, so health cannot be read here.";
 
       kvs(saveRows, [

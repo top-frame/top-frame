@@ -196,6 +196,16 @@ mod tests {
         assert!(!is_on_ac(false, 500));
     }
 
+    /// Manual check: `cargo test battery_this_mac -- --ignored --nocapture`. Prints the live pack
+    /// reading; on macOS 27 the temperature comes from the `AppleSmartBatteryPack`'s `BatteryData`.
+    #[test]
+    #[ignore]
+    fn battery_this_mac() {
+        let b = battery().expect("no AppleSmartBattery");
+        println!("{}", serde_json::to_string_pretty(&b).unwrap());
+        assert!(b.temp_c.is_some(), "the pack temperature should not be missing on this Mac");
+    }
+
     fn props(pairs: &[(&'static str, CFType)]) -> Props {
         let pairs: Vec<(CFString, CFType)> = pairs.iter().map(|(k, v)| (CFString::from_static_string(k), v.clone())).collect();
         Props::Dict(CFDictionary::from_CFType_pairs(&pairs))
@@ -216,7 +226,15 @@ mod tests {
         let p = props(&[
             ("CurrentCapacity", num(50)),
             ("MaxCapacity", num(100)),
-            ("BatteryData", nested(&[("DesignCapacity", num(5000)), ("AppleRawMaxCapacity", num(4500)), ("DesignVoltage", num(11400))])),
+            (
+                "BatteryData",
+                nested(&[
+                    ("DesignCapacity", num(5000)),
+                    ("AppleRawMaxCapacity", num(4500)),
+                    ("DesignVoltage", num(11400)),
+                    ("Temperature", num(3019)),
+                ]),
+            ),
             ("TimeRemaining", num(65535)),
             ("Voltage", num(12000)),
             ("Amperage", num(-1000)),
@@ -227,6 +245,7 @@ mod tests {
         assert_eq!(b.health, Some(90.0));
         assert_eq!(b.design_mah, Some(5000));
         assert_eq!(b.design_mv, Some(11400));
+        assert_eq!(b.temp_c, Some(30.19), "Temperature in the nested BatteryData");
         assert_eq!(b.minutes, None, "65535 is the not-yet-known sentinel");
         assert_eq!(b.amperage_ma, Some(-1000));
         assert_eq!(b.watts, Some(12.0), "absolute value of 12 V times 1 A");
@@ -263,6 +282,14 @@ mod tests {
         let b = parse_battery(&p).unwrap();
         assert_eq!(b.amperage_ma, Some(-500));
         assert_eq!(b.watts, Some(6.0));
+    }
+
+    #[test]
+    fn battery_celsius_drops_implausible_readings() {
+        assert_eq!(celsius(3019), Some(30.19));
+        assert_eq!(celsius(-2000), Some(-20.0));
+        assert_eq!(celsius(12000), None);
+        assert_eq!(celsius(0), Some(0.0));
     }
 
     #[test]
@@ -304,6 +331,12 @@ mod tests {
     }
 }
 
+/// A battery `Temperature` value in hundredths of a °C, if it is a plausible pack reading.
+fn celsius(raw: i64) -> Option<f32> {
+    let t = raw as f32 / 100.0;
+    (-20.0..120.0).contains(&t).then_some(t)
+}
+
 fn parse_battery(p: &Props) -> Option<Battery> {
     let cur = p.int("CurrentCapacity")?;
     let max = p.int("MaxCapacity").filter(|m| *m > 0).unwrap_or(100);
@@ -311,7 +344,10 @@ fn parse_battery(p: &Props) -> Option<Battery> {
     let data = p.dict("BatteryData");
     let cap = |key: &'static str| data.as_ref().and_then(|d| d.int(key)).or_else(|| p.int(key)).filter(|v| *v > 0);
     let design = cap("DesignCapacity");
-    // macOS "Maximum Capacity" is AppleRawMaxCapacity / DesignCapacity (Nominal reads ~2 pts high).
+    // Health is the pack's full-charge capacity against its rated design capacity. macOS's own
+    // "Maximum Capacity" is smoothed against the battery when it was new and can sit at 100 % on
+    // a pack whose raw reading is several points lower (macOS 27, 78 cycles), so it does not
+    // substitute for this ratio.
     let raw_max = cap("AppleRawMaxCapacity").or_else(|| cap("FullChargeCapacity")).or_else(|| cap("NominalChargeCapacity"));
     let minutes = p.int("TimeRemaining").filter(|m| (1..65535).contains(m)).map(|m| m as u32);
     // One current reading feeds both `amperage_ma` and `watts`, so they always describe the same flow.
@@ -334,7 +370,7 @@ fn parse_battery(p: &Props) -> Option<Battery> {
             (Some(r), Some(d)) => Some((100.0 * r as f32 / d as f32).clamp(0.0, 100.0)),
             _ => None,
         },
-        temp_c: p.int("Temperature").map(|t| t as f32 / 100.0).filter(|t| (-20.0..120.0).contains(t)),
+        temp_c: p.int("Temperature").and_then(celsius).or_else(|| data.as_ref().and_then(|d| d.int("Temperature")).and_then(celsius)),
         watts,
         adapter_watts: p.dict("AdapterDetails").and_then(|a| a.int("Watts")).and_then(|w| u32::try_from(w).ok()).filter(|w| *w > 0),
         minutes,
@@ -362,7 +398,25 @@ pub fn battery() -> Option<Battery> {
             out = parse_battery(p);
         }
     });
+    if let Some(b) = out.as_mut() {
+        if b.temp_c.is_none() {
+            b.temp_c = pack_celsius();
+        }
+    }
     out
+}
+
+/// Pack temperature in °C from the `AppleSmartBatteryPack` entry. macOS 27 keeps `Temperature`
+/// in that entry's own `BatteryData`, not the `AppleSmartBattery` entry's (`temp_c` came back
+/// empty there, and the calendar-wear model fell back to 25 °C, the hot-pack pause never fired).
+fn pack_celsius() -> Option<f32> {
+    let mut t = None;
+    for_each(c"AppleSmartBatteryPack", |p| {
+        if t.is_none() {
+            t = p.dict("BatteryData").as_ref().and_then(|d| d.int("Temperature")).and_then(celsius);
+        }
+    });
+    t
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]

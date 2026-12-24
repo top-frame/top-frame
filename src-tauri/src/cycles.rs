@@ -500,7 +500,8 @@ impl Tracker {
 }
 
 /// A one-page, self-contained HTML record of the battery figures: no scripts, fonts, images or
-/// links, so it prints the same anywhere. `health` is macOS's maximum capacity against design.
+/// links, so it prints the same anywhere. `health` is the pack's full-charge capacity against its
+/// design capacity (not macOS's smoothed Maximum Capacity).
 pub fn report_html(r: &Report, health: Option<f32>, today: &str) -> String {
     let full_mah = health.map(|h| f64::from(r.design_mah) * f64::from(h) / 100.0);
     let row = |k: &str, v: String| format!("<tr><th>{k}</th><td>{v}</td></tr>");
