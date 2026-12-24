@@ -1,8 +1,20 @@
 # Themes
 
-Top Frame ships 40 built-in themes. **Settings › Appearance** shows fifteen in its theme grid; the other twenty-five are behind its **More themes** button. Every one can also be picked from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window — cards, rings, graphs, chips and the accent — and each is a plain set of CSS custom properties, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
+Top Frame ships 40 built-in themes. **Settings › Appearance** shows fifteen in its theme grid; the other twenty-five are behind its **More themes** button. Every one can also be picked from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window, and each is one short list of plain colours, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
 
 Three themes — **System**, **Graphite** and **High Contrast** — have no palette of their own: they follow the Mac (or the forced Light/Dark choice) and use the app's default variables. The other 37 are light or dark by design.
+
+| Variable | What it colours |
+| --- | --- |
+| `--bg` | the sidebar |
+| `--panel` | the page |
+| `--bar` | what floats over the page: the command palette, dialogs and notes |
+| `--fg`, `--fg2` | text, and secondary text |
+| `--accent` | what is selected, switches and graphs |
+| `--ok`, `--warn`, `--bad` | a state: fine, worth a look, a problem |
+| `--gray` | the second line of a graph |
+
+Everything else (boxes, buttons, hairlines, the empty part of a meter, the soft wash on what is selected) is mixed from those at the top of `ui/style.css`. `scripts/test_theme_contrast.py` checks that text keeps a contrast of 4.5:1 on every surface in every theme.
 
 ## Christmas themes
 
@@ -12,7 +24,7 @@ These are written out in full below. They are ordinary themes — the same varia
 
 *Light · `candy-cane`*
 
-A light red-and-white theme. The panel is white over a blush `--bg`, the bar a soft pink, and the accent a peppermint red. Greens and berries show up in the module colours (a pine `--green`, a berry `--pink` and `--red`).
+A light red-and-white theme. The panel is white over a blush `--bg`, the bar a soft pink, and the accent a peppermint red. What is fine shows in pine green.
 
 | Variable | Value |
 | --- | --- |
@@ -20,33 +32,18 @@ A light red-and-white theme. The panel is white over a blush `--bg`, the bar a s
 | `--panel` | `#ffffff` |
 | `--bar` | `#ffe4e6` |
 | `--fg` | `#3b0a12` |
+| `--fg2` | `rgba(59, 10, 18, .68)` |
 | `--accent` | `#d81e3f` |
 | `--ok` | `#15803d` |
 | `--warn` | `#b45309` |
 | `--bad` | `#b91c1c` |
-| `--blue` | `#2563eb` |
-| `--cyan` | `#0891b2` |
-| `--teal` | `#0d9488` |
-| `--pink` | `#db2777` |
-| `--purple` | `#7e22ce` |
-| `--orange` | `#ea580c` |
+| `--gray` | `#78716c` |
 
 The full block, as it appears in `ui/themes.css`:
 
 ```css
 html[data-theme="candy-cane"] { color-scheme: light;
-  --bg: #fff1f2; --panel: #ffffff; --bar: #ffe4e6; --fg: #3b0a12; --fg2: rgba(59, 10, 18, 0.68);
-  --fg3: rgba(59, 10, 18, 0.36); --tint: rgba(255, 241, 242, 0.62);
-  --glass: linear-gradient(160deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.52));
-  --glass-solid: rgba(255, 255, 255, 0.7);
-  --lens: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.82));
-  --well: rgba(59, 10, 18, 0.07); --edge: rgba(59, 10, 18, 0.09); --track: rgba(59, 10, 18, 0.16);
-  --sheen: rgba(255, 255, 255, 0.34); --spec: rgba(255, 255, 255, 0.5);
-  --rim: inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 0 0 .5px rgba(255, 255, 255, .6), inset 0 -1px 0 rgba(0, 0, 0, .05);
-  --lift: 0 1px 1px rgba(0, 0, 0, .04), 0 10px 28px rgba(59, 10, 18, 0.1); --accent: #d81e3f; --ok: #15803d;
-  --warn: #b45309; --bad: #b91c1c; --blue: #2563eb; --cyan: #0891b2; --teal: #0d9488; --mint: #16a34a;
-  --green: #15803d; --yellow: #ca8a04; --orange: #ea580c; --red: #dc2626; --pink: #db2777; --purple: #7e22ce;
-  --indigo: #4338ca; --gray: #78716c; --s4: rgba(59, 10, 18, 0.3);
+  --bg: #fff1f2; --panel: #ffffff; --bar: #ffe4e6; --fg: #3b0a12; --fg2: rgba(59, 10, 18, .68); --accent: #d81e3f; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --gray: #78716c;
 }
 ```
 
@@ -54,7 +51,7 @@ html[data-theme="candy-cane"] { color-scheme: light;
 
 *Light · `snowfall`*
 
-A light icy theme. A cool blue `--bg` sits under a white panel, the bar is a pale frost blue, and the accent is a deep winter blue. The greens read as pine; blues and violets are the coldest in the set.
+A light icy theme. A cool blue `--bg` sits under a white panel, the bar is a pale frost blue, and the accent is a deep winter blue.
 
 | Variable | Value |
 | --- | --- |
@@ -62,33 +59,18 @@ A light icy theme. A cool blue `--bg` sits under a white panel, the bar is a pal
 | `--panel` | `#ffffff` |
 | `--bar` | `#e6effc` |
 | `--fg` | `#16233a` |
+| `--fg2` | `rgba(22, 35, 58, .68)` |
 | `--accent` | `#2f6fed` |
 | `--ok` | `#15803d` |
 | `--warn` | `#b45309` |
 | `--bad` | `#b91c1c` |
-| `--blue` | `#2f6fed` |
-| `--cyan` | `#0e7490` |
-| `--teal` | `#0d9488` |
-| `--pink` | `#db2777` |
-| `--purple` | `#7c3aed` |
-| `--orange` | `#ea580c` |
+| `--gray` | `#64748b` |
 
 The full block, as it appears in `ui/themes.css`:
 
 ```css
 html[data-theme="snowfall"] { color-scheme: light;
-  --bg: #f3f7fd; --panel: #ffffff; --bar: #e6effc; --fg: #16233a; --fg2: rgba(22, 35, 58, 0.68);
-  --fg3: rgba(22, 35, 58, 0.36); --tint: rgba(243, 247, 253, 0.62);
-  --glass: linear-gradient(160deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.52));
-  --glass-solid: rgba(255, 255, 255, 0.7);
-  --lens: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.82));
-  --well: rgba(22, 35, 58, 0.07); --edge: rgba(22, 35, 58, 0.09); --track: rgba(22, 35, 58, 0.16);
-  --sheen: rgba(255, 255, 255, 0.34); --spec: rgba(255, 255, 255, 0.5);
-  --rim: inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 0 0 .5px rgba(255, 255, 255, .6), inset 0 -1px 0 rgba(0, 0, 0, .05);
-  --lift: 0 1px 1px rgba(0, 0, 0, .04), 0 10px 28px rgba(22, 35, 58, 0.1); --accent: #2f6fed; --ok: #15803d;
-  --warn: #b45309; --bad: #b91c1c; --blue: #2f6fed; --cyan: #0e7490; --teal: #0d9488; --mint: #16a34a;
-  --green: #15803d; --yellow: #ca8a04; --orange: #ea580c; --red: #dc2626; --pink: #db2777; --purple: #7c3aed;
-  --indigo: #4338ca; --gray: #64748b; --s4: rgba(22, 35, 58, 0.3);
+  --bg: #f3f7fd; --panel: #ffffff; --bar: #e6effc; --fg: #16233a; --fg2: rgba(22, 35, 58, .68); --accent: #2f6fed; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --gray: #64748b;
 }
 ```
 
@@ -96,7 +78,7 @@ html[data-theme="snowfall"] { color-scheme: light;
 
 *Dark · `evergreen`*
 
-A dark pine theme. A near-black green `--bg` and a deeper panel, with warm gold as the accent and cream text. It uses the bright light-on-dark module colours (mint, teal, sky).
+A dark pine theme. A near-black green `--bg` and a deeper panel, with warm gold as the accent and cream text.
 
 | Variable | Value |
 | --- | --- |
@@ -104,33 +86,18 @@ A dark pine theme. A near-black green `--bg` and a deeper panel, with warm gold 
 | `--panel` | `#0b1d14` |
 | `--bar` | `#122c1e` |
 | `--fg` | `#e9f5ec` |
+| `--fg2` | `rgba(233, 245, 236, .68)` |
 | `--accent` | `#d4af37` |
 | `--ok` | `#4ade80` |
 | `--warn` | `#fbbf24` |
 | `--bad` | `#f87171` |
-| `--blue` | `#60a5fa` |
-| `--cyan` | `#67e8f9` |
-| `--teal` | `#2dd4bf` |
-| `--pink` | `#f9a8d4` |
-| `--purple` | `#c4b5fd` |
-| `--orange` | `#fb923c` |
+| `--gray` | `#6b8f7a` |
 
 The full block, as it appears in `ui/themes.css`:
 
 ```css
 html[data-theme="evergreen"] { color-scheme: dark;
-  --bg: #07130d; --panel: #0b1d14; --bar: #122c1e; --fg: #e9f5ec; --fg2: rgba(233, 245, 236, 0.68);
-  --fg3: rgba(233, 245, 236, 0.36); --tint: rgba(11, 29, 20, 0.6);
-  --glass: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.05));
-  --glass-solid: rgba(255, 255, 255, 0.09);
-  --lens: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.16));
-  --well: rgba(255, 255, 255, 0.07); --edge: rgba(255, 255, 255, 0.1); --track: rgba(233, 245, 236, 0.16);
-  --sheen: rgba(255, 255, 255, 0.07); --spec: rgba(255, 255, 255, 0.08);
-  --rim: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 .5px rgba(255, 255, 255, .08), inset 0 -1px 0 rgba(0, 0, 0, .3);
-  --lift: 0 1px 1px rgba(0, 0, 0, .25), 0 12px 30px rgba(0, 0, 0, .32); --accent: #d4af37; --ok: #4ade80;
-  --warn: #fbbf24; --bad: #f87171; --blue: #60a5fa; --cyan: #67e8f9; --teal: #2dd4bf; --mint: #6ee7b7;
-  --green: #34d399; --yellow: #fcd34d; --orange: #fb923c; --red: #f87171; --pink: #f9a8d4; --purple: #c4b5fd;
-  --indigo: #93c5fd; --gray: #6b8f7a; --s4: rgba(233, 245, 236, 0.3);
+  --bg: #07130d; --panel: #0b1d14; --bar: #122c1e; --fg: #e9f5ec; --fg2: rgba(233, 245, 236, .68); --accent: #d4af37; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --gray: #6b8f7a;
 }
 ```
 
@@ -138,7 +105,7 @@ html[data-theme="evergreen"] { color-scheme: dark;
 
 *Dark · `midnight-gold`*
 
-A near-black theme with gold. The `--bg` is almost pure black and the panel is a hair lighter, the accent is a warm gold, and the text is cream rather than white. A red secondary (`--red` / `--pink`) sits against the gold.
+A near-black theme with gold. The `--bg` is almost pure black and the panel is a hair lighter, the accent is a warm gold, and the text is cream rather than white.
 
 | Variable | Value |
 | --- | --- |
@@ -146,33 +113,18 @@ A near-black theme with gold. The `--bg` is almost pure black and the panel is a
 | `--panel` | `#10101a` |
 | `--bar` | `#1a1a28` |
 | `--fg` | `#f7f1e1` |
+| `--fg2` | `rgba(247, 241, 225, .68)` |
 | `--accent` | `#e6b450` |
 | `--ok` | `#4ade80` |
 | `--warn` | `#fbbf24` |
 | `--bad` | `#fb7185` |
-| `--blue` | `#60a5fa` |
-| `--cyan` | `#67e8f9` |
-| `--teal` | `#2dd4bf` |
-| `--pink` | `#fb7185` |
-| `--purple` | `#a78bfa` |
-| `--orange` | `#f59e0b` |
+| `--gray` | `#6b7280` |
 
 The full block, as it appears in `ui/themes.css`:
 
 ```css
 html[data-theme="midnight-gold"] { color-scheme: dark;
-  --bg: #08080f; --panel: #10101a; --bar: #1a1a28; --fg: #f7f1e1; --fg2: rgba(247, 241, 225, 0.68);
-  --fg3: rgba(247, 241, 225, 0.36); --tint: rgba(16, 16, 26, 0.6);
-  --glass: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.05));
-  --glass-solid: rgba(255, 255, 255, 0.09);
-  --lens: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.16));
-  --well: rgba(255, 255, 255, 0.07); --edge: rgba(255, 255, 255, 0.1); --track: rgba(247, 241, 225, 0.16);
-  --sheen: rgba(255, 255, 255, 0.07); --spec: rgba(255, 255, 255, 0.08);
-  --rim: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 .5px rgba(255, 255, 255, .08), inset 0 -1px 0 rgba(0, 0, 0, .3);
-  --lift: 0 1px 1px rgba(0, 0, 0, .25), 0 12px 30px rgba(0, 0, 0, .32); --accent: #e6b450; --ok: #4ade80;
-  --warn: #fbbf24; --bad: #fb7185; --blue: #60a5fa; --cyan: #67e8f9; --teal: #2dd4bf; --mint: #6ee7b7;
-  --green: #22c55e; --yellow: #facc15; --orange: #f59e0b; --red: #f43f5e; --pink: #fb7185; --purple: #a78bfa;
-  --indigo: #818cf8; --gray: #6b7280; --s4: rgba(247, 241, 225, 0.3);
+  --bg: #08080f; --panel: #10101a; --bar: #1a1a28; --fg: #f7f1e1; --fg2: rgba(247, 241, 225, .68); --accent: #e6b450; --ok: #4ade80; --warn: #fbbf24; --bad: #fb7185; --gray: #6b7280;
 }
 ```
 
@@ -180,7 +132,7 @@ html[data-theme="midnight-gold"] { color-scheme: dark;
 
 *Dark · `string-lights`*
 
-Midnight green with a string of lights. A near-black green `--bg` and a deeper panel, a red accent, and gold and cyan secondaries. Unlike the others it also draws: the **Christmas lights** switch (Settings › Appearance, or the *Christmas lights* command) hangs a string of twinkling bulbs across the top of the window, on top of any theme.
+Midnight green with a string of lights. A near-black green `--bg` and a deeper panel, and a red accent. Unlike the others it also draws: the **Christmas lights** switch (Settings › Appearance, or the *Christmas lights* command) hangs a string of twinkling bulbs across the top of the window, on top of any theme.
 
 | Variable | Value |
 | --- | --- |
@@ -188,33 +140,18 @@ Midnight green with a string of lights. A near-black green `--bg` and a deeper p
 | `--panel` | `#07180f` |
 | `--bar` | `#0e2718` |
 | `--fg` | `#eef8f1` |
+| `--fg2` | `rgba(238, 248, 241, .68)` |
 | `--accent` | `#e5484d` |
 | `--ok` | `#4ade80` |
 | `--warn` | `#fbbf24` |
 | `--bad` | `#f87171` |
-| `--blue` | `#60a5fa` |
-| `--cyan` | `#67e8f9` |
-| `--teal` | `#2dd4bf` |
-| `--pink` | `#f9a8d4` |
-| `--purple` | `#c4b5fd` |
-| `--orange` | `#fb923c` |
+| `--gray` | `#6b8f7a` |
 
 The full block, as it appears in `ui/themes.css`:
 
 ```css
 html[data-theme="string-lights"] { color-scheme: dark;
-  --bg: #04100a; --panel: #07180f; --bar: #0e2718; --fg: #eef8f1; --fg2: rgba(238, 248, 241, 0.68);
-  --fg3: rgba(238, 248, 241, 0.36); --tint: rgba(7, 24, 15, 0.58);
-  --glass: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.05));
-  --glass-solid: rgba(255, 255, 255, 0.09);
-  --lens: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.16));
-  --well: rgba(255, 255, 255, 0.07); --edge: rgba(255, 255, 255, 0.1); --track: rgba(238, 248, 241, 0.16);
-  --sheen: rgba(255, 255, 255, 0.07); --spec: rgba(255, 255, 255, 0.08);
-  --rim: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 .5px rgba(255, 255, 255, .08), inset 0 -1px 0 rgba(0, 0, 0, .3);
-  --lift: 0 1px 1px rgba(0, 0, 0, .25), 0 12px 30px rgba(0, 0, 0, .32); --accent: #e5484d; --ok: #4ade80;
-  --warn: #fbbf24; --bad: #f87171; --blue: #60a5fa; --cyan: #67e8f9; --teal: #2dd4bf; --mint: #6ee7b7;
-  --green: #34d399; --yellow: #fcd34d; --orange: #fb923c; --red: #f87171; --pink: #f9a8d4; --purple: #c4b5fd;
-  --indigo: #93c5fd; --gray: #6b8f7a; --s4: rgba(238, 248, 241, 0.3);
+  --bg: #04100a; --panel: #07180f; --bar: #0e2718; --fg: #eef8f1; --fg2: rgba(238, 248, 241, .68); --accent: #e5484d; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --gray: #6b8f7a;
 }
 ```
 
@@ -249,7 +186,7 @@ html[data-theme="string-lights"] { color-scheme: dark;
 | Gruvbox Light | light | `gruvbox-light` | `#f2e5bc` | `#fbf1c7` | `#af3a03` | `#3c3836` |
 | Synthwave ’84 | dark | `synthwave-84` | `#241b2f` | `#2b2138` | `#ff7edb` | `#f8f4ff` |
 | Kanagawa | dark | `kanagawa` | `#1f1f28` | `#2a2a37` | `#7e9cd8` | `#dcd7ba` |
-| Everforest | dark | `everforest` | `#2d353b` | `#343f44` | `#a7c080` | `#d3c6aa` |
+| Everforest | dark | `everforest` | `#232a2e` | `#2d353b` | `#a7c080` | `#d3c6aa` |
 | Ayu Mirage | dark | `ayu-mirage` | `#1f2430` | `#242936` | `#ffcc66` | `#cbccc6` |
 | Solar Flare | dark | `solar-flare` | `#18262f` | `#20343f` | `#f5a623` | `#f4f7f8` |
 | OLED Pure Black | dark | `oled-pure-black` | `#000000` | `#050505` | `#0a84ff` | `#f5f5f7` |
@@ -265,7 +202,7 @@ html[data-theme="string-lights"] { color-scheme: dark;
 
 ## Custom themes
 
-Settings › Appearance › **Custom theme** takes a JSON object of the same variables and applies it on top of whichever theme is selected. **Export colours** fills the box with the current values, so you can tweak one and keep the rest. Keys must match `--name` (letters, digits and dashes) and values must be plain CSS colour or gradient strings.
+Settings › Appearance › **Custom theme** takes a JSON object of the same variables and applies it on top of whichever theme is selected. **Export colours** fills the box with the current values, so you can tweak one and keep the rest. Keys must match `--name` (letters, digits and dashes) and values must be plain CSS colours.
 
-A theme is just this variable set, so a new theme is a new block in `ui/themes.css` plus an entry in the `THEMES` array in `ui/app.js` (its `c` array is the six preview colours: panel, bar, accent and three modules).
+A theme is just this variable set, so a new theme is a new block in `ui/themes.css` plus an entry in the `THEMES` array in `ui/app.js` (its `c` array is the three preview colours: page, bar and accent).
 

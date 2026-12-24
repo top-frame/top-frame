@@ -13,12 +13,9 @@
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   /* The colours a theme sets (themes.css). */
   --bg: #f2f2f7; --panel: #f5f5f7; --bar: #ffffff;
-  --fg: #1c1c1e; --fg2: rgba(60, 60, 67, .76);
+  --fg: #1c1c1e; --fg2: rgba(60, 60, 67, .78);
   --accent: #0a84ff;
-  --ok: #3cb563; --warn: #e09a1a; --bad: #dc4a40;
-  /* Apple's system colours (Human Interface Guidelines), light appearance. */
-  --blue: #007aff; --cyan: #32ade6; --teal: #30b0c7; --mint: #00c7be; --green: #34c759; --yellow: #ffcc00;
-  --orange: #ff9500; --red: #ff3b30; --pink: #ff2d55; --purple: #af52de; --indigo: #5856d6; --gray: #8e8e93;
+  --ok: #3cb563; --warn: #e09a1a; --bad: #dc4a40; --gray: #8e8e93;
 
   /* Made from those, so every theme gets them for free. */
   --fg3: color-mix(in srgb, var(--fg) 38%, transparent);
@@ -28,11 +25,12 @@
   --sidebar: color-mix(in srgb, var(--fg) 3%, var(--bg));
   --well: color-mix(in srgb, var(--fg) 7%, transparent);      /* a button, a field */
   --well2: color-mix(in srgb, var(--fg) 12%, transparent);    /* the same under the pointer */
-  --sel: color-mix(in srgb, var(--accent) 16%, transparent);  /* what is selected … */
-  --sel-t: color-mix(in srgb, var(--accent) 72%, var(--fg));  /* … and the words on it */
-  --ok-t: color-mix(in srgb, var(--ok) 50%, var(--fg));       /* words that are a state */
-  --warn-t: color-mix(in srgb, var(--warn) 50%, var(--fg));
-  --bad-t: color-mix(in srgb, var(--bad) 65%, var(--fg));
+  /* What is selected, and a state: a soft wash, and the words on it. The mixes keep those words at 4.5:1
+     or better in every theme and with every macOS accent, yellow too (scripts/test_theme_contrast.py). */
+  --sel: color-mix(in srgb, var(--accent) 14%, transparent); --sel-t: color-mix(in srgb, var(--accent) 42%, var(--fg));
+  --ok-w: color-mix(in srgb, var(--ok) 14%, transparent); --ok-t: color-mix(in srgb, var(--ok) 54%, var(--fg));
+  --warn-w: color-mix(in srgb, var(--warn) 14%, transparent); --warn-t: color-mix(in srgb, var(--warn) 50%, var(--fg));
+  --bad-w: color-mix(in srgb, var(--bad) 14%, transparent); --bad-t: color-mix(in srgb, var(--bad) 60%, var(--fg));
   --pop: 0 0 0 .5px var(--edge), 0 12px 32px rgba(0, 0, 0, .22); /* a sheet over the page */
 
   /* Parts of one whole: steps of the accent, then grey. */
@@ -53,9 +51,7 @@
   :root {
     --fg: #f5f5f7; --fg2: rgba(235, 235, 245, .66);
     --bg: #1c1c1e; --panel: #212125; --bar: #2f2f35;
-    --ok: #4fc271; --warn: #e8ae42; --bad: #ee6a5f;
-    --blue: #0a84ff; --cyan: #64d2ff; --teal: #40c8e0; --mint: #63e6e2; --green: #30d158; --yellow: #ffd60a;
-    --orange: #ff9f0a; --red: #ff453a; --pink: #ff375f; --purple: #bf5af2; --indigo: #5e5ce6; --gray: #98989d;
+    --ok: #4fc271; --warn: #e8ae42; --bad: #ee6a5f; --gray: #98989d;
     --pop: 0 0 0 .5px var(--edge), 0 12px 32px rgba(0, 0, 0, .45);
   }
 }
@@ -114,6 +110,7 @@ html[data-m=solid], html[data-m=solid] body { background: var(--panel); }
 .seg button:not(.on):hover { background: var(--well) padding-box; }
 .seg button.on { color: var(--sel-t); }
 .seg button .ic { font-size: 15px; }
+.seg button.on .ic { color: var(--accent); }
 .seg button kbd { display: none; }
 /* Dragging the tab bar: the wash follows the pointer, and the tab under it lights up. */
 .seg.drag { cursor: grabbing; user-select: none; touch-action: none; }
@@ -190,7 +187,7 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 .sparkwrap .dot { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--c, var(--accent)); }
 .sparkwrap::before { content: ""; position: absolute; z-index: 2; left: 0; top: 0; bottom: 0; width: 1px; opacity: 0; background: var(--fg2); transform: translateX(var(--hx, 0)); transition: opacity .12s; pointer-events: none; }
 .sparkwrap.scrubbing::before { opacity: .75; }
-.spark-tip { position: absolute; z-index: 3; top: -18px; left: var(--hx, 50%); padding: 2px 5px; border-radius: 5px; background: var(--bar); color: var(--fg); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; pointer-events: none; }
+.spark-tip { position: absolute; z-index: 3; top: -20px; left: var(--hx, 50%); padding: 2px 6px; border-radius: 6px; background: var(--bar); color: var(--fg); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; pointer-events: none; }
 .sparkwrap.scrubbing .spark-tip { opacity: 1; }
 .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .sub { font-size: 12px; color: var(--fg2); }
@@ -232,8 +229,8 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 .vol .top { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
 /* A chip is a quiet word; it takes a colour only when something wants a look. */
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 600; background: var(--well); color: var(--fg2); }
-.chip.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn-t); }
-.chip.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad-t); }
+.chip.warn { background: var(--warn-w); color: var(--warn-t); }
+.chip.bad { background: var(--bad-w); color: var(--bad-t); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .signal { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
 .signal i { width: 3px; border-radius: 1.5px; background: currentColor; opacity: .25; }
@@ -253,8 +250,8 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 .link:hover { text-decoration: underline; }
 .link { border: 0; background: none; color: var(--sel-t); font-size: 12px; padding: 9px 0 0; font-weight: 500; }
 .ch .link, .hfoot .link { padding: 0; }
-.banner { display: flex; align-items: center; gap: 10px; padding: 12px 15px; border-radius: var(--r); background: color-mix(in srgb, var(--warn) 18%, transparent); }
-.banner.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); }
+.banner { display: flex; align-items: center; gap: 10px; padding: 12px 15px; border-radius: var(--r); background: var(--warn-w); }
+.banner.bad { background: var(--bad-w); }
 /* A full-width note above the cards. Not `.banner`: that is a one-line flex strip. */
 .pnote { grid-column: 1 / -1; display: block; padding: 14px 18px; }
 .pnote .ch { margin-bottom: 4px; }
@@ -537,7 +534,7 @@ input.find { width: 100%; margin-top: 10px; }
 .search-sec { display: block; margin: 18px 2px 6px; padding: 0; border: 0; background: none; color: var(--sel-t); font-size: 13px; font-weight: 600; cursor: pointer; }
 /* A dashboard resized wide lays its cards out in columns. */
 @media (min-width: 720px) {
-  .pane.on { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-content: start; align-items: start; }
+  .pane:is(.on, .out) { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-content: start; align-items: start; }
   .pane > .viewbar, .pane > .tiles, .pane > .banner, .pane > .tsec, .pane > .ov-custom, .pane > :empty, .pane > .empty { grid-column: 1 / -1; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
   .tiles.compact { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
@@ -674,7 +671,7 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .store-chips .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .store-count { margin: 0 0 8px; }
 .store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(212px, 1fr)); gap: 12px; }
-.store-card { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 14px 14px 12px; border-radius: var(--r); background: var(--box); cursor: pointer; transition: transform .12s var(--spring); }
+.store-card { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 14px 14px 12px; border-radius: var(--r); background: var(--panel); cursor: pointer; transition: transform .12s var(--spring); }
 .store-card:hover { background: color-mix(in srgb, var(--fg) 7%, var(--panel)); }
 .store-card:active { transform: scale(.98); }
 .store-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; font-size: 24px; line-height: 1; background: var(--well); flex: none; }
@@ -688,8 +685,8 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .store-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--fg2); }
 .store-stars { color: var(--warn-t); letter-spacing: .5px; }
 .store-meta .chip-ram { padding: 1px 7px; border-radius: 99px; background: var(--well); }
-.store-meta .chip-verified { padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok-t); font-weight: 600; }
-.store-meta .chip-verified.unverified { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn-t); }
+.store-meta .chip-verified { padding: 1px 7px; border-radius: 99px; background: var(--ok-w); color: var(--ok-t); font-weight: 600; }
+.store-meta .chip-verified.unverified { background: var(--warn-w); color: var(--warn-t); }
 .store-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 6px; }
 .store-detail { display: flex; flex-direction: column; gap: 12px; }
 /* A class that sets display would otherwise beat the hidden attribute, leaving a "hidden" view on screen. */
@@ -752,7 +749,7 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
    searchable app picker in folder lanes. */
 .list.applist button.approw.hi { background: var(--sel); box-shadow: inset 0 0 0 2px var(--accent); }
 .applist .approw:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.save-fail { position: fixed; left: 22px; bottom: 20px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-radius: 12px; background: var(--bar); box-shadow: var(--pop); color: var(--bad-t); font-size: 12.5px; font-weight: 600; }
+.save-fail { position: fixed; left: 22px; bottom: 20px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-radius: 12px; background: var(--bar); box-shadow: var(--pop); color: var(--bad-t); font-weight: 600; }
 .save-fail:empty { display: none; }
 .field-col { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; max-width: 100%; }
 .field-col .msg { margin-top: 0; }
@@ -832,7 +829,6 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
   .app > .seg button .ic { font-size: 18px; }
   .app > .seg button:not(.on):hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
   .app > .seg button.on { background: var(--sel); font-weight: 600; }
-  .app > .seg button.on .ic { color: var(--accent); }
   .app > .seg button kbd { display: inline; margin-left: auto; padding: 0; background: none; font-weight: 500; }
   .app > .seg button.on kbd { color: inherit; }
   .app > main { grid-area: 2 / 2 / -1 / 2; }

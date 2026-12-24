@@ -78,51 +78,51 @@
   }
 
   // ------------------------------------------------------------ themes (Settings › Appearance)
-  // id, name, scheme (auto: follows the Mac or the Appearance choice) and six preview colours. The colours
-  // themselves live in themes.css; the preview colours here are the panel, bar, accent and three modules.
+  // id, name, scheme (auto: follows the Mac or the Appearance choice) and three preview colours: page, bar and
+  // accent. The colours themselves live in themes.css.
   const THEMES = [
-    {"id": "system", "name": "System", "scheme": "auto", "c": ["#f2f2f7", "#1c1c1e", "#0a84ff", "#34c759", "#af52de", "#ff9500"]}, 
-    {"id": "graphite", "name": "Graphite", "scheme": "auto", "c": ["#e5e5ea", "#2c2c2e", "#8e8e93", "#34c759", "#a1a1a6", "#636366"]}, 
-    {"id": "contrast", "name": "High Contrast", "scheme": "auto", "c": ["#ffffff", "#000000", "#0040dd", "#007d1b", "#d70015", "#000000"]}, 
-    {"id": "midnight", "name": "Midnight", "scheme": "dark", "c": ["#0f162b", "#18213d", "#5b8cff", "#4ade80", "#a78bfa", "#fb923c"]}, 
-    {"id": "nord", "name": "Nord", "scheme": "dark", "c": ["#323946", "#3b4252", "#88c0d0", "#a3be8c", "#b48ead", "#d08770"]}, 
-    {"id": "dracula", "name": "Dracula", "scheme": "dark", "c": ["#282a36", "#343746", "#bd93f9", "#50fa7b", "#bd93f9", "#ffb86c"]}, 
-    {"id": "solarized-light", "name": "Solarized Light", "scheme": "light", "c": ["#fdf6e3", "#fffbee", "#268bd2", "#859900", "#6c71c4", "#cb4b16"]}, 
-    {"id": "solarized-dark", "name": "Solarized Dark", "scheme": "dark", "c": ["#032f3b", "#073642", "#268bd2", "#859900", "#6c71c4", "#cb4b16"]}, 
-    {"id": "latte", "name": "Catppuccin Latte", "scheme": "light", "c": ["#eff1f5", "#ffffff", "#8839ef", "#40a02b", "#8839ef", "#fe640b"]}, 
-    {"id": "mocha", "name": "Catppuccin Mocha", "scheme": "dark", "c": ["#1e1e2e", "#313244", "#cba6f7", "#a6e3a1", "#cba6f7", "#fab387"]}, 
-    {"id": "tokyo-night", "name": "Tokyo Night", "scheme": "dark", "c": ["#1a1b26", "#24283b", "#7aa2f7", "#9ece6a", "#bb9af7", "#ff9e64"]}, 
-    {"id": "gruvbox", "name": "Gruvbox", "scheme": "dark", "c": ["#282828", "#3c3836", "#fe8019", "#b8bb26", "#d3869b", "#fe8019"]}, 
-    {"id": "rose-pine", "name": "Rosé Pine", "scheme": "dark", "c": ["#1f1d2e", "#26233a", "#ebbcba", "#56949f", "#c4a7e7", "#ea9a97"]}, 
-    {"id": "monokai", "name": "Monokai", "scheme": "dark", "c": ["#272822", "#3e3d32", "#a6e22e", "#a6e22e", "#ae81ff", "#fd971f"]}, 
-    {"id": "ocean", "name": "Ocean", "scheme": "dark", "c": ["#08222f", "#0d3040", "#22d3ee", "#34d399", "#a78bfa", "#fb923c"]}, 
-    {"id": "forest", "name": "Forest", "scheme": "dark", "c": ["#13211a", "#1b2e24", "#4ade80", "#4ade80", "#c4b5fd", "#fb923c"]}, 
-    {"id": "sunset", "name": "Sunset", "scheme": "light", "c": ["#fff4ee", "#ffffff", "#f2643d", "#22a55a", "#a855f7", "#f2643d"]}, 
-    {"id": "paper", "name": "Paper", "scheme": "light", "c": ["#fbfbf8", "#ffffff", "#0969da", "#1a7f37", "#8250df", "#bc4c00"]},
-    {"id": "candy-cane", "name": "Candy Cane", "scheme": "light", "c": ["#fff1f2", "#ffe4e6", "#d81e3f", "#15803d", "#db2777", "#ea580c"]},
-    {"id": "snowfall", "name": "Snowfall", "scheme": "light", "c": ["#f3f7fd", "#e6effc", "#2f6fed", "#15803d", "#7c3aed", "#0891b2"]},
-    {"id": "evergreen", "name": "Evergreen", "scheme": "dark", "c": ["#07130d", "#122c1e", "#d4af37", "#34d399", "#f9a8d4", "#fb923c"]},
-    {"id": "midnight-gold", "name": "Midnight Gold", "scheme": "dark", "c": ["#08080f", "#1a1a28", "#e6b450", "#22c55e", "#fb7185", "#f59e0b"]},
-    {"id": "string-lights", "name": "String Lights", "scheme": "dark", "c": ["#07180f", "#0e2718", "#e5484d", "#34d399", "#fcd34d", "#67e8f9"]},
-    { id: "nord-light", name: "Nord Light", scheme: "light", c: ["#e5e9f0", "#fff", "#5e81ac", "#a3be8c", "#b48ead", "#d08770"] },
-    { id: "gruvbox-light", name: "Gruvbox Light", scheme: "light", c: ["#f2e5bc", "#fbf1c7", "#af3a03", "#79740e", "#b16286", "#b57614"] },
-    { id: "synthwave-84", name: "Synthwave ’84", scheme: "dark", c: ["#241b2f", "#342744", "#ff7edb", "#72f1b8", "#b893ff", "#fede5d"] },
-    { id: "kanagawa", name: "Kanagawa", scheme: "dark", c: ["#1f1f28", "#363646", "#7e9cd8", "#76946a", "#957fb8", "#ffa066"] },
-    { id: "everforest", name: "Everforest", scheme: "dark", c: ["#2d353b", "#3d484d", "#a7c080", "#a7c080", "#d699b6", "#e69875"] },
-    { id: "ayu-mirage", name: "Ayu Mirage", scheme: "dark", c: ["#1f2430", "#2d3343", "#ffcc66", "#bae67e", "#d4bfff", "#ffad66"] },
-    { id: "solar-flare", name: "Solar Flare", scheme: "dark", c: ["#18262f", "#29434e", "#f5a623", "#91c36c", "#b39ddb", "#ef5350"] },
-    { id: "oled-pure-black", name: "OLED Pure Black", scheme: "dark", c: ["#000000", "#090909", "#0a84ff", "#30d158", "#bf5af2", "#ff9f0a"] },
-    { id: "matcha", name: "Matcha", scheme: "light", c: ["#e8f0df", "#fff", "#4f8a5b", "#4f8a5b", "#85679c", "#c7793c"] },
-    { id: "blueprint", name: "Blueprint", scheme: "dark", c: ["#102a43", "#1e4b73", "#53b1fd", "#8bd450", "#c792ea", "#ff9e64"] },
-    { id: "bubbly", name: "Bubbly", scheme: "light", c: ["#fdf1fb", "#ffe6f6", "#ff4fb3", "#22c55e", "#a855f7", "#ff8a3d"] },
-    { id: "sunrise", name: "Sunrise", scheme: "light", c: ["#fff2e3", "#ffffff", "#ff7a1a", "#2e9e5b", "#9b5de5", "#f97316"] },
-    { id: "sakura", name: "Sakura", scheme: "light", c: ["#fff4f8", "#ffe9f1", "#e8618c", "#58a96b", "#8f7ae6", "#e88a4c"] },
-    { id: "aurora", name: "Aurora", scheme: "dark", c: ["#0a1526", "#10203a", "#2ee8b5", "#5df08b", "#a78bfa", "#4d9fff"] },
-    { id: "cocoa", name: "Cocoa", scheme: "dark", c: ["#241a14", "#30231b", "#f2a65a", "#9bc97a", "#c09ad6", "#e76f51"] },
-    { id: "gingerbread", name: "Gingerbread", scheme: "light", c: ["#fffaf3", "#f7e3cc", "#c0562b", "#3f8f4d", "#8b5ca8", "#d2691e"] },
-    { id: "frosted", name: "Frosted", scheme: "light", c: ["#ffffff", "#dfeefb", "#2e86c8", "#2f9e7e", "#7a6fd0", "#dd7a3a"] }];
+    {"id": "system", "name": "System", "scheme": "auto", "c": ["#f2f2f7", "#1c1c1e", "#0a84ff"]},
+    {"id": "graphite", "name": "Graphite", "scheme": "auto", "c": ["#e5e5ea", "#2c2c2e", "#8e8e93"]},
+    {"id": "contrast", "name": "High Contrast", "scheme": "auto", "c": ["#ffffff", "#000000", "#0040dd"]},
+    {"id": "midnight", "name": "Midnight", "scheme": "dark", "c": ["#0f162b", "#18213d", "#5b8cff"]},
+    {"id": "nord", "name": "Nord", "scheme": "dark", "c": ["#323946", "#3b4252", "#88c0d0"]},
+    {"id": "dracula", "name": "Dracula", "scheme": "dark", "c": ["#282a36", "#343746", "#bd93f9"]},
+    {"id": "solarized-light", "name": "Solarized Light", "scheme": "light", "c": ["#fdf6e3", "#fffbee", "#268bd2"]},
+    {"id": "solarized-dark", "name": "Solarized Dark", "scheme": "dark", "c": ["#032f3b", "#073642", "#268bd2"]},
+    {"id": "latte", "name": "Catppuccin Latte", "scheme": "light", "c": ["#eff1f5", "#ffffff", "#8839ef"]},
+    {"id": "mocha", "name": "Catppuccin Mocha", "scheme": "dark", "c": ["#1e1e2e", "#313244", "#cba6f7"]},
+    {"id": "tokyo-night", "name": "Tokyo Night", "scheme": "dark", "c": ["#1a1b26", "#24283b", "#7aa2f7"]},
+    {"id": "gruvbox", "name": "Gruvbox", "scheme": "dark", "c": ["#282828", "#3c3836", "#fe8019"]},
+    {"id": "rose-pine", "name": "Rosé Pine", "scheme": "dark", "c": ["#1f1d2e", "#26233a", "#ebbcba"]},
+    {"id": "monokai", "name": "Monokai", "scheme": "dark", "c": ["#272822", "#3e3d32", "#a6e22e"]},
+    {"id": "ocean", "name": "Ocean", "scheme": "dark", "c": ["#08222f", "#0d3040", "#22d3ee"]},
+    {"id": "forest", "name": "Forest", "scheme": "dark", "c": ["#13211a", "#1b2e24", "#4ade80"]},
+    {"id": "sunset", "name": "Sunset", "scheme": "light", "c": ["#fff4ee", "#ffffff", "#f2643d"]},
+    {"id": "paper", "name": "Paper", "scheme": "light", "c": ["#fbfbf8", "#ffffff", "#0969da"]},
+    {"id": "candy-cane", "name": "Candy Cane", "scheme": "light", "c": ["#fff1f2", "#ffe4e6", "#d81e3f"]},
+    {"id": "snowfall", "name": "Snowfall", "scheme": "light", "c": ["#f3f7fd", "#e6effc", "#2f6fed"]},
+    {"id": "evergreen", "name": "Evergreen", "scheme": "dark", "c": ["#07130d", "#122c1e", "#d4af37"]},
+    {"id": "midnight-gold", "name": "Midnight Gold", "scheme": "dark", "c": ["#08080f", "#1a1a28", "#e6b450"]},
+    {"id": "string-lights", "name": "String Lights", "scheme": "dark", "c": ["#07180f", "#0e2718", "#e5484d"]},
+    { id: "nord-light", name: "Nord Light", scheme: "light", c: ["#e5e9f0", "#fff", "#5e81ac"] },
+    { id: "gruvbox-light", name: "Gruvbox Light", scheme: "light", c: ["#f2e5bc", "#fbf1c7", "#af3a03"] },
+    { id: "synthwave-84", name: "Synthwave ’84", scheme: "dark", c: ["#241b2f", "#342744", "#ff7edb"] },
+    { id: "kanagawa", name: "Kanagawa", scheme: "dark", c: ["#1f1f28", "#363646", "#7e9cd8"] },
+    { id: "everforest", name: "Everforest", scheme: "dark", c: ["#2d353b", "#343f44", "#a7c080"] },
+    { id: "ayu-mirage", name: "Ayu Mirage", scheme: "dark", c: ["#1f2430", "#2d3343", "#ffcc66"] },
+    { id: "solar-flare", name: "Solar Flare", scheme: "dark", c: ["#18262f", "#29434e", "#f5a623"] },
+    { id: "oled-pure-black", name: "OLED Pure Black", scheme: "dark", c: ["#000000", "#090909", "#0a84ff"] },
+    { id: "matcha", name: "Matcha", scheme: "light", c: ["#e8f0df", "#fff", "#4f8a5b"] },
+    { id: "blueprint", name: "Blueprint", scheme: "dark", c: ["#102a43", "#1e4b73", "#53b1fd"] },
+    { id: "bubbly", name: "Bubbly", scheme: "light", c: ["#fdf1fb", "#ffe6f6", "#ff4fb3"] },
+    { id: "sunrise", name: "Sunrise", scheme: "light", c: ["#fff2e3", "#ffffff", "#ff7a1a"] },
+    { id: "sakura", name: "Sakura", scheme: "light", c: ["#fff4f8", "#ffe9f1", "#e8618c"] },
+    { id: "aurora", name: "Aurora", scheme: "dark", c: ["#0a1526", "#10203a", "#2ee8b5"] },
+    { id: "cocoa", name: "Cocoa", scheme: "dark", c: ["#241a14", "#30231b", "#f2a65a"] },
+    { id: "gingerbread", name: "Gingerbread", scheme: "light", c: ["#fffaf3", "#f7e3cc", "#c0562b"] },
+    { id: "frosted", name: "Frosted", scheme: "light", c: ["#ffffff", "#dfeefb", "#2e86c8"] }];
   /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
-  const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal", "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray"];
+  const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--accent", "--ok", "--warn", "--bad", "--gray"];
   const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
   function applyInstalledTheme(record) {
     if (!record || !record.id) return;
@@ -1081,7 +1081,7 @@
   }
   function selectTab(t, instant) {
     if (t === "dvr" || t === "plugins") { call("open_settings", { section: t }); return; } // moved into Settings
-    const old = $("#p-" + tab), pane = $("#p-" + t), y = pane.parentElement.scrollTop;
+    const old = $("#p-" + tab), pane = $("#p-" + t), main = pane.parentElement, y = main.scrollTop;
     tab = t;
     if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); tools.visit(); loadMode(); loadAgentAudit(); tools.refreshNotes?.(); }
     const i = TABS.indexOf(t);
@@ -1090,14 +1090,15 @@
     if (instant) thumb.style.transition = "none";
     thumb.style.transform = `translateX(${i * 100}%)`;
     if (instant) requestAnimationFrame(() => (thumb.style.transition = ""));
-    // Not for the very first show, which must never wait for an animation. In a wide window the Overview
-    // scrolls with `main`, which starts at the top for the next pane: the one that fades keeps its place.
-    if (!instant && old !== pane) { old.style.top = y ? -y + "px" : ""; dissolve(old, () => (old.style.top = "")); }
+    // Not for the very first show, which must never wait for an animation.
+    if (!instant && old !== pane) dissolve(old, () => (old.style.transform = ""));
     $$(".pane").forEach((p) => p.classList.toggle("on", p === pane));
     clearInterval(procTimer);
     if (t === "proc") { if (!procSnapshot) renderProcs({ cpu: [], mem: [], disk: [] }); pollProcs(); procTimer = setInterval(pollProcs, 2000); } else call("procs_stop");
     if (t === "net") { tools.netOpen(); if (!netInit && !portable()) { netInit = true; loadDns(); } }
     if (lastDash) render(lastDash);
+    // In a wide window the Overview scrolls with `main`, so `main` moves when that tab comes or goes: the page that fades does not.
+    const moved = main.scrollTop - y; if (moved && old.classList.contains("out")) old.style.transform = `translateY(${moved}px)`;
   }
 
   // ---- Overview (built once, updated in place so rings and bars animate)
@@ -3097,7 +3098,7 @@
       const rows = folder ? folder.apps.map((id) => byId.get(id) || { id, name: id.split(".").pop() }) :
         appsCache.filter((a) => !q || [a.id, a.name, scopes.get(a.id)].some((key) => key?.toLowerCase().includes(q))).slice(0, q ? 40 : 8);
       const secOf = (a) => (hideCfg ? SECTION_OF(hideCfg, a.id) : "hidden");
-      swap(hList, JSON.stringify(rows.map((a) => [a.id, a.name, secOf(a), scopes.get(a.id)])), () => [...rows.map((a) => {
+      swap(hList, JSON.stringify(rows.map((a) => [a.id, a.name, !!a.icon, secOf(a), scopes.get(a.id)])), () => [...rows.map((a) => {
         const sec = secOf(a), r = el("button", "li approw");
         const inFolder = scopes.get(a.id);
         r.append(appIcon(a), el("span", "grow", a.name), el("span", "tag " + sec, inFolder || SECTION_NAME[sec]));
@@ -3565,7 +3566,7 @@
     const missing = [...Object.keys(flags).filter((k) => !flags[k]), "plugins", "per-app network traffic"];
     if (tools.sec) set(tools.sec.bar.firstChild, "This computer");
     const card = existing || (() => {
-      const c = tpl(`<div class="card pnote" id="platform-note"><div class="ch"><div class="ib sq" style="--t:#8e8e93">${icon("info")}</div><b>Portable build</b></div><div class="sub"></div><div class="msg"></div></div>`);
+      const c = tpl(`<div class="card pnote" id="platform-note"><div class="ch"><div class="ib">${icon("info")}</div><b>Portable build</b></div><div class="sub"></div><div class="msg"></div></div>`);
       host.prepend(c);
       return c;
     })();
@@ -3631,23 +3632,23 @@
   // [id, title, icon, tile colour, lead]
   // Grouped in the sidebar under the heading in NAV_GROUP (none for the everyday ones at the top).
   const SECTIONS = [
-    ["general", "General", "sliders", "#8e8e93", "Startup, updates, timers, screenshots and monitoring."],
-    ["appearance", "Appearance", "palette", "#ff2d55", "Themes, accent colour, text size and density."],
-    ["dashboard", "Dashboard", "gauge", "#30b0c7", "Simple numbers or detailed cards, and what each one shows."],
-    ["menubar", "Menu bar", "menubar", "#0a84ff", "What shows in the menu bar and how it looks."],
-    ["hide", "Hide icons", "eyeoff", "#af52de", "Tuck other apps' menu bar icons away until you need them."],
-    ["keys", "Shortcuts", "keyboard", "#64748b", "Keyboard shortcuts that work in any app."],
-    ["battery", "Battery", "batt", "#34c759", "Charge, health, what charging gently saved, the time spent on AC, and the charge limit."],
-    ["awake", "Keep awake", "power", "#ff9500", "Keep the Mac from sleeping, for a while or while something runs."],
-    ["powerbank", "Power bank", "batt", "#ff9f0a", "Charge a phone from the Mac in a bag without heating it up."],
-    ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Off until you arm it."],
-    ["schedule", "Scheduled power", "clock", "#ff9500", "Power off or restart at a set time. A missed time is skipped, never run late."],
-    ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
-    ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
-    ["dvr", "System history", "activity", "#34c759", "The last 24 hours of CPU, memory, battery and disk, with an incident report you can export."],
-    ["plugins", "Plugins", "plug", "#af52de", "Small add-ons that run on this Mac. One uses the network only if you allow it."],
-    ["thanks", "Thanks", "heart", "#ff375f", "Top Frame is free because of the people and projects below."],
-    ["about", "About", "info", "#636366", "Version, updates, backup and scripting."],
+    ["general", "General", "sliders", "Startup, updates, timers, screenshots and monitoring."],
+    ["appearance", "Appearance", "palette", "Themes, accent colour, text size and density."],
+    ["dashboard", "Dashboard", "gauge", "Simple numbers or detailed cards, and what each one shows."],
+    ["menubar", "Menu bar", "menubar", "What shows in the menu bar and how it looks."],
+    ["hide", "Hide icons", "eyeoff", "Tuck other apps' menu bar icons away until you need them."],
+    ["keys", "Shortcuts", "keyboard", "Keyboard shortcuts that work in any app."],
+    ["battery", "Battery", "batt", "Charge, health, what charging gently saved, the time spent on AC, and the charge limit."],
+    ["awake", "Keep awake", "power", "Keep the Mac from sleeping, for a while or while something runs."],
+    ["powerbank", "Power bank", "batt", "Charge a phone from the Mac in a bag without heating it up."],
+    ["lid", "Lid action", "laptop", "Power off or restart when you close the lid. Off until you arm it."],
+    ["schedule", "Scheduled power", "clock", "Power off or restart at a set time. A missed time is skipped, never run late."],
+    ["ping", "Network", "activity", "Ping hosts, packet loss, DNS and data usage."],
+    ["alerts", "Alerts", "bell", "Notifications when something needs your attention. Off by default."],
+    ["dvr", "System history", "activity", "The last 24 hours of CPU, memory, battery and disk, with an incident report you can export."],
+    ["plugins", "Plugins", "plug", "Small add-ons that run on this Mac. One uses the network only if you allow it."],
+    ["thanks", "Thanks", "heart", "Top Frame is free because of the people and projects below."],
+    ["about", "About", "info", "Version, updates, backup and scripting."],
   ];
   const NAV_GROUP = { battery: "Power", ping: "Monitoring", plugins: "More" };
   /** Sections most people never open: listed only with "Show advanced settings" (search still finds them). */
@@ -4972,10 +4973,8 @@
     let themeDlg = null;
     // One theme card. `redraw` repaints the grid and, while it is open, the More themes sheet.
     const themeCard = (t) => {
-      const b = tpl(`<button class="theme-card"><div class="sw4"><i></i><i></i><i></i></div><div class="dots"><b></b><b></b><b></b></div><span></span><small></small></button>`);
-      const [pa, ba, ac, c1, c2, c3] = t.c, sw = $(".sw4", b), i = $$("i", b), d = $$("b", b);
-      sw.style.background = pa; i[0].style.background = ba; i[1].style.background = ac; i[2].style.background = c1;
-      [c1, c2, c3].forEach((c, k) => (d[k].style.background = c));
+      const b = tpl(`<button class="theme-card"><div class="sw4"><i></i><i></i></div><span></span><small></small></button>`);
+      const sw = $(".sw4", b); [sw, ...sw.children].forEach((n, k) => (n.style.background = t.c[k]));
       $("span", b).textContent = t.name; $("small", b).textContent = t.scheme === "auto" ? "Light and dark" : t.scheme === "dark" ? "Dark" : "Light";
       const on = t.id === pref("theme", "system");
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
@@ -5818,7 +5817,7 @@
     let cur = "";
     const show = (id) => {
       clearTimeout(search.t); // a search still waiting for the typing to stop must not redraw the section picked since
-      const [, title, , , lead] = SECTIONS.find((s) => s[0] === id), old = r.content;
+      const [, title, , lead] = SECTIONS.find((s) => s[0] === id), old = r.content;
       const groups = BUILDERS[id]();
       // Another section is another page, so the one you leave can fade over it. A setting changed in place redraws its own.
       if (cur && id !== cur) { r.content = el("div", old.className); old.before(r.content); dissolve(old, () => old.remove()); }
@@ -5833,10 +5832,10 @@
       r.content.scrollTop = 0;
       try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
     };
-    sections.forEach(([id, title, ico, color]) => {
+    sections.forEach(([id, title, ico]) => {
       if (NAV_GROUP[id]) r.nav.append(el("div", NAV_ADV.has(id) ? "nav-h adv" : "nav-h", NAV_GROUP[id]));
       if (id === "thanks") r.nav.append(el("hr", "nav-sep"));
-      const n = tpl(`<button class="nav" data-id="${id}"><div class="ib sq" style="--t:${color}">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => show(id)); if (NAV_ADV.has(id)) n.classList.add("adv"); r.nav.append(n);
+      const n = tpl(`<button class="nav" data-id="${id}"><div class="ib">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => show(id)); if (NAV_ADV.has(id)) n.classList.add("adv"); r.nav.append(n);
     });
     // Fewer choices by default: the rarely needed ones wait behind one switch.
     const advSw = checkbox("sw sm", pref("adv", "") === "1");

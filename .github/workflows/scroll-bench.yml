@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v7
         with: { path: new }
       - uses: actions/checkout@v7
-        with: { path: old, ref: 4d72c95 }
+        with: { path: old, ref: 4d72c95e2bef27dbbe7802c11d7339350171f2f7 }
       - name: Build
         run: |
           sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu

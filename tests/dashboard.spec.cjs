@@ -1251,7 +1251,7 @@ test("the tab highlight never leaves the tab bar while it slides", async ({ page
   expect(over).toBeLessThanOrEqual(0);
 });
 
-// Motion budget: a switch is one composited fade. Every finite animation may only move transform and
+// Motion budget: a switch is one composited fade of the page you leave. Every finite animation may only move transform and
 // opacity, use a cubic-bezier (never linear(), which WebKit runs on the main thread), and end within 260 ms.
 // The click (or the key) and the reading both happen in the page, and the reading as soon as the page changes:
 // on a busy machine WebKit's next frame, or a second call from here, can come after the fade is over.
@@ -1304,6 +1304,109 @@ test("ten rapid tab clicks end on the last pane with one visible pane and nothin
   await expect(page.locator(".pane.on")).toHaveCount(1);
   await expect(page.locator("#p-ov")).toHaveClass(/\bon\b/);
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect.getComputedTiming().iterations !== Infinity).length)).toBe(0);
+});
+
+// The page you leave fades off the top of the new one: it may not move, reflow or take a click on its way out,
+// and the new one is there in full from the first frame. From 720 px the panes have columns and the Overview scrolls with `main`.
+for (const width of [440, 640, 760, 900]) test(`the tab you leave fades in place at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 640 });
+  await page.addInitScript(() => localStorage.setItem("bw-view", "detailed"));
+  await page.goto("/index.html#mock");
+  await page.addStyleTag({ content: "html.mock #root { padding: 0 } html.mock .app { width: 100%; max-height: none }" }); // the demo's frame is 440 px wide
+  await expect(page.locator("#p-ov .card").first()).toBeVisible();
+  const seen = await page.evaluate(() => {
+    const places = (pane) => [...pane.children].filter((n) => n.offsetParent).map((n) => { const b = n.getBoundingClientRect(); return [b.x, b.y, b.width].map(Math.round).join(); }).join(" ");
+    return [["ov", "net"], ["net", "tools"], ["tools", "ov"], ["ov", "proc"], ["proc", "ov"]].map(([from, to]) => {
+      const old = document.querySelector("#p-" + from), next = document.querySelector("#p-" + to);
+      old.scrollTop = 90; old.parentElement.scrollTop = 90;
+      const before = places(old); document.querySelector(`#tabs [data-t="${to}"]`).click();
+      return { from, stays: places(old) === before && before.length > 0, away: old.inert && getComputedStyle(old).pointerEvents === "none", there: next.offsetHeight > 100 && getComputedStyle(next).opacity === "1" };
+    });
+  });
+  for (const x of seen) expect(x).toEqual({ from: x.from, stays: true, away: true, there: true });
+  await expect(page.locator(".pane.out")).toHaveCount(0);
+  expect(await page.evaluate(() => [...document.querySelectorAll(".pane")].filter((n) => n.inert || n.hasAttribute("aria-hidden") || n.style.transform).length)).toBe(0);
+});
+
+test("the Settings section you leave fades over the next one, out of reach, and is gone afterwards", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await expect(page.locator(".content .group .set").first()).toBeVisible();
+  const seen = await page.evaluate(() => {
+    document.querySelector(".nav[data-id=alerts]").click();
+    const [now, old] = document.querySelectorAll(".content"), box = (n) => JSON.stringify(n.getBoundingClientRect());
+    return { title: now.querySelector("h1").textContent, opacity: getComputedStyle(now).opacity, old: old.className, inert: old.inert, covers: box(now) === box(old) };
+  });
+  expect(seen).toEqual({ title: "Alerts", opacity: "1", old: "content out", inert: true, covers: true });
+  await expect(page.locator(".content")).toHaveCount(1);
+});
+
+test("a section picked right after clearing the Settings search is not drawn again by it", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("dock");
+  await expect(page.getByRole("heading", { name: "Search", exact: true })).toBeVisible();
+  const kept = await page.evaluate(async () => {
+    const find = document.querySelector(".side-find"); find.value = ""; find.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector(".nav[data-id=about]").click();
+    const title = document.querySelector(".content:not(.out) h1"); await new Promise((r) => setTimeout(r, 400));
+    return title.isConnected && title.textContent;
+  });
+  expect(kept).toBe("About");
+});
+
+// The page is painted on the CPU (ui.rs turns accelerated drawing off), where a blurred shadow or a filter is worked out
+// again on every repaint. They were most of the cost of a tab switch and of scrolling: only what floats over a page has one.
+test("no tab and no Settings section has a blurred shadow or a filter", async ({ page }) => {
+  const costly = (root) => page.evaluate((root) => {
+    const bad = new Set(), blurred = (v) => v !== "none" && v.split(/,(?![^(]*\))/).some((one) => parseFloat(one.match(/-?[\d.]+px/g)[2]) > 0);
+    for (const n of document.querySelectorAll(root)) for (const part of [null, "::before", "::after"]) {
+      const c = getComputedStyle(n, part);
+      if (part && c.content === "none") continue;
+      if (blurred(c.boxShadow) || c.filter !== "none" || (c.backdropFilter || c.webkitBackdropFilter || "none") !== "none" || c.textShadow !== "none") bad.add(`${n.tagName} ${n.className}${part || ""}`);
+    }
+    return [...bad];
+  }, root);
+  for (const view of ["simple", "detailed"]) {
+    await page.goto("/index.html#mock");
+    await page.evaluate((v) => localStorage.setItem("bw-view", v), view); await page.reload();
+    for (const tab of ["Overview", "Network", "Processes", "Tools"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      expect(await costly("main, main *, .hd *, .seg *, .ft *"), `${tab}, ${view}`).toEqual([]);
+    }
+  }
+  const settings = await page.context().newPage(); // a hash-only goto would keep the popover
+  await settings.goto("/index.html#mock-settings");
+  await settings.locator(".advsw .sw").check();
+  page = settings;
+  const ids = await page.locator(".nav[data-id]").evaluateAll((l) => l.map((n) => n.dataset.id));
+  expect(ids.length).toBeGreaterThan(14);
+  for (const id of ids) {
+    await page.locator(`.nav[data-id="${id}"]`).click();
+    expect(await costly(".side, .side *, .content, .content *"), id).toEqual([]);
+  }
+});
+
+test("new numbers wait for a pause in scrolling, but never for long", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/index.html#mock");
+  await page.clock.runFor(3000);
+  await page.evaluate(() => { window.__writes = 0; new MutationObserver((l) => (window.__writes += l.length)).observe(document.querySelector("#p-ov"), { subtree: true, childList: true, characterData: true, attributes: true }); });
+  const writes = async (ms, scrolling) => {
+    await page.evaluate(() => (window.__writes = 0));
+    for (let t = 0; t < ms; t += 50) { if (scrolling) await page.evaluate(() => document.querySelector("#p-ov").dispatchEvent(new Event("scroll"))); await page.clock.runFor(50); }
+    return page.evaluate(() => window.__writes);
+  };
+  expect(await writes(2000, false)).toBeGreaterThan(0);
+  expect(await writes(1300, true)).toBe(0);
+  expect(await writes(2000, true)).toBeGreaterThan(0); // steady scrolling: 1.5 s late at most
+  await writes(300, true);
+  expect(await writes(1200, false)).toBeGreaterThan(0);
+});
+
+test("the Processes tab shows its cards before the first sample is in", async ({ page }) => {
+  await answers(page, () => { window.__own = { procs: () => new Promise(() => {}) }; });
+  await page.goto("/index.html#mock");
+  await page.getByRole("tab", { name: "Processes" }).click();
+  for (const title of ["Top CPU", "Top memory", "Top disk activity"]) await expect(page.locator("#p-proc .card", { hasText: title })).toContainText("Measuring…");
 });
 
 test("scrolling the Overview keeps its scroll height", async ({ page }) => {

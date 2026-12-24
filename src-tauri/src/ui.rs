@@ -384,10 +384,10 @@ fn popover_ready(w: tauri::WebviewWindow) {
     }
 }
 
-/// Corner radius of the dashboard panel; the page's `.app` uses the same value.
+/// Corner radius of the dashboard window. The page itself has square corners: the window clips it.
 const POP_RADIUS: f64 = 26.0;
 
-/// Clear window with a shadow; the opaque page draws the rounded panel.
+/// Clear window with a shadow, so nothing shows outside the rounded page.
 #[cfg(target_os = "macos")]
 fn apply_material(w: &tauri::WebviewWindow, radius: f64) {
     use objc2::{

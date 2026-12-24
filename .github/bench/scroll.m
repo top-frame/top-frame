@@ -143,7 +143,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     CADisplayLink *link = [web displayLinkWithTarget:d selector:@selector(tick:)];
     [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     if (r == 0) { spin(1); printf("%s: display link %d ticks/s, dpr %s, web pid %d gpu pid %d\n", label.UTF8String, d.ticks, [[js(web, @"String(devicePixelRatio)") description] UTF8String], wp, gp); }
-    js(web, @"window.__raf=()=>{const g=[];let on=true,l=0;const f=(t)=>{const n=performance.now();if(l)g.push(n-l);l=n;if(on)requestAnimationFrame(f)};requestAnimationFrame(f);return()=>{on=false;const t=g.reduce((a,b)=>a+b,0);g.sort((a,b)=>a-b);return JSON.stringify({fps:+(1000*g.length/Math.max(1,t)).toFixed(1),p95:g[Math.floor(g.length*.95)],worst:g[g.length-1],first:0})}};1");
+    js(web, @"window.__raf=()=>{const g=[],s=window.__s;let on=true,l=0,y=s.scrollTop,m=0;const f=()=>{const n=performance.now(),z=s.scrollTop;if(l)g.push(n-l);l=n;if(z!==y){m++;y=z}if(on)requestAnimationFrame(f)};requestAnimationFrame(f);return()=>{on=false;const t=g.reduce((a,b)=>a+b,0);g.sort((a,b)=>a-b);return JSON.stringify({fps:+(1000*g.length/Math.max(1,t)).toFixed(1),moves:+(1000*m/Math.max(1,t)).toFixed(1),p95:g[Math.floor(g.length*.95)],worst:g[g.length-1]})}};1");
     for (NSString *name in [@(runs[r].list) componentsSeparatedByString:@","]) {
       NSString *click = settings ? [NSString stringWithFormat:@".nav[data-id=\"%@\"]", name] : [NSString stringWithFormat:@"#tabs button[data-t=\"%@\"]", name];
       NSString *sel = settings ? @".content:not(.out)" : [NSString stringWithFormat:@"#p-%@", name];
