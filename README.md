@@ -39,7 +39,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/demo.webp" width="860" alt="Top Frame, a menu bar app for Mac: a click hides the menu bar icons, then the dashboard with Activity Rings, the Network tab, the command palette and the themes">
+  <img src="docs/screenshots/demo.webp" width="860" alt="Top Frame, a menu bar app for Mac: the dashboard with the At a glance rings, processor and memory, the Network tab, the command palette, five of the 40 themes, then a click that tucks menu bar icons behind the chevron">
 </p>
 
 **Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](https://top-frame.github.io/top-frame/bartender-alternative/)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. [Version 5.0](https://github.com/top-frame/top-frame/releases/latest) is the current stable release. No account, no telemetry, no subscription. [Website](https://top-frame.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
