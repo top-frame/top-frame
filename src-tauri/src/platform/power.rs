@@ -126,7 +126,7 @@ mod linux {
     fn percent_of(packs: &[PathBuf], pairs: [(&str, &str); 2]) -> Option<f32> {
         pairs.iter().find_map(|(a, b)| {
             let (a, b) = (total(packs, a)?, total(packs, b)?);
-            (b > 0.0).then(|| (a / b * 100.0) as f32)
+            (b > 0.0).then_some((a / b * 100.0) as f32)
         })
     }
 

@@ -326,7 +326,7 @@ fn advance(
 fn reading(rule: &Rule, snap: &Snapshot, view: &ping::View) -> Option<f64> {
     match rule.metric.as_str() {
         "cpu" => Some(f64::from(snap.cpu)),
-        "mem" => (snap.mem_total > 0).then(|| 100.0 * snap.mem_used as f64 / snap.mem_total as f64),
+        "mem" => (snap.mem_total > 0).then_some(100.0 * snap.mem_used as f64 / snap.mem_total as f64),
         "temp" => snap.cpu_temp.map(f64::from),
         "disk" => (snap.disk_total > 0).then(|| 100.0 * snap.disk_total.saturating_sub(snap.disk_used) as f64 / snap.disk_total as f64),
         "battery" => snap.battery.as_ref().map(|b| f64::from(b.percent)),
