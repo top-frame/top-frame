@@ -3312,13 +3312,7 @@ fn spawn_sampler(app: AppHandle) {
                 if base_cfg.layouts.has_rule() && n % 3 == 1 {
                     let external = lid::external_displays() > 0;
                     if st.external_layout.swap(external, Relaxed) != external {
-                        // With the allow-list held, the rebuild lifts it and hides again with the new lists once the
-                        // new items are placed: a list put in place before that would swallow them.
-                        let listed = hide::is_active();
-                        rebuild_bar(&a);
-                        if hide::mode() != hide::Mode::All && !listed {
-                            hide_post(&a, hide::mode());
-                        }
+                        rebuild_bar(&a); // also hides again, with the lists of the new layout
                     }
                 }
                 sync_mode(&a, &st, &base_cfg);
@@ -4994,9 +4988,11 @@ fn rebuild_bar(app: &AppHandle) {
             let st = a.state::<AppState>();
             let cfg = st.effective_cfg();
             // Items created while the allow-list is held are never placed by macOS (Top Frame's own
-            // included): let go of it, rebuild, and hide again once they are on the bar.
+            // included): let go of it, rebuild, and hide again once they are on the bar. The same for a
+            // meeting, whose bare bar needs the list.
             let mode = hide::mode();
-            if hide::is_active() {
+            let listed = hide::is_active() || active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported();
+            if listed {
                 hide::lift();
             }
             if let Some(m) = st.menu.get() {
@@ -5007,8 +5003,11 @@ fn rebuild_bar(app: &AppHandle) {
             if let Err(e) = layouts::sync_tray(&a, &cfg.layouts, active_mode(&st) != Some(modes::Mode::Meeting)) {
                 eprintln!("topframe: folder menu: {e}");
             }
-            if mode != hide::Mode::All || (active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported()) {
+            if listed {
                 hide_after_placed(&a, mode);
+            } else if mode != hide::Mode::All {
+                // Nothing to wait for, but the new settings may pick other apps (a folder, another layout).
+                hide_post(&a, mode);
             }
             st.wake();
         })

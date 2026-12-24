@@ -33,3 +33,4 @@ for b in /Applications/PlaceA.app "$HOME/Applications/PlaceB.app" "/Library/Appl
 sleep 5; look folders-start; ./prefs dump | grep -i place | grep isAllowed | cut -c1-420
 ./assess "on x 0,1,2,3,4,5,6,7,8 place.a,place.b,place.c,place.d,place.e,place.f" "wait 1800" "run ./look 901-folders-all-allowed" "off x" "wait 1000"
 finish
+# second run: the meeting and folder paths apply the picks again

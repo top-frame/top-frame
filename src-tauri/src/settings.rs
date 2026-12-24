@@ -1254,10 +1254,10 @@ impl Settings {
                 self.bar.push("hotspot".into());
             }
         }
-        if self.schema < 5 && !self.hide.hidden.is_empty() {
+        if self.schema < 5 && (!self.hide.enabled || !self.hide.hidden.is_empty()) {
             // Step 1 put everyone with a Visible list on "hide every app not in Visible". Apps picked for
-            // Hidden mean the opposite, only those go, but the picks hid the whole menu bar. Once; it can
-            // be switched off again.
+            // Hidden mean the opposite, only those go, but the picks hid the whole menu bar. With hiding off
+            // nobody relies on it either. Once; it can be switched off again.
             self.hide.show_new = Some(true);
         }
         self.schema = SCHEMA_VERSION;
@@ -2181,7 +2181,8 @@ mod tests {
 
     #[test]
     fn partial_json_keeps_defaults() {
-        let mut s: Settings = serde_json::from_str(r#"{"bar_labels":false,"unknown":1,"hide":{"keep_visible":["x.y"]}}"#).unwrap();
+        let mut s: Settings =
+            serde_json::from_str(r#"{"bar_labels":false,"unknown":1,"hide":{"enabled":true,"keep_visible":["x.y"]}}"#).unwrap();
         s.sanitize();
         assert!(!s.bar_labels);
         assert_eq!(s.ping_interval_s, 2);
@@ -2266,10 +2267,15 @@ mod tests {
             s.sanitize();
             s.hide.show_new
         };
-        let picked = r#""hide":{"visible":["a.b"],"hidden":["c.d"],"show_new":false}"#;
+        let picked = r#""hide":{"enabled":true,"visible":["a.b"],"hidden":["c.d"],"show_new":false}"#;
         assert_eq!(load(&format!(r#"{{"schema":4,{picked}}}"#)), Some(true), "picks hide only themselves");
         assert_eq!(load(&format!(r#"{{"schema":{SCHEMA_VERSION},{picked}}}"#)), Some(false), "switched off again: it stays off");
-        assert_eq!(load(r#"{"schema":4,"hide":{"visible":["a.b"],"show_new":false}}"#), Some(false), "nothing in Hidden: kept");
+        assert_eq!(
+            load(r#"{"schema":4,"hide":{"enabled":true,"visible":["a.b"],"show_new":false}}"#),
+            Some(false),
+            "nothing in Hidden: kept"
+        );
+        assert_eq!(load(r#"{"schema":4,"hide":{"enabled":false,"visible":["a.b"],"show_new":false}}"#), Some(true), "hiding is off");
     }
 
     #[test]
