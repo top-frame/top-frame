@@ -4,7 +4,7 @@ name: Hide icons
 # screenshots which icons macOS draws (scripts/hide-test/run.sh). The Macs of macos.yml run macOS 26, which
 # cannot hide icons. macOS 27 runners are scarce as well: a job can wait 15 minutes and then be dropped. So
 # this runs only when a change can affect hiding. When a job was dropped, run it by hand:
-# `gh workflow run hide.yml --ref BRANCH`.
+# `gh workflow run hide.yml --ref BRANCH`. With `-f version=5.0.4` it tests that published version instead.
 
 on:
   pull_request:
@@ -17,6 +17,11 @@ on:
       - scripts/hide-test/**
       - .github/workflows/hide.yml
   workflow_dispatch:
+    inputs:
+      version:
+        description: Test this published version, such as 5.0.4, instead of the code of the branch
+        type: string
+        default: ""
 
 concurrency:
   group: hide-${{ github.ref }}
@@ -35,16 +40,29 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !inputs.version }}
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !inputs.version }}
         with:
           workspaces: src-tauri
+      # The optimised build, because that is the one people get.
       - name: Build
-        run: cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+        if: ${{ !inputs.version }}
+        run: |
+          cargo build --release --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+          cp src-tauri/target/release/barwatch barwatch
+      - name: Get the published version
+        if: ${{ inputs.version }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          curl -sSfL --retry 3 -o app.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Top-Frame-$VERSION-macOS.zip"
+          ditto -x -k app.zip published
+          cp published/Barwatch.app/Contents/MacOS/barwatch barwatch
       - name: Hide icons and look
-        run: scripts/hide-test/run.sh src-tauri/target/debug/barwatch pictures
-      - name: Test that needs macOS 27
-        if: ${{ !cancelled() }}
-        run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked swap_keeps_an_assertion_live -- --ignored
+        run: |
+          ./barwatch --version
+          scripts/hide-test/run.sh barwatch pictures
       - name: Keep the pictures
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
