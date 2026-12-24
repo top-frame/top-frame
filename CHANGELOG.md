@@ -7,13 +7,14 @@ features of its own.**
 
 ## 5.0.1
 
-**Switching tabs and scrolling through Settings no longer stutter, and the dashboard now looks like Settings:
-flat boxes, plain icons, one accent colour and one set of text sizes.**
+**Switching tabs and scrolling are smoother, and the dashboard now looks like Settings: flat boxes, plain icons,
+one accent colour and one set of text sizes.**
 
 ### Faster
 
 - **Scrolling:** every box, button and switch had soft shadows, and the processor blurred them again for each new
-  strip of the page. They are flat now, so a strip costs a small part of what it did.
+  strip of the page. They are flat now. Measured on two virtual Macs against 5.0.0: with an Intel chip and a 60 Hz
+  screen a median of 56 frames a second instead of 46, and with Apple silicon and 120 Hz no run below 60 any more.
 - **Overview, Network, Processes and Tools:** the page you pick is there at once, and the one you leave fades out
   over it in about an eighth of a second. Before, the new page slid in while it was still being drawn. The
   sections of Settings change the same way. With Reduce Motion, or with motion off, they simply switch.

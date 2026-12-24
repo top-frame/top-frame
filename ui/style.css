@@ -143,6 +143,8 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 /* The Customize panel under the Overview view bar. */
 .ov-custom { display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border-radius: var(--r); background: var(--box); }
 .ov-custom[hidden] { display: none !important; }
+/* Next to a title the link has the same room above and below, not the gap it has under a paragraph. */
+.rowhead .link:not(.btn) { padding: 5px 0; }
 .ov-custom .rowhead { display: flex; align-items: center; gap: 8px; }
 .ov-custom .rowhead b { font-size: 13px; }
 .ov-custom .t { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
