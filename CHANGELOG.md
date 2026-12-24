@@ -5,6 +5,14 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.0.2
+
+- **Large text:** with the text size at 150 % or 200 %, nothing sticks out of its card or the window any more, in the
+  dashboard and in Settings. Rows that sit side by side at 100 % wrap or stack instead. Tools also fits a narrow
+  window at 125 %.
+- **At any text size:** the CPU card fits all cores of an Ultra chip, full IPv6 addresses go on below instead of
+  running past the Addresses card, and the details behind the Ping tile show each server's name and its packet loss.
+
 ## 5.0.1
 
 **Switching tabs and scrolling are smoother, and the dashboard now looks like Settings: flat boxes, plain icons,

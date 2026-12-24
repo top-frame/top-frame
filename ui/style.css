@@ -127,7 +127,7 @@ main { position: relative; z-index: 0; min-height: 0; border-top: .5px solid var
    only the new page. */
 .pane.out, .content.out { z-index: 1; pointer-events: none; }
 /* Labelled clusters: a pane full of cards reads as a list, sections read as groups. */
-.tsec { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.tsec { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 12px; }
 .tsec.one { grid-template-columns: minmax(0, 1fr); }
 .tsec > h2 { grid-column: 1 / -1; margin: 6px 0 -2px 2px; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
 .tsec:first-child > h2 { margin-top: 0; }
@@ -200,11 +200,17 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 /* Each core is a full-height track with its load as the background: it reads at 0% too, and a change
    repaints one bar without laying anything out. The bars step with the data, like Activity Monitor. */
 .cores { display: flex; gap: 4px; height: 28px; margin-top: 5px; }
-.cores i { flex: 0 0 auto; width: 9px; border-radius: 3px; background: linear-gradient(var(--accent), var(--accent)) bottom / 100% var(--h, 2px) no-repeat, var(--track); }
+.cores i { flex: 0 1 9px; border-radius: 3px; background: linear-gradient(var(--accent), var(--accent)) bottom / 100% var(--h, 2px) no-repeat, var(--track); }
 .msg:empty, .list:empty, .kv:empty { display: none; }
 .pill + .sub, .pill + .msg { margin-top: 8px; }
 .coreswrap { display: flex; gap: 14px; }
 .coregroup { margin-top: 11px; min-width: 0; }
+/* More than 24 cores (Ultra chips, a Mac Pro) never fit side by side in a small window: one group below the other. */
+.coreswrap.many, .many .cores { flex-wrap: wrap; }
+.coreswrap.many { row-gap: 0; }
+.coreswrap.many .coregroup { flex-basis: 100% !important; } /* the script sets `flex` on each group */
+.many .cores { height: auto; }
+.many .cores i { height: 28px; }
 .coregroup small { font-size: 11px; color: var(--fg2); white-space: nowrap; }
 .bar { height: 7px; border-radius: 99px; background: var(--track); overflow: hidden; }
 .bar > i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--accent); }
@@ -226,6 +232,10 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 .list .li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .li > span:last-child { font-variant-numeric: tabular-nums; flex: none; }
 .list .li > span:last-child:not(.chip) { color: var(--fg2); }
+/* IP addresses and the ping figures can be longer than the line: they go on below, and the name beside them stays. */
+.list .li.copy > span:first-child, .ov-pop-p[data-of=ping] .li > span:first-child { flex: 1 0 auto; }
+.list .li.copy > span:last-child, .ov-pop-p[data-of=ping] .li > span:last-child { flex: 0 1 auto; text-align: right; overflow-wrap: anywhere; }
+.ov-pop-p[data-of=ping] .li > span:first-child { max-width: 45%; }
 .sub + .list { margin-top: 8px; }
 .vol + .vol { margin-top: 11px; }
 .vol .top { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
@@ -357,6 +367,7 @@ body.settings-body { background: var(--panel); }
 .modrow.off { opacity: .5; }
 .modrow input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); }
 .modrow select, .approw select { max-width: 136px; }
+.modrow .updown { display: contents; } /* only a box with large text, where the arrows wrap as a pair */
 .mods { display: flex; flex-wrap: wrap; gap: 6px; }
 .set .modrow input.iconin { width: 64px; }
 .modrow .iconin { width: 60px; flex: none; padding: 3px 6px; font-size: 12px; }
@@ -534,7 +545,7 @@ input.find { width: 100%; margin-top: 10px; }
 .search-sec { display: block; margin: 18px 2px 6px; padding: 0; border: 0; background: none; color: var(--sel-t); font-size: 13px; font-weight: 600; cursor: pointer; }
 /* A dashboard resized wide lays its cards out in columns. */
 @media (min-width: 720px) {
-  .pane:is(.on, .out) { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-content: start; align-items: start; }
+  .pane:is(.on, .out) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); align-content: start; align-items: start; }
   .pane > .viewbar, .pane > .tiles, .pane > .banner, .pane > .tsec, .pane > .ov-custom, .pane > :empty, .pane > .empty { grid-column: 1 / -1; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
   .tiles.compact { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
@@ -607,12 +618,78 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 /* Keep controls reachable when content is enlarged in a narrow popover. */
 .large-text .shell { grid-template-columns: 164px minmax(0, 1fr); }
 .large-text .shell .content, .large-text .app main { min-width: 0; }
-.large-text .set { flex-wrap: wrap; gap: 8px; }
+.large-text .set { gap: 8px; }
 .large-text .set .t { flex-basis: 100%; }
 .large-text .set input[type=text], .large-text .set select, .large-text .btn { max-width: 100%; }
 .large-text .tiles, .large-text .togs { grid-template-columns: minmax(0, 1fr); }
-.large-text .settings-heading, .large-text .rings { flex-wrap: wrap; }
+.large-text .settings-heading { flex-wrap: wrap; }
 .large-text .card, .large-text .group { overflow-wrap: anywhere; }
+/* Rows that sit side by side at 100% wrap or stack here. Where a card updates every second, what
+   decides the wrap is a fixed flex-basis and not the text, so nothing jumps when a number changes.
+   Never `order`: the keyboard and VoiceOver follow the source. */
+.large-text :is(.ch, .viewbar, .hfoot, .coreswrap, .modrow) { flex-wrap: wrap; }
+.large-text .ch { row-gap: 2px; }
+.large-text .ch .ct { max-width: calc(100% - 30px); } /* the icon and its gap: the title stays beside it */
+.large-text .ch > :is(.cv, .chip, .link), .large-text .viewbar > .link, .large-text .hfoot > .link { margin-left: auto; }
+.large-text .ch > .cv:not(:empty) { min-width: 44px; text-align: right; } /* 9 ms and 124 ms take the same room */
+/* A ring goes above its text once the text would get less than 160px. */
+.large-text :is(.hero, .health, .rings) { display: flex; flex-wrap: wrap; justify-content: center; }
+.large-text :is(.hero, .health, .rings) > :last-child { flex: 1 1 160px; }
+.large-text .health { max-width: 726px; } /* the ring, the gap and .hlist at its widest: centring moves nothing */
+.large-text .hero + .row { flex-wrap: wrap; }
+.large-text .stats3 { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); }
+.large-text .pair { grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); }
+.large-text .hrow { flex-wrap: wrap; row-gap: 4px; }
+.large-text .hrow .grow { flex-basis: 100px; }
+.large-text .hrow .btn { margin-left: auto; }
+.large-text :is(.hrow b, .hrow small, .hfoot .sub) { white-space: normal; }
+.large-text .hfoot .sub { flex-basis: 120px; }
+.large-text .coregroup { flex-basis: 150px !important; margin-top: 4px; }
+.large-text .coregroup small { display: flex; align-items: flex-end; min-height: 2.7em; white-space: normal; } /* room for two lines: the average has one, two or three digits */
+.large-text .coreswrap { gap: 0 14px; }
+.large-text .cores { flex-wrap: wrap; height: auto; }
+.large-text .cores i { height: 28px; }
+/* Label and value share a line while the value needs less than half of it; a longer one goes under
+   its label. Two labels never fit on one line, so the pairs stay together. */
+.large-text .kv { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.large-text .kv > span:nth-child(odd) { flex: 1 1 calc(50% - 13px); white-space: normal; }
+.large-text .kv > span:nth-child(even) { margin-left: auto; }
+.large-text .kv > .battbar { width: 100%; }
+.large-text .ov-pop-p .kv { display: grid; gap: 6px 14px; } /* a tile's sheet is not enlarged: its table stays as it is */
+/* Lists: the value goes under the name when both do not fit. */
+.large-text .list .li { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
+.large-text .list .li > span:first-child { flex: 1 1 auto; max-width: none; white-space: normal; }
+.large-text .list .li > span:nth-of-type(2) { flex: 0 1 auto; text-align: right; }
+.large-text .list .proc-row > span:first-child { flex-basis: 130px; white-space: nowrap; }
+.large-text .plugin-srow-info { flex-basis: 130px; }
+.large-text .plugin-srow .pill { flex: 0 1 auto; }
+.large-text .np { flex-wrap: wrap; }
+.large-text .np .grow { flex-basis: 100%; }
+.large-text .approw .grow { flex-basis: auto; }
+.large-text .approw .tag { margin-left: auto; }
+.large-text .vol .top { flex-wrap: wrap; }
+.large-text .vol .top > :last-child { margin-left: auto; }
+.large-text .wf { flex-wrap: wrap; row-gap: 4px; }
+.large-text .wfn { flex-basis: 85px; }
+.large-text .wfn ~ span { margin-left: auto; }
+.large-text .pill :is(input, select) { min-width: 0; }
+.large-text .pill select { flex-basis: auto; }
+.large-text .ubars { gap: 2px; }
+.large-text .ub span { font-size: 8px; white-space: nowrap; } /* seven day names in a row: 12px and 16px on screen, 11px at 100% */
+/* Settings: a module's name and icon, then its style and arrows. */
+.large-text .modrow { justify-content: flex-end; row-gap: 5px; padding: 7px 0; }
+.large-text .modrow .grow { flex-basis: 130px; }
+.large-text .modrow select { width: 136px; }
+.large-text .modrow .updown { display: flex; gap: 10px; }
+.large-text .modrow input:is([type=date], [type=text]:not(.iconin)) { flex: 1 1 120px; min-width: 0; }
+.large-text .spc .vseg { flex: 0 1 auto; flex-wrap: wrap; }
+.large-text .field-col > .pill { max-width: 100%; }
+.large-text .store-dhead { flex-wrap: wrap; }
+.large-text .store-dcopy { flex-basis: 150px; }
+.large-text .store-dside { align-items: flex-start; max-width: 100%; text-align: left; }
+.large-text .lane-hd b { flex: none; max-width: 100%; }
+.large-text .history-chart { gap: 1px; }
+.large-text .history-mark { min-width: 0; }
 
 /* ---------- 2.5: rows with actions, sub-headings, history charts, plugin env ---------- */
 .li .qbs { display: inline-flex; gap: 4px; margin-left: auto; margin-right: 8px; }
@@ -668,7 +745,7 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .store-chips .chip.on { color: var(--sel-t); background: var(--sel); }
 .store-chips .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .store-count { margin: 0 0 8px; }
-.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(212px, 1fr)); gap: 12px; }
+.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr)); gap: 12px; }
 .store-card { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 14px 14px 12px; border-radius: var(--r); background: var(--panel); cursor: pointer; transition: transform .12s var(--spring); }
 .store-card:hover { background: color-mix(in srgb, var(--fg) 7%, var(--panel)); }
 .store-card:active { transform: scale(.98); }
@@ -788,7 +865,7 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
 .hfoot .link { flex: none; }
 
 /* Quick actions: the name, and what it is doing now. One that is on looks selected. */
-.qgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(140px, calc(25% - 6px)), 1fr)); gap: 8px; }
+.qgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(max(140px, 25% - 6px), 100%), 1fr)); gap: 8px; }
 .qbtn { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 11px; border: 0; border-radius: 11px; background: var(--well); color: var(--fg); text-align: left; transition: transform .12s var(--spring); }
 .qbtn:hover { background: var(--well2); }
 .qbtn:active { transform: scale(.97); }
@@ -835,7 +912,7 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
   .app > .ft .btn { justify-content: flex-start; gap: 12px; padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 500; }
 }
 /* Picture choices: a tiny menu bar on each card shows what the option does. */
-.optcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+.optcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; margin-top: 8px; }
 .optcard { display: flex; flex-direction: column; gap: 9px; padding: 8px 8px 10px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--fg) 4%, transparent); color: var(--fg); font-size: 13px; font-weight: 500; }
 .optcard:hover { background: color-mix(in srgb, var(--fg) 9%, transparent); }
 .optcard.on { color: var(--sel-t); background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 2px var(--accent); }
