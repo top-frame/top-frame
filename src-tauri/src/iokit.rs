@@ -165,172 +165,6 @@ impl Deficit {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn deficit_needs_a_known_rating_and_a_sustained_draw() {
-        let mut d = Deficit::default();
-        assert_eq!(d.observe(0, None, Some(50.0)), None, "unknown wattage never shows");
-        assert_eq!(d.observe(10, Some(30), Some(20.0)), None, "within the rating");
-        assert_eq!(d.observe(100, Some(30), Some(45.0)), None);
-        assert_eq!(d.observe(399, Some(30), Some(45.0)), None, "only 299 s below the rating");
-        assert_eq!(d.observe(400, Some(30), Some(35.0)), Some((30, (125.0_f64 / 3.0) as f32)), "300 s, averaged over the run");
-        assert_eq!(d.observe(401, Some(30), Some(20.0)), None, "back within the rating resets the run");
-        assert_eq!(d.observe(402, None, Some(45.0)), None, "unknown wattage resets too");
-        assert_eq!(d.observe(900, Some(30), Some(45.0)), None);
-    }
-
-    /// Manual check: `cargo test disk_totals_this_mac -- --ignored --nocapture`. Compare with Activity Monitor.
-    #[test]
-    #[ignore]
-    fn disk_totals_this_mac() {
-        let (read, written) = disk_totals().expect("no block storage driver with statistics");
-        println!("read {read} bytes, written {written} bytes since boot");
-    }
-
-    #[test]
-    fn ac_discharge_boundary_is_shared() {
-        assert!(is_on_ac(true, -99));
-        assert!(!is_on_ac(true, AC_DISCHARGE_MA));
-        assert!(!is_on_ac(false, 500));
-    }
-
-    /// Manual check: `cargo test battery_this_mac -- --ignored --nocapture`. Prints the live pack
-    /// reading; on macOS 27 the temperature comes from the `AppleSmartBatteryPack`'s `BatteryData`.
-    #[test]
-    #[ignore]
-    fn battery_this_mac() {
-        let b = battery().expect("no AppleSmartBattery");
-        println!("{}", serde_json::to_string_pretty(&b).unwrap());
-        assert!(b.temp_c.is_some(), "the pack temperature should not be missing on this Mac");
-    }
-
-    fn props(pairs: &[(&'static str, CFType)]) -> Props {
-        let pairs: Vec<(CFString, CFType)> = pairs.iter().map(|(k, v)| (CFString::from_static_string(k), v.clone())).collect();
-        Props::Dict(CFDictionary::from_CFType_pairs(&pairs))
-    }
-    fn num(v: i64) -> CFType {
-        CFNumber::from(v).as_CFType()
-    }
-    fn flag(v: bool) -> CFType {
-        CFBoolean::from(v).as_CFType()
-    }
-    fn nested(pairs: &[(&'static str, CFType)]) -> CFType {
-        let Props::Dict(d) = props(pairs) else { unreachable!() };
-        d.as_CFType()
-    }
-
-    #[test]
-    fn battery_health_comes_from_the_nested_capacities() {
-        let p = props(&[
-            ("CurrentCapacity", num(50)),
-            ("MaxCapacity", num(100)),
-            (
-                "BatteryData",
-                nested(&[
-                    ("DesignCapacity", num(5000)),
-                    ("AppleRawMaxCapacity", num(4500)),
-                    ("DesignVoltage", num(11400)),
-                    ("Temperature", num(3019)),
-                ]),
-            ),
-            ("TimeRemaining", num(65535)),
-            ("Voltage", num(12000)),
-            ("Amperage", num(-1000)),
-            ("ExternalConnected", flag(false)),
-        ]);
-        let b = parse_battery(&p).unwrap();
-        assert_eq!(b.percent, 50.0);
-        assert_eq!(b.health, Some(90.0));
-        assert_eq!(b.design_mah, Some(5000));
-        assert_eq!(b.design_mv, Some(11400));
-        assert_eq!(b.temp_c, Some(30.19), "Temperature in the nested BatteryData");
-        assert_eq!(b.minutes, None, "65535 is the not-yet-known sentinel");
-        assert_eq!(b.amperage_ma, Some(-1000));
-        assert_eq!(b.watts, Some(12.0), "absolute value of 12 V times 1 A");
-        assert!(!b.on_ac);
-    }
-
-    #[test]
-    fn flat_battery_keys_and_instant_current_fallback() {
-        let p = props(&[
-            ("CurrentCapacity", num(80)),
-            ("MaxCapacity", num(100)),
-            ("DesignCapacity", num(6000)),
-            ("AppleRawMaxCapacity", num(5400)),
-            ("TimeRemaining", num(75)),
-            ("Temperature", num(3050)),
-            ("Voltage", num(12000)),
-            ("InstantAmperage", num(0)),
-            ("Amperage", num(500)),
-            ("ExternalConnected", flag(true)),
-            ("IsCharging", flag(true)),
-        ]);
-        let b = parse_battery(&p).unwrap();
-        assert_eq!(b.health, Some(90.0));
-        assert_eq!(b.minutes, Some(75));
-        assert_eq!(b.temp_c, Some(30.5));
-        assert_eq!(b.amperage_ma, Some(500), "a zero InstantAmperage falls back to Amperage");
-        assert_eq!(b.watts, Some(6.0));
-        assert!(b.on_ac && b.charging);
-    }
-
-    #[test]
-    fn watts_and_milliamps_come_from_the_same_reading() {
-        let p = props(&[("CurrentCapacity", num(50)), ("Voltage", num(12000)), ("InstantAmperage", num(-500)), ("Amperage", num(1000))]);
-        let b = parse_battery(&p).unwrap();
-        assert_eq!(b.amperage_ma, Some(-500));
-        assert_eq!(b.watts, Some(6.0));
-    }
-
-    #[test]
-    fn battery_celsius_drops_implausible_readings() {
-        assert_eq!(celsius(3019), Some(30.19));
-        assert_eq!(celsius(-2000), Some(-20.0));
-        assert_eq!(celsius(12000), None);
-        assert_eq!(celsius(0), Some(0.0));
-    }
-
-    #[test]
-    fn bluetooth_keeps_identically_named_devices_without_an_address() {
-        let mut seen = vec![];
-        assert!(is_new_device(&mut seen, None));
-        assert!(is_new_device(&mut seen, None));
-        assert!(is_new_device(&mut seen, Some("aa-bb".into())));
-        assert!(!is_new_device(&mut seen, Some("aa-bb".into())), "the same address is one device");
-    }
-
-    const BT_JSON: &str = r#"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on"},
-        "device_connected":[
-          {"AirPods Pro":{"device_address":"AA:BB","device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"78%","device_batteryLevelCase":"72%"}},
-          {"Bose QC":{"device_address":"CC:DD","device_minorType":"Headphones","device_batteryLevelMain":"64%"}},
-          {"Magic Keyboard":{"device_address":"EE:FF","device_minorType":"Keyboard"}},
-          {"Broken Speaker":{"device_address":"11:22","device_batteryLevelMain":"n/a"}}
-        ],
-        "device_not_connected":[{"Old Speaker":{"device_address":"33:44","device_batteryLevelMain":"50%"}}]}]}"#;
-
-    #[test]
-    fn audio_levels_come_from_the_connected_devices_only() {
-        let list = parse_accessories(BT_JSON);
-        let names: Vec<&str> = list.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["AirPods Pro", "Bose QC", "Magic Keyboard", "Broken Speaker"], "disconnected devices are not listed");
-        assert_eq!(list[0].percent, Some(72), "earbuds and case: the lowest level");
-        assert_eq!(list[1].percent, Some(64));
-        assert_eq!(list[2].percent, None, "no level published: omitted from the battery list, never 0");
-        assert_eq!(list[3].percent, None, "an unreadable level is no level");
-        assert!(parse_accessories("not json").is_empty());
-    }
-
-    #[test]
-    fn audio_levels_merge_into_the_hid_list_without_duplicates() {
-        let hid = vec![Device { id: "aa".into(), name: "Bose QC".into(), percent: 60 }];
-        let merged = merge_audio(hid, &parse_accessories(BT_JSON));
-        let shown: Vec<(&str, u32)> = merged.iter().map(|d| (d.name.as_str(), d.percent)).collect();
-        assert_eq!(shown, [("Bose QC", 60), ("AirPods Pro", 72)], "the HID entry wins; no-level devices are left out");
-    }
-}
-
 /// A battery `Temperature` value in hundredths of a °C, if it is a plausible pack reading.
 fn celsius(raw: i64) -> Option<f32> {
     let t = raw as f32 / 100.0;
@@ -529,4 +363,170 @@ fn merge_audio(mut out: Vec<Device>, audio: &[Accessory]) -> Vec<Device> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn deficit_needs_a_known_rating_and_a_sustained_draw() {
+        let mut d = Deficit::default();
+        assert_eq!(d.observe(0, None, Some(50.0)), None, "unknown wattage never shows");
+        assert_eq!(d.observe(10, Some(30), Some(20.0)), None, "within the rating");
+        assert_eq!(d.observe(100, Some(30), Some(45.0)), None);
+        assert_eq!(d.observe(399, Some(30), Some(45.0)), None, "only 299 s below the rating");
+        assert_eq!(d.observe(400, Some(30), Some(35.0)), Some((30, (125.0_f64 / 3.0) as f32)), "300 s, averaged over the run");
+        assert_eq!(d.observe(401, Some(30), Some(20.0)), None, "back within the rating resets the run");
+        assert_eq!(d.observe(402, None, Some(45.0)), None, "unknown wattage resets too");
+        assert_eq!(d.observe(900, Some(30), Some(45.0)), None);
+    }
+
+    /// Manual check: `cargo test disk_totals_this_mac -- --ignored --nocapture`. Compare with Activity Monitor.
+    #[test]
+    #[ignore]
+    fn disk_totals_this_mac() {
+        let (read, written) = disk_totals().expect("no block storage driver with statistics");
+        println!("read {read} bytes, written {written} bytes since boot");
+    }
+
+    #[test]
+    fn ac_discharge_boundary_is_shared() {
+        assert!(is_on_ac(true, -99));
+        assert!(!is_on_ac(true, AC_DISCHARGE_MA));
+        assert!(!is_on_ac(false, 500));
+    }
+
+    /// Manual check: `cargo test battery_this_mac -- --ignored --nocapture`. Prints the live pack
+    /// reading; on macOS 27 the temperature comes from the `AppleSmartBatteryPack`'s `BatteryData`.
+    #[test]
+    #[ignore]
+    fn battery_this_mac() {
+        let b = battery().expect("no AppleSmartBattery");
+        println!("{}", serde_json::to_string_pretty(&b).unwrap());
+        assert!(b.temp_c.is_some(), "the pack temperature should not be missing on this Mac");
+    }
+
+    fn props(pairs: &[(&'static str, CFType)]) -> Props {
+        let pairs: Vec<(CFString, CFType)> = pairs.iter().map(|(k, v)| (CFString::from_static_string(k), v.clone())).collect();
+        Props::Dict(CFDictionary::from_CFType_pairs(&pairs))
+    }
+    fn num(v: i64) -> CFType {
+        CFNumber::from(v).as_CFType()
+    }
+    fn flag(v: bool) -> CFType {
+        CFBoolean::from(v).as_CFType()
+    }
+    fn nested(pairs: &[(&'static str, CFType)]) -> CFType {
+        let Props::Dict(d) = props(pairs) else { unreachable!() };
+        d.as_CFType()
+    }
+
+    #[test]
+    fn battery_health_comes_from_the_nested_capacities() {
+        let p = props(&[
+            ("CurrentCapacity", num(50)),
+            ("MaxCapacity", num(100)),
+            (
+                "BatteryData",
+                nested(&[
+                    ("DesignCapacity", num(5000)),
+                    ("AppleRawMaxCapacity", num(4500)),
+                    ("DesignVoltage", num(11400)),
+                    ("Temperature", num(3019)),
+                ]),
+            ),
+            ("TimeRemaining", num(65535)),
+            ("Voltage", num(12000)),
+            ("Amperage", num(-1000)),
+            ("ExternalConnected", flag(false)),
+        ]);
+        let b = parse_battery(&p).unwrap();
+        assert_eq!(b.percent, 50.0);
+        assert_eq!(b.health, Some(90.0));
+        assert_eq!(b.design_mah, Some(5000));
+        assert_eq!(b.design_mv, Some(11400));
+        assert_eq!(b.temp_c, Some(30.19), "Temperature in the nested BatteryData");
+        assert_eq!(b.minutes, None, "65535 is the not-yet-known sentinel");
+        assert_eq!(b.amperage_ma, Some(-1000));
+        assert_eq!(b.watts, Some(12.0), "absolute value of 12 V times 1 A");
+        assert!(!b.on_ac);
+    }
+
+    #[test]
+    fn flat_battery_keys_and_instant_current_fallback() {
+        let p = props(&[
+            ("CurrentCapacity", num(80)),
+            ("MaxCapacity", num(100)),
+            ("DesignCapacity", num(6000)),
+            ("AppleRawMaxCapacity", num(5400)),
+            ("TimeRemaining", num(75)),
+            ("Temperature", num(3050)),
+            ("Voltage", num(12000)),
+            ("InstantAmperage", num(0)),
+            ("Amperage", num(500)),
+            ("ExternalConnected", flag(true)),
+            ("IsCharging", flag(true)),
+        ]);
+        let b = parse_battery(&p).unwrap();
+        assert_eq!(b.health, Some(90.0));
+        assert_eq!(b.minutes, Some(75));
+        assert_eq!(b.temp_c, Some(30.5));
+        assert_eq!(b.amperage_ma, Some(500), "a zero InstantAmperage falls back to Amperage");
+        assert_eq!(b.watts, Some(6.0));
+        assert!(b.on_ac && b.charging);
+    }
+
+    #[test]
+    fn watts_and_milliamps_come_from_the_same_reading() {
+        let p = props(&[("CurrentCapacity", num(50)), ("Voltage", num(12000)), ("InstantAmperage", num(-500)), ("Amperage", num(1000))]);
+        let b = parse_battery(&p).unwrap();
+        assert_eq!(b.amperage_ma, Some(-500));
+        assert_eq!(b.watts, Some(6.0));
+    }
+
+    #[test]
+    fn battery_celsius_drops_implausible_readings() {
+        assert_eq!(celsius(3019), Some(30.19));
+        assert_eq!(celsius(-2000), Some(-20.0));
+        assert_eq!(celsius(12000), None);
+        assert_eq!(celsius(0), Some(0.0));
+    }
+
+    #[test]
+    fn bluetooth_keeps_identically_named_devices_without_an_address() {
+        let mut seen = vec![];
+        assert!(is_new_device(&mut seen, None));
+        assert!(is_new_device(&mut seen, None));
+        assert!(is_new_device(&mut seen, Some("aa-bb".into())));
+        assert!(!is_new_device(&mut seen, Some("aa-bb".into())), "the same address is one device");
+    }
+
+    const BT_JSON: &str = r#"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on"},
+        "device_connected":[
+          {"AirPods Pro":{"device_address":"AA:BB","device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"78%","device_batteryLevelCase":"72%"}},
+          {"Bose QC":{"device_address":"CC:DD","device_minorType":"Headphones","device_batteryLevelMain":"64%"}},
+          {"Magic Keyboard":{"device_address":"EE:FF","device_minorType":"Keyboard"}},
+          {"Broken Speaker":{"device_address":"11:22","device_batteryLevelMain":"n/a"}}
+        ],
+        "device_not_connected":[{"Old Speaker":{"device_address":"33:44","device_batteryLevelMain":"50%"}}]}]}"#;
+
+    #[test]
+    fn audio_levels_come_from_the_connected_devices_only() {
+        let list = parse_accessories(BT_JSON);
+        let names: Vec<&str> = list.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["AirPods Pro", "Bose QC", "Magic Keyboard", "Broken Speaker"], "disconnected devices are not listed");
+        assert_eq!(list[0].percent, Some(72), "earbuds and case: the lowest level");
+        assert_eq!(list[1].percent, Some(64));
+        assert_eq!(list[2].percent, None, "no level published: omitted from the battery list, never 0");
+        assert_eq!(list[3].percent, None, "an unreadable level is no level");
+        assert!(parse_accessories("not json").is_empty());
+    }
+
+    #[test]
+    fn audio_levels_merge_into_the_hid_list_without_duplicates() {
+        let hid = vec![Device { id: "aa".into(), name: "Bose QC".into(), percent: 60 }];
+        let merged = merge_audio(hid, &parse_accessories(BT_JSON));
+        let shown: Vec<(&str, u32)> = merged.iter().map(|d| (d.name.as_str(), d.percent)).collect();
+        assert_eq!(shown, [("Bose QC", 60), ("AirPods Pro", 72)], "the HID entry wins; no-level devices are left out");
+    }
 }
