@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mac-check
+  group: mac-check-motion
   cancel-in-progress: true
 jobs:
   scroll:
