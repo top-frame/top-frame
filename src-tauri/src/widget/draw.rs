@@ -103,8 +103,25 @@ fn ink(alpha: f64) -> Retained<NSColor> {
     NSColor::colorWithWhite_alpha(0.0, alpha)
 }
 
+/// A box with squircle corners, the shape the dashboard and the website use (`--sq` in ui/style.css):
+/// a quarter of |x|^4 + |y|^4 = 1 per corner, 1.8 times as long as a round one that looks as round.
 fn rrect(x: f64, y: f64, w: f64, h: f64, r: f64) -> Retained<NSBezierPath> {
-    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)), r, r)
+    let r = (r * 1.8).min(w / 2.0).min(h / 2.0).max(0.0);
+    let k = r * 0.09; // how far the curve's handles stay off the corner
+    let (x1, y1) = (x + w, y + h);
+    let pt = NSPoint::new;
+    let p = NSBezierPath::bezierPath();
+    p.moveToPoint(pt(x + r, y));
+    p.lineToPoint(pt(x1 - r, y));
+    p.curveToPoint_controlPoint1_controlPoint2(pt(x1, y + r), pt(x1 - k, y), pt(x1, y + k));
+    p.lineToPoint(pt(x1, y1 - r));
+    p.curveToPoint_controlPoint1_controlPoint2(pt(x1 - r, y1), pt(x1, y1 - k), pt(x1 - k, y1));
+    p.lineToPoint(pt(x + r, y1));
+    p.curveToPoint_controlPoint1_controlPoint2(pt(x, y1 - r), pt(x + k, y1), pt(x, y1 - k));
+    p.lineToPoint(pt(x, y + r));
+    p.curveToPoint_controlPoint1_controlPoint2(pt(x + r, y), pt(x, y + k), pt(x + k, y));
+    p.closePath();
+    p
 }
 
 fn fill_rrect(x: f64, y: f64, w: f64, h: f64, r: f64, alpha: f64) {

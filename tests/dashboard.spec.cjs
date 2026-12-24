@@ -1945,3 +1945,24 @@ test("a gallery theme installed earlier does not come back after another choice"
   await page.evaluate((r) => window.__applyInstalledTheme(r), record);
   expect(await theme()).not.toBe("matcha");
 });
+
+for (const hash of ["#mock", "#mock-net", "#mock-tools", "#mock-settings"]) test(`every corner is a squircle: ${hash}`, async ({ page }) => {
+  await page.goto("/index.html" + hash);
+  await expect(page.locator(hash === "#mock-settings" ? ".content .group" : ".pane.on .card").first()).toBeVisible();
+  const seen = await page.evaluate(() => {
+    const dots = ".status i, .hdot, .arow i, .legend i, .nav.changed, .sparkwrap .dot, .lights i, .snow i", out = { squircles: 0, round: [] };
+    // Engines name the value differently: the keyword, or the superellipse it stands for.
+    const squircle = (v) => v === "squircle" || v === "superellipse(2)";
+    for (const e of document.querySelectorAll("body *")) for (const pseudo of [null, "::before", "::after"]) {
+      const c = getComputedStyle(e, pseudo);
+      if ((pseudo && c.content === "none") || !(parseFloat(c.borderTopLeftRadius) || parseFloat(c.borderBottomRightRadius)) || e.matches(dots)) continue;
+      if (squircle(c.cornerTopLeftShape) && squircle(c.cornerBottomRightShape)) out.squircles++; else out.round.push((e.className || e.tagName) + (pseudo || "") + " " + c.cornerTopLeftShape);
+    }
+    const root = getComputedStyle(document.documentElement);
+    return { ...out, sq: root.getPropertyValue("--sq").trim(), svg: document.querySelectorAll("rect[rx]").length };
+  });
+  expect(seen.round).toEqual([]);
+  expect(seen.squircles).toBeGreaterThan(10);
+  expect(seen.sq).toBe("1.8");
+  expect(seen.svg).toBe(0); // icons are drawn with paths: corner-shape does not reach an SVG rect
+});

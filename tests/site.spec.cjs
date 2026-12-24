@@ -584,3 +584,13 @@ test("5.0 page: letters fall, can be thrown, and land on their place in the menu
   });
   expect(off).toBeLessThan(1);
 });
+
+// A radius without --sq would look too square as a squircle; pills (99px, 999px) and circles (50%) need no factor.
+test("every corner radius in the app and on the website is scaled for its squircle", () => {
+  for (const file of ["../ui/style.css", "../ui/themes.css", "static/css/site.css", "static/release.css", "static/5/styles.css", "templates/page.html", "../site/index.html"]) {
+    const plain = [...web(file).matchAll(/radius\s*:\s*([^;}\n]+)/g)].map((m) => m[1])
+      .filter((v) => !v.includes("var(--sq)") && /[\d.]+(px|rem|em|cqw)\b/.test(v.replace(/\b9{2,3}px\b/g, "")));
+    expect(plain, file).toEqual([]);
+  }
+  for (const file of ["../ui/style.css", "static/css/site.css", "static/5/styles.css"]) expect(web(file), file).toMatch(/@supports \(corner-shape: squircle\) \{\s*:root \{ --sq: 1\.8; \}\s*\*, ::before, ::after \{ corner-shape: squircle; \}/);
+});

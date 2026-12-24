@@ -238,7 +238,8 @@ extern "C" fn on_usr1(_: libc::c_int) {
 /// A web view configuration without accelerated drawing. With it, every repaint (the dashboard
 /// updates once a second) made "Top Frame Graphics and Media" hold about 200 MB of Metal memory
 /// for as long as the window was open; without it the GPU process stays near 10 MB (a little more
-/// CPU while the dashboard is open). Also lifts WebKit's cap near 60 fps, so ProMotion displays
+/// CPU while the dashboard is open). Turns `corner-shape` on where a WebKit has it but leaves it off (style.css draws
+/// every corner with it). Also lifts WebKit's cap near 60 fps, so ProMotion displays
 /// draw drags and other page-driven motion at their full rate. Do NOT turn off `UseGPUProcessForDOMRenderingEnabled`
 /// instead: the window then paints nothing on screen (5.0.0-beta.2). Uses WebKit's feature SPI,
 /// checked at runtime: if a macOS release drops it, the default configuration is used.
@@ -264,9 +265,12 @@ fn lean_webview_config() -> Option<objc2::rc::Retained<objc2_web_kit::WKWebViewC
         for i in 0..n {
             let f: *mut AnyObject = msg_send![&*features, objectAtIndex: i];
             let key: Option<Retained<NSString>> = msg_send![f, key];
-            if key.is_some_and(|k| matches!(&*k.to_string(), "AcceleratedDrawingEnabled" | "PreferPageRenderingUpdatesNear60FPSEnabled")) {
-                let _: () = msg_send![&*prefs, _setEnabled: false, forFeature: f];
-            }
+            let on = match key.map(|k| k.to_string()).as_deref() {
+                Some("AcceleratedDrawingEnabled" | "PreferPageRenderingUpdatesNear60FPSEnabled") => false,
+                Some("CSSCornerShapeEnabled") => true,
+                _ => continue,
+            };
+            let _: () = msg_send![&*prefs, _setEnabled: on, forFeature: f];
         }
         Some(cfg)
     }
@@ -426,6 +430,8 @@ fn round_corners(w: &tauri::WebviewWindow, radius: f64) {
         let layer: *mut AnyObject = msg_send![view, layer];
         if !layer.is_null() {
             let _: () = msg_send![layer, setCornerRadius: radius];
+            // kCACornerCurveContinuous (macOS 10.15): the corner macOS gives its own windows.
+            let _: () = msg_send![layer, setCornerCurve: &*objc2_foundation::NSString::from_str("continuous")];
             let _: () = msg_send![layer, setMasksToBounds: Bool::YES];
         }
     }
@@ -603,7 +609,7 @@ pub fn run_lidpage(url: &str, secs: u64, label: &str) {
     let end = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) + secs * 1000;
     let label = serde_json::to_string(label).unwrap_or_default();
     let script = format!(
-        r#"(()=>{{const end={end},act={label};const add=()=>{{if(document.getElementById("__bwlid"))return;const d=document.createElement("div");d.id="__bwlid";d.style.cssText="position:fixed;z-index:2147483647;left:50%;top:14px;transform:translateX(-50%);background:rgba(24,24,27,.94);color:#fff;font:600 15px -apple-system,system-ui;padding:9px 10px 9px 16px;border-radius:12px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 28px rgba(0,0,0,.4)";const t=document.createElement("span");const b=document.createElement("button");b.textContent="Cancel lid action";b.style.cssText="font:600 14px -apple-system,system-ui;padding:7px 12px;border-radius:8px;border:0;background:#ff453a;color:#fff;cursor:pointer";b.onclick=()=>{{location.href="topframe-lid://cancel"}};d.append(t,b);(document.body||document.documentElement).append(d);const tick=()=>{{const s=Math.max(0,Math.ceil((end-Date.now())/1000));t.textContent=act==="preview"?"Preview: lid action in "+s+" s":"Top Frame will "+act+" in "+s+" s"}};tick();setInterval(tick,250)}};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",add);else add()}})();"#
+        r#"(()=>{{const end={end},act={label};const add=()=>{{if(document.getElementById("__bwlid"))return;const q=CSS.supports("corner-shape:squircle")?1.8:1;const d=document.createElement("div");d.id="__bwlid";d.style.cssText="position:fixed;z-index:2147483647;left:50%;top:14px;transform:translateX(-50%);background:rgba(24,24,27,.94);color:#fff;font:600 15px -apple-system,system-ui;padding:9px 10px 9px 16px;corner-shape:squircle;border-radius:"+12*q+"px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 28px rgba(0,0,0,.4)";const t=document.createElement("span");const b=document.createElement("button");b.textContent="Cancel lid action";b.style.cssText="font:600 14px -apple-system,system-ui;padding:7px 12px;corner-shape:squircle;border-radius:"+8*q+"px;border:0;background:#ff453a;color:#fff;cursor:pointer";b.onclick=()=>{{location.href="topframe-lid://cancel"}};d.append(t,b);(document.body||document.documentElement).append(d);const tick=()=>{{const s=Math.max(0,Math.ceil((end-Date.now())/1000));t.textContent=act==="preview"?"Preview: lid action in "+s+" s":"Top Frame will "+act+" in "+s+" s"}};tick();setInterval(tick,250)}};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",add);else add()}})();"#
     );
     let app = tauri::Builder::default()
         .setup(move |app| {
