@@ -1,0 +1,47 @@
+# Temporary, for this branch only: which menu bar icons macOS 27 really hides. Removed before merging.
+name: Hide probe
+on:
+  push:
+    branches: [claude/charming-wright-n1v872]
+    paths: [.github/workflows/hide-probe.yml, .github/hide-probe/**]
+permissions:
+  contents: read
+concurrency:
+  group: hide-probe
+  cancel-in-progress: true
+jobs:
+  api:
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: bash .github/hide-probe/api.sh
+  released:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: |
+          curl -sSfL --retry 3 -o /tmp/tf.zip https://github.com/top-frame/top-frame/releases/download/v5.0.3/Top-Frame-5.0.3-macOS.zip
+          mkdir -p /tmp/released && ditto -x -k /tmp/tf.zip /tmp/released
+          sudo cp -R /tmp/released/Barwatch.app "/Applications/Top Frame.app"; sudo chown -R "$(id -un)" "/Applications/Top Frame.app"
+          bash .github/hide-probe/app.sh released "/Applications/Top Frame.app"
+  branch:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, shared-key: hide-probe }
+      - run: cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked 2>&1 | tail -3
+      - run: |
+          curl -sSfL --retry 3 -o /tmp/tf.zip https://github.com/top-frame/top-frame/releases/download/v5.0.3/Top-Frame-5.0.3-macOS.zip
+          mkdir -p /tmp/released && ditto -x -k /tmp/tf.zip /tmp/released
+          sudo cp -R /tmp/released/Barwatch.app "/Applications/Top Frame.app"; sudo chown -R "$(id -un)" "/Applications/Top Frame.app"
+          cp src-tauri/target/debug/barwatch "/Applications/Top Frame.app/Contents/MacOS/barwatch"
+          codesign -s - -f --deep "/Applications/Top Frame.app"
+          bash .github/hide-probe/app.sh branch "/Applications/Top Frame.app"
