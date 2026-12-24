@@ -1,0 +1,52 @@
+name: Hide icons
+
+# Hiding, on a real macOS 27 menu bar: puts small apps with coloured icons next to Top Frame and checks on
+# screenshots which icons macOS draws (scripts/hide-test/run.sh). The Macs of macos.yml run macOS 26, which
+# cannot hide icons. macOS 27 runners are scarce as well: a job can wait 15 minutes and then be dropped. So
+# this runs only when a change can affect hiding. When a job was dropped, run it by hand:
+# `gh workflow run hide.yml --ref BRANCH`.
+
+on:
+  pull_request:
+    paths:
+      - src-tauri/src/hide.rs
+      - src-tauri/src/switches.rs
+      - src-tauri/src/mouse.rs
+      - scripts/hide-test/**
+      - .github/workflows/hide.yml
+  workflow_dispatch:
+
+concurrency:
+  group: hide-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: hide icons (macOS 27)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build
+        run: cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+      - name: Hide icons and look
+        run: scripts/hide-test/run.sh src-tauri/target/debug/barwatch pictures
+      - name: Test that needs macOS 27
+        if: ${{ !cancelled() }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked swap_keeps_an_assertion_live -- --ignored
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: menu-bar
+          path: pictures
+          retention-days: 7

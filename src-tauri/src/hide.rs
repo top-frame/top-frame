@@ -295,6 +295,11 @@ fn picks(cfg: &HideSettings, mode: Mode) -> HashSet<String> {
     hidden.iter().chain(always).filter(|id| *id != OWN_ID && !cfg.visible.contains(id)).cloned().collect()
 }
 
+/// Whether `mode` hides one of these apps by name.
+pub fn picks_any(cfg: &HideSettings, mode: Mode, ids: &[String]) -> bool {
+    !ids.is_empty() && ids.iter().any(|id| picks(cfg, mode).contains(id))
+}
+
 /// Whether `mode` needs the allow-list on top of the switches: to hide macOS's own items, every app that is not in
 /// Visible, or `rest`, the picked apps without a switch.
 pub fn needs_list(cfg: &HideSettings, mode: Mode, rest: &[String]) -> bool {
@@ -364,8 +369,8 @@ pub fn meeting_list(cfg: &HideSettings, own: &str) -> (Vec<i32>, Vec<String>) {
 /// Meeting mode's menu bar (see `meeting_list`). Leaves `mode()` alone, so leaving the meeting goes
 /// back to it. Main thread only.
 pub fn meeting(cfg: &HideSettings) -> Result<Applied, String> {
-    // Picked apps stay off, except the ones the meeting shows.
-    let mut off = if cfg.enabled { picks(cfg, mode()) } else { HashSet::new() };
+    // Picked apps stay off, except the ones the meeting shows: `Hidden` is also what follows it.
+    let mut off = if cfg.enabled { picks(cfg, Mode::Hidden) } else { HashSet::new() };
     off.retain(|id| !cfg.meeting_visible.contains(id));
     switch_off(&off);
     LISTED.store(true, Relaxed);

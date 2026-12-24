@@ -1,6 +1,7 @@
-// look FOLDER NAME [a+ b- …]: takes a screenshot and checks which coloured icons are in the menu bar.
-// `a+` means a has to show, `b-` that it must not. ICONS="a=ff0000 b=00c800" names the colours. The strip of the
-// menu bar is kept in FOLDER. Ends with 1 when an icon is wrong and with 2 without a screenshot.
+// look FOLDER NAME [a+ b- =ca …]: takes a screenshot and checks which coloured icons are in the menu bar.
+// `a+` means a has to show, `b-` that it must not, `=ca` that c and a show in this order and no other does.
+// ICONS="a=ff0000 b=00c800" names the colours. The strip of the menu bar is kept in FOLDER. Ends with 1 when
+// something is wrong and with 2 without a screenshot.
 import AppKit
 
 let args = CommandLine.arguments
@@ -29,18 +30,23 @@ let icons = (ProcessInfo.processInfo.environment["ICONS"] ?? "").split(separator
     let parts = pair.split(separator: "=")
     return (String(parts[0]), Int(parts[1], radix: 16)!)
 }
-func shows(_ rgb: Int) -> Bool {
-    var count = 0
-    for i in stride(from: 0, to: width * height * 4, by: 4) {
-        let off = abs(Int(pixels[i]) - (rgb >> 16 & 255)) + abs(Int(pixels[i + 1]) - (rgb >> 8 & 255)) + abs(Int(pixels[i + 2]) - (rgb & 255))
-        if off < 60 { count += 1 }
+/// Where the icon of this colour starts, if it is in the menu bar.
+func left(_ rgb: Int) -> Int? {
+    var (count, first) = (0, width)
+    for y in 0..<height {
+        for x in 0..<width {
+            let i = (y * width + x) * 4
+            let off = abs(Int(pixels[i]) - (rgb >> 16 & 255)) + abs(Int(pixels[i + 1]) - (rgb >> 8 & 255)) + abs(Int(pixels[i + 2]) - (rgb & 255))
+            if off < 60 { (count, first) = (count + 1, min(first, x)) }
+        }
     }
-    return count >= Int(60 * scale * scale)
+    return count >= Int(60 * scale * scale) ? first : nil
 }
-let seen = Dictionary(uniqueKeysWithValues: icons.map { ($0.0, shows($0.1)) })
-let wrong = wanted.filter { seen[String($0.dropLast())] != $0.hasSuffix("+") }
-print("\(wrong.isEmpty ? "PASS" : "FAIL") \(name): " + icons.map { "\($0.0)\(seen[$0.0]! ? "+" : "-")" }.joined(separator: " ")
-    + (wrong.isEmpty ? "" : "   wanted " + wrong.joined(separator: " ")))
+let seen = icons.compactMap { icon in left(icon.1).map { (icon.0, $0) } }
+let order = seen.sorted { $0.1 < $1.1 }.map(\.0).joined()
+let wrong = wanted.filter { $0.hasPrefix("=") ? order != $0.dropFirst() : order.contains($0.dropLast()) != $0.hasSuffix("+") }
+print("\(wrong.isEmpty ? "PASS" : "FAIL") \(name): " + icons.map { "\($0.0)\(order.contains($0.0) ? "+" : "-")" }.joined(separator: " ")
+    + "  from left: \(order)" + (wrong.isEmpty ? "" : "   wanted " + wrong.joined(separator: " ")))
 if let strip = bar.makeImage() {
     try? NSBitmapImageRep(cgImage: strip).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
 }

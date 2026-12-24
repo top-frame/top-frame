@@ -28,7 +28,7 @@ Top Frame is a free, open-source (GPL-3.0-or-later) menu bar app for macOS 12 an
 | --- | --- |
 | Name | Top Frame (one word in the command line: `topframe`) |
 | Price | Free |
-| Version | 5.0.3 is the current stable release. 5.0 came out on 24 December 2026. |
+| Version | 5.0.4 is the current stable release. 5.0 came out on 24 December 2026. |
 | License | GPL-3.0-or-later |
 | Platforms | macOS 12 and later, Apple silicon and Intel; Windows 10/11 and Linux x86_64 previews |
 | Memory | 16 MB at idle on an M3 Max; 13 MB in everyday use on the 5.0 beta (one Mac, 12 hours) |

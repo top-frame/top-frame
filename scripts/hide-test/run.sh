@@ -43,12 +43,12 @@ ICON_COLOUR=$(colour e) launch "$work/icon"
 fails=0 shots=0
 result() { echo "$1"; [[ $1 == PASS* ]] || fails=$((fails + 1)); }
 soon() { # soon NAME WANTED…: right within a few seconds
-  local out; shots=$((shots + 1))
+  shots=$((shots + 1))
   for _ in $(seq "${TRIES:-8}"); do out=$(./look "$pictures" "$(printf %02d $shots)-$1" "${@:2}") && break; sleep .5; done
   result "$out"
 }
 still() { # still NAME WANTED…: right now, and in every look of the next few seconds
-  local out; shots=$((shots + 1))
+  shots=$((shots + 1))
   for _ in 1 2 3 4 5 6; do out=$(./look "$pictures" "$(printf %02d $shots)-$1" "${@:2}") || break; sleep .3; done
   result "$out"
 }
@@ -59,6 +59,16 @@ import json, socket, sys
 s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect(sys.argv[1])
 s.sendall((json.dumps({"v": 1, "cmd": sys.argv[2], "args": json.loads(sys.argv[3])}) + "\n").encode())
 print(s.makefile().readline().strip())
+P
+}
+change() { # change PYTHON: edits the settings `s` of the running app, as the Settings window does
+  python3 - "$TOPFRAME_SOCK" "$1" > change.txt 2>&1 <<'P' || result "FAIL change $1: $(tail -c 300 change.txt)"
+import json, socket, sys
+def ask(cmd, args=None):
+    c = socket.socket(socket.AF_UNIX); c.settimeout(20); c.connect(sys.argv[1])
+    c.sendall((json.dumps({"v": 1, "cmd": cmd, "args": args}) + "\n").encode())
+    return json.loads(c.makefile().readline())["ok"]
+s = ask("settings_get"); exec(sys.argv[2]); ask("settings_set", {"settings": s})
 P
 }
 settings() { # settings SCHEMA HIDE: a fresh settings file
@@ -79,14 +89,17 @@ bad = [i["module"] for i in json.load(sys.stdin) if i["parts"] and not (i["rect"
 print("FAIL not on the bar: " + ", ".join(bad) if bad else "PASS own icons")' > own.txt; result "$(cat own.txt)"
 }
 
-soon start a+ b+ c+ d+ e+
+# macOS notes where a new icon sits after some 20 seconds. Before that, one that comes back lands at the left end.
+sleep 30
+soon start a+ b+ c+ d+ e+; order=$(sed -n 's/.*from left: \([a-f]*\).*/\1/p' <<< "$out")
 echo "== one icon is picked: it goes, and no other one"
 settings 5 '{"enabled":true,"hidden":["test.icon.a"],"auto_rehide_s":3,"click_away":false}'; start
 soon one-pick a- b+ c+ d+ e+
 still one-pick-stays a- b+ c+ d+ e+
 own
-topframe reveal; soon reveal a+ b+ c+ d+ e+
+topframe reveal; soon reveal-same-place "=$order"
 soon hidden-again a- b+ c+ d+ e+
+pkill -f IconA.app; sleep 1; launch /Applications/IconA.app/Contents/MacOS/icon; sleep 1; still starts-hidden a- b+
 echo "== a pick after Reveal all, from outside the Applications folder"
 topframe reveal-all; soon reveal-all a+ b+ c+ d+ e+
 topframe move test.icon.d hidden; soon second-pick a- b+ c+ d- e+
@@ -101,7 +114,11 @@ topframe reveal-all; soon reveal-all-always a+ b+ c+ d+ e+
 topframe hide; soon hide-all-picks a- b+ c- d- e+
 echo "== an app that is picked before macOS has ever seen it"
 topframe move test.icon.f hidden; launch "$work/IconF.app/Contents/MacOS/icon"; TRIES=25 soon picked-before a- b+ c- d- e+ f-
-pkill -f IconF.app; sleep 1; launch "$work/IconF.app/Contents/MacOS/icon"; sleep 1; still starts-hidden a- f- b+
+# macOS forgets the switch of an app it knows by path when the app quits, so that icon shows for a moment.
+pkill -f IconF.app; sleep 3; launch "$work/IconF.app/Contents/MacOS/icon"; sleep 1; TRIES=12 soon picked-starts-again a- b+ c- d- e+ f-
+echo "== a folder of apps counts as Always hidden"
+change 's["layouts"]["folders"] = [{"name": "Work", "apps": ["test.icon.b"]}]'; soon folder a- b- c- d- e+ f-
+change 's["layouts"]["folders"] = []'; soon no-folder a- b+ c- d- e+ f-
 echo "== a meeting hides the rest, and gives it back"
 topframe mode meeting; soon meeting a- b- c- d- e- f-; topframe mode off; soon after-meeting a- b+ c- d- e+ f-; own
 echo "== Top Frame is stopped: every icon is back"
@@ -121,7 +138,11 @@ echo "== the clock is hidden: only an allow-list can do that, and Top Frame name
 settings 5 '{"enabled":true,"hidden":["test.icon.a"],"system_items":[0,1,3,4,5,6,7,8],"auto_rehide_s":0,"click_away":false}'; start; soon clock a- b+
 gone=$(ask hide_status); case $gone in *'"gone_too":['*IconC*IconD*) echo "PASS names them";; *) result "FAIL gone_too: $gone";; esac
 topframe reveal; soon clock-reveal a+ b+ c+ d+ e+; topframe hide; soon clock-again a- b+
-stop; soon end a+ b+ c+ d+ e+
+change 's["hide"]["system_items"] = list(range(9))'; soon clock-visible-again a- b+ c+ d+ e+; still clock-visible-stays a- b+ c+ d+ e+
+change 's["hide"]["enabled"] = False'; soon hiding-off a+ b+ c+ d+ e+; stop
+echo "== the first use, from the menu or the shortcut: it switches hiding on"
+settings 5 '{"enabled":false,"hidden":["test.icon.a"]}'; start; soon not-yet a+ b+ c+ d+ e+
+topframe toggle; soon first-use a- b+ c+ d+ e+; own; topframe toggle; soon toggled a+ b+ c+ d+ e+; topframe quit; soon quit a+ b+ c+ d+ e+
 [ "$fails" = 0 ] && echo "All right." || { echo "$fails wrong. What Top Frame said:"; grep -v '^chevron\|^cpu\|status items' app.txt | tail -60; }
 pkill -f 'Icon[A-F].app'; pkill -f "$work/icon"
 exit $((fails > 0))

@@ -71,7 +71,7 @@ Do not commit `web/public`.
 | `src-tauri/src/bar.rs`, `widget.rs` | status items and the tiny template-image renderer |
 | `src-tauri/src/stats.rs`, `mach.rs`, `iokit.rs`, `wifi.rs` | system sampling |
 | `src-tauri/src/ping.rs`, `dns.rs`, `history.rs`, `alerts.rs`, `tools.rs` | network monitor and on-demand tools |
-| `src-tauri/src/hide.rs`, `mouse.rs` | hide menu bar icons |
+| `src-tauri/src/hide.rs`, `switches.rs`, `mouse.rs` | hide menu bar icons (tested on macOS 27 by `scripts/hide-test/run.sh`) |
 | `src-tauri/src/ui.rs`, `rpc.rs` | UI process and the socket between both processes |
 | `ui/` | plain HTML, CSS and JS (the dashboard and settings) |
 

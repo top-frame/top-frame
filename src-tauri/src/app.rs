@@ -4991,7 +4991,8 @@ fn rebuild_bar(app: &AppHandle) {
             // included): let go of it, rebuild, and hide again once they are on the bar. The same for a
             // meeting, whose bare bar needs the list.
             let mode = hide::mode();
-            let listed = hide::is_active() || active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported();
+            let meeting = active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported();
+            let listed = hide::is_active() || meeting;
             if listed {
                 hide::lift();
             }
@@ -5003,11 +5004,12 @@ fn rebuild_bar(app: &AppHandle) {
             if let Err(e) = layouts::sync_tray(&a, &cfg.layouts, active_mode(&st) != Some(modes::Mode::Meeting)) {
                 eprintln!("topframe: folder menu: {e}");
             }
-            if listed {
-                hide_after_placed(&a, mode);
-            } else if mode != hide::Mode::All {
+            match mode {
+                // The list was a meeting's that is over: `sync_mode` hides again.
+                hide::Mode::All if !meeting => {}
+                _ if listed => hide_after_placed(&a, mode),
                 // Nothing to wait for, but the new settings may pick other apps (a folder, another layout).
-                hide_post(&a, mode);
+                _ => hide_post(&a, mode),
             }
             st.wake();
         })
@@ -5150,6 +5152,7 @@ fn watch_apps(app: &AppHandle) {
             }
             let running = hide::running_ids();
             let before = WATCH.with(|w| w.borrow().apps.seen().to_vec());
+            let started = running.iter().filter(|id| !before.contains(id)).cloned().collect::<Vec<_>>();
             // Looked at in every mode, so the baseline is current when hiding starts again (#73).
             let apps_changed = WATCH.with(|w| w.borrow_mut().apps.observe(running));
             let mode = hide::mode();
@@ -5167,7 +5170,9 @@ fn watch_apps(app: &AppHandle) {
                 WATCH.with(|w| w.borrow_mut().retry.settled());
             }
             let again = unfinished && WATCH.with(|w| w.borrow().retry.due(now));
-            if !apps_changed && !again {
+            // A picked app that starts is switched off at the first look: macOS forgets the switch of an app it
+            // knows by path when that app quits.
+            if !apps_changed && !again && !hide::picks_any(&rules, mode, &started) {
                 return;
             }
             debug("menu bar: running apps changed or hiding is not all in place, checking it");
@@ -5181,8 +5186,6 @@ fn watch_apps(app: &AppHandle) {
                 announce_problem();
             }
             if hidden && apps_changed {
-                let started: Vec<String> =
-                    WATCH.with(|w| w.borrow().apps.seen().iter().filter(|id| !before.contains(id)).cloned().collect());
                 announce_new_hidden(&a, &cfg, &rules, &started);
             }
         })
@@ -7948,20 +7951,19 @@ fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
     }
 }
 
-/// Quits properly when something ends the app with a signal (`kill`, `pkill`, the install script, a shutdown):
-/// the switches of the hidden apps outlive this process and have to go back on first.
+/// Quits properly when something ends the app with a signal (`kill`, the install script, Ctrl-C): the switches of
+/// the hidden apps outlive this process and have to go back on first.
 #[cfg(target_os = "macos")]
 fn quit_on_signals(app: &AppHandle) {
     use tokio::signal::unix::{signal, SignalKind};
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        let kinds = [SignalKind::terminate(), SignalKind::interrupt(), SignalKind::hangup()];
-        let [Ok(mut term), Ok(mut int), Ok(mut hup)] = kinds.map(signal) else { return };
-        tokio::select! { _ = term.recv() => {}, _ = int.recv() => {}, _ = hup.recv() => {} }
+        let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else { return };
+        tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
         a.exit(0);
         // The main thread may be stuck. Then the icons come back from here, and the process ends all the same.
         tokio::time::sleep(Duration::from_secs(3)).await;
-        let _ = switches::release();
+        let _ = tokio::time::timeout(Duration::from_secs(2), tokio::task::spawn_blocking(switches::release)).await;
         std::process::exit(0);
     });
 }
