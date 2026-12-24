@@ -1,0 +1,32 @@
+# Temporary, for this branch only: measures scrolling and tab switches in a real WKWebView, old page against new.
+name: Scroll bench
+on:
+  push:
+    branches: [claude/vibrant-faraday-onhdoz]
+    paths: [.github/workflows/scroll-bench.yml, .github/bench/**]
+permissions:
+  contents: read
+concurrency:
+  group: scroll-bench
+  cancel-in-progress: true
+jobs:
+  bench:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: new }
+      - uses: actions/checkout@v7
+        with: { path: old, ref: 4d72c95 }
+      - name: Build
+        run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu
+          cat > Info.plist <<'P'
+          <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>bench.scroll</string><key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict></dict></plist>
+          P
+          clang -fobjc-arc -O2 -Wno-objc-method-access -Wno-deprecated-declarations -mmacosx-version-min=14.0 -framework Cocoa -framework WebKit -framework QuartzCore -Wl,-sectcreate,__TEXT,__info_plist,Info.plist new/.github/bench/scroll.m -o bench
+      - name: Measure
+        run: |
+          (cd old/ui && python3 -m http.server 8801 > /dev/null 2>&1) & (cd new/ui && python3 -m http.server 8802 > /dev/null 2>&1) &
+          sleep 2
+          for n in 1 2; do ./bench http://127.0.0.1:8801 old || true; ./bench http://127.0.0.1:8802 new || true; done

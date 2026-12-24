@@ -122,7 +122,7 @@
     { id: "gingerbread", name: "Gingerbread", scheme: "light", c: ["#fffaf3", "#f7e3cc", "#c0562b", "#3f8f4d", "#8b5ca8", "#d2691e"] },
     { id: "frosted", name: "Frosted", scheme: "light", c: ["#ffffff", "#dfeefb", "#2e86c8", "#2f9e7e", "#7a6fd0", "#dd7a3a"] }];
   /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
-  const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--fg3", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal", "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray"];
+  const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal", "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray"];
   const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
   function applyInstalledTheme(record) {
     if (!record || !record.id) return;
@@ -443,13 +443,13 @@
   const sprite = document.createElementNS(NS, "svg"); sprite.setAttribute("class", "icon-sprite"); sprite.setAttribute("aria-hidden", "true");
   sprite.innerHTML = `<defs>${Object.entries(ICON).map(([name, paths]) => `<symbol id="tf-icon-${name}" viewBox="0 0 24 24">${paths}</symbol>`).join("")}</defs>`; document.body.prepend(sprite);
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#tf-icon-${name}"></use></svg>`;
-  const badge = (name, a, b) => `<div class="ib" style="--a:var(${a});--b:var(${b})">${icon(name)}</div>`;
+  const badge = (name) => `<div class="ib">${icon(name)}</div>`;
 
   // ------------------------------------------------------------ small components
   let gid = 0;
-  function ringEl(a, b) {
-    const id = "rg" + ++gid, C = 2 * Math.PI * 38;
-    const e = tpl(`<div class="ring"><svg viewBox="0 0 92 92"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(${a})"/><stop offset="1" stop-color="var(${b})"/></linearGradient></defs><circle class="trk" cx="46" cy="46" r="38"/><circle class="prg" cx="46" cy="46" r="38" stroke="url(#${id})" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 46 46)"/></svg><div class="mid"><b data-r="v"></b><small data-r="s"></small></div></div>`);
+  function ringEl() {
+    const C = 2 * Math.PI * 38;
+    const e = tpl(`<div class="ring"><svg viewBox="0 0 92 92"><circle class="trk" cx="46" cy="46" r="38"/><circle class="prg" cx="46" cy="46" r="38" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 46 46)"/></svg><div class="mid"><b data-r="v"></b><small data-r="s"></small></div></div>`);
     const r = refs(e), prg = $(".prg", e);
     e.set = (frac, big, unit, small) => {
       const f = Math.min(1, Math.max(0, frac || 0)); meter(prg, "strokeDashoffset", f, C * (1 - f));
@@ -460,10 +460,10 @@
   }
   /** Activity rings: CPU, memory, disk and battery (or GPU) as concentric rings, like Apple Watch. */
   const RINGS = [
-    ["cpu", "CPU", "--cpu-a", "--cpu-b", (s) => s.cpu],
-    ["mem", "Memory", "--mem-a", "--mem-b", (s) => (100 * s.mem_used) / Math.max(1, s.mem_total)],
-    ["disk", "Disk", "--disk-a", "--disk-b", (s) => (100 * s.disk_used) / Math.max(1, s.disk_total)],
-    ["batt", "Battery", "--batt-a", "--batt-b", (s) => (s.battery ? s.battery.percent : s.gpu)],
+    ["cpu", "CPU", "--accent", (s) => s.cpu],
+    ["mem", "Memory", "--s2", (s) => (100 * s.mem_used) / Math.max(1, s.mem_total)],
+    ["disk", "Disk", "--gray", (s) => (100 * s.disk_used) / Math.max(1, s.disk_total)],
+    ["batt", "Battery", "--ok", (s) => (s.battery ? s.battery.percent : s.gpu)],
   ];
 
   // What the theme grid in Settings shows: fifteen. The other twenty-five built-in themes sit
@@ -471,11 +471,10 @@
   const FEATURED_THEMES = ["system", "graphite", "contrast", "midnight", "nord", "dracula", "solarized-light", "solarized-dark", "latte", "mocha", "tokyo-night", "gruvbox", "rose-pine", "monokai", "ocean"];
   function ringsCard() {
     const R = [52, 40, 28, 16], C = R.map((r) => 2 * Math.PI * r);
-    const defs = RINGS.map(([k, , a, b]) => `<linearGradient id="ar-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(${b})"/><stop offset="1" stop-color="var(${a})"/></linearGradient>`).join("");
-    const arcs = RINGS.map(([k, , a], i) => `<circle class="art" cx="60" cy="60" r="${R[i]}" style="stroke:var(${a})"/><circle class="arp" data-k="${k}" cx="60" cy="60" r="${R[i]}" style="--C:${C[i].toFixed(1)}" stroke="url(#ar-${k})" stroke-dasharray="${C[i].toFixed(1)}" stroke-dashoffset="${C[i].toFixed(1)}" transform="rotate(-90 60 60)"/>`).join("");
+    const arcs = RINGS.map(([k, , a], i) => `<circle class="art" cx="60" cy="60" r="${R[i]}" /><circle class="arp" data-k="${k}" cx="60" cy="60" r="${R[i]}" style="stroke:var(${a})" stroke-dasharray="${C[i].toFixed(1)}" stroke-dashoffset="${C[i].toFixed(1)}" transform="rotate(-90 60 60)"/>`).join("");
     const rows = RINGS.map(([k, label, a]) => `<div class="arow" style="--c:var(${a})"><i></i><span data-l="${k}">${label}</span><b data-v="${k}">—</b></div>`).join("");
-    const c = nameCard(tpl(`<section class="card rings-card"><div class="ch">${badge("activity", "--ping-a", "--ping-b")}<div class="ct">At a glance</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
-      <div class="rings"><svg viewBox="0 0 120 120"><defs>${defs}</defs>${arcs}</svg><div class="alist">${rows}</div></div></section>`));
+    const c = nameCard(tpl(`<section class="card rings-card"><div class="ch">${badge("activity")}<div class="ct">At a glance</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
+      <div class="rings"><svg viewBox="0 0 120 120">${arcs}</svg><div class="alist">${rows}</div></div></section>`));
     const r = refs(c);
     const ct = $(".ct", c); ct.id = c._ctId = "card-t" + (++gid);
     const arcEls = RINGS.map(([k]) => $(`.arp[data-k=${k}]`, c));
@@ -483,7 +482,7 @@
     const battLbl = $("[data-l=batt]", c);
     c.update = (d) => {
       const s = d.snap, busy = [];
-      RINGS.forEach(([k, label, , , f], i) => {
+      RINGS.forEach(([k, label, , f], i) => {
         const v = f(s), has = v != null, frac = has ? Math.min(1, Math.max(0, v / 100)) : 0;
         meter(arcEls[i], "strokeDashoffset", frac, (C[i] * (1 - frac)).toFixed(1));
         if (k === "batt") set(battLbl, s.battery ? "Battery" : "GPU");
@@ -566,7 +565,7 @@
   }
   const copyReport = () => copyToast(lastDash && reportText(lastDash), "Report copied as Markdown");
   function healthCard() {
-    const c = nameCard(tpl(`<section class="card health-card" style="--a:var(--ok);--b:var(--ping-b)"><div class="ch">${badge("heart", "--ping-a", "--ping-b")}<div class="ct">Health check</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
+    const c = nameCard(tpl(`<section class="card health-card"><div class="ch">${badge("heart")}<div class="ct">Health check</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
       <div class="health"><div class="hscore" data-r="score"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="trk" cx="32" cy="32" r="27"/><circle class="prg" data-r="arc" cx="32" cy="32" r="27"/></svg><b data-r="n">—</b></div><div class="hlist" data-r="list"></div></div>
       <div class="hfoot"><span class="sub grow" data-r="peaks">—</span><button class="link" data-r="copy">Copy report</button></div></section>`));
     const r = refs(c), C = 2 * Math.PI * 27;
@@ -597,25 +596,25 @@
   }
   /** One-tap actions that otherwise live in menus, Tools or the palette. Each button shows its state. */
   function quickCard() {
-    const c = nameCard(tpl(`<section class="card quick-card"><div class="ch">${badge("bolt", "--disk-a", "--disk-b")}<div class="ct">Quick actions</div><div class="grow"></div><button class="link" data-r="more" title="All commands (⌘K)">More</button></div><div class="qgrid" data-r="grid"></div></section>`));
+    const c = nameCard(tpl(`<section class="card quick-card"><div class="ch">${badge("bolt")}<div class="ct">Quick actions</div><div class="grow"></div><button class="link" data-r="more" title="All commands (⌘K)">More</button></div><div class="qgrid" data-r="grid"></div></section>`));
     const r = refs(c), did = (t) => (x) => toast(done(x) ? t : errText(x), !done(x));
     r.more.addEventListener("click", (e) => palette(e.currentTarget));
-    // [id, icon, colour, name, state, on, action, macOS only]
+    // [id, icon, name, state, on, action, macOS only]
     const left = (x) => (x == null ? "" : ` · ${hm(Math.max(1, Math.round(x / 60)))} left`);
     const Q = [
-      ["awake", "power", "--temp-b", "Keep awake", (d) => (d.awake ? "On" + left(d.awake_left) : "Off"), (d) => !!d.awake, async (d) => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
-      ["timer", "clock", "--temp-a", "Focus timer", (d) => (d.timer ? mmss(d.timer[0]) + " left" : "25 min"), (d) => !!d.timer, async (d) => did(d.timer ? "Timer stopped" : "Focus timer started")(await (d.timer ? call("timer_stop") : call("timer_start", { secs: 1500 })))],
-      ["hide", "eyeoff", "--gpu-b", "Hide icons", (d) => (d.hide === "hidden" ? "Hidden" : "Shown"), (d) => d.hide === "hidden", async (d) => did(d.hide === "hidden" ? "Icons shown" : "Icons hidden")(await call("hide_mode", { mode: d.hide === "hidden" ? "all" : "hidden" })), true],
-      ["speed", "activity", "--ping-a", "Speed test", () => tools.lastSpeed?.() || "Not run yet", () => false, () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }, true],
+      ["awake", "power", "Keep awake", (d) => (d.awake ? "On" + left(d.awake_left) : "Off"), (d) => !!d.awake, async (d) => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
+      ["timer", "clock", "Focus timer", (d) => (d.timer ? mmss(d.timer[0]) + " left" : "25 min"), (d) => !!d.timer, async (d) => did(d.timer ? "Timer stopped" : "Focus timer started")(await (d.timer ? call("timer_stop") : call("timer_start", { secs: 1500 })))],
+      ["hide", "eyeoff", "Hide icons", (d) => (d.hide === "hidden" ? "Hidden" : "Shown"), (d) => d.hide === "hidden", async (d) => did(d.hide === "hidden" ? "Icons shown" : "Icons hidden")(await call("hide_mode", { mode: d.hide === "hidden" ? "all" : "hidden" })), true],
+      ["speed", "activity", "Speed test", () => tools.lastSpeed?.() || "Not run yet", () => false, () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }, true],
     ];
-    const btns = Q.map(([id, ico, col, name, , , act, mac]) => {
-      const b = tpl(`<button class="qbtn" aria-pressed="false"><span class="ib" style="--a:var(${col})">${icon(ico)}</span><span class="qt"><span class="ql">${name}</span><small></small></span></button>`);
+    const btns = Q.map(([id, ico, name, , , act, mac]) => {
+      const b = tpl(`<button class="qbtn" aria-pressed="false"><span class="ib">${icon(ico)}</span><span class="qt"><span class="ql">${name}</span><small></small></span></button>`);
       b.dataset.q = id; if (mac) b.dataset.mac = "1";
       b.addEventListener("click", async () => { if (!lastDash || b.disabled) return; b.disabled = true; try { await act(lastDash); } finally { b.disabled = false; } });
       return b;
     });
     r.grid.append(...btns);
-    c.update = (d) => Q.forEach(([, , , , state, on], i) => { set($("small", btns[i]), state(d)); const v = on(d); btns[i].classList.toggle("on", v); attr(btns[i], "aria-pressed", String(v)); });
+    c.update = (d) => Q.forEach(([, , , state, on], i) => { set($("small", btns[i]), state(d)); const v = on(d); btns[i].classList.toggle("on", v); attr(btns[i], "aria-pressed", String(v)); });
     return c;
   }
   // WebKit gives a card flowed into columns an empty extra fragment at the box's top-left, so the
@@ -630,12 +629,13 @@
   const xCache = new Map();
   /** The x coordinates of an n-sample sparkline as strings, formatted once per length. */
   const xStrings = (n, W) => { if (!xCache.has(n)) xCache.set(n, Array.from({ length: n }, (_, i) => (W - (n - 1 - i) * (W / (HIST - 1))).toFixed(1))); return xCache.get(n); };
+  /** A history as a line over a soft area, in the accent unless `color` names another variable. */
   function sparkEl(color) {
     const id = "sg" + ++gid;
-    const w = el("div", "sparkwrap"); w.style.setProperty("--c", color);
+    const w = el("div", "sparkwrap"); if (color) w.style.setProperty("--c", `var(${color})`);
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("class", "spark"); svg.setAttribute("viewBox", "0 0 180 40"); svg.setAttribute("preserveAspectRatio", "none");
-    svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".34"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path class="area" fill="url(#${id})"/><path class="line"/><path class="marks"/>`;
+    svg.innerHTML = '<path class="area"/><path class="line"/><path class="marks"/>';
     const dot = el("i", "dot"), tip = el("span", "spark-tip");
     // The keyboard hint lives on a hidden node that aria-describedby points at: a generic div would drop a name.
     const hint = el("span", "", "Use Left and Right to inspect samples, Home and End for the ends, Page Up and Page Down to jump ten."); hint.id = id + "-hint"; hint.hidden = true;
@@ -711,8 +711,8 @@
   /** Names a card from its title, and makes the title a heading so heading navigation reaches each card. */
   const nameCard = (c) => { const t = $(".ct", c); t.id = "ct" + ++gid; t.setAttribute("role", "heading"); t.setAttribute("aria-level", "3"); c.setAttribute("role", "group"); c.setAttribute("aria-labelledby", t.id); return c; };
   const MAC_CARDS = new Set(["Charge limit", "Lid action", "Mac", "Now playing", "Starts at login", "Menu bar icons", "Speed test", "Network by app", "App bandwidth history", "Clipboard history", "Plugins"]);
-  const card = (title, ico, a, b, right) => {
-    const c = tpl(`<section class="card" style="--a:var(${a});--b:var(${b});--c:var(${a})"><div class="ch">${badge(ico, a, b)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
+  const card = (title, ico, right) => {
+    const c = tpl(`<section class="card"><div class="ch">${badge(ico)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
     const ct = $(".ct", c); ct.textContent = title; ct.id = c._ctId = "card-t" + (++gid); ct.setAttribute("role", "heading"); ct.setAttribute("aria-level", "3"); c.setAttribute("role", "group"); c.setAttribute("aria-labelledby", ct.id); const r = refs(c); if (right != null) r.cv.textContent = right; c.cv = r.cv;
     // Cards that only exist on macOS: hidden on a portable build (see `.portable [data-mac]`).
     if (MAC_CARDS.has(title)) c.dataset.mac = "1";
@@ -720,7 +720,7 @@
   };
   /** A card that starts hidden with one empty div as its body (filled by swap()). */
   const bodyCard = (...a) => { const c = card(...a); c.hidden = true; c.body = el("div"); c.append(c.body); return c; };
-  const bar = (frac, a, b) => { const x = el("div", "bar"), i = el("i"); i.style.width = Math.min(100, Math.max(0, frac * 100)) + "%"; if (a) i.style.setProperty("--a", `var(${a})`); if (b) i.style.setProperty("--b", `var(${b})`); x.append(i); return x; };
+  const bar = (frac, color) => { const x = el("div", "bar"), i = el("i"); i.style.width = Math.min(100, Math.max(0, frac * 100)) + "%"; if (color) i.style.background = `var(${color})`; x.append(i); return x; };
 
   // ------------------------------------------------------------ simple view tiles (dashboard + settings)
   const lvl = (v, warn = 70, bad = 90) => (v >= bad ? "bad" : v >= warn ? "warn" : "");
@@ -874,55 +874,55 @@
   }
 
   // ------------------------------------------------------------ command palette (⌘K)
-  /** [icon, colour, label, hint, action]: everything the dashboard can do, one search away. */
+  /** [icon, label, hint, action, keywords]: everything the dashboard can do, one search away. */
   const COMMANDS = (keys = {}) => {
     const kb = (id) => (keys[id] ? accelText(keys[id]) : "");
     const d = lastDash || {}, did = (t) => (r) => toast(done(r) ? t : errText(r), !done(r)); // unit commands answer null on success
-    const sec = (id, label, ico, c) => [ico, c, "Settings › " + label, "", () => call("open_settings", { section: id })];
+    const sec = (id, label, ico) => [ico, "Settings › " + label, "", () => call("open_settings", { section: id })];
     return [
-      ["gauge", "--cpu-a", "Overview", "⌘1", () => selectTab("ov"), "cpu memory battery bluetooth sensors fans gpu disk"],
-      ["search", "--misc-a", "Find a card…", "⌘F", () => { selectTab("ov"); setTimeout(() => openFinder(), 220); }, "find card tile more stats pop out overview"],
-      ["gear", "--misc-a", "Settings", "⌘,", () => call("open_settings"), "preferences options"],
-      ["globe", "--net-a", "Network", "⌘2", () => selectTab("net")],
-      ["list", "--mem-a", "Processes", "⌘3", () => selectTab("proc")],
-      ["sliders", "--disk-a", "Tools", "⌘4", () => selectTab("tools")],
-      sec("dvr", "System history", "activity", "--net-a"),
-      sec("plugins", "Plugins", "plug", "--misc-a"),
-      [d.paused ? "play" : "pause", "--misc-a", d.paused ? "Resume monitoring" : "Pause monitoring", kb("pause"), () => $("#b-pause").click()],
-      ["power", "--temp-b", d.awake ? "Stop keeping awake" : "Keep the Mac awake", kb("awake"), async () => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
-      ["clock", "--temp-a", "Timer: 5 minutes", "", async () => did("Timer started")(await call("timer_start", { secs: 300 }))],
-      ["clock", "--temp-a", "Timer: 25 minutes (focus)", "", async () => did("Timer started")(await call("timer_start", { secs: 1500 }))],
-      ...(d.timer ? [["clock", "--temp-a", "Stop the timer", "", async () => did("Timer stopped")(await call("timer_stop"))]] : []),
-      ["eyeoff", "--gpu-b", "Hide menu bar icons", kb("toggle"), async () => did("Icons hidden")(await call("hide_mode", { mode: "hidden" }))],
-      ["eyeoff", "--gpu-b", "Reveal hidden icons", "", async () => did("Icons revealed")(await call("hide_mode", { mode: "revealed" }))],
-      ["eyeoff", "--gpu-b", "Show every icon", kb("reveal_all"), async () => did("All icons shown")(await call("hide_mode", { mode: "all" }))],
-      ["activity", "--ping-a", "Run a speed test", "", () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
-      ["globe", "--net-b", "Flush the DNS cache", "", async () => did("DNS cache flushed")(await call("dns_flush"))],
-      ["globe", "--net-b", "Copy IP address", "", async () => { const nx = await call("net_extra"); const ip = primaryIp(d.snap, ok(nx) ? nx.iface : ""); toast(ip && (await copyText(ip)) ? `Copied ${ip}` : "No network address", !ip); }, "ip address local lan copy"],
-      ["heart", "--ping-a", "Copy health report (Markdown)", "⌘⇧R", copyReport, "report markdown summary share issue bug"],
-      ["heart", "--ping-a", "Health check", "", () => { selectTab("ov"); focusModule("health"); }, "doctor diagnose slow problems score"],
-      ["archive", "--misc-a", "Copy stats as text", "", () => copyToast(lastDash && tileText(lastDash))],
-      ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor").then(failToast)],
-      ["pin", "--wifi-a", "Pin the dashboard open", "⌘P", () => $("#b-pin").click()],
-      ["gauge", "--cpu-b", pref("view", "detailed") === "simple" ? "Show detailed cards" : "Show simple numbers", "", () => { setPref("view", pref("view", "detailed") === "simple" ? "detailed" : "simple"); selectTab("ov"); }],
-      ["clock", "--temp-a", d.pomodoro ? "Stop the Pomodoro" : "Pomodoro: 25 min focus, 5 min break", "", async () => did(d.pomodoro ? "Pomodoro stopped" : "Pomodoro started")(await (d.pomodoro ? call("timer_stop") : call("pomodoro_start", { work: 25, rest: 5, rounds: 4 }))), "focus tomato work"],
-      ...MAC_ACTIONS.map(([id, label, kw]) => ["wrench", "--misc-b", label, "", () => runMac(id, label), kw]),
-      ["music", "--gpu-a", "Play or pause music", "", () => mediaCmd("playpause"), "spotify song track"],
-      ["music", "--gpu-a", "Next track", "", () => mediaCmd("next"), "spotify music song skip"],
-      ["music", "--gpu-a", "Previous track", "", () => mediaCmd("previous"), "spotify music song back"],
-      ["archive", "--misc-a", "Export data usage (CSV)", "", async () => { const r = await exportUsage(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download history spreadsheet"],
-      ["archive", "--misc-a", "Export a snapshot (JSON)", "", async () => { const r = await exportSnapshot(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download"],
-      ["keyboard", "--misc-a", "Keyboard shortcuts", "?", () => cheats(), "help keys hotkeys cheat sheet"],
-      ...(THEMES.map((t) => ["palette", "--gpu-b", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); if (t.id === "string-lights") setPref("lights", "on"); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"])),
-        ["gift", "--temp-a", pref("lights", "") === "on" ? "Christmas lights: on" : "Christmas lights: off", "", () => { const on = pref("lights", "") !== "on"; setPref("lights", on ? "on" : ""); applyTheme(); toast(on ? "Christmas lights on" : "Christmas lights off"); }, "twinkle festive holiday xmas string lights"],
-        ["snow", "--temp-a", pref("snow", "") === "on" ? "Snow: on" : "Snow: off", "", () => { const on = pref("snow", "") !== "on"; setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Snow on" : "Snow off"); }, "snowfall flakes winter festive holiday xmas"],
-        ["gift", "--temp-a", pref("lights", "") === "on" && pref("snow", "") === "on" ? "Festive mode: off" : "Festive mode: on — snow and Christmas lights", "", () => { const on = !(pref("lights", "") === "on" && pref("snow", "") === "on"); setPref("lights", on ? "on" : ""); setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Festive mode on — snow and Christmas lights" : "Festive mode off"); }, "christmas xmas festive holiday snow lights winter"],
-      ["info", "--misc-a", "Show the welcome guide", "", () => call("open_welcome").then(failToast), "welcome guide intro setup first run help"],
-      sec("appearance", "Appearance", "palette", "--gpu-b"), sec("keys", "Shortcuts", "keyboard", "--misc-a"),
-      sec("general", "General", "sliders", "--misc-a"), sec("dashboard", "Dashboard", "gauge", "--net-a"), sec("menubar", "Menu bar", "menubar", "--cpu-a"),
-      sec("awake", "Keep awake", "power", "--temp-b"), sec("battery", "Battery", "batt", "--batt-a"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),
-      sec("ping", "Network", "activity", "--ping-a"), sec("lid", "Lid action", "laptop", "--gpu-a"), sec("about", "About", "info", "--misc-a"),
-      ["power", "--temp-a", "Quit Top Frame", "", () => call("quit")],
+      ["gauge", "Overview", "⌘1", () => selectTab("ov"), "cpu memory battery bluetooth sensors fans gpu disk"],
+      ["search", "Find a card…", "⌘F", () => { selectTab("ov"); setTimeout(() => openFinder(), 220); }, "find card tile more stats pop out overview"],
+      ["gear", "Settings", "⌘,", () => call("open_settings"), "preferences options"],
+      ["globe", "Network", "⌘2", () => selectTab("net")],
+      ["list", "Processes", "⌘3", () => selectTab("proc")],
+      ["sliders", "Tools", "⌘4", () => selectTab("tools")],
+      sec("dvr", "System history", "activity"),
+      sec("plugins", "Plugins", "plug"),
+      [d.paused ? "play" : "pause", d.paused ? "Resume monitoring" : "Pause monitoring", kb("pause"), () => $("#b-pause").click()],
+      ["power", d.awake ? "Stop keeping awake" : "Keep the Mac awake", kb("awake"), async () => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
+      ["clock", "Timer: 5 minutes", "", async () => did("Timer started")(await call("timer_start", { secs: 300 }))],
+      ["clock", "Timer: 25 minutes (focus)", "", async () => did("Timer started")(await call("timer_start", { secs: 1500 }))],
+      ...(d.timer ? [["clock", "Stop the timer", "", async () => did("Timer stopped")(await call("timer_stop"))]] : []),
+      ["eyeoff", "Hide menu bar icons", kb("toggle"), async () => did("Icons hidden")(await call("hide_mode", { mode: "hidden" }))],
+      ["eyeoff", "Reveal hidden icons", "", async () => did("Icons revealed")(await call("hide_mode", { mode: "revealed" }))],
+      ["eyeoff", "Show every icon", kb("reveal_all"), async () => did("All icons shown")(await call("hide_mode", { mode: "all" }))],
+      ["activity", "Run a speed test", "", () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
+      ["globe", "Flush the DNS cache", "", async () => did("DNS cache flushed")(await call("dns_flush"))],
+      ["globe", "Copy IP address", "", async () => { const nx = await call("net_extra"); const ip = primaryIp(d.snap, ok(nx) ? nx.iface : ""); toast(ip && (await copyText(ip)) ? `Copied ${ip}` : "No network address", !ip); }, "ip address local lan copy"],
+      ["heart", "Copy health report (Markdown)", "⌘⇧R", copyReport, "report markdown summary share issue bug"],
+      ["heart", "Health check", "", () => { selectTab("ov"); focusModule("health"); }, "doctor diagnose slow problems score"],
+      ["archive", "Copy stats as text", "", () => copyToast(lastDash && tileText(lastDash))],
+      ["list", "Open Activity Monitor", "", () => call("open_activity_monitor").then(failToast)],
+      ["pin", "Pin the dashboard open", "⌘P", () => $("#b-pin").click()],
+      ["gauge", pref("view", "detailed") === "simple" ? "Show detailed cards" : "Show simple numbers", "", () => { setPref("view", pref("view", "detailed") === "simple" ? "detailed" : "simple"); selectTab("ov"); }],
+      ["clock", d.pomodoro ? "Stop the Pomodoro" : "Pomodoro: 25 min focus, 5 min break", "", async () => did(d.pomodoro ? "Pomodoro stopped" : "Pomodoro started")(await (d.pomodoro ? call("timer_stop") : call("pomodoro_start", { work: 25, rest: 5, rounds: 4 }))), "focus tomato work"],
+      ...MAC_ACTIONS.map(([id, label, kw]) => ["wrench", label, "", () => runMac(id, label), kw]),
+      ["music", "Play or pause music", "", () => mediaCmd("playpause"), "spotify song track"],
+      ["music", "Next track", "", () => mediaCmd("next"), "spotify music song skip"],
+      ["music", "Previous track", "", () => mediaCmd("previous"), "spotify music song back"],
+      ["archive", "Export data usage (CSV)", "", async () => { const r = await exportUsage(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download history spreadsheet"],
+      ["archive", "Export a snapshot (JSON)", "", async () => { const r = await exportSnapshot(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download"],
+      ["keyboard", "Keyboard shortcuts", "?", () => cheats(), "help keys hotkeys cheat sheet"],
+      ...(THEMES.map((t) => ["palette", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); if (t.id === "string-lights") setPref("lights", "on"); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"])),
+        ["gift", pref("lights", "") === "on" ? "Christmas lights: on" : "Christmas lights: off", "", () => { const on = pref("lights", "") !== "on"; setPref("lights", on ? "on" : ""); applyTheme(); toast(on ? "Christmas lights on" : "Christmas lights off"); }, "twinkle festive holiday xmas string lights"],
+        ["snow", pref("snow", "") === "on" ? "Snow: on" : "Snow: off", "", () => { const on = pref("snow", "") !== "on"; setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Snow on" : "Snow off"); }, "snowfall flakes winter festive holiday xmas"],
+        ["gift", pref("lights", "") === "on" && pref("snow", "") === "on" ? "Festive mode: off" : "Festive mode: on — snow and Christmas lights", "", () => { const on = !(pref("lights", "") === "on" && pref("snow", "") === "on"); setPref("lights", on ? "on" : ""); setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Festive mode on — snow and Christmas lights" : "Festive mode off"); }, "christmas xmas festive holiday snow lights winter"],
+      ["info", "Show the welcome guide", "", () => call("open_welcome").then(failToast), "welcome guide intro setup first run help"],
+      sec("appearance", "Appearance", "palette"), sec("keys", "Shortcuts", "keyboard"),
+      sec("general", "General", "sliders"), sec("dashboard", "Dashboard", "gauge"), sec("menubar", "Menu bar", "menubar"),
+      sec("awake", "Keep awake", "power"), sec("battery", "Battery", "batt"), sec("hide", "Hide icons", "eyeoff"), sec("alerts", "Alerts", "bell"),
+      sec("ping", "Network", "activity"), sec("lid", "Lid action", "laptop"), sec("about", "About", "info"),
+      ["power", "Quit Top Frame", "", () => call("quit")],
     ];
   };
   /** Letters of `q` in order inside `t`; earlier, tighter matches score higher. -1: no match. */
@@ -947,14 +947,14 @@
     const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" id="cmdk-list" role="listbox" aria-label="Matching commands"></div><div id="cmdk-count" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div></div></div>`);
     // Most used first; a search also matches keywords and aliases, and use breaks ties.
     const freq = cmdFreq(), mac = !portable();
-    let all = COMMANDS(keys).filter((c) => mac || !MAC_ACTIONS.some(([, label]) => label === c[2]) && !/^(Hide menu bar|Reveal hidden|Show every icon|Run a speed test|Flush the DNS|Open Activity Monitor|Play or pause|Next track|Previous track|Settings › (Lid action|Hide icons|Plugins))/.test(c[2])).map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
+    let all = COMMANDS(keys).filter((c) => mac || !MAC_ACTIONS.some(([, label]) => label === c[1]) && !/^(Hide menu bar|Reveal hidden|Show every icon|Run a speed test|Flush the DNS|Open Activity Monitor|Play or pause|Next track|Previous track|Settings › (Lid action|Hide icons|Plugins))/.test(c[1])).map((c, i) => [c, i]).sort((a, b) => (freq[b[0][1]] || 0) - (freq[a[0][1]] || 0) || a[1] - b[1]).map(([c]) => c);
     const q = $("input", box), list = $(".cmdk-l", box);
     let shown = all, sel = 0;
     const score = (t, c) => {
-      const hay = c[2] + " " + (c[5] || ""), alt = ALIAS[t];
+      const hay = c[1] + " " + (c[4] || ""), alt = ALIAS[t];
       // A known alias first, then the label, then keywords; null: no match.
-      const s = [[fuzzy(t, c[2]), 0], [fuzzy(t, hay), 30], [alt ? fuzzy(alt, hay) : -1, -100]].filter(([v]) => v >= 0).map(([v, n]) => v + n);
-      return s.length ? Math.min(...s) - Math.min(6, freq[c[2]] || 0) : null;
+      const s = [[fuzzy(t, c[1]), 0], [fuzzy(t, hay), 30], [alt ? fuzzy(alt, hay) : -1, -100]].filter(([v]) => v >= 0).map(([v, n]) => v + n);
+      return s.length ? Math.min(...s) - Math.min(6, freq[c[1]] || 0) : null;
     };
     // A typed number or clock time (12, 18:30) offers a timer of that length first; values the parser rejects add nothing.
     const count = $("#cmdk-count", box); let countT;
@@ -962,16 +962,16 @@
       const t = q.value.trim().toLowerCase(), pins = cmdPins(), m = t ? minutesFrom(t) : null;
       // Pinned commands come first with an empty query, and get a small boost in a search.
       shown = t
-        ? all.map((c) => [score(t, c), c]).filter(([s]) => s !== null).map(([s, c]) => [s - (pins.includes(c[2]) ? 8 : 0), c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c)
-        : [...all.filter((c) => pins.includes(c[2])), ...all.filter((c) => !pins.includes(c[2]))];
-      if (m != null) shown = [["clock", "--temp-a", `Timer: ${m} minutes`, "", async () => { const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); }], ...shown];
+        ? all.map((c) => [score(t, c), c]).filter(([s]) => s !== null).map(([s, c]) => [s - (pins.includes(c[1]) ? 8 : 0), c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c)
+        : [...all.filter((c) => pins.includes(c[1])), ...all.filter((c) => !pins.includes(c[1]))];
+      if (m != null) shown = [["clock", `Timer: ${m} minutes`, "", async () => { const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); }], ...shown];
       // Spoken after typing pauses, so each keystroke does not announce.
       clearTimeout(countT); countT = setTimeout(() => { count.textContent = shown.length ? `${shown.length} command${shown.length === 1 ? "" : "s"}` : "No matching commands"; }, 300);
       sel = Math.min(sel, Math.max(0, shown.length - 1));
       // Toggling a pin reorders the list (or changes a search score): keep the highlight on the command.
-      if (keep) { const k = shown.findIndex((c) => c[2] === keep); if (k >= 0) sel = k; }
-      list.replaceChildren(...(shown.length ? shown.map(([ico, c, label, hint], i) => {
-        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="cmdk-o${i}" aria-selected="${i === sel}"><span class="ib" style="--a:var(${c})">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${keyHint(hint)}</kbd>` : ""}</button>`);
+      if (keep) { const k = shown.findIndex((c) => c[1] === keep); if (k >= 0) sel = k; }
+      list.replaceChildren(...(shown.length ? shown.map(([ico, label, hint], i) => {
+        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="cmdk-o${i}" aria-selected="${i === sel}"><span class="ib">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${keyHint(hint)}</kbd>` : ""}</button>`);
         $(".grow", b).textContent = label; b.addEventListener("click", () => run(i)); b.addEventListener("pointermove", () => { if (sel !== i) { sel = i; mark(); } });
         const pinned = pins.includes(label), pin = el("button", "cmdk-pin", pinned ? "★" : "☆");
         pin.type = "button"; pin.tabIndex = -1; pin.setAttribute("aria-label", (pinned ? "Unpin " : "Pin ") + label); pin.title = pinned ? "Unpin this command" : "Pin this command to the top";
@@ -993,7 +993,7 @@
         if (shouldRestoreFocus) focusLauncher();
       }, 160);
     };
-    const run = (i) => { const c = shown[i]; if (!c) return; close(false); focusLauncher(); cmdUsed(c[2]); c[4](); };
+    const run = (i) => { const c = shown[i]; if (!c) return; close(false); focusLauncher(); cmdUsed(c[1]); c[3](); };
     q.addEventListener("input", () => { sel = 0; draw(); });
     q.addEventListener("keydown", (e) => {
       if (e.isComposing) return; // Return and the arrows belong to the input method
@@ -1014,11 +1014,11 @@
       const apps = [...ids].filter((id) => id !== "com.apple.systemuiserver").map((id) => {
         const folder = names.get(id), sec = SECTION_OF(cfg.hide, id);
         const title = known.get(id) || id.split(".").pop();
-        return ["menubar", "--cpu-a", title, folder ? "Folder" : SECTION_NAME[sec],
+        return ["menubar", title, folder ? "Folder" : SECTION_NAME[sec],
           async () => { const r = await call("launch_app", { id }); if (!ok(r)) toast(errText(r, "open the app"), true); },
           id + " menu bar app " + (folder || SECTION_NAME[sec])];
       });
-      const groups = folders.map((folder) => ["menubar", "--cpu-a", folder.name, "Folder",
+      const groups = folders.map((folder) => ["menubar", folder.name, "Folder",
         async () => { const r = await call("folder", { action: "open " + folder.name }); if (!ok(r)) toast(errText(r, "open the folder"), true); },
         "menu bar folder " + folder.apps.map((id) => known.get(id) || id).join(" ")]);
       all = [...all, ...groups, ...apps];
@@ -1097,31 +1097,31 @@
   function buildOverview() {
     const p = $("#p-ov");
 
-    ov.cpu = tpl(`<section class="card" style="--a:var(--cpu-a);--b:var(--cpu-b);--c:var(--cpu-a)"><div class="ch">${badge("cpu", "--cpu-a", "--cpu-b")}<div class="ct">CPU</div><div class="grow"></div><div class="cv mut" data-r="cores">—</div></div>
+    ov.cpu = tpl(`<section class="card"><div class="ch">${badge("cpu")}<div class="ct">CPU</div><div class="grow"></div><div class="cv mut" data-r="cores">—</div></div>
       <div class="hero"><div data-r="ring"></div><div><div class="sub" data-r="split">—</div><div data-r="sw"></div>
         <div class="stats3"><div><small>Load</small><b data-r="load">—</b></div><div><small>Temp</small><b data-r="temp">—</b></div><div><small>Uptime</small><b data-r="up">—</b></div></div></div></div>
       <div class="coreswrap" data-r="coreswrap"></div></section>`);
-    ov.cpu.r = refs(ov.cpu); ov.cpu.ring = ringEl("--cpu-a", "--cpu-b"); ov.cpu.r.ring.replaceWith(ov.cpu.ring);
-    ov.cpu.spark = sparkEl("var(--cpu-a)"); ov.cpu.r.sw.replaceWith(ov.cpu.spark);
+    ov.cpu.r = refs(ov.cpu); ov.cpu.ring = ringEl(); ov.cpu.r.ring.replaceWith(ov.cpu.ring);
+    ov.cpu.spark = sparkEl(); ov.cpu.r.sw.replaceWith(ov.cpu.spark);
 
-    ov.mem = tpl(`<section class="card" style="--a:var(--mem-a);--b:var(--mem-b);--c:var(--mem-a)"><div class="ch">${badge("mem", "--mem-a", "--mem-b")}<div class="ct">Memory</div><div class="grow"></div><div class="cv mut" data-r="tot">—</div></div>
+    ov.mem = tpl(`<section class="card"><div class="ch">${badge("mem")}<div class="ct">Memory</div><div class="grow"></div><div class="cv mut" data-r="tot">—</div></div>
       <div class="hero"><div data-r="ring"></div><div><div class="sub" data-r="line">—</div><div class="stack" data-r="stack"></div><div class="legend" data-r="legend"></div></div></div>
       <div class="row small" style="margin-top:9px"><span class="mut" data-r="swap">—</span><span data-r="chip"></span></div><div data-r="sw" style="margin-top:6px"></div></section>`);
-    ov.mem.r = refs(ov.mem); ov.mem.ring = ringEl("--mem-a", "--mem-b"); ov.mem.r.ring.replaceWith(ov.mem.ring);
-    ov.mem.spark = sparkEl("var(--mem-a)"); ov.mem.r.sw.replaceWith(ov.mem.spark);
+    ov.mem.r = refs(ov.mem); ov.mem.ring = ringEl(); ov.mem.r.ring.replaceWith(ov.mem.ring);
+    ov.mem.spark = sparkEl(); ov.mem.r.sw.replaceWith(ov.mem.spark);
 
-    ov.net = tpl(`<section class="card" style="--a:var(--net-a);--b:var(--net-b);--c:var(--net-a)"><div class="ch">${badge("net", "--net-a", "--net-b")}<div class="ct">Network</div><div class="grow"></div><div class="cv mut small" data-r="if">—</div></div>
-      <div class="pair"><div><div class="lbl">↓ Download</div><div class="big" data-r="down">—</div><div data-r="sd"></div></div><div style="--c:var(--up-a)"><div class="lbl">↑ Upload</div><div class="big" data-r="up">—</div><div data-r="su"></div></div></div>
+    ov.net = tpl(`<section class="card"><div class="ch">${badge("net")}<div class="ct">Network</div><div class="grow"></div><div class="cv mut small" data-r="if">—</div></div>
+      <div class="pair"><div><div class="lbl">↓ Download</div><div class="big" data-r="down">—</div><div data-r="sd"></div></div><div><div class="lbl">↑ Upload</div><div class="big" data-r="up">—</div><div data-r="su"></div></div></div>
       <div data-r="kv"></div></section>`);
-    ov.net.r = refs(ov.net); ov.net.sd = sparkEl("var(--net-a)"); ov.net.su = sparkEl("var(--up-a)");
+    ov.net.r = refs(ov.net); ov.net.sd = sparkEl(); ov.net.su = sparkEl("--gray");
     ov.net.r.sd.replaceWith(ov.net.sd); ov.net.r.su.replaceWith(ov.net.su);
 
     // VPN rides next to the network card: the state, the tunnel and the exit location.
-    ov.vpn = bodyCard("VPN", "globe", "--ping-a", "--misc-b", "");
+    ov.vpn = bodyCard("VPN", "globe", "");
     ov.vpn.dataset.m = "vpn"; ov.vpn.dataset.orderId = "vpn"; ov.vpn.tabIndex = 0; ov.vpn.setAttribute("aria-labelledby", ov.vpn._ctId);
     { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", ov.vpn)?.append(grip); }
 
-    ov.wifi = card("Wi-Fi", "wifi", "--wifi-a", "--wifi-b", ""); ov.wifi.hidden = true;
+    ov.wifi = card("Wi-Fi", "wifi", ""); ov.wifi.hidden = true;
     {
       const w = ov.wifi, sw = checkbox("sw sm"); sw.title = "Turn Wi-Fi on or off"; sw.setAttribute("aria-label", "Wi-Fi");
       sw.addEventListener("change", async () => {
@@ -1149,17 +1149,17 @@
       wOff.append(el("span", "sub", "Off for"), btn("30 min", offFor(30), "mini"), btn("1 h", offFor(60), "mini"), wLeft);
       w.append(wOff, scanPanel());
     }
-    ov.disk = card("Disk", "disk", "--disk-a", "--disk-b", ""); ov.disk.vols = el("div"); ov.disk.extra = el("div"); ov.disk.append(ov.disk.vols, ov.disk.extra);
-    ov.batt = bodyCard("Battery", "batt", "--batt-a", "--batt-b", "");
-    ov.gpu = card("GPU", "gpu", "--gpu-a", "--gpu-b", ""); ov.gpu.hidden = true; ov.gpu.spark = sparkEl("var(--gpu-a)"); ov.gpu.extra = el("div"); ov.gpu.append(ov.gpu.spark, ov.gpu.extra);
-    ov.sens = bodyCard("Sensors", "temp", "--temp-a", "--temp-b", "");
-    ov.pwr = bodyCard("Power & fans", "power", "--batt-a", "--temp-a", "");
-    ov.bt = bodyCard("Bluetooth", "bt", "--net-b", "--cpu-b", "");
-    ov.audio = bodyCard("Audio output", "music", "--gpu-a", "--misc-b", ""); ov.audio.hidden = true;
-    ov.clk = bodyCard("Clocks", "clock", "--misc-a", "--misc-b", "");
+    ov.disk = card("Disk", "disk", ""); ov.disk.vols = el("div"); ov.disk.extra = el("div"); ov.disk.append(ov.disk.vols, ov.disk.extra);
+    ov.batt = bodyCard("Battery", "batt", "");
+    ov.gpu = card("GPU", "gpu", ""); ov.gpu.hidden = true; ov.gpu.spark = sparkEl(); ov.gpu.extra = el("div"); ov.gpu.append(ov.gpu.spark, ov.gpu.extra);
+    ov.sens = bodyCard("Sensors", "temp", "");
+    ov.pwr = bodyCard("Power & fans", "power", "");
+    ov.bt = bodyCard("Bluetooth", "bt", "");
+    ov.audio = bodyCard("Audio output", "music", ""); ov.audio.hidden = true;
+    ov.clk = bodyCard("Clocks", "clock", "");
     // Personal glanceables (F3/F4/F5): the next meeting, reminders and Focus. Opt-in bar modules;
     // when macOS has not granted access the card says which pane to open instead of guessing a value.
-    ov.personal = bodyCard("Calendar & Focus", "clock", "--misc-a", "--temp-a", "");
+    ov.personal = bodyCard("Calendar & Focus", "clock", "");
     ov.personal.dataset.m = "personal meeting reminders focus"; ov.personal.dataset.orderId = "personal"; ov.personal.tabIndex = 0; ov.personal.setAttribute("aria-labelledby", ov.personal._ctId);
     { const grip = el("span", "drag-grip"); $(".ch", ov.personal)?.append(grip); }
     ov.personal.draw = (p) => {
@@ -1182,19 +1182,19 @@
     };
     // Weather (F1, with air quality), Time Machine (F2) and Countdowns (F12): opt-in bar modules that
     // get a card here, shown only while there is something to say.
-    const glanceCard = (title, ico, a, b, m, draw) => {
-      const c = bodyCard(title, ico, a, b, ""); c.dataset.m = m; c.dataset.orderId = m; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId);
+    const glanceCard = (title, ico, m, draw) => {
+      const c = bodyCard(title, ico, ""); c.dataset.m = m; c.dataset.orderId = m; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId);
       { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); }
       c.draw = draw; return c;
     };
-    ov.weather = glanceCard("Weather", "globe", "--net-a", "--misc-b", "weather", drawWeatherCard);
-    ov.tm = glanceCard("Time Machine", "archive", "--misc-a", "--misc-b", "timemachine", drawTmCard);
-    ov.countdown = glanceCard("Countdowns", "clock", "--temp-a", "--misc-b", "countdown", drawCountdownCard);
+    ov.weather = glanceCard("Weather", "globe", "weather", drawWeatherCard);
+    ov.tm = glanceCard("Time Machine", "archive", "timemachine", drawTmCard);
+    ov.countdown = glanceCard("Countdowns", "clock", "countdown", drawCountdownCard);
     // Phone hotspot: only while the Mac's internet goes through one.
-    ov.hotspot = glanceCard("Phone hotspot", "hotspot", "--net-a", "--net-b", "hotspot", drawHotspotCard);
+    ov.hotspot = glanceCard("Phone hotspot", "hotspot", "hotspot", drawHotspotCard);
     // Battery insights (F15-F19): the charger flow, charge-rate graph, sleep/wake, overnight drain
     // and the aging forecast, in one RPC. Fetched at most every 15 s and only while the card is on.
-    ov.battin = glanceCard("Battery insights", "bolt", "--batt-a", "--misc-a", "battin", drawBattInsightsCard);
+    ov.battin = glanceCard("Battery insights", "bolt", "battin", drawBattInsightsCard);
     ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
     ov.health = healthCard(); ov.quick = quickCard();
     [["health", ov.health], ["quick", ov.quick]].forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k; c.tabIndex = 0; const g = el("span", "drag-grip"); g.title = "Drag to reorder"; g.setAttribute("aria-hidden", "true"); $(".ch", c).append(g); });
@@ -1205,7 +1205,7 @@
     // dragging it re-reads the sample at that moment. Nothing is recorded or shown until the
     // "Timeline replay" setting is on.
     ov.timeline = (() => {
-      const cardEl = card("Timeline", "clock", "--misc-a", "--misc-b", "");
+      const cardEl = card("Timeline", "clock", "");
       cardEl.dataset.m = "timeline"; cardEl.dataset.orderId = "timeline"; cardEl.tabIndex = 0; cardEl.setAttribute("aria-labelledby", cardEl._ctId);
       { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", cardEl)?.append(grip); }
       const range = el("input"); range.type = "range"; range.min = "0"; range.max = "100"; range.value = "100";
@@ -1643,7 +1643,7 @@
       shown = t ? items.map(([id, label]) => [fuzzy(t, label + " " + id), [id, label]]).filter(([sc]) => sc >= 0).sort((a, b) => a[0] - b[0]).map(([, it]) => it) : items;
       sel = Math.min(sel, Math.max(0, shown.length - 1));
       list.replaceChildren(...(shown.length ? shown.map(([id, label], i) => {
-        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="find-o${i}" aria-selected="${i === sel}"><span class="ib" style="--a:var(--accent)">${icon("gauge")}</span><span class="grow"></span></button>`);
+        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="find-o${i}" aria-selected="${i === sel}"><span class="ib">${icon("gauge")}</span><span class="grow"></span></button>`);
         $(".grow", b).textContent = label; b.addEventListener("click", () => { close(); ov.popOut(id); }); b.addEventListener("pointermove", () => { if (sel !== i) { sel = i; mark(); } });
         return b;
       }) : [el("div", "empty", "No matching card")]));
@@ -1983,9 +1983,9 @@
   const tileText = (d) => tileRows(d).map(([, label, [big]]) => `${label} ${big}`).join(" · ");
   // The small graph in a tile: a history as a line, or how full the disk and the battery are.
   const TILE_GRAPH = {
-    cpu: ["--cpu-a", (s) => s.cpu_hist, 100], mem: ["--mem-a", (s) => s.mem_hist, 100], gpu: ["--gpu-a", (s) => s.gpu_hist, 100],
-    ping: ["--ping-a", (s, d) => bestTarget(d.ping && d.ping.targets)?.hist], down: ["--net-a", (s) => s.down_hist], up: ["--up-a", (s) => s.up_hist],
-    disk: ["--disk-a", (s) => s.disk_used / Math.max(1, s.disk_total)], batt: ["--batt-a", (s) => s.battery && s.battery.percent / 100],
+    cpu: ["--accent", (s) => s.cpu_hist, 100], mem: ["--accent", (s) => s.mem_hist, 100], gpu: ["--accent", (s) => s.gpu_hist, 100],
+    ping: ["--accent", (s, d) => bestTarget(d.ping && d.ping.targets)?.hist], down: ["--accent", (s) => s.down_hist], up: ["--gray", (s) => s.up_hist],
+    disk: ["--accent", (s) => s.disk_used / Math.max(1, s.disk_total)], batt: ["--ok", (s) => s.battery && s.battery.percent / 100],
   };
   /** `vals` (null = a gap) as an SVG path in a 100 x 24 box, newest at the right edge. */
   function tinyPath(vals, max) {
@@ -2135,7 +2135,7 @@
     box.replaceChildren(...(r.folders.length ? r.folders.map((f) => { const row = el("div", "li"); row.append(el("span", "", `${size(f.bytes)}  ${f.path}`), btn("Show in Finder", () => call("reveal_path", { path: f.path }).then(failToast))); return row; }) : [el("div", "sub", "No folders found.")]), ...notes.map((n) => el("div", "sub", n)));
   }
   const volRow = (v) => {
-    const row = el("div", "vol"), top = el("div", "top"), b = bar(0, "--disk-a", "--disk-b");
+    const row = el("div", "vol"), top = el("div", "top"), b = bar(0);
     top.append(el("span", "", v.name), el("span", "mut small", "")); row.append(top, b);
     if (v.mount) { const found = el("div", "sub"), scan = btn("Find large folders", () => findFolders(v, found, scan), ""); row.append(scan, found); }
     return { row, name: top.firstChild, top: top.lastChild, fill: $("i", b) };
@@ -2171,7 +2171,7 @@
       bt ? ["Temperature", tmp(bt.c)] : b.temp_c != null ? ["Temperature", tmp(b.temp_c, 1)] : null,
     ];
     swap(ov.batt.body, Math.round(b.percent) + rows.join(), () => [
-      bar(b.percent / 100, "--batt-a", "--batt-b"),
+      bar(b.percent / 100, "--ok"),
       kvEl(rows),
       (() => { const d = el("div", "sub", "Health, cycles and what charging gently saved are in "); d.append(btn("Settings → Battery", () => call("open_settings", { section: "battery" }), "link inline"), "."); return d; })(),
     ]);
@@ -2443,14 +2443,14 @@
   }
   function buildNetwork() {
     const p = $("#p-net");
-    p.append(el("div", "", ""), tpl(`<section class="card" id="dns-card" data-mac="1" style="--a:var(--net-a);--b:var(--net-b)"><div class="ch">${badge("globe", "--net-a", "--net-b")}<div class="ct">DNS</div><div class="grow"></div><div class="cv mut small" id="dns-svc"></div></div>
+    p.append(el("div", "", ""), tpl(`<section class="card" id="dns-card" data-mac="1"><div class="ch">${badge("globe")}<div class="ct">DNS</div><div class="grow"></div><div class="cv mut small" id="dns-svc"></div></div>
       <div class="sub" id="dns-cur">Using the system default</div>
       <div class="pill"><select id="dns-sel" aria-label="DNS resolver"></select><button class="btn primary" id="dns-go">Apply</button></div>
       <div class="pill"><input type="text" id="dns-custom" placeholder="Custom: 1.1.1.1, 9.9.9.9"><button class="btn" id="dns-go2">Use</button></div>
       <div class="msg" id="dns-msg">Changing DNS asks for your administrator password.</div></section>`));
     p.firstChild.style.display = "contents"; p.firstChild.id = "net-live";
     // Data usage: today live, earlier days from the saved daily totals.
-    const du = card("Data usage", "activity", "--net-a", "--net-b", "");
+    const du = card("Data usage", "activity", "");
     tools.usage = { cv: du.cv, bars: el("div", "ubars"), kv: el("div"), key: "", apps: el("div", "list"), akey: "" };
     const range = select([["1", "Today"], ["7", "7 days"], ["30", "30 days"]], () => pref("usage-range", "1"), (v) => { setPref("usage-range", v); tools.usage.akey = ""; if (lastDash) drawUsage(lastDash.snap); });
     range.setAttribute("aria-label", "Data usage time range");
@@ -2460,7 +2460,7 @@
     // not a cumulative total. Sortable: tap a header to rank by total, download, upload or name.
     // This only measures; blocking an app needs the Network Extension from #262, so there is no
     // Block button here.
-    const na = card("Network by app", "activity", "--net-a", "--net-b", "");
+    const na = card("Network by app", "activity", "");
     const naMsg = el("div", "sub", "Measuring…"), naList = el("div", "list"), naHead = el("div", "pill");
     let naSort = "bps", naLast = null;
     const naCols = { bps: "Total", rx_bps: "Download", tx_bps: "Upload", name: "App" };
@@ -2487,7 +2487,7 @@
     p.append(na);
     // App bandwidth history (#F32): per-app bytes over the last 7 days, sampled once a minute while
     // the live monitor above is reporting. Off by default: nothing is written, and nothing is read.
-    const ah = card("App bandwidth history", "archive", "--net-a", "--misc-b", "");
+    const ah = card("App bandwidth history", "archive", "");
     const ahMsg = el("div", "sub", "Reading…"), ahKv = el("div"), ahBars = el("div", "ubars"), ahList = el("div", "list"), ahHead = el("div", "pill");
     let ahHours = 24, ahAt = 0, ahGen = 0;
     const ahSel = select([["1", "1 hour"], ["6", "6 hours"], ["24", "24 hours"], ["168", "7 days"]], () => String(ahHours), (v) => { ahHours = Number(v); ahAt = 0; ahGen += 1; drawHist(); });
@@ -2569,9 +2569,9 @@
   function hostCard(t, i) {
     let c = netCards.get(i);
     if (!c) {
-      c = card(hostLabel(t.host), "activity", i ? "--net-a" : "--ping-a", i ? "--net-b" : "--ping-b", ""); c.classList.add("hostc"); c.tabIndex = -1;
+      c = card(hostLabel(t.host), "activity", ""); c.classList.add("hostc"); c.tabIndex = -1;
       c.q = el("span"); $(".ct", c).after(c.q);
-      c.sp = sparkEl(i ? "var(--net-a)" : "var(--ping-a)"); c.kv = el("div"); c.append(c.sp, c.kv);
+      c.sp = sparkEl(); c.kv = el("div"); c.append(c.sp, c.kv);
       netCards.set(i, c);
     }
     set(c.cv, t.last == null ? (t.samples ? "lost" : "…") : ms(t.last));
@@ -2619,7 +2619,7 @@
     p.targets.forEach((t, i) => out.push(hostCard(t, i)));
     if (!p.targets.length) out.push(keyed("empty", "", () => { const n = tpl('<div class="empty"><b>No hosts are set</b>Add up to four under Hosts in Settings › Network to see their ping, loss and latency here.</div>'); n.append(btn("Open Hosts in Settings", () => call("open_settings", { section: "ping" }), "mini")); return n; }));
     if (p.dns.length) {
-      const c = keyed("dns", "", () => bodyCard("DNS latency", "globe", "--net-a", "--net-b")); c.hidden = false;
+      const c = keyed("dns", "", () => bodyCard("DNS latency", "globe")); c.hidden = false;
       swap(c.body, JSON.stringify(p.dns), () => [dnsLatencyList(p.dns)]);
       out.push(c);
     }
@@ -2627,7 +2627,7 @@
       // Reliability: share of time up (from the outage log), then the last outages.
       const upTxt = (v) => (v >= 99.995 ? "100" : v.toFixed(v >= 99 ? 2 : 1)) + "%", up = d.net_up.map(upTxt);
       out.push(keyed("out", JSON.stringify([d.outages, up]), () => {
-        const c = card("Reliability", "bell", "--bad", "--disk-b", up[0]);
+        const c = card("Reliability", "bell", up[0]);
         c.append(kvEl([["Up, last 24 hours", up[0]], ["Up, last 7 days", up[1]]]));
         c.append(btn("Export outages (CSV)", async () => { const r = await call("outages_export"); toast(ok(r) ? "Saved to Downloads" : errText(r), !ok(r)); }));
         const o = d.outages || [];
@@ -2639,7 +2639,7 @@
     const nx = netExtra;
     if (nx && (nx.gateway || nx.vpn)) {
       out.push(keyed("route", JSON.stringify([nx.gateway, nx.vpn]), () => {
-        const c = card("Router and VPN", "globe", "--ping-a", "--misc-b", nx.vpn ? "VPN on" : "");
+        const c = card("Router and VPN", "globe", nx.vpn ? "VPN on" : "");
         c.append(kvEl([nx.gateway ? ["Router", nx.gateway] : null, ["VPN", nx.vpn ? `${nx.vpn[0]} · ${nx.vpn[1]}` : "Off"]]));
         return c;
       }));
@@ -2647,7 +2647,7 @@
     const ifs = d.snap.ifaces;
     if (ifs.length || p.public_ip) {
       out.push(keyed("addr", JSON.stringify([ifs, p.public_ip]), () => {
-        const c = card("Addresses", "net", "--misc-a", "--misc-b"), rows = ifs.map((i) => [i.name, i.ips.join(", ")]);
+        const c = card("Addresses", "net"), rows = ifs.map((i) => [i.name, i.ips.join(", ")]);
         if (p.public_ip) rows.unshift(["Public", p.public_ip]);
         const l = listEl(rows);
         $$(".li", l).forEach((r) => { r.classList.add("copy"); r.title = "Click to copy"; r.tabIndex = 0; r.setAttribute("role", "button"); r.addEventListener("click", () => copyToast(r.lastChild.textContent)); r.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.click(); } }); });
@@ -2782,14 +2782,14 @@
     }
     const q = tools.procQ.value.trim().toLowerCase(), only = (rows) => (q ? rows.filter((r) => clean(r.name).toLowerCase().includes(q)) : rows);
     const cards = [
-      mk("Top CPU", "cpu", "--cpu-a", "--cpu-b", only(p.cpu), (r) => r.cpu.toFixed(1) + "%"),
-      mk("Top memory", "mem", "--mem-a", "--mem-b", only(p.mem), (r) => size(r.mem)),
-      mk("Top disk activity", "disk", "--disk-a", "--disk-b", only(p.disk.filter((r) => r.io > 0)), (r) => rate(r.io) + "/s", "No active disk I/O right now."),
+      mk("Top CPU", "cpu", only(p.cpu), (r) => r.cpu.toFixed(1) + "%"),
+      mk("Top memory", "mem", only(p.mem), (r) => size(r.mem)),
+      mk("Top disk activity", "disk", only(p.disk.filter((r) => r.io > 0)), (r) => rate(r.io) + "/s", "No active disk I/O right now."),
     ];
     if (cards.some((c, i) => live.children[i] !== c) || live.children.length !== cards.length) live.replaceChildren(...cards);
     if (!procsMoreBuilt) {
       procsMoreBuilt = true;
-      const c = macOnly(card("Network and energy", "activity", "--net-a", "--cpu-b")); c.append(el("div", "sub", "These need a short measurement (about 2 seconds)."));
+      const c = macOnly(card("Network and energy", "activity")); c.append(el("div", "sub", "These need a short measurement (about 2 seconds)."));
       const out = el("div", "list"), row = el("div", "pill");
       // A failed probe shows its error; the empty-state line is for a probe that worked and found nothing.
       const probe = (label, cmd, empty, rowOf) => btn(label, async (b) => {
@@ -2813,7 +2813,7 @@
     // Cards are cheap to add and hard to find. Five labelled clusters beat a 16-card column.
     const sec = (title, one) => { const s = el("section", "tsec" + (one ? " one" : "")); s.append(el("h2", "", title)); p.append(s); return s; };
     tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents"), plugins: sec("Plugins") };
-    const speed = card("Speed test", "gauge", "--net-a", "--cpu-b"), sRow = el("div", "pill"), sRes = el("div");
+    const speed = card("Speed test", "gauge"), sRow = el("div", "pill"), sRes = el("div");
     const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and reports throughput and latency under load. About 30–60 s; fast lines use 1 GB or more.");
     const lat = (v) => (v == null ? "—" : ms(v));
     const mbps = (v) => (Number.isFinite(v) ? `${v.toFixed(0)} Mbit/s` : "—");
@@ -2870,7 +2870,7 @@
       week.replaceChildren(...rows.map((x) => {
         const b = el("div");
         b.title = `${new Date(x.t * 1000).toLocaleString()}: ↓ ${x.down.toFixed(0)} Mbit/s`;
-        b.style.cssText = `flex:1;min-width:4px;border-radius:2px;background:var(--net-a);height:${Math.max(2, (x.down / top) * 100)}%`;
+        b.style.cssText = `flex:1;min-width:4px;border-radius:2px;background:var(--accent);height:${Math.max(2, (x.down / top) * 100)}%`;
         return b;
       }));
       weekMsg.textContent = rows.length ? `Last 7 days: ${rows.length} result${rows.length === 1 ? "" : "s"}.` : "Last 7 days: no results yet. Run a test, or schedule one in Settings.";
@@ -2879,7 +2879,7 @@
     speed.append(sRow, sOut, sRes, speedHist, week, weekMsg);
 
     // Charge limit (AlDente): macOS's own limit, so it holds while the Mac sleeps or Top Frame is closed.
-    const chg = card("Charge limit", "batt", "--batt-a", "--batt-b", ""), cRow = el("div", "pill"), cMsg = el("div", "msg");
+    const chg = card("Charge limit", "batt", ""), cRow = el("div", "pill"), cMsg = el("div", "msg");
     const chgNote = "Stops charging at the level you pick. macOS holds it even while the Mac sleeps or Top Frame is closed. 80% suits a Mac that stays plugged in.";
     const drawCharge = (r) => {
       cMsg.className = "msg";
@@ -2892,13 +2892,13 @@
     cMsg.textContent = "Reading the charge limit…";
     chg.append(cRow, cMsg);
 
-    const power = card("Power", "power", "--misc-a", "--misc-b"), pRow = el("div", "pill");
+    const power = card("Power", "power"), pRow = el("div", "pill");
     pRow.append(macOnly(btn("Sleep display", () => call("power_action", { action: "display" }).then(failToast))), macOnly(btn("Sleep Mac", async () => { if (!(await window.TopFrameDialogs.confirm("Sleep the Mac now? Downloads, calls and any running job stop until you wake it.", { title: "Sleep the Mac?", confirmLabel: "Sleep", danger: true }))) return; failToast(await call("power_action", { action: "sleep" })); })), btn("Lock screen", () => call("power_action", { action: "lock" }).then(failToast)));
     const lpRow = macOnly(el("div", "pill"));
     lpRow.append(el("span", "sub", "Low Power Mode for"), ...[[30, "30 min"], [60, "1 h"], [120, "2 h"]].map(([m, label]) => btn(label, async () => { const r = await call("low_power_timer", { minutes: m }); toast(done(r) ? `Low Power Mode for ${label}` : errText(r), !done(r)); }, "mini")), btn("Cancel timer", async () => { const r = await call("low_power_timer", {}); toast(done(r) ? "Low Power timer cancelled" : errText(r), !done(r)); }, "mini"));
     power.append(pRow, lpRow);
 
-    const tr = card("Traceroute", "globe", "--ping-a", "--ping-b"), trIn = el("input"), trOut = el("div", "list"), trMsg = el("div", "msg"), trRow = el("div", "pill");
+    const tr = card("Traceroute", "globe"), trIn = el("input"), trOut = el("div", "list"), trMsg = el("div", "msg"), trRow = el("div", "pill");
     trIn.type = "text"; trIn.placeholder = "example.com"; trIn.value = "1.1.1.1";
     const trCancel = btn("Cancel", () => call("traceroute_cancel").then(failToast), "danger"); trCancel.hidden = true;
     const trGo = btn("Trace", async (b) => {
@@ -2917,7 +2917,7 @@
     nRow.append(btn("Flush DNS cache", async (b) => { b.disabled = true; nMsg.className = "msg"; nMsg.textContent = "Waiting for authorization…"; const r = await call("dns_flush"); b.disabled = false; say(nMsg, r, "DNS cache flushed"); }), el("span", "sub", "Fixes sites that still load from an old address"));
     $("#dns-card").append(nRow, nMsg);
 
-    const awake = card("Keep awake", "power", "--disk-a", "--disk-b", ""), aRow = el("div", "pill");
+    const awake = card("Keep awake", "power", ""), aRow = el("div", "pill");
     tools.awakeCv = awake.cv; tools.awakeInfo = el("div", "sub"); tools.awakeAgents = el("div", "list");
     [[25, "25 min"], [50, "50 min"], [90, "90 min"], [120, "2 h"], [240, "4 h"], [0, "Until stopped"]].forEach(([m, l]) => aRow.append(btn(l, async () => { const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? "Keeping your Mac awake" : ok(r) ? "Could not start" : errText(r, "keep the Mac awake"), !ok(r)); })));
     tools.awakeStop = btn("Stop", () => call("awake_set", { on: false }).then(failToast), "danger");
@@ -2959,11 +2959,11 @@
     const pbNote = macOnly(el("div", "sub", "Charge a phone from the Mac in a bag: stays awake with the lid closed, screen off, stops before the battery runs out."));
     awake.append(tools.awakeInfo, tools.awakeAgents, aRow, aCustom, aLid, pbRow, pbNote, el("div", "t", "Recent sessions"), tools.awakeLog);
 
-    const lidC = card("Lid action", "laptop", "--bad", "--disk-b", "");
+    const lidC = card("Lid action", "laptop", "");
     tools.lidC = lidC; tools.lidCv = lidC.cv; tools.lidInfo = el("div", "sub"); tools.lidRow = el("div", "pill"); tools.lidMsg = el("div", "msg err");
     lidC.append(tools.lidInfo, tools.lidRow, tools.lidMsg); lidC.hidden = true;
 
-    const timer = card("Timer", "clock", "--mem-a", "--mem-b"), tRow = el("div", "pill");
+    const timer = card("Timer", "clock"), tRow = el("div", "pill");
     tools.timerVal = timer.cv;
     [5, 10, 25, 45].forEach((m) => tRow.append(btn(m + " min", () => call("timer_start", { secs: m * 60 }).then(failToast))));
     tools.timerMore = btn("+5 min", () => { const left = (lastDash && lastDash.timer && lastDash.timer[0]) || 0; call("timer_start", { secs: left + 300 }).then(failToast); });
@@ -2980,7 +2980,7 @@
     timer.append(pmRow, tools.pomoInfo);
 
     // The Mac toolbox: Finder and system switches that otherwise need Terminal.
-    const mac = card("Mac", "wrench", "--misc-a", "--misc-b"), togs = el("div", "togs"), macMsg = el("div", "msg"), tmLine = el("div", "sub");
+    const mac = card("Mac", "wrench"), togs = el("div", "togs"), macMsg = el("div", "msg"), tmLine = el("div", "sub");
     const macBtn = ([id, , , label], t) => {
       const b = btn(label, async (x) => { x.disabled = true; const r = await runMac(id, label); x.disabled = false; say(macMsg, r, ok(r) ? r : ""); if (t) tools.macRefresh(); });
       if (t) b.classList.toggle("on", !!t[id]);
@@ -2995,7 +2995,7 @@
     mac.append(togs, tmLine, macMsg);
 
     // What starts at login (#508): read-only; changes stay in System Settings.
-    const su = card("Starts at login", "wrench", "--misc-a", "--misc-b"), suList = el("div", "list"), suMsg = el("div", "msg");
+    const su = card("Starts at login", "wrench"), suList = el("div", "list"), suMsg = el("div", "msg");
     const suRows = (items) => items.map((x) => {
       const li = liRow(`${x.name}${x.own ? " · Top Frame (this app)" : ""}${x.enabled ? "" : " · disabled"}`, [x.kind, x.program || x.path].filter(Boolean).join(" · "));
       if (x.path && x.path.startsWith("/")) li.append(btn("Reveal", async () => failToast(await call("reveal_path", { path: x.path })), "mini"));
@@ -3009,7 +3009,7 @@
     su.append(suRow, el("div", "sub", "Read-only: nothing is changed here. Login items are read through System Events, so macOS asks once for permission."), suList, suMsg);
 
     // Now playing (Music or Spotify, whichever plays; neither is ever launched).
-    const np = card("Now playing", "music", "--gpu-a", "--gpu-b"), npInfo = el("div", "grow"), npRow = el("div", "np");
+    const np = card("Now playing", "music"), npInfo = el("div", "grow"), npRow = el("div", "np");
     let npApp = "";
     const media = (action) => async () => { if (!npApp) return; const r = await call("media", { app: npApp, action }); if (!done(r)) toast(errText(r, "control playback"), true); setTimeout(tools.npRefresh, 350); };
     npRow.append(npInfo, ...[["⏮", "previous", "Previous track"], ["⏯", "playpause", "Play or pause"], ["⏭", "next", "Next track"]].map(([g, a, name]) => { const b = btn(g, media(a), "mini"); b.setAttribute("aria-label", name); return b; }));
@@ -3023,7 +3023,7 @@
     };
 
     // Network tools: is a port open, what does a name resolve to, wake a Mac or PC on the LAN.
-    const nt = card("Network tools", "wrench", "--ping-a", "--net-b"), ntMsg = el("div", "msg"), ntOut = el("div", "list");
+    const nt = card("Network tools", "wrench"), ntMsg = el("div", "msg"), ntOut = el("div", "list");
     const ntHost = el("input"), ntPort = el("input"), wol = el("input");
     ntHost.type = "text"; ntHost.value = pref("nt-host", "example.com"); ntHost.placeholder = "example.com"; ntHost.addEventListener("change", () => setPref("nt-host", ntHost.value.trim())); ntHost.style.flex = "1"; ntHost.setAttribute("aria-label", "Host");
     // The port is remembered like the host; anything that is not a port number falls back to 443.
@@ -3069,7 +3069,7 @@
         if (ok(names) && names) lines.forEach((li) => { const n = names[li.dataset.ip]; if (n) li.children[0].append(` · ${n}`); });
       })), ntMsg);
 
-    tools.hide = card("Menu bar icons", "eyeoff", "--gpu-a", "--gpu-b"); tools.hideInfo = el("div", "sub");
+    tools.hide = card("Menu bar icons", "eyeoff"); tools.hideInfo = el("div", "sub");
     const hRow = el("div", "pill");
     const hideMode = async (mode) => { const r = await call("hide_mode", { mode }); if (!ok(r)) toast(errText(r), true); };
     hRow.append(btn("Hide", () => hideMode("hidden")), btn("Reveal", () => hideMode("revealed")), btn("Reveal all", () => hideMode("all")));
@@ -3119,13 +3119,13 @@
     };
     tools.hide.append(tools.hideInfo, hRow, hFind, hList);
 
-    const more = card("Top Frame", "info", "--misc-a", "--misc-b"), mMsg = el("div", "msg"), mRow = el("div", "pill");
+    const more = card("Top Frame", "info"), mMsg = el("div", "msg"), mRow = el("div", "pill");
     mRow.append(
       diagBtn(mMsg),
       updateBtn(mMsg),
     );
     more.append(mRow, mMsg);
-    const quick = card("Quick actions", "wrench", "--misc-a", "--misc-b"), qMsg = el("div", "msg"), qRow = el("div", "pill");
+    const quick = card("Quick actions", "wrench"), qMsg = el("div", "msg"), qRow = el("div", "pill");
     qRow.append(
       btn("Copy system spec", async () => say(qMsg, await call("copy_spec"), "System spec copied")),
       ...[btn("Screenshot", async () => { const r = await call("screenshot"); say(qMsg, r, r); }),
@@ -3152,7 +3152,7 @@
   }
 
   function buildMode() {
-    const p = $("#p-tools"), c = card("Runtime mode", "sliders", "--misc-a", "--misc-b");
+    const p = $("#p-tools"), c = card("Runtime mode", "sliders");
     const sel = el("select"), msg = el("div", "sub", "Normal monitoring");
     [["", "Normal"], ["gaming", "Gaming"], ["work", "Work"], ["meeting", "Meeting"], ["battery-saver", "Battery Saver"], ["cooldown", "Cooldown"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; sel.append(o); });
     sel.setAttribute("aria-label", "Runtime mode");
@@ -3165,7 +3165,7 @@
   async function loadMode() { if (!tools.mode) return; const r = await call("mode"); if (ok(r)) tools.mode.draw(r); }
 
   function buildAgentAudit() {
-    const p = $("#p-tools"), agents = card("Agent sessions", "cpu", "--cpu-a", "--cpu-b"), audit = card("Local MCP activity", "activity", "--net-a", "--net-b");
+    const p = $("#p-tools"), agents = card("Agent sessions", "cpu"), audit = card("Local MCP activity", "activity");
     const agentList = el("div", "list"), auditList = el("div", "list");
     agents.append(el("div", "sub", "Recent sessions, resource peaks and thermal flags"), agentList); audit.append(el("div", "sub", "Recent local tool calls"), auditList); (tools.sec?.agents || p).append(agents, audit);
     tools.agentCards = { agentList, auditList };
@@ -3183,7 +3183,7 @@
   function buildDvr(host) {
     const p = host || $("#p-dvr"); if (!p) return;
     p.replaceChildren();
-    const c = card("System history · 24 hours", "activity", "--net-a", "--net-b");
+    const c = card("System history · 24 hours", "activity");
     const summary = el("div", "sub", "Loading local history…"), track = el("div", "dvr-track"), range = el("input"), details = el("div"), actions = el("div", "pill"), msg = el("div", "msg");
     range.type = "range"; range.min = 0; range.max = 0; range.value = 0; range.setAttribute("aria-label", "History time");
     range.addEventListener("input", () => { dvrIndex = Number(range.value); drawDvrPoint(); });
@@ -3204,7 +3204,7 @@
     exportBtn.disabled = true; // enabled once a history record is loaded
     actions.append(btn("Refresh", () => loadDvr(true)), exportSpan, exportFormat, exportBtn);
     c.append(summary, track, range, details, actions, msg); p.append(c);
-    const batteryCard = card("Battery health · months", "batt", "--batt-a", "--mem-b"), diskCard = card("SSD health · days", "disk", "--disk-a", "--disk-b"), powerCard = card("System power · 24 hours", "bolt", "--misc-a", "--misc-b");
+    const batteryCard = card("Battery health · months", "batt"), diskCard = card("SSD health · days", "disk"), powerCard = card("System power · 24 hours", "bolt");
     batteryCard.append(el("div", "sub", "Health capacity and cycle trend"), el("div", "history-chart")); diskCard.append(el("div", "sub", "SMART wear and written data"), el("div", "history-chart")); powerCard.append(el("div", "sub", "System watts by sample"), el("div", "history-chart")); p.append(batteryCard, diskCard, powerCard);
     tools.dvr = { c, track, range, summary, drawDvrPoint, batteryCard, diskCard, powerCard, exportBtn };
   }
@@ -3245,7 +3245,7 @@
 
   // F10: clipboard history (opt-in). Off: the master switch and one honest line.
   function buildClipboardCard() {
-    const c = card("Clipboard history", "archive", "--misc-a", "--temp-a"), ctl = el("div"), listHost = el("div", "list"), msg = el("div", "msg");
+    const c = card("Clipboard history", "archive"), ctl = el("div"), listHost = el("div", "list"), msg = el("div", "msg");
     c.append(ctl, listHost, msg);
     let state = { enabled: false, remember: 100, clearOnQuit: true }, full = [], list = [], q = "", qT = null;
     // Reload from the saved settings after a change: the UI's state names (enabled) differ from the
@@ -3311,7 +3311,7 @@
   }
   // F11: the scratchpad. One note, saved on this Mac, 400 ms after typing stops; a failed save keeps the text.
   function buildScratchpadCard() {
-    const c = card("Scratchpad", "keyboard", "--misc-a", "--temp-a"), ta = el("textarea"), msg = el("div", "msg");
+    const c = card("Scratchpad", "keyboard"), ta = el("textarea"), msg = el("div", "msg");
     ta.rows = 5; ta.placeholder = "A quick note"; ta.setAttribute("aria-label", "Scratchpad");
     let t = null, dirty = false, saving = Promise.resolve();
     ta.readOnly = true; // until the saved note was read: typing before that would replace it
@@ -3342,7 +3342,7 @@
   // F27 crash digest, F29 listening ports). One RPC, fetched while the card is shown and the pack
   // is on (dash.insights); when it is off the card is hidden and nothing is called.
   function buildInsightsCard() {
-    const c = card("System insights", "activity", "--disk-a", "--net-a"), msg = el("div", "msg"), body = el("div");
+    const c = card("System insights", "activity"), msg = el("div", "msg"), body = el("div");
     c.append(msg, body);
     let at = 0, data = null;
     const draw = () => {
@@ -3449,7 +3449,7 @@
   const managePluginsPill = () => { const row = el("div", "pill"); row.append(btn("Manage plugins", () => call("open_settings", { section: "plugins" }))); return row; };
   /** The optional Overview card: built with the other cards, shown only when the preference is on. */
   function overviewPluginsCard() {
-    const c = bodyCard("Plugins", "plug", "--temp-a", "--misc-b", "");
+    const c = bodyCard("Plugins", "plug", "");
     c.dataset.m = "plugins"; c.dataset.orderId = "plugins"; c.tabIndex = 0; c.setAttribute("aria-labelledby", c._ctId);
     const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip);
     c.listEl = el("div", "list"); c.msgEl = el("div", "msg");
@@ -3460,7 +3460,7 @@
   /** The optional Tools-tab section: built with the other tools, shown only when the preference is on. */
   function buildToolsPlugins() {
     if (!tools.sec) return;
-    const c = card("Plugins", "plug", "--temp-a", "--misc-b"), list = el("div", "list"), msg = el("div", "msg");
+    const c = card("Plugins", "plug"), list = el("div", "list"), msg = el("div", "msg");
     c.append(el("div", "sub", "Optional: the plugins you enabled, next to the other tools."), list, managePluginsPill(), msg);
     tools.sec.plugins.append(c); tools.sec.plugins.hidden = true;
     tools.pluginSurf = { card: c, list, msg };
