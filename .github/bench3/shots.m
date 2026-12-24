@@ -25,7 +25,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     add(n(@"site-simple"), @"#mock", 440, 875, d, @"", @"localStorage.setItem('bw-view','simple');"); add(n(@"site-palette"), @"#mock", 440, 875, d, palette, @""); add(n(@"site-general"), @"#mock-settings", 908, 608, d, @"", @""); add(n(@"site-wide"), @"#mock", 1020, 680, d, @"", @"");
     add(n(@"check-plugins"), @"#mock-settings", 900, 660, d, go(@"plugins"), @""); add(n(@"check-battery"), @"#mock-settings", 900, 660, d, go(@"battery"), @""); add(n(@"check-640"), @"#mock", 640, 900, d, @"", @""); }
   for (NSString *t in @[@"matcha", @"tokyo-night", @"synthwave-84", @"sakura", @"blueprint"]) add([@"theme-" stringByAppendingString:t], @"#mock", 440, 560, NO, @"", [rings stringByAppendingFormat:@"localStorage.setItem('bw-theme','%@');", t]);
-  NSString *css = @"html.mock #root,html.mock-settings #root{padding:0!important}html.mock .app,html.mock-settings .shell{width:100%!important;height:100%!important;max-height:none!important;border-radius:0!important}";
+  NSString *css = @"html.mock #root,html.mock-settings #root{padding:0!important}html.mock .app,html.mock-settings .shell{width:100%!important;height:100%!important;max-height:none!important;border-radius:0!important}.mock-back{display:none!important}";
   for (NSArray *s in shots) @autoreleasepool {
     if (argc > 3 && ![s[0] containsString:@(argv[3])]) continue;
     WKWebViewConfiguration *cfg = [WKWebViewConfiguration new]; cfg.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;

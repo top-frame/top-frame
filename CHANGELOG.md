@@ -33,6 +33,8 @@ flat boxes, plain icons, one accent colour and one set of text sizes.**
 ### Fixed
 
 - A section of Settings that you picked right after clearing the search was drawn a second time a moment later.
+- With Reduce Motion on, every change still started a very short, invisible animation on each part of the page it
+  touched. Nothing is animated now, and a change shows at once.
 
 ## 5.0.0
 
