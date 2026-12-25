@@ -736,7 +736,8 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             let unit = cfg.weather.unit.as_str();
             match &ctx.weather {
                 Some(r) => {
-                    let t = weather::convert(r.temp_c, unit);
+                    // `+ 0.0`: just below zero rounds to minus zero, which would print as `-0°C`.
+                    let t = weather::convert(r.temp_c, unit).round() + 0.0;
                     // Temperature and condition, the two things the bar is for; the rest is detail.
                     let cond: String = r.condition.chars().take(14).collect();
                     let value = format!("{t:.0}{} {cond}", weather::degree(unit));
@@ -855,6 +856,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             parts: vec![Part::Glyph { style: cfg.hide.chevron_style.clone(), open: ctx.hide_open }],
             tip: match ctx.hidden_icons {
                 0 => "Reveal or hide menu bar icons".into(),
+                1 => "1 icon hidden. Reveal or hide menu bar icons".into(),
                 n => format!("{n} icons hidden. Reveal or hide menu bar icons"),
             },
         },
@@ -879,6 +881,11 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
         return Face { parts: vec![], tip: String::new() };
     }
     let mut face = base_face(module, cfg, s, v, ctx);
+    // An item that hides itself (no camera in use, no hotspot) stays hidden: an icon or a template only
+    // changes how it looks.
+    if face.parts.is_empty() {
+        return face;
+    }
     // F13: a custom icon replaces the module's drawn face, keeping its tooltip.
     if let Some(icon) = cfg.bar_icons.get(module).filter(|i| crate::settings::valid_icon(i)) {
         face.parts = vec![Part::Icon { text: icon.clone(), symbol: crate::settings::icon_is_symbol(icon) }];
@@ -1954,6 +1961,18 @@ mod tests {
     /// Weather and Time Machine faces: honest when there is nothing to show, and never blank once a
     /// reading exists.
     #[test]
+    fn an_icon_or_a_template_does_not_show_an_item_that_hides_itself() {
+        let mut cfg = Settings::default();
+        cfg.bar_icons.insert("privacy".into(), "video.fill".into());
+        cfg.bar_templates.insert("hotspot".into(), "Phone {value}".into());
+        let (s, v) = (snap(), view(None));
+        assert!(face("privacy", &cfg, &s, &v, &Ctx::default()).parts.is_empty(), "no app uses the camera");
+        assert!(face("hotspot", &cfg, &s, &v, &Ctx::default()).parts.is_empty(), "not on a hotspot");
+        let ctx = Ctx { privacy: (true, false), ..Ctx::default() };
+        assert_eq!(face("privacy", &cfg, &s, &v, &ctx).parts, vec![Part::Icon { text: "video.fill".into(), symbol: true }]);
+    }
+
+    #[test]
     fn weather_and_timemachine_faces() {
         let mut cfg = Settings::default();
         // No reading yet: a dash, never a made-up value, and the tip says what to do.
@@ -1982,6 +2001,11 @@ mod tests {
         let f = face("weather", &cfg, &snap(), &view(None), &ctx);
         assert_eq!(f.parts, vec![mini("WX", "46°F Overcast", "100°F Overcast")]);
         assert!(f.tip.contains("Berlin, DE") && f.tip.contains("Overcast"));
+        // Just below zero is 0°, not -0°.
+        cfg.weather.unit = "C".into();
+        let cold = Ctx { weather: Some(weather::Reading { temp_c: -0.4, ..reading.clone() }), ..Ctx::default() };
+        assert_eq!(face("weather", &cfg, &snap(), &view(None), &cold).parts, vec![mini("WX", "0°C Overcast", "100°F Overcast")]);
+        cfg.weather.unit = "F".into();
 
         // Air quality on adds its AQI as a second part; the temperature face is unchanged.
         cfg.weather.air_quality = true;

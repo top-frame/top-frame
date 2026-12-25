@@ -1761,7 +1761,8 @@
   // Weather (F1 + air quality), Time Machine (F2) and the countdown list (F12).
   // The display unit comes from the `weather.unit` setting (`tickOnce` reads it with the clocks).
   let weatherUnit = "C", weatherRefreshMin = 15;
-  const wxTemp = (c, d = 0) => ((weatherUnit === "F" ? (c * 9) / 5 + 32 : c).toFixed(d) + "°" + weatherUnit);
+  // Rounded first: -0.4 on its own would read "-0°".
+  const wxTemp = (c, d = 0) => (+(weatherUnit === "F" ? (c * 9) / 5 + 32 : c).toFixed(d)).toFixed(d) + "°" + weatherUnit;
   function drawWeatherCard(d) {
     const w = d.weather, air = d.air, err = d.weather_error, aerr = d.air_error;
     hide(ov.weather, !(w || err));

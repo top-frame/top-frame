@@ -2794,10 +2794,11 @@ fn tm_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
     };
     let a = app.clone();
     thread::spawn(move || {
-        let (reading, full) = timemachine::read(prev.as_ref());
+        let (mut reading, full) = timemachine::read(prev.as_ref());
         let st = a.state::<AppState>();
         {
             let mut rt = lock(&st.tm);
+            timemachine::keep_last(&mut reading, rt.reading.as_ref());
             rt.reading = Some(reading);
             rt.at = history::unix_now();
             if full {
@@ -4033,6 +4034,8 @@ fn spawn_sampler(app: AppHandle) {
                     let wait = (t - now).num_seconds() - i64::from(cfg.schedule.warn_s);
                     tick.min(wait.max(0) as u64 + 1)
                 });
+                // Ticks can be a minute apart: a layout that has to change does not wait for the next one.
+                let tick = if !dark && !cfg.paused && lock(&st.when).undecided() { tick.min(when::SETTLE.as_secs()) } else { tick };
                 thread::park_timeout(Duration::from_secs(tick));
             }
         })

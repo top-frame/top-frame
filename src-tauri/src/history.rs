@@ -198,7 +198,8 @@ impl Usage {
     }
     /// Counts traffic for the data plan (call after `add`, which handles the day change).
     pub fn add_plan(&mut self, plan: crate::plan::DataPlan, bytes: u64, metered: bool) {
-        if plan.gb > 0 && plan.only_metered && self.metered_since.is_empty() {
+        // A first day later than today is from a clock that was ahead.
+        if plan.gb > 0 && plan.only_metered && (self.metered_since.is_empty() || self.metered_since > self.date) {
             self.metered_since.clone_from(&self.date);
         }
         if !self.plan_days.contains_key(&self.date) {
@@ -218,6 +219,7 @@ impl Usage {
         if today >= "2026" && days_ahead(&self.date, today) > 1 {
             self.days.retain(|d| d.0.as_str() < today);
             self.app_days.retain(|d| d.0.as_str() < today);
+            self.plan_days.retain(|d, _| d.as_str() <= today);
             self.apps.clear();
             self.date.clear();
         }
@@ -453,6 +455,21 @@ mod tests {
         assert_eq!(u.date, "2026-01-40");
         let old: Usage = serde_json::from_str(r#"{"date":"2026-01-01","down":1,"up":2}"#).unwrap();
         assert!(old.days.is_empty(), "files from older versions still load");
+    }
+
+    #[test]
+    fn a_wrong_clock_does_not_break_the_data_plan() {
+        let plan = crate::plan::DataPlan { gb: 10, only_metered: true, ..Default::default() };
+        let mut u = Usage::default();
+        let mut on = |day: &str, bytes: u64| {
+            u.add(day, bytes, 0);
+            u.add_plan(plan, bytes, true);
+            crate::plan::report(plan, &u).unwrap()
+        };
+        assert_eq!(on("2027-05-01", 5).since.as_deref(), None);
+        let right = on("2026-12-25", 7);
+        assert_eq!((right.used, right.since.as_deref()), (7, Some("2026-12-25")), "the days of the wrong clock are gone");
+        assert_eq!(u.plan_days.len(), 1);
     }
 
     #[test]

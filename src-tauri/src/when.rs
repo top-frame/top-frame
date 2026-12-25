@@ -234,6 +234,11 @@ impl Rt {
         &self.auto
     }
 
+    /// Another layout is about to take over, so somebody has to look again once `SETTLE` is over.
+    pub fn undecided(&self) -> bool {
+        self.next.is_some()
+    }
+
     /// Looks at the layout rules; the first that holds wins. True when the layout has to change.
     pub fn observe_layout(&mut self, rules: &[LayoutRule], facts: &Facts, now: Instant) -> bool {
         let want = rules.iter().find(|r| r.when.holds(facts)).map_or("", |r| r.layout.as_str());
@@ -397,10 +402,12 @@ mod tests {
         let at = |s: u64| start + Duration::from_secs(s);
         let mut rt = Rt::default();
         assert!(rt.observe_layout(&rules, &on, at(0)));
+        assert!(!rt.undecided(), "nothing to come back for");
         assert!(!rt.observe_layout(&rules, &off, at(1)) && !rt.observe_layout(&rules, &off, at(4)));
+        assert!(rt.undecided(), "the sampler looks again soon, also when its ticks are a minute apart");
         assert!(!rt.observe_layout(&rules, &on, at(5)), "it came back in time");
         assert!(!rt.observe_layout(&rules, &off, at(8)) && !rt.observe_layout(&rules, &off, at(12)), "and counts from the start again");
-        assert!(rt.observe_layout(&rules, &off, at(13)));
+        assert!(rt.observe_layout(&rules, &off, at(13)) && !rt.undecided());
         assert_eq!(rt.auto(), "");
     }
 

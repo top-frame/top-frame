@@ -40,6 +40,11 @@ features of its own.**
 - Settings and Customize no longer offer cards and modules that only a Mac can fill, such as Reminders, Focus and Time Machine,
   and the Menu bar page no longer warns that there is “no room”.
 - A disk with a very long name no longer pushes its size out of the card.
+- A camera, hotspot or countdown item with an icon or text of your own stays hidden while it has nothing to show.
+- Time Machine keeps the date of the last backup while the backup disk is unplugged, so an old backup is still marked.
+- With a data plan for metered networks, monitoring no longer stops for good after the Mac's clock was once set too far ahead.
+- A layout that switches by itself does so within seconds, also in Battery Saver, where it took up to two minutes.
+- Weather just below zero reads 0° instead of -0°, and the chevron says “1 icon hidden” for a single icon.
 
 ## 5.1.2
 
