@@ -32,6 +32,8 @@ test -s "$extension/Contents/Resources/Metadata.appintents/extract.actionsdata"
 cp "$source/Info.plist" "$extension/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$extension/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$extension/Contents/Info.plist"
+# macOS starts only sandboxed extensions. The one thing this one may do outside is ask the running app over its socket.
+# No comments in that file: the kernel refuses to start a program whose entitlements have one.
 codesign --force --sign - --entitlements "$source/Actions.entitlements" "$extension"
 codesign --force --sign - --preserve-metadata=entitlements,flags "$app"
 codesign --verify --deep --strict "$app"

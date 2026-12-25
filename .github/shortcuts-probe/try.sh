@@ -6,37 +6,32 @@ curl -sSfL --retry 3 -o "$work/app.zip" "https://github.com/$GITHUB_REPOSITORY/r
 ditto -x -k "$work/app.zip" "$work"; app="/Applications/Top Frame.app"; ditto "$work/Barwatch.app" "$app"
 scripts/make-actions.sh "$app" || exit 1
 
-control="/Applications/Control Probe.app"; mkdir -p "$control/Contents/MacOS" "$control/Contents/Resources"
-sdk=$(xcrun --sdk macosx --show-sdk-path); chain=$(dirname "$(dirname "$(dirname "$(xcrun -f swiftc)")")"); triple="$(uname -m)-apple-macos14.0"
-echo '["AppIntent","AppEntity","AppEnum","EntityQuery","AppShortcutsProvider"]' > "$work/protocols.json"
-swiftc -O -wmo -parse-as-library -module-name Control -target "$triple" -sdk "$sdk" -emit-const-values-path "$work/c.values" \
-  -Xfrontend -const-gather-protocols-file -Xfrontend "$work/protocols.json" -o "$control/Contents/MacOS/Control" "$here/Control.swift"
-echo "$here/Control.swift" > "$work/c.sources"; echo "$work/c.values" > "$work/c.list"
-xcrun appintentsmetadataprocessor --output "$control/Contents/Resources" --toolchain-dir "$chain" --module-name Control --sdk-root "$sdk" \
-  --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" --platform-family macOS --deployment-target 14.0 \
-  --target-triple "$triple" --source-file-list "$work/c.sources" --swift-const-vals-list "$work/c.list" --force > /dev/null 2>&1
-plutil -create xml1 "$control/Contents/Info.plist"
-for kv in CFBundleIdentifier=io.github.topframe.controlprobe CFBundleExecutable=Control CFBundleName="Control Probe" CFBundlePackageType=APPL \
-  CFBundleShortVersionString=1.0 CFBundleVersion=1 LSMinimumSystemVersion=14.0; do plutil -insert "${kv%%=*}" -string "${kv#*=}" "$control/Contents/Info.plist"; done
-codesign -f -s - "$control"; ls "$control/Contents/Resources"
-
-$reg -f "$app"; $reg -f "$control"; open "$app"; open "$control"; sleep 8
+mkdir -p "$work/config"; echo '{"ping_hosts":["127.0.0.1"],"dns_probe":false,"captive_check":false,"update_check":false}' > "$work/config/settings.json"
+$reg -f "$app"; open --env TOPFRAME_CONFIG_DIR="$work/config" --env TOPFRAME_NO_WELCOME=1 "$app"; sleep 8; "$app/Contents/MacOS/barwatch" status | head -c 80; echo
 db() { sqlite3 "$(ls ~/Library/Shortcuts/ToolKit/*.sqlite | head -1)" "$1"; }
-echo "== installed, not Apple's"; db "select id, teamId, origin from ContainerMetadata where origin != -1 and id not like 'com.apple.%'" | head -20
-db "select origin, count(*) from ContainerMetadata group by origin"
-look() { db "select id from Tools where id like '%barwatch%' or id like '%controlprobe%'"; }
+look() { db "select id from Tools where id like '%barwatch%'"; }
 open -a Shortcuts
-for i in $(seq 16); do sleep 5; [ -n "$(look)" ] && break; done; echo "== after $((i * 5)) s"; look
-if [ -z "$(look)" ]; then
-  killall siriactionsd linkd Shortcuts 2>/dev/null; sleep 3; open "$app"; open -a Shortcuts
-  for i in $(seq 16); do sleep 5; [ -n "$(look)" ] && break; done; echo "== after a fresh start and $((i * 5)) s"; look
-fi
+for i in $(seq 12); do sleep 5; [ -n "$(look)" ] && break; done; echo "== after $((i * 5)) s"; look | wc -l
 shot() { screencapture -x "$pics/$1.png"; }
 key() { osascript -e "tell application \"System Events\" to $1"; sleep "${2:-1}"; }
 key 'key code 53'; open "shortcuts://create-shortcut"; sleep 6
-key 'keystroke "f" using {command down}' 1; key 'keystroke "Control Echo"' 4; shot 1-control
-key 'keystroke "a" using {command down}' 1; key 'keystroke "Get Menu Bar Layout"' 4; shot 2-search
-key 'key code 125'; key 'key code 36' 3; shot 3-added; key 'keystroke "r" using {command down}' 8; shot 4-ran
-echo "== log"; log show --last 6m --style compact --info --predicate '(process == "linkd" OR process == "siriactionsd" OR process == "Actions" OR process == "Shortcuts") AND (eventMessage CONTAINS "barwatch" OR eventMessage CONTAINS "controlprobe" OR process == "Actions")' | grep "^2026" | cut -c1-420 | head -70
-echo "== linkd"; log show --last 6m --style compact --info --predicate 'process == "linkd" AND messageType >= 16' | grep "^2026" | cut -c1-300 | tail -25
-echo "== indexing"; log show --last 6m --style compact --info --predicate 'process == "siriactionsd" AND (eventMessage CONTAINS[c] "index" OR category CONTAINS[c] "index")' | grep "^2026" | cut -c1-260 | tail -40
+key 'keystroke "f" using {command down}' 1; key 'keystroke "Get Menu Bar Layout"' 4; key 'key code 36' 3; shot 1-added
+key 'keystroke "r" using {command down}' 8; shot 2-ran; key 'key code 36' 1; key 'keystroke "w" using {command down}' 3
+shortcuts list; name=$(shortcuts list | head -1)
+ext="$app/Contents/Extensions/Actions.appex"
+sign() { # name, entitlements inside the dict
+  printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>%s</dict></plist>' "$2" > "$work/e.plist"
+  codesign -f -s - --entitlements "$work/e.plist" "$ext" 2>/dev/null; codesign -f -s - --preserve-metadata=entitlements,flags "$app" 2>/dev/null; $reg -f "$app"; sleep 6; run "$1"
+}
+run() {
+  echo "== $1"; rm -f "$work/out"; date '+%H:%M:%S'
+  shortcuts run "$name" --output-path "$work/out" 2>&1 & r=$!; ( sleep 25; kill $r 2>/dev/null ) & wait $r; echo "exit $?"; head -c 200 "$work/out" 2>/dev/null; echo
+}
+box='<key>com.apple.security.app-sandbox</key><true/>'
+run "as released"
+sign "sandbox alone" "$box"
+sign "sandbox, network" "$box<key>com.apple.security.network.client</key><true/>"
+sign "sandbox, files" "$box<key>com.apple.security.network.client</key><true/><key>com.apple.security.temporary-exception.files.absolute-path.read-write</key><array><string>/private/var/folders/</string></array>"
+sign "nothing" ""
+echo "== crashes"; for f in $(ls -t ~/Library/Logs/DiagnosticReports/Actions* /Library/Logs/DiagnosticReports/Actions* 2>/dev/null | head -2); do echo "$f"; head -c 3500 "$f"; echo; done
+echo "== log"; log show --last 5m --style compact --info --predicate '(process == "kernel" OR process == "amfid" OR process == "launchd" OR process == "Actions" OR process == "runningboardd" OR process == "linkd" OR process == "extensionkitservice" OR process == "secinitd" OR process == "containermanagerd") AND (eventMessage CONTAINS "Actions.appex" OR eventMessage CONTAINS "barwatch.actions" OR eventMessage CONTAINS "topframe.sock" OR eventMessage CONTAINS "AMFI" OR process == "Actions")' | grep "^2026" | cut -c1-380 | tail -130
