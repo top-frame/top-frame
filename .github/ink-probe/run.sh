@@ -3,9 +3,8 @@ swiftc -o dark .github/ink-probe/dark.swift || exit 1
 curl -sSfL --retry 3 -o app.zip https://github.com/top-frame/top-frame/releases/download/v5.0.4/Top-Frame-5.0.4-macOS.zip
 ditto -x -k app.zip old
 sw_vers
-shoot() { screencapture -x full.png; w=$(sips -g pixelWidth full.png | awk '/pixelWidth/{print $2}')
-  sips -c 80 1100 --cropOffset 0 $((w > 1100 ? w - 1100 : 0)) full.png --out "$1.png" > /dev/null
-  echo "PICTURE $1 of $w"; base64 -b 3000 -i "$1.png"; echo "END"; }
+swiftc -o look scripts/hide-test/look.swift || exit 1; mkdir -p pics
+shoot() { ICONS="a=ff0000" ./look pics "$1"; echo "PICTURE $1"; base64 -b 3000 -i "pics/$1.png"; echo "END"; }
 for v in old new; do
   bin=old/Barwatch.app/Contents/MacOS/barwatch; [ $v = new ] && bin=src-tauri/target/release/barwatch
   a="$PWD/run-$v/Top Frame.app"; mkdir -p "$PWD/run-$v"; cp -R old/Barwatch.app "$a"; cp "$bin" "$a/Contents/MacOS/barwatch"; codesign -s - -f --deep "$a" 2> /dev/null
