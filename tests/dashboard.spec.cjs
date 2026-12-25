@@ -387,7 +387,8 @@ const sticksOut = (page, root = ".pane.on, .content") => page.evaluate((PAGE) =>
   return { looked, out: [...out] };
 }, root);
 // 440 px is the dashboard's usual width, 380 px its smallest, 900 px the Settings window. With large text rows wrap or stack instead.
-for (const size of [100, 125, 150, 200]) for (const [view, width] of [["dashboard", 440], ["dashboard", 380], ["Settings", 900]]) {
+// 90% is the settings' "Smaller": every step the picker offers keeps the layout inside its boxes.
+for (const size of [90, 100, 125, 150, 200]) for (const [view, width] of [["dashboard", 440], ["dashboard", 380], ["Settings", 900]]) {
   test(`with text at ${size}% nothing sticks out of its box in the ${width} px ${view}`, async ({ page }) => {
     await page.clock.install();
     await page.emulateMedia({ reducedMotion: "reduce" }); // a page that is left is gone at once

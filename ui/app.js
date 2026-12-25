@@ -5374,7 +5374,7 @@
     const limit = macOnly(group("Charge limit", limRow, limMsg, limNote));
 
     // Smart charging: sit at the limit above and add ONE top-up so the pack is full by a set
-    // time. macOS only accepts 80/85/90/95/100, so 80% is the floor: top Frame can add a top-up
+    // time. macOS only accepts 80/85/90/95/100, so 80% is the floor: Top Frame can add a top-up
     // or hold at 80-100, never hold the pack below 80%. That is macOS's own limit, not a bug.
     const smartMsg = el("div", "msg"), smartPill = el("div", "pill");
     const byIn = el("input"); byIn.type = "time"; byIn.value = hhmm(S.charge_full_by ?? 420);
