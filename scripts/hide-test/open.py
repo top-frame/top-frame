@@ -95,6 +95,11 @@ grant = ("INSERT OR REPLACE INTO access (service,client,client_type,auth_value,a
          f"indirect_object_identifier) VALUES('kTCCServiceAccessibility','{BUNDLE}',0,2,4,1,0,'UNUSED');")
 sh("sudo", "sqlite3", "/Library/Application Support/com.apple.TCC/TCC.db", grant)
 app = bundle(pathlib.Path("/Applications/Top Frame.app"), BUNDLE, program)
+# GitHub's Macs have Notification Center switched off.
+center, me = "com.apple.notificationcenterui", f"gui/{os.getuid()}"
+sh("launchctl", "enable", f"{me}/{center}.agent")
+sh("launchctl", "bootstrap", me, f"/System/Library/LaunchAgents/{center}.plist")
+sh("launchctl", "kickstart", f"{me}/{center}.agent")
 logs, started = {}, []
 for name, colour in {"A": "ff0000", "B": "00c800", "C": "0050ff"}.items():
     binary = bundle(pathlib.Path(f"/Applications/Menu{name}.app"), f"test.menu.{name.lower()}", work / "menu")
