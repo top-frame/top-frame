@@ -104,7 +104,7 @@ fn default_render() -> String {
 pub struct Permissions {
     #[serde(default)]
     pub network: bool,
-    /// Read-only access to the app's own data directory (settings, recorded history).
+    /// Read-only access to the recorded history in the app's own data directory, not to the settings.
     /// Off by default, and never a write: a plugin that could rewrite the recordings would make
     /// every reading in the app untrustworthy, so the sandbox opens `file-read*` for it only.
     #[serde(default)]
@@ -1611,14 +1611,16 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
         fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
     });
     // The same folder holds what no recording is: the other plugins with their saved keys, the clipboard
-    // history (also a damaged one that was moved aside), the scratchpad and the MCP token. The last matching rule wins, so the plugin's own folder is opened again.
+    // history (also a damaged one that was moved aside), the scratchpad, the MCP token, and the settings with
+    // their copies, which hold webhook addresses and secrets. The last matching rule wins, so the plugin's own folder is opened again.
     let read_data = data_dir
         .as_ref()
         .map(|d| {
             let d = quote_path(d);
             format!(
                 "(allow file-read* (subpath \"{d}\"))\
-                (deny file-read-data (subpath \"{d}/plugins\") (literal \"{d}/clipboard.json\") (literal \"{d}/clipboard.json.bad\") (literal \"{d}/scratchpad.txt\") (literal \"{d}/mcp.token\"))\
+                (deny file-read-data (subpath \"{d}/plugins\") (literal \"{d}/clipboard.json\") (literal \"{d}/clipboard.json.bad\") (literal \"{d}/scratchpad.txt\") (literal \"{d}/mcp.token\") \
+                (literal \"{d}/settings.json\") (literal \"{d}/settings.json.bad\") (literal \"{d}/settings.json.unknown\") (subpath \"{d}/settings-backups\"))\
                 (allow file-read-data (subpath \"{plugin_profile_path}\"))"
             )
         })
@@ -2323,7 +2325,7 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
         let script = "#!/bin/sh\n\
 if /bin/cat \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" > \"$TOPFRAME_CACHE/probe\" 2>/dev/null; then printf 'DATA_READ_OK '; else printf 'DATA_READ_BLOCKED '; fi\n\
 if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; then printf 'DATA_WRITE_ALLOWED '; else printf 'DATA_WRITE_BLOCKED '; fi\n\
-for f in plugins/other/.env.json clipboard.json clipboard.json.bad scratchpad.txt mcp.token; do if /bin/cat \"$TOPFRAME_CONFIG_DIR/$f\" >/dev/null 2>&1; then printf 'SECRET_READ '; else printf 'SECRET_BLOCKED '; fi; done\n";
+for f in plugins/other/.env.json clipboard.json clipboard.json.bad scratchpad.txt mcp.token settings.json settings.json.bad settings.json.unknown settings-backups/settings-1.json; do if /bin/cat \"$TOPFRAME_CONFIG_DIR/$f\" >/dev/null 2>&1; then printf 'SECRET_READ '; else printf 'SECRET_BLOCKED '; fi; done\n";
         let (root, source) = fixture(9, &[], script);
         let mut manifest: Value = serde_json::from_slice(&fs::read(source.join("plugin.json")).unwrap()).unwrap();
         manifest["permissions"] = json!({"data": true});
@@ -2336,6 +2338,10 @@ for f in plugins/other/.env.json clipboard.json clipboard.json.bad scratchpad.tx
         fs::write(root.join("clipboard.json.bad"), "[").unwrap();
         fs::write(root.join("scratchpad.txt"), "note").unwrap();
         fs::write(root.join("mcp.token"), "token").unwrap();
+        fs::create_dir_all(root.join("settings-backups")).unwrap();
+        for name in ["settings.json", "settings.json.bad", "settings.json.unknown", "settings-backups/settings-1.json"] {
+            fs::write(root.join(name), "{}").unwrap();
+        }
         let history = root.join("battery_history.jsonl");
         fs::write(&history, "{\"day\":\"2026-12-17\"}\n").unwrap();
         install(&base, source.to_str().unwrap()).unwrap();
@@ -2346,7 +2352,7 @@ for f in plugins/other/.env.json clipboard.json clipboard.json.bad scratchpad.tx
         assert!(output.contains("DATA_READ_OK"), "the granted data permission did not open the recordings: {output}");
         assert!(output.contains("DATA_WRITE_BLOCKED"), "a plugin rewrote the recordings: {output}");
         assert_eq!(fs::read_to_string(&history).unwrap(), "{\"day\":\"2026-12-17\"}\n", "the recordings changed");
-        assert_eq!(output.matches("SECRET_BLOCKED").count(), 5, "a plugin read what is not a recording: {output}");
+        assert_eq!(output.matches("SECRET_BLOCKED").count(), 9, "a plugin read what is not a recording: {output}");
         let _ = fs::remove_dir_all(root);
     }
 

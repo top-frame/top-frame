@@ -111,7 +111,8 @@ also why there are no plugins on Windows and Linux.
 - **Read:** system folders, Homebrew's folders and its own folder. Not your home folder.
 - **Write:** only its own cache, 16 MiB at most.
 - **Network:** only if it says so (`permissions.network`). This includes programs on your own Mac.
-- **Your recordings and settings:** only if it says so (`permissions.data`), and read only.
+- **Your recordings:** only if it says so (`permissions.data`), and read only. Never your settings, which can hold webhook
+  secrets, your clipboard history or your scratchpad.
 - **Click targets:** web links, or the one app it names. Never a command.
 
 ## For maintainers: the gallery

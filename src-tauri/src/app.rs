@@ -677,6 +677,8 @@ struct AwakeRt {
     why: String,
     /// The password dialog was cancelled: this session runs without lid-closed mode.
     lid_refused: bool,
+    /// Started by a `topframe://` link, which any web page can open: it never brings up the password dialog.
+    from_link: bool,
     /// Why the last start failed; cleared by a successful start or when the trigger condition clears.
     start_error: Option<String>,
 }
@@ -757,6 +759,12 @@ fn want_nosleep(st: &AppState) -> bool {
     // A stopped session (manual stop, low battery, too hot) must also release lid-closed
     // sleep prevention for the agent trigger (Astra A2 F5).
     !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.active && !rt.blocked && rt.agents.working(idle))
+}
+
+/// Whether a session may install the power helper, which shows the password dialog. Only one you started
+/// yourself does; triggers and links only use a helper that is already there.
+fn may_install_helper(awake_lid: bool, rt: &AwakeRt) -> bool {
+    awake_lid && rt.active && !rt.by_trigger && !rt.from_link
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -874,11 +882,9 @@ fn sync_nosleep(app: &AppHandle) {
         return; // installed but restarting: launchd brings it back, the next tick retries
     }
     // A session the user started with "Also with the lid closed" on installs the helper now (one
-    // password dialog); triggers never ask, they only use a helper that is already there.
-    let manual = lock(&st.cfg).awake.lid && {
-        let rt = lock(&st.awake_rt);
-        rt.active && !rt.by_trigger
-    };
+    // password dialog); triggers and links never ask, they only use a helper that is already there.
+    let awake_lid = lock(&st.cfg).awake.lid;
+    let manual = may_install_helper(awake_lid, &lock(&st.awake_rt));
     if !lock(&st.lid).armed && !manual {
         lock(&st.awake_rt).lid_refused = true;
         return;
@@ -2179,6 +2185,10 @@ fn awake_hold(st: &AppState, secs: Option<u64>, display: bool) -> Result<(), Str
 
 /// `display`: also keep the screen on. Background work (an agent, a download) lets it sleep.
 fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, display: bool) {
+    awake_begin(app, secs, by_trigger, display, false);
+}
+
+fn awake_begin(app: &AppHandle, secs: Option<u64>, by_trigger: bool, display: bool, from_link: bool) {
     let st = app.state::<AppState>();
     let notify = lock(&st.cfg).awake.notify;
     if let Err(e) = awake_hold(&st, secs, display) {
@@ -2201,6 +2211,7 @@ fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, displa
         }
         rt.active = true;
         rt.by_trigger = by_trigger;
+        rt.from_link = from_link;
         rt.display = display;
         rt.end = secs.map(|s| Instant::now() + Duration::from_secs(s));
         if !by_trigger {
@@ -2416,11 +2427,37 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
 /// The plain on switch uses the default session length from the settings.
 fn awake_set(app: &AppHandle, on: bool) {
     if on {
-        let m = u64::from(lock(&app.state::<AppState>().cfg).awake.default_minutes);
-        awake_start(app, (m > 0).then_some(m * 60), false);
+        awake_start(app, awake_default_secs(app), false);
     } else {
         awake_stop(app);
     }
+}
+
+/// The length of a session started without one; `None` runs until stopped.
+fn awake_default_secs(app: &AppHandle) -> Option<u64> {
+    let m = u64::from(lock(&app.state::<AppState>().cfg).awake.default_minutes);
+    (m > 0).then_some(m * 60)
+}
+
+/// `topframe://awake`: the same as the command, but the session never asks for the password.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn awake_link(app: &AppHandle, arg: &str) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    let secs = match awake_cmd(arg)? {
+        AwakeCmd::Off => {
+            awake_stop(app);
+            return Ok(());
+        }
+        AwakeCmd::Toggle if awake_on(&st) => {
+            awake_stop(app);
+            return Ok(());
+        }
+        AwakeCmd::On | AwakeCmd::Toggle => awake_default_secs(app),
+        AwakeCmd::Minutes(m) => Some(m * 60),
+    };
+    let display = lock(&st.cfg).awake.display;
+    awake_begin(app, secs, false, display, true);
+    Ok(())
 }
 
 fn agent_idle(a: &AwakeSettings) -> Duration {
@@ -3014,7 +3051,8 @@ struct ModeEffects {
     active: Option<modes::Mode>,
     previous_low_power: Option<bool>,
     display: Option<Child>,
-    resume_awake: Option<Option<Instant>>,
+    /// When it ends, and whether a link started it.
+    resume_awake: Option<(Option<Instant>, bool)>,
 }
 
 impl ModeEffects {
@@ -3182,17 +3220,19 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
         }
     }
     if suspended && awake_on(st) && !lock(&st.awake_rt).by_trigger {
-        effects.resume_awake = Some(lock(&st.awake_rt).end);
+        let rt = lock(&st.awake_rt);
+        effects.resume_awake = Some((rt.end, rt.from_link));
     }
     drop(effects);
     if suspended && !powerbank_on(st) && awake_on(st) {
         awake_end(st, "The active mode pauses keep-awake.", None);
     } else if !powerbank_on(st) {
+        let display = lock(&st.cfg).awake.display;
         match restore_awake {
             // A session started during the mode is the newer wish.
             _ if awake_on(st) => {}
-            Some(None) => awake_start(app, None, false),
-            Some(Some(end)) if end > Instant::now() => awake_start(app, Some(secs_until(end).max(1)), false),
+            Some((None, link)) => awake_begin(app, None, false, display, link),
+            Some((Some(end), link)) if end > Instant::now() => awake_begin(app, Some(secs_until(end).max(1)), false, display, link),
             _ => {}
         }
     }
@@ -9027,7 +9067,11 @@ pub fn run() {
                 }
                 let a = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = cli_action(&a, &action, &arg).await;
+                    if action == "awake" {
+                        let _ = awake_link(&a, &arg);
+                    } else {
+                        let _ = cli_action(&a, &action, &arg).await;
+                    }
                 });
             }
         }
@@ -9256,6 +9300,16 @@ mod tests {
         assert_eq!(quit_target(1), None);
         assert_eq!(quit_target(i64::from(std::process::id())), None);
         assert_eq!(quit_target(4242), Some(4242));
+    }
+
+    #[test]
+    fn only_a_session_you_started_yourself_may_ask_for_the_password() {
+        let mine = AwakeRt { active: true, ..Default::default() };
+        assert!(may_install_helper(true, &mine));
+        assert!(!may_install_helper(false, &mine), "the lid option is off");
+        assert!(!may_install_helper(true, &AwakeRt { from_link: true, ..mine }), "a web page may not bring up the dialog");
+        assert!(!may_install_helper(true, &AwakeRt { active: true, by_trigger: true, ..Default::default() }));
+        assert!(!may_install_helper(true, &AwakeRt::default()), "no session");
     }
 
     #[test]
