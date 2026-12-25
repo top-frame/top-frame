@@ -9,9 +9,9 @@ name: macOS
 on:
   push:
     branches: [main]
-    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, scripts/make-actions.sh, .github/workflows/macos.yml]
+    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, scripts/make-actions.sh, scripts/test-actions.sh, .github/workflows/macos.yml]
   pull_request:
-    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, scripts/make-actions.sh, .github/workflows/macos.yml]
+    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, scripts/make-actions.sh, scripts/test-actions.sh, .github/workflows/macos.yml]
   workflow_dispatch:
     inputs:
       runner:
@@ -122,6 +122,7 @@ jobs:
           test "$(jq '.actions | length' "$actions/Resources/Metadata.appintents/extract.actionsdata")" = 13
           # Only what macOS takes for an extension says this. It ends anything else, and then no action runs.
           { "$actions/MacOS/Actions" 2>&1 || true; } | grep "cannot be run directly"
+          scripts/test-actions.sh
       - name: Plugin lint (every bundled plugin is verified)
         if: ${{ !cancelled() && !inputs.only }}
         run: |

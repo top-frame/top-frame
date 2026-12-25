@@ -1,51 +1,7 @@
 // Top Frame's actions in the Shortcuts app. macOS starts this small extension only while a shortcut runs one of them.
-// Each one asks the running app over its socket, the same way as the command line, so `topframe help` explains them all.
+// Each one asks the running app (Connection.swift) the same way as the command line, so `topframe help` explains them all.
 import AppIntents
 import Foundation
-
-struct Problem: Error, CustomLocalizedStringResourceConvertible {
-    let text: String
-    var localizedStringResource: LocalizedStringResource { "\(text)" }
-}
-
-/// Runs a command in the app. Its answer comes back as text, its error as a message in Shortcuts.
-@discardableResult
-func topframe(_ action: String, _ arg: String = "") throws -> String {
-    var folder = [CChar](repeating: 0, count: 1024)
-    guard confstr(_CS_DARWIN_USER_TEMP_DIR, &folder, folder.count) > 0 else { throw Problem(text: "macOS names no temporary folder") }
-    var address = sockaddr_un()
-    address.sun_family = sa_family_t(AF_UNIX)
-    let path = Array((String(cString: folder) + "topframe.sock").utf8)
-    guard path.count < MemoryLayout.size(ofValue: address.sun_path) else { throw Problem(text: "The path of the socket is too long") }
-    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path) }
-    let app = socket(AF_UNIX, SOCK_STREAM, 0)
-    defer { close(app) }
-    var limit = timeval(tv_sec: 20, tv_usec: 0), on: Int32 = 1
-    setsockopt(app, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
-    setsockopt(app, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-    let size = socklen_t(MemoryLayout<sockaddr_un>.size)
-    let connected = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(app, $0, size) } }
-    guard connected == 0 else { throw Problem(text: "Open Top Frame first") }
-
-    let request = try JSONSerialization.data(withJSONObject: ["v": 1, "cmd": "cli", "args": ["action": action, "arg": arg]]) + Data([10])
-    var sent = 0
-    while sent < request.count {
-        let n = request.withUnsafeBytes { write(app, $0.baseAddress! + sent, request.count - sent) }
-        guard n > 0 else { throw Problem(text: "Top Frame does not answer") }
-        sent += n
-    }
-    var answer = Data(), part = [UInt8](repeating: 0, count: 65536)
-    while !answer.contains(10) {
-        let n = read(app, &part, part.count)
-        guard n > 0 else { throw Problem(text: "Top Frame does not answer") }
-        answer.append(contentsOf: part[..<n])
-    }
-    let reply = try JSONSerialization.jsonObject(with: answer) as? [String: Any] ?? [:]
-    if let error = reply["err"] as? String { throw Problem(text: error) }
-    guard let value = reply["ok"], !(value is NSNull) else { return "" }
-    if let text = value as? String { return text }
-    return String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed]), as: UTF8.self)
-}
 
 /// An icon is named in a word: an app, or one of macOS's own such as wifi. One line, because it is part of a command.
 func name(_ text: String) throws -> String {

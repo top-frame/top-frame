@@ -18,12 +18,12 @@ echo '["AppIntent","AppEntity","AppEnum","EntityQuery","DynamicOptionsProvider",
 for arch in $(lipo -archs "$app/Contents/MacOS/barwatch"); do
   "$swiftc" -O -wmo -parse-as-library -application-extension -module-name Actions -target "$arch-apple-macos$oldest" -sdk "$sdk" \
     -emit-const-values-path "$work/$arch.swiftconstvalues" -Xfrontend -const-gather-protocols-file -Xfrontend "$work/protocols.json" \
-    -framework Foundation -Xlinker -e -Xlinker _NSExtensionMain -emit-executable -o "$work/$arch" "$source/Actions.swift"
+    -framework Foundation -Xlinker -e -Xlinker _NSExtensionMain -emit-executable -o "$work/$arch" "$source"/*.swift
   last=$arch
 done
 lipo -create $(lipo -archs "$app/Contents/MacOS/barwatch" | tr ' ' '\n' | sed "s|^|$work/|" | grep -v '/$') -output "$extension/Contents/MacOS/Actions"
 strip -x "$extension/Contents/MacOS/Actions"
-echo "$source/Actions.swift" > "$work/sources"; echo "$work/$last.swiftconstvalues" > "$work/values"
+printf '%s\n' "$source"/*.swift > "$work/sources"; echo "$work/$last.swiftconstvalues" > "$work/values"
 xcrun appintentsmetadataprocessor --output "$extension/Contents/Resources" --toolchain-dir "$(dirname "$(dirname "$(dirname "$swiftc")")")" \
   --module-name Actions --sdk-root "$sdk" --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" --platform-family macOS \
   --deployment-target "$oldest" --target-triple "$last-apple-macos$oldest" --source-file-list "$work/sources" \

@@ -24,7 +24,8 @@ again() {
 }
 state() { "$tf" status | python3 -c 'import json,sys; print("  Top Frame says hide =", json.load(sys.stdin)["hide"])'; }
 state; run "Get Menu Bar Layout"; run "Show Hidden Icons"; sleep 2; state; screencapture -x "$pics/shown.png"; run "Hide Icons"; sleep 2; state; screencapture -x "$pics/hidden.png"; run "Are Icons Shown"
-shortcuts list; echo "cost of the helper:"; ps axo pid,rss,cputime,comm | grep "[A]ctions.appex"; sleep 45; echo "a minute later:"; ps axo pid,rss,cputime,comm | grep "[A]ctions.appex" || echo "gone"
+shortcuts list; echo "cost of the helper:"; ps axo pid,rss,cputime,comm | grep "[A]ctions.appex"; footprint $(pgrep -f Actions.appex) | grep Footprint; killall Shortcuts; for t in 20 40 60 80; do sleep 20; echo "$t s after Shortcuts quit: $(pgrep -f Actions.appex || echo gone)"; done
+again "Get Menu Bar Layout"; sleep 30; echo "30 s after a run without the Shortcuts app: $(pgrep -f Actions.appex || echo gone)"
 ls ~/Library/Logs/DiagnosticReports | grep Actions
 log show --last 3m --style compact --info --predicate 'eventMessage CONTAINS "topframe.sock" OR (process == "Actions" AND messageType >= 16)' | grep "^2026" | grep -v ReportCrash | cut -c1-300 | tail -20
 echo "$fails wrong"; exit $((fails > 0))
