@@ -14,6 +14,7 @@ mod agents;
 mod alerts;
 mod app;
 mod audio;
+mod axbar;
 mod bar;
 mod battins;
 mod btbatt;
@@ -45,12 +46,14 @@ mod iokit;
 #[cfg(not(target_os = "macos"))]
 #[path = "platform/stubs/iokit.rs"]
 mod iokit;
+mod itemmenu;
 mod layouts;
 #[cfg(target_os = "macos")]
 mod lid;
 #[cfg(not(target_os = "macos"))]
 #[path = "platform/stubs/lid.rs"]
 mod lid;
+mod liveact;
 #[cfg(target_os = "macos")]
 mod mach;
 #[cfg(not(target_os = "macos"))]
@@ -58,6 +61,7 @@ mod mach;
 mod mach;
 mod mcp;
 mod modes;
+mod moments;
 mod mouse;
 #[cfg(target_os = "macos")]
 mod netapps;
@@ -111,6 +115,11 @@ Usage: topframe [COMMAND]
   toggle              reveal hidden icons, or hide them again
   hide | reveal       hide icons, or reveal the Hidden section
   reveal-all          reveal everything, including Always Hidden
+  reveal-always       reveal only what is Always Hidden, or hide it again
+  show-icon <icon>    bring one hidden icon back for a few seconds
+  open-icon <icon>    open an icon's menu, hidden or not (needs Accessibility)
+  notification-center open Notification Center, also while the clock is hidden
+  icons               print the icons on the menu bar from left to right
   open | settings     open the dashboard or the settings window
   pause | resume      stop or restart monitoring
   awake [on|off|min]  keep the Mac awake, for <min> minutes or until stopped
@@ -125,7 +134,12 @@ Usage: topframe [COMMAND]
   pomodoro [work [break [rounds]]] | off
                       focus rounds with breaks in minutes (default 25 / 5 / 4)
   search <text>       open the dashboard's menu bar app finder with the text typed in
-  separator add|remove  add or remove a menu bar separator
+  separator add|remove [after|before <item>]
+                      add or remove a menu bar separator, at the end or next to
+                      one of your items such as cpu
+  reveal-on hover|click [on|off]
+                      whether hovering the menu bar, or a click on its empty space,
+                      brings hidden icons back
   lid [on|off|min]    arm the lid action (power off on lid close), for <min> minutes,
                       or: lid skip | cancel | status | preview | report | test [seconds]
   schedule [HH:MM|on|off|cancel|postpone [min]|skip|status]
@@ -139,6 +153,10 @@ Usage: topframe [COMMAND]
                       print the Hide sections as JSON, or set them (Dimble's layout actions)
   move <app> visible|hidden|always-hidden|forget
                       put a menu bar app's icon in that section
+  move <icon> before|after <icon>
+                      put a real icon next to another one, like a ⌘-drag
+                      (needs Accessibility); macOS's own are called wifi,
+                      battery, sound, bluetooth, clock ...
   update              install the latest release now (also automatic)
   theme install ID|URL  apply a built-in or validated color theme
   folder [list|cycle|open NAME]  inspect or open a menu bar folder
@@ -179,6 +197,12 @@ const COMMANDS: &[&str] = &[
     "show",
     "reveal-all",
     "show-all",
+    "reveal-always",
+    "show-icon",
+    "open-icon",
+    "notification-center",
+    "icons",
+    "reveal-on",
     "open",
     "dashboard",
     "settings",
@@ -347,6 +371,22 @@ mod tests {
         }
         assert!(!is_cli_command("not-a-command"));
         assert!(!is_cli_command("mcp"), "mcp is handled by its own mode before the command table");
+    }
+
+    #[test]
+    fn shortcuts_actions_use_commands_that_exist() {
+        let swift = include_str!("../actions/Actions.swift");
+        assert_eq!(swift.matches(": AppIntent {").count(), 13, "README, CHANGELOG and the website say how many there are");
+        // Every word in quotes on a line that asks the app, up to its first argument.
+        let asked: Vec<&str> = swift
+            .lines()
+            .filter_map(|l| l.split_once("topframe(").map(|(_, call)| call))
+            .flat_map(|call| call.split(',').next().unwrap_or_default().split('"').skip(1).step_by(2))
+            .collect();
+        assert_eq!(asked.len(), 14, "one each, and two for Show Hidden Icons: {asked:?}");
+        for action in asked {
+            assert!(is_cli_command(action), "{action} is not a command");
+        }
     }
 
     #[test]

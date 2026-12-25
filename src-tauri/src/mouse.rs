@@ -103,6 +103,21 @@ pub fn quartz_screen(p: (f64, f64)) -> [f64; 4] {
     [r.origin.x, r.origin.y, r.size.width, r.size.height]
 }
 
+/// The CoreGraphics number of the display the pointer is on. Any thread, no permission.
+#[cfg(target_os = "macos")]
+pub fn pointer_display() -> Option<u32> {
+    let (x, y) = crate::axbar::pointer();
+    let (mut id, mut count) = (0u32, 0u32);
+    // SAFETY: the buffer holds one id and CoreGraphics writes at most one.
+    let status = unsafe { CGGetDisplaysWithPoint(QPoint { x, y }, 1, &mut id, &mut count) };
+    (status == 0 && count == 1).then_some(id)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn pointer_display() -> Option<u32> {
+    None
+}
+
 /// Bounds of every online display, in the Quartz coordinates window bounds use. Unlike the
 /// `NSScreen` frames this needs no main thread.
 #[cfg(target_os = "macos")]
@@ -184,17 +199,9 @@ mod imp {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFArrayRef;
-        fn CGEventGetLocation(event: *mut std::ffi::c_void) -> CGPoint;
         /// Input Monitoring (listen-event access). Without it no global event monitor fires.
         fn CGPreflightListenEventAccess() -> bool;
         fn CGRequestListenEventAccess() -> bool;
-    }
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct CGPoint {
-        x: f64,
-        y: f64,
     }
 
     /// (layer, owner pid, [x, y, w, h]) of every on-screen window. Needs no Screen Recording
@@ -224,6 +231,14 @@ mod imp {
     /// (layer, [x, y, w, h]) of every on-screen window.
     pub fn windows() -> Vec<(i64, [f64; 4])> {
         window_list().into_iter().map(|(layer, _, rect)| (layer, rect)).collect()
+    }
+
+    /// Whether Notification Center is open: its program then has a tall window that is not a desktop widget. It has
+    /// that window for as long as a notification is on the screen, too.
+    pub fn notifications_open() -> bool {
+        let running = crate::hide::running();
+        let Some((_, pid)) = running.iter().find(|(id, _)| id == "com.apple.notificationcenterui") else { return false };
+        window_list().iter().any(|(layer, owner, [_, _, _, h])| *owner == i64::from(*pid) && *layer >= 0 && *h > 300.0)
     }
 
     /// Whether Input Monitoring is granted. Without it the global monitor is installed but never
@@ -348,8 +363,8 @@ mod imp {
                     let cg: *mut std::ffi::c_void = unsafe { objc2::msg_send![ev, CGEvent] };
                     if !cg.is_null() {
                         // SAFETY: `cg` is the live CGEvent associated with `ev` for this callback.
-                        let q = unsafe { CGEventGetLocation(cg) };
-                        let at = (q.x, q.y, quartz_screen((q.x, q.y)));
+                        let q = unsafe { crate::axbar::location(cg) };
+                        let at = (q.0, q.1, quartz_screen(q));
                         on_event(if kind == NSEventType::LeftMouseDown {
                             Event::BarClick(at.0, at.1, at.2)
                         } else {
@@ -361,8 +376,8 @@ mod imp {
                 let cg: *mut std::ffi::c_void = unsafe { objc2::msg_send![ev, CGEvent] };
                 if !cg.is_null() {
                     // SAFETY: `cg` is the live CGEvent associated with `ev` for this callback.
-                    let q = unsafe { CGEventGetLocation(cg) };
-                    on_event(Event::ClickAway(q.x, q.y));
+                    let q = unsafe { crate::axbar::location(cg) };
+                    on_event(Event::ClickAway(q.0, q.1));
                 }
             }
         });
@@ -398,6 +413,9 @@ mod imp {
     pub fn windows() -> Vec<(i64, [f64; 4])> {
         vec![]
     }
+    pub fn notifications_open() -> bool {
+        false
+    }
     pub fn input_monitoring() -> bool {
         false
     }
@@ -415,7 +433,9 @@ mod imp {
     }
 }
 
-pub use imp::{fullscreen_frontmost, input_monitoring, install, live, request_input_monitoring, screen_frames, uninstall, windows};
+pub use imp::{
+    fullscreen_frontmost, input_monitoring, install, live, notifications_open, request_input_monitoring, screen_frames, uninstall, windows,
+};
 
 #[cfg(test)]
 mod tests {

@@ -475,7 +475,7 @@ test("network tools remember the port between opens", async ({ page }) => {
 
 test("the menu bar app finder moves a highlight with the arrow keys", async ({ page }) => {
   await page.goto("/index.html#mock-tools");
-  const find = page.getByPlaceholder("Find a menu bar app");
+  const find = page.getByPlaceholder("Find a menu bar icon");
   await find.click();
   const rows = page.locator(".applist .approw");
   await find.press("ArrowDown");
@@ -484,6 +484,66 @@ test("the menu bar app finder moves a highlight with the arrow keys", async ({ p
   await expect(page.locator(".applist .approw.hi")).toHaveCount(1);
   await find.press("ArrowUp");
   await expect(rows.nth(0)).toHaveClass(/\bhi\b/);
+});
+
+test("the finder opens the real menu of an icon, knows short names, and puts what you open often first", async ({ page }) => {
+  await page.goto("/index.html#mock-tools");
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke; window.calls = [];
+    window.__TAURI__.core.invoke = (name, a) => { if (["icon_open", "launch_app"].includes(a?.cmd)) window.calls.push([a.cmd, a.args.id]); return invoke(name, a); };
+  });
+  const find = page.getByPlaceholder("Find a menu bar icon"), rows = page.locator(".applist .approw");
+  await find.fill("bt");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Bluetooth");
+  await find.fill("safari");
+  await find.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.calls)).toEqual([["icon_open", "com.apple.Safari"]]);
+  await page.evaluate(() => localStorage.setItem("bw-icon-uses", JSON.stringify({ "com.spotify.client": 3 })));
+  await find.fill("");
+  await expect(rows.first()).toContainText("Spotify");
+});
+
+test("an icon gets a short name and a shortcut of its own", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const saved = () => page.evaluate(async () => { const h = (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).hide; return [h.icon_names, h.icon_keys]; });
+  const group = page.locator("section.group", { has: page.getByRole("heading", { name: "Single icons" }) });
+  await group.getByLabel("Icon to name").selectOption("sys:6");
+  await group.getByLabel("Short name for Wi-Fi").fill("net");
+  await group.getByLabel("Short name for Wi-Fi").press("Tab");
+  const key = group.locator(".keyrec");
+  await key.click();
+  await page.keyboard.press("Alt+Meta+Comma"); // taken by Reveal or hide
+  await expect(key).toHaveText("Off");
+  await key.click();
+  await page.keyboard.press("Alt+Meta+KeyW");
+  await expect(key).not.toHaveText("Off");
+  await expect.poll(() => saved()).toEqual([{ "sys:6": "net" }, { "sys:6": "Alt+Cmd+KeyW" }]);
+  await group.getByRole("button", { name: "Remove the name and shortcut of Wi-Fi" }).click();
+  await expect.poll(() => saved()).toEqual([{}, {}]);
+});
+
+test("the icons are listed as they stand on the menu bar and can be moved", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const group = page.locator("section.group", { has: page.getByRole("heading", { name: "Order", exact: true }) });
+  await group.getByRole("button", { name: "Show my icons" }).click();
+  await expect(group.locator(".modrow .grow")).toHaveText(["Tailscale", "Safari", "Wi-Fi"]); // not the clock, which macOS keeps in place
+  await expect(group.getByRole("button", { name: "Move Tailscale left" })).toBeDisabled();
+  await group.getByRole("button", { name: "Move Tailscale right" }).click();
+  await expect(group.locator(".modrow .grow")).toHaveText(["Safari", "Tailscale", "Wi-Fi"]);
+});
+
+test("the right-click menu can be put in order", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Menu bar", exact: true }).click();
+  const saved = () => page.evaluate(async () => (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).menu_order);
+  const group = page.locator("section.group", { has: page.getByRole("heading", { name: "Right-click menu" }) });
+  await group.getByRole("button", { name: "Move Timer up" }).click();
+  await expect.poll(async () => (await saved()).slice(-3)).toEqual(["timer", "schedule", "pause"]);
+  await group.getByRole("button", { name: "Default order" }).click();
+  await expect.poll(() => saved()).toEqual([]);
 });
 
 test("confirm dialogs: Return accepts a plain confirm and cancels a destructive one", async ({ page }) => {

@@ -9,9 +9,9 @@ name: macOS
 on:
   push:
     branches: [main]
-    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, .github/workflows/macos.yml]
+    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, scripts/make-actions.sh, scripts/test-actions.sh, .github/workflows/macos.yml]
   pull_request:
-    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, .github/workflows/macos.yml]
+    paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, scripts/make-actions.sh, scripts/test-actions.sh, .github/workflows/macos.yml]
   workflow_dispatch:
     inputs:
       runner:
@@ -106,6 +106,24 @@ jobs:
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
           rustup toolchain install "$version" --profile minimal
           cargo "+$version" check --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+      # Into an empty app, because the real one is only built for a release.
+      - name: Actions for the Shortcuts app
+        if: ${{ !cancelled() && !inputs.only }}
+        run: |
+          app="$RUNNER_TEMP/Top Frame.app"; mkdir -p "$app/Contents/MacOS"
+          echo 'int main(void) { return 0; }' > "$RUNNER_TEMP/empty.c"
+          clang -arch arm64 -arch x86_64 -o "$app/Contents/MacOS/barwatch" "$RUNNER_TEMP/empty.c"
+          plutil -create xml1 "$app/Contents/Info.plist"
+          plutil -insert CFBundleIdentifier -string io.github.ollama123.barwatch "$app/Contents/Info.plist"
+          plutil -insert CFBundleExecutable -string barwatch "$app/Contents/Info.plist"
+          plutil -insert CFBundleShortVersionString -string "$(jq -r .version src-tauri/tauri.conf.json)" "$app/Contents/Info.plist"
+          scripts/make-actions.sh "$app"
+          actions="$app/Contents/Extensions/Actions.appex/Contents"
+          lipo "$actions/MacOS/Actions" -verify_arch arm64 x86_64
+          test "$(jq '.actions | length' "$actions/Resources/Metadata.appintents/extract.actionsdata")" = 13
+          # Only what macOS takes for an extension says this. It ends anything else, and then no action runs.
+          { "$actions/MacOS/Actions" 2>&1 || true; } | grep "cannot be run directly"
+          scripts/test-actions.sh
       - name: Plugin lint (every bundled plugin is verified)
         if: ${{ !cancelled() && !inputs.only }}
         run: |

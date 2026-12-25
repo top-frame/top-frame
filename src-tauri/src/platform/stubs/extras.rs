@@ -13,6 +13,8 @@ pub fn airdrop() {}
 
 pub fn lock_screen() {}
 
+pub fn switch_user(_short_name: &str) {}
+
 /// Linux: the desktop entry's icon, looked up by its entry id (see platform::desktop).
 #[cfg(target_os = "linux")]
 pub fn app_icon(bundle: &str, px: usize) -> Option<(String, Vec<u8>)> {

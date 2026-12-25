@@ -234,8 +234,11 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 
 - **Hide icons** (macOS 27, experimental): pick the apps to hide; everything else stays. **Visible / Hidden / Always hidden** sections per app, like Dimble, and for the clock, Control Center and the other system items, or switch off **Keep other apps visible** to hide every app not in Visible.
 - Reveal with the **chevron** (click toggles, double-click reveals everything), **⌥⌘,**, **⌃⌥⌘,**, **hover**, middle click, or the menu. Hide again after a delay or when you click elsewhere.
-- **Nine chevron styles** (line, circle, grid, panel, two dots…) and a one-click **icon spacing** choice (Tight / Compact / Roomy / macOS default).
-- **Layout editor** with app icons and drag-and-drop; per-app `topframe move`. Extras: app launchers, Shortcut buttons, separators, AirDrop and Lock screen items.
+- **Find an icon and open its menu** with **⌥⌘K**: type a few letters, press Return, and the real menu opens, hidden or not. Give an icon a short name or a shortcut of its own. Needs Accessibility; without it, the icon comes back for a few seconds. The chevron can also **list the hidden icons in a menu** instead of bringing them back.
+- **Hidden until it matters**: Battery comes back when it runs low, Wi-Fi when it drops. A display can show everything while the pointer is on it. **Live Activities** stay on the bar.
+- **Order the real icons** from Settings or with `topframe move Tailscale after Wi-Fi` (needs Accessibility).
+- **Twelve chevron styles** (line, circle, grid, panel, dots…), at the left or the right end, and **icon spacing** from 1 to 28 px, or in one click (Tight / Compact / Roomy / macOS default).
+- **Layout editor** with app icons and drag-and-drop; per-app `topframe move`. Extras: app launchers, Shortcut buttons, separators, AirDrop, Lock screen, Siri, Quick Note, Notification Center, media keys, your Shortcuts and a user switcher.
 - **Date**, **Today**, **Load average** and a **Privacy** indicator (● CAM / ● MIC only while the camera or microphone is in use).
 
 ### 5. Power & Lid Utilities
@@ -354,10 +357,10 @@ Feature-by-feature tables against **Dimble, PingBar, Stats, iStat Menus, Ampheta
 <details>
 <summary><b>Command line and <code>topframe://</code> URLs</b></summary>
 
-Everything is scriptable for Shortcuts, Raycast or BetterTouchTool:
+Thirteen actions about menu bar icons are in the Shortcuts app under **Top Frame** (macOS 14 and later). Everything else is scriptable too, also from Raycast or BetterTouchTool:
 
 ```bash
-topframe toggle | hide | reveal | reveal-all | open | settings
+topframe toggle | hide | reveal | reveal-all | reveal-always | open | settings
 topframe awake on | off          topframe timer 25 | stop | status | pause | resume
 topframe charge 80 | off | full  (battery charge limit)
 topframe pause | resume | status | stats | quit
@@ -365,6 +368,8 @@ topframe pomodoro [work [break [rounds]]] | off
 topframe powerbank on | off      topframe lid on | off | 60 | skip | cancel | status
 topframe search <text>           topframe separator add | remove
 topframe layout [set JSON|FILE]  topframe move <app> visible|hidden|always-hidden|forget
+topframe open-icon <icon>        topframe show-icon <icon> | icons | notification-center
+topframe move <icon> before | after <icon>
 open "topframe://toggle"         open "topframe://timer?minutes=25"
 ```
 
@@ -372,7 +377,7 @@ Every command with an example: **[command line reference](https://top-frame.gith
 
 `topframe status` prints JSON — the current modes plus a compact system snapshot (`cpu`, `mem_*`, `disk_*`, `net_*`, `battery`, `wifi`, `vpn`, thermal) and the first ping target. It is the `system_snapshot` primitive the local MCP bridge exposes.
 
-Any web page can open a `topframe://` link, so links cannot arm the lid action, switch on power bank mode, change the charge limit or install the power helper (disarming, skipping and cancelling work); use the menu or the command line for those.
+Any web page can open a `topframe://` link, so links cannot open an icon's menu, arm the lid action, switch on power bank mode, change the charge limit or install the power helper (disarming, skipping and cancelling work); use the menu or the command line for those.
 
 </details>
 
@@ -495,7 +500,7 @@ How the pieces fit together, and what each process is allowed to do: **[docs/SEC
 - **Not notarized.** The build is ad-hoc signed; see the Gatekeeper note above.
 - **Apple silicon first.** Release builds are universal but have only been tested on arm64.
 - **macOS first; Windows and Linux are previews.** Since 2.0 each release ships a Windows installer (`setup.exe`, `msi`) and Linux packages (`deb`, `AppImage`). They are built and tested in CI but not yet tried by hand, and they have one tray icon, no icon hiding, no Wi-Fi details, no charge control and no plugins; temperatures and fans are read on Linux only. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
-- **Hiding a system item hides more.** While one is hidden, or *Keep other apps visible* is off, macOS itself also takes away some Control Center extras (AirDrop, Focus, a running timer) and icons of apps that run from outside the Applications folder. Settings › Hide icons names those apps.
+- **Hiding a system item hides more.** While one is hidden, or *Keep other apps visible* is off, macOS itself also takes away some Control Center extras (AirDrop, Focus, a running timer) and icons of apps that run from outside the Applications folder. Settings › Hide icons names those apps. Top Frame itself has to be in the Applications folder for this; a copy elsewhere leaves the clock alone and offers to move itself.
 - **Notifications** are delivered with `osascript`, so macOS attributes them to *Script Editor*.
 - **Wi-Fi network names** need a one-time Location Services permission (macOS rule); Top Frame never reads your location. Fan control is not offered.
 - **Menu bar space is finite**: macOS silently drops items that do not fit. Show fewer modules or use Hide.

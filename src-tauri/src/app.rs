@@ -6,8 +6,8 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, audio, bar, battins, btbatt, calibration, charge, clipboard, cycles, dns, dvr, energy, fmt, hide, history, insights,
-    iokit, layouts, lid, mcp, modes, mouse, nethist, netmon, network_tools, personal, ping,
+    agents, alerts, audio, axbar, bar, battins, btbatt, calibration, charge, clipboard, cycles, dns, dvr, energy, fmt, hide, history,
+    insights, iokit, itemmenu, layouts, lid, liveact, mcp, modes, moments, mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
     plugins, profiles, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
@@ -3438,6 +3438,7 @@ fn spawn_sampler(app: AppHandle) {
                             || battery_day_due
                             || cfg.charge_smart
                             || rule_batt
+                            || cfg.hide.enabled && !cfg.hide.when_battery.is_empty()
                             || has("hotspot"),
                         // The "running hot" alert too: without it the alert never saw a temperature.
                         // Power bank mode reads it even when quiet: its safety stop needs it.
@@ -3462,7 +3463,11 @@ fn spawn_sampler(app: AppHandle) {
                         // read-as-little-as-possible modes they are still read while the dashboard
                         // is open, the VPN module is in the bar or the VPN alert is on: a tunnel that
                         // was not read looks like one that is down.
-                        ifaces: !quiet || ui || cfg.bar.iter().any(|b| b == "vpn") || cfg.alerts.enabled && cfg.alerts.vpn,
+                        ifaces: !quiet
+                            || ui
+                            || cfg.bar.iter().any(|b| b == "vpn")
+                            || cfg.alerts.enabled && cfg.alerts.vpn
+                            || cfg.hide.enabled && cfg.hide.when_wifi == "off_network_or_hotspot",
                         detail: !quiet && (ui || st.now_ms() < st.mcp_detail_until.load(Relaxed)),
                         net_apps: (cfg.net_apps && cost == modes::Cost::Normal || !cfg.app_quotas_mb.is_empty()) && !quiet,
                         // The charger and fan-stall alerts read the sensors too.
@@ -3875,6 +3880,7 @@ fn spawn_sampler(app: AppHandle) {
                         lock(&st.wifi_roam).observe(w.ssid.as_deref(), w.bssid.as_deref(), now);
                     }
                     personal_tick(&a, &st, &cfg);
+                    moments_tick(&a, &cfg.hide, &snap);
                     if !dark {
                         // Only the chevron's tooltip shows this count, and it lists every running app.
                         if !hide::holding() {
@@ -4527,7 +4533,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ("", mi(quit.clone())),
     ]);
     let menu = Menu::new(app)?;
-    fill_menu(&menu, &all, &cfg.menu_hide, false);
+    fill_menu(&menu, &all, cfg, false);
     Ok(MenuParts {
         menu,
         rows: Mutex::new(rows),
@@ -4568,15 +4574,38 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
 /// Menu group of the "Show <app>" entry: shown with the hide entries, and only while `show_new`.
 const SHOW_NEW_GROUP: &str = "hide_new";
 
+/// The places of `groups` (one per menu entry) in the order you chose. Without one everything stays where it is.
+/// Entries without a group are Top Frame's own frame: its name on top, then your entries, then the rest.
+fn menu_order(groups: &[&str], order: &[String]) -> Vec<usize> {
+    let mut at: Vec<usize> = (0..groups.len()).collect();
+    if order.is_empty() {
+        return at;
+    }
+    let head = groups.iter().take_while(|g| g.is_empty()).count();
+    let rank = |i: &usize| match groups[*i] {
+        _ if *i < head => 0,
+        "" => usize::MAX,
+        g => {
+            let g = if g == SHOW_NEW_GROUP { "hide" } else { g };
+            1 + order.iter().position(|o| o == g).unwrap_or(order.len())
+        }
+    };
+    at.sort_by_key(rank); // stable: entries of one group keep their order
+    at
+}
+
 /// (Re)fills `menu` with every entry whose group is not in `hide`, never two separators in a row.
-fn fill_menu(menu: &Menu<Wry>, all: &[(&'static str, MenuItemKind<Wry>)], hide: &[String], show_new: bool) {
+fn fill_menu(menu: &Menu<Wry>, all: &[(&'static str, MenuItemKind<Wry>)], cfg: &Settings, show_new: bool) {
+    let hide = &cfg.menu_hide;
     for it in menu.items().unwrap_or_default() {
         let _ = menu.remove(&it);
     }
     let mut last_sep = true;
     let hidden = |g: &str| hide.iter().any(|h| h == g);
-    let shown: Vec<&MenuItemKind<Wry>> = all
-        .iter()
+    let groups: Vec<&str> = all.iter().map(|(g, _)| *g).collect();
+    let shown: Vec<&MenuItemKind<Wry>> = menu_order(&groups, &cfg.menu_order)
+        .into_iter()
+        .map(|i| &all[i])
         .filter(|(g, _)| match *g {
             "" => true,
             SHOW_NEW_GROUP => show_new && !hidden("hide"),
@@ -4711,6 +4740,12 @@ fn on_menu(app: &AppHandle, id: &str) {
         let _ = mode_action(&st, mode);
         sync_modes_menu(&st, true);
         return;
+    }
+    if itemmenu::run(id) {
+        return;
+    }
+    if let Some(icon) = id.strip_prefix(itemmenu::ICON) {
+        return icon_open_now(app, icon);
     }
     if let Some(bundle) = id.strip_prefix("folder-app:").filter(|s| crate::settings::valid_bundle_id(s)) {
         let _ = crate::extras::open_app(bundle);
@@ -4948,7 +4983,7 @@ fn register_hotkeys(app: &AppHandle, cfg: &Settings) {
     let mut on = lock(&HOTKEYS_ON);
     on.clear();
     for (id, _, _) in crate::settings::HOTKEYS {
-        let needs_hide = matches!(id, "toggle" | "reveal_all" | "find");
+        let needs_hide = matches!(id, "toggle" | "reveal_all" | "reveal_always" | "find" | "notifications");
         if needs_hide && !hide::supported() {
             continue;
         }
@@ -4970,6 +5005,13 @@ fn register_hotkeys(app: &AppHandle, cfg: &Settings) {
             on.push((sc, format!("folder:{}", folder.name)));
         }
     }
+    // An icon's own shortcut, which opens its menu.
+    for (id, keys) in cfg.hide.icon_keys.iter().filter(|_| hide::supported()) {
+        let Ok(sc) = keys.parse::<Shortcut>() else { continue };
+        if !on.iter().any(|(k, _)| k.id() == sc.id()) && gs.register(sc).is_ok() {
+            on.push((sc, format!("icon:{id}")));
+        }
+    }
 }
 
 fn hotkey_action(app: &AppHandle, id: &str) {
@@ -4978,9 +5020,14 @@ fn hotkey_action(app: &AppHandle, id: &str) {
         let _ = folder_action(app, &st, &format!("open {name}"));
         return;
     }
+    if let Some(icon) = id.strip_prefix("icon:") {
+        return icon_open_now(app, icon);
+    }
     match id {
         "toggle" => hide_toggle(app),
+        "notifications" => open_notifications(app),
         "reveal_all" => hide_reveal_all(app),
+        "reveal_always" => hide_toggle_always(app),
         "dashboard" => ui::open(app, "popover", None),
         "find" => ui::open_section_popover(app, "search"),
         "folder_cycle" => {
@@ -5170,7 +5217,75 @@ fn folder_apps(st: &AppState) -> Vec<String> {
 /// The hide rules the menu bar applies: folder apps count as Always Hidden, so a reveal keeps them
 /// in their folder (#72).
 fn hide_rules(st: &AppState, rules: &HideSettings) -> HideSettings {
-    hide::with_folder_apps(rules, &folder_apps(st))
+    moments::apply(hide::with_folder_apps(rules, &folder_apps(st)), &moments::now())
+}
+
+/// Applies hiding again in the mode it is in, after something it depends on changed. Any thread.
+fn rehide(app: &AppHandle) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        crate::platform::proc::autorelease(|| {
+            let cfg = a.state::<AppState>().effective_cfg().hide.clone();
+            if !cfg.enabled || hide::mode() == hide::Mode::All || !hide::is_active() && hide::settling() {
+                return;
+            }
+            if let Err(e) = do_hide(&a, hide::mode(), &cfg, false) {
+                eprintln!("topframe: hide: {e}");
+            }
+        })
+    });
+}
+
+/// Icons that come back while they matter (`moments`), and Live Activities (`liveact`). Runs with every tick.
+fn moments_tick(app: &AppHandle, cfg: &HideSettings, snap: &stats::Snapshot) {
+    let wifi = || match &snap.wifi {
+        Some(w) => w.on.then(|| w.connected()),
+        None => crate::wifi::read().and_then(|w| w.on.then(|| w.connected())),
+    };
+    let mut changed = moments::look(cfg, snap.battery.as_ref(), wifi, &snap.ifaces);
+    let a = app.clone();
+    let may = cfg.enabled && cfg.live_activities;
+    liveact::watch(may && hide::wants_list(), may, move || a.state::<AppState>().wake());
+    let live = cfg.live_activities && liveact::running();
+    changed |= hide::LIVE.swap(live, Relaxed) != live;
+    if changed {
+        debug(&format!("menu bar: {:?}, a Live Activity runs: {live}", moments::now()));
+        rehide(app);
+    }
+}
+
+/// Looks which display the pointer is on while one of them keeps every icon (`hide.show_on`): reveals there, and
+/// hides again on the others. Three times a second, because nobody waits for icons; ends with the setting.
+fn follow_displays(app: &AppHandle) {
+    static RUNS: AtomicBool = AtomicBool::new(false);
+    if !hide::supported() || lock(&app.state::<AppState>().cfg).hide.show_on.is_empty() || RUNS.swap(true, Relaxed) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut last = None;
+        loop {
+            let st = app.state::<AppState>();
+            let cfg = st.effective_cfg().hide.clone();
+            let stop = cfg.show_on.is_empty() || !cfg.enabled;
+            let at = if stop { None } else { mouse::pointer_display() };
+            if stop || !st.dark.load(Relaxed) && at.is_some() && at != last {
+                last = at;
+                let name = match at {
+                    Some(id) => on_main(&app, move || bar::display_name(id)).await.unwrap_or_default(),
+                    None => String::new(),
+                };
+                if moments::on_display(&name, &cfg.show_on) && cfg.enabled {
+                    hide_to(&app, if moments::shown_here() { hide::Mode::Revealed } else { hide::Mode::Hidden });
+                }
+            }
+            if stop {
+                RUNS.store(false, Relaxed);
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    });
 }
 
 /// Per-display bars (#265): when the menu-bar display changes, rebuild the items for the new
@@ -5422,8 +5537,8 @@ fn sync_show_new(app: &AppHandle) {
     if let Some((_, name)) = &pending {
         let _ = m.show_new.set_text(fmt::menu_text(&format!("Show {name} in the menu bar")));
     }
-    let hide = lock(&st.cfg).menu_hide.clone();
-    fill_menu(&m.menu, &m.all, &hide, pending.is_some());
+    let cfg = Arc::clone(&lock(&st.cfg));
+    fill_menu(&m.menu, &m.all, &cfg, pending.is_some());
 }
 
 /// "Show <app>": moves the new app to Visible and hides again without it. Main thread.
@@ -5557,15 +5672,23 @@ fn schedule_rehide(app: &AppHandle, gen: u64, secs: u32) {
     if secs == 0 {
         return;
     }
+    rehide_after(app, gen, secs, !mouse::notifications_open());
+}
+
+/// See `schedule_rehide`. `center`: wait for Notification Center to close, too. Not when its window was there before,
+/// because then that is a notification on the screen, which can stay for long.
+fn rehide_after(app: &AppHandle, gen: u64, secs: u32, center: bool) {
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(secs as u64)).await;
         // Hiding re-lays out the bar, which closes the menu of the icon you revealed to use: wait
         // while a menu is open, for a minute at most (a panel some app never closes must not stop it).
         let until = Instant::now() + Duration::from_secs(60);
-        while Instant::now() < until && a.state::<AppState>().hide_gen.load(Relaxed) == gen && mouse::menu_open(&mouse::windows()) {
+        let open = || mouse::menu_open(&mouse::windows()) || center && mouse::notifications_open();
+        while Instant::now() < until && a.state::<AppState>().hide_gen.load(Relaxed) == gen && open() {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
+        moments::show_alone(vec![], vec![]);
         hide_post_as(&a, hide::Mode::Hidden, gen, true);
     });
 }
@@ -5584,10 +5707,279 @@ pub fn hide_to(app: &AppHandle, mode: hide::Mode) {
     let st = app.state::<AppState>();
     let secs = lock(&st.cfg).hide.auto_rehide_s;
     let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
+    moments::show_alone(vec![], vec![]);
     hide_post(app, mode);
-    if let Some(secs) = rehide_delay(mode, secs) {
+    if let Some(secs) = rehide_delay(mode, secs).filter(|_| !moments::shown_here()) {
         schedule_rehide(app, gen, secs);
     }
+}
+
+/// Shows these hidden icons and no others: apps by bundle id, macOS's own by number. They hide again like after a
+/// normal reveal, after 10 s where that is switched off.
+fn hide_show_alone(app: &AppHandle, apps: Vec<String>, system: Vec<i32>, secs: u32) {
+    let st = app.state::<AppState>();
+    let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
+    moments::show_alone(apps, system);
+    hide_post_as(app, hide::Mode::Hidden, gen, false);
+    schedule_rehide(app, gen, if secs == 0 { 10 } else { secs });
+}
+
+/// Shows only what is in Always Hidden, or hides it again.
+pub fn hide_toggle_always(app: &AppHandle) {
+    let cfg = app.state::<AppState>().effective_cfg().hide.clone();
+    if !cfg.enabled || cfg.always_hidden.is_empty() && cfg.system_always_hidden.is_empty() {
+        ui::open_section(app, "hide");
+    } else if hide::mode() == hide::Mode::Hidden && !moments::alone() {
+        hide_show_alone(app, cfg.always_hidden, cfg.system_always_hidden, cfg.auto_rehide_s);
+    } else {
+        hide_to(app, hide::Mode::Hidden);
+    }
+}
+
+/// The app or the item of macOS an icon id stands for (`settings::valid_icon_id`).
+fn icon_parts(id: &str) -> Result<(String, Option<i32>), String> {
+    if !crate::settings::valid_icon_id(id) {
+        return Err(format!("no icon called {id}"));
+    }
+    Ok(match id.strip_prefix("sys:").and_then(|n| n.parse().ok()) {
+        Some(n) => (String::new(), Some(n)),
+        None => (id.to_string(), None),
+    })
+}
+
+const CLOCK_ITEM: i32 = 2;
+/// Seconds an icon that was brought back stays when nothing opened from it.
+const ALONE_S: u32 = 10;
+
+/// Opens the real menu of an icon: brings it back alone if it is hidden, clicks it, and hides it again once its menu
+/// is closed. Without Accessibility nothing can click for you, so the icon only comes back for a moment.
+async fn icon_open(app: &AppHandle, id: &str, right: bool) -> Result<String, String> {
+    let (who, system) = icon_parts(id)?;
+    if !hide::supported() {
+        return Err("menu bar icons can be opened from here on macOS 27 and later only".into());
+    }
+    let hiding = lock(&app.state::<AppState>().cfg).hide.enabled;
+    let alone = |app: &AppHandle| {
+        let apps = if system.is_none() { vec![who.clone()] } else { vec![] };
+        hide_show_alone(app, apps, system.into_iter().collect(), ALONE_S);
+    };
+    if !axbar::trusted() {
+        static ASKED: AtomicBool = AtomicBool::new(false);
+        // macOS's own question, once: the finder works without a yes, only less well.
+        if !ASKED.swap(true, Relaxed) {
+            axbar::ask();
+        }
+        let rules = hide_rules(&app.state::<AppState>(), &app.state::<AppState>().effective_cfg().hide);
+        if hiding && hide::mode() == hide::Mode::Hidden && !hide::is_shown(&rules, &who, system) {
+            alone(app);
+            return Ok("The icon is back for a few seconds. Allow Accessibility for Top Frame and its menu opens from here".into());
+        }
+        if system.is_none() {
+            crate::extras::open_app(&who)?;
+        }
+        return Ok("Allow Accessibility for Top Frame and the icon's menu opens from here".into());
+    }
+    let find = || {
+        let who = who.clone();
+        blocking(move || Ok::<_, String>(axbar::find(&axbar::icons()?, &who, system, axbar::pointer_area()).cloned()))
+    };
+    let mut at = find().await??;
+    let brought = at.is_none();
+    if brought {
+        if !hiding || hide::mode() == hide::Mode::All {
+            return Err("It has no icon on the menu bar right now".into());
+        }
+        alone(app);
+        // Clicked only once it stays in one place: icons slide while the bar makes room.
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut last: Option<axbar::Icon> = None;
+        while at.is_none() {
+            if Instant::now() > until {
+                return Err("Its icon did not come back. The app may have none right now".into());
+            }
+            tokio::time::sleep(Duration::from_millis(90)).await;
+            let now = find().await??;
+            if now.is_some() && now.as_ref().map(|i| i.frame) == last.as_ref().map(|i| i.frame) {
+                at = now;
+            } else {
+                last = now;
+            }
+        }
+    }
+    // The clock ignores every click while other items of macOS are hidden, so they come back for as long as it is open.
+    let lifted = system == Some(CLOCK_ITEM) && hide::is_active();
+    if lifted {
+        app.state::<AppState>().hide_gen.fetch_add(1, Relaxed);
+        on_main(app, hide::lift).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        at = find().await??.or(at);
+    }
+    let gen = app.state::<AppState>().hide_gen.load(Relaxed);
+    let point = at.map(|i| i.middle()).ok_or("the icon is gone again")?;
+    let clock = system == Some(CLOCK_ITEM);
+    let was_open = clock && mouse::notifications_open();
+    let clicked = blocking(move || axbar::click(point, right)).await?;
+    // Nothing else tells whether macOS took the click. A notification on the screen has the same window as the open
+    // panel, so with one there it only counts when the window goes.
+    let mut is_open = was_open;
+    for _ in 0..if clock && clicked { 15 } else { 0 } {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        is_open = mouse::notifications_open();
+        if is_open != was_open {
+            break;
+        }
+    }
+    if brought || lifted {
+        // Hides again soon after its menu or panel is closed.
+        rehide_after(app, gen, 2, clock && !was_open);
+    }
+    match (was_open, is_open) {
+        _ if !clicked => Err("a mouse button is held down".into()),
+        (false, false) if clock => Err("macOS did not open Notification Center".into()),
+        (true, false) => Ok("Closed".into()),
+        (true, true) => Ok("Clicked".into()),
+        _ => Ok("Opened".into()),
+    }
+}
+
+/// The icons on the menu bar of the display in use, from left to right.
+async fn icon_list() -> Result<Value, String> {
+    let icons = blocking(|| {
+        let all = axbar::icons()?;
+        let shown = |i: &&axbar::Icon| axbar::id_of(i).is_some();
+        let list: Vec<Value> = axbar::in_order(&all, axbar::pointer_area())
+            .into_iter()
+            .filter(shown)
+            .map(|i| json!({ "id": axbar::id_of(i), "name": i.name, "own": i.app == hide::OWN_ID }))
+            .collect();
+        Ok::<_, String>(list)
+    })
+    .await??;
+    to_json(json!({ "icons": icons }))
+}
+
+/// Puts one icon next to another with a ⌘-drag, the only way macOS moves an icon that is on the bar.
+async fn icon_move(id: &str, next_to: &str, after: bool) -> Result<String, String> {
+    let ((who, system), (other, other_system)) = (icon_parts(id)?, icon_parts(next_to)?);
+    if id == next_to {
+        return Err("pick two different icons".into());
+    }
+    if [system, other_system].contains(&Some(CLOCK_ITEM)) && (system == Some(CLOCK_ITEM) || after) {
+        return Err("macOS keeps the clock at the right end".into());
+    }
+    if !axbar::trusted() {
+        axbar::ask();
+        return Err("Allow Accessibility for Top Frame first: icons are moved with a ⌘-drag".into());
+    }
+    blocking(move || {
+        let area = axbar::pointer_area();
+        let look = || -> Result<(axbar::Icon, axbar::Icon), String> {
+            let all = axbar::icons()?;
+            let find = |app: &str, system| axbar::find(&all, app, system, area).cloned();
+            let gone = "Both icons have to be on the menu bar: reveal them first";
+            Ok((find(&who, system).ok_or(gone)?, find(&other, other_system).ok_or(gone)?))
+        };
+        let placed = |a: &axbar::Icon, b: &axbar::Icon| (a.frame[0] > b.frame[0]) == after;
+        let (from, to) = look()?;
+        // Twice at most: a bar that was still moving can leave it one place off.
+        for _ in 0..2 {
+            let (from, to) = look()?;
+            if !axbar::drag(from.middle(), axbar::drop_point(&from, &to, after)) {
+                return Err("a mouse button is held down".into());
+            }
+            thread::sleep(Duration::from_millis(400));
+            let (a, b) = look()?;
+            let between = |i: &axbar::Icon| i.frame[0] > a.frame[0].min(b.frame[0]) && i.frame[0] < a.frame[0].max(b.frame[0]);
+            if placed(&a, &b) && !axbar::icons()?.iter().any(|i| i.frame[1] == a.frame[1] && between(i)) {
+                return Ok("Moved".to_string());
+            }
+        }
+        let (a, b) = look()?;
+        if placed(&a, &b) && !placed(&from, &to) {
+            return Ok("Moved, but not right next to it".to_string());
+        }
+        Err("macOS did not take the move".to_string())
+    })
+    .await?
+}
+
+/// `icon_open` for clicks and shortcuts, where nobody reads the answer.
+fn icon_open_now(app: &AppHandle, id: &str) {
+    let (a, id) = (app.clone(), id.to_string());
+    tauri::async_runtime::spawn(async move {
+        match icon_open(&a, &id, false).await {
+            Ok(text) if ["Opened", "Closed", "Clicked"].contains(&text.as_str()) => {}
+            Ok(text) | Err(text) => alerts::notify("Menu bar icon", &text),
+        }
+    });
+}
+
+/// Notification Center, by a click on the clock.
+pub fn open_notifications(app: &AppHandle) {
+    icon_open_now(app, &format!("sys:{CLOCK_ITEM}"));
+}
+
+/// Reads the list of an item with a menu of its own again, and shows it when it changed.
+pub fn refresh_item_menu(app: &AppHandle, module: &str) {
+    let (a, m) = (app.clone(), module.to_string());
+    if module == bar::CHEVRON {
+        thread::spawn(move || {
+            if itemmenu::hidden(hidden_icons(&a)) {
+                let b = a.clone();
+                let _ = a.run_on_main_thread(move || bar::renew_menu(&b, &lock(&b.state::<AppState>().bar), &m));
+            }
+        });
+        return;
+    }
+    itemmenu::read(module, move || {
+        let b = a.clone();
+        let _ = a.run_on_main_thread(move || bar::renew_menu(&b, &lock(&b.state::<AppState>().bar), &m));
+    });
+}
+
+/// The icons the rules hide: running apps by name, then items of macOS. Not on the main thread: apps' pictures.
+fn hidden_icons(app: &AppHandle) -> Vec<itemmenu::Hidden> {
+    let st = app.state::<AppState>();
+    let cfg = st.effective_cfg().hide.clone();
+    if !cfg.enabled {
+        return vec![];
+    }
+    let rules = hide_rules(&st, &cfg);
+    let named = |id: &str, name: String| cfg.icon_names.get(id).cloned().unwrap_or(name);
+    let apps = hide::running_apps(false).into_iter().filter(|a| a.id != hide::SYSTEM_UI_SERVER && !hide::is_shown(&rules, &a.id, None));
+    let mut list: Vec<itemmenu::Hidden> = apps
+        .map(|a| itemmenu::Hidden {
+            png: itemmenu::picture(&a.id),
+            name: named(&a.id, a.name),
+            always: cfg.always_hidden.contains(&a.id),
+            id: a.id,
+        })
+        .collect();
+    list.extend(hide::ALL_SYSTEM_ITEMS.iter().filter(|n| !hide::is_shown(&rules, "", Some(**n))).map(|n| {
+        let id = format!("sys:{n}");
+        itemmenu::Hidden { name: named(&id, hide::system_name(*n).into()), png: None, always: cfg.system_always_hidden.contains(n), id }
+    }));
+    list
+}
+
+/// A click on the clock that macOS ignored, because an allow-list is held: opens Notification Center in its place.
+fn pass_clock_click(app: &AppHandle, x: f64, y: f64) {
+    if !hide::is_active() || !axbar::trusted() {
+        return;
+    }
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let hit = blocking(move || {
+            axbar::icons().is_ok_and(|all| {
+                let here = |i: &axbar::Icon| x >= i.frame[0] && x < i.frame[0] + i.frame[2] && y < i.frame[1] + i.frame[3] + 4.0;
+                all.iter().any(|i| axbar::system_number(&i.item) == Some(CLOCK_ITEM) && here(i))
+            })
+        });
+        // Also while a notification is on the screen. With the panel open no list is held, and this is not reached.
+        if hit.await.unwrap_or(false) {
+            open_notifications(&a);
+        }
+    });
 }
 
 /// Tells the user how to get the icons back, because Top Frame's own icons may be hidden too.
@@ -5629,7 +6021,7 @@ pub fn hide_toggle(app: &AppHandle) {
         announce_hidden(&st);
         return;
     }
-    let to = if hide::mode() == hide::Mode::Hidden { hide::Mode::Revealed } else { hide::Mode::Hidden };
+    let to = if hide::mode() == hide::Mode::Hidden && !moments::alone() { hide::Mode::Revealed } else { hide::Mode::Hidden };
     if to == hide::Mode::Hidden {
         announce_hidden(&st);
     }
@@ -5686,8 +6078,8 @@ fn on_mouse(app: &AppHandle, ev: mouse::Event) {
         mouse::Event::Left => {
             st.hover_gen.fetch_add(1, Relaxed);
         }
-        mouse::Event::ClickAway(x, y) if cfg.click_away && hide::mode() != hide::Mode::Hidden => {
-            if mouse::plain_click((x, y), &mouse::windows()) {
+        mouse::Event::ClickAway(x, y) if cfg.click_away && (hide::mode() != hide::Mode::Hidden || moments::alone()) => {
+            if !moments::shown_here() && mouse::plain_click((x, y), &mouse::windows()) {
                 hide_to(app, hide::Mode::Hidden);
             }
         }
@@ -5699,27 +6091,47 @@ fn on_mouse(app: &AppHandle, ev: mouse::Event) {
             }
         }
         mouse::Event::MiddleClick if cfg.middle_click => hide_toggle(app),
-        mouse::Event::BarClick(x, y, frame) if cfg.empty_click => toggle_on_empty_bar(app, x, y, frame),
-        mouse::Event::BarRightClick(x, y, frame) if cfg.empty_right_click => toggle_on_empty_bar(app, x, y, frame),
+        mouse::Event::BarClick(x, y, frame) => {
+            if cfg.clock_click {
+                pass_clock_click(app, x, y);
+            }
+            if cfg.empty_click || cfg.empty_double {
+                toggle_on_empty_bar(app, x, y, frame, cfg.empty_click, cfg.empty_double);
+            }
+        }
+        mouse::Event::BarRightClick(x, y, frame) if cfg.empty_right_click => toggle_on_empty_bar(app, x, y, frame, true, false),
         _ => {}
     }
 }
 
 /// Reveals or hides after a click on empty menu bar space. App menus open on click, so the check
 /// waits a moment: a click that opened one is not "empty".
-fn toggle_on_empty_bar(app: &AppHandle, x: f64, y: f64, frame: [f64; 4]) {
+/// `single`: one click counts. `double`: two reveal every icon.
+fn toggle_on_empty_bar(app: &AppHandle, x: f64, y: f64, frame: [f64; 4], single: bool, double: bool) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let now = Instant::now();
+    let second = {
+        let mut last = lock(&LAST);
+        let second = double && bar::double_click(*last, now, bar::double_click_time());
+        *last = (!second).then_some(now);
+        second
+    };
     let a = app.clone();
     let _ = thread::Builder::new().name("bw-barclick".into()).stack_size(256 << 10).spawn(move || {
         thread::sleep(Duration::from_millis(220));
         if mouse::empty_space_on_screen((x, y), &mouse::windows(), frame) {
-            hide_toggle(&a);
+            if second {
+                hide_reveal_all(&a);
+            } else if single {
+                hide_toggle(&a);
+            }
         }
     });
 }
 
 /// A gesture that needs the global mouse monitor is switched on.
 fn wants_mouse(cfg: &HideSettings) -> bool {
-    cfg.hover || cfg.click_away || cfg.middle_click || cfg.empty_click || cfg.empty_right_click
+    cfg.hover || cfg.click_away || cfg.middle_click || cfg.empty_click || cfg.empty_double || cfg.empty_right_click || cfg.clock_click
 }
 
 /// Installs or removes the global mouse monitor to match the settings. Main thread only.
@@ -5919,6 +6331,8 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         || old.bar_priority != new.bar_priority
         || old.hide.enabled != new.hide.enabled
         || old.hide.chevron != new.hide.chevron
+        || old.hide.chevron_right != new.hide.chevron_right
+        || old.hide.reveal_as != new.hide.reveal_as
     {
         rebuild_bar(app);
     }
@@ -5942,6 +6356,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
                     let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &lists, false);
                 }
                 sync_mouse(&a, &cfg);
+                follow_displays(&a);
             })
         });
     }
@@ -5960,18 +6375,18 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
             let _ = app.run_on_main_thread(crate::dock::watch);
         }
     }
-    if old.menu_hide != new.menu_hide {
-        let (a, hide) = (app.clone(), new.menu_hide.clone());
+    if old.menu_hide != new.menu_hide || old.menu_order != new.menu_order {
+        let (a, cfg) = (app.clone(), new.clone());
         let _ = app.run_on_main_thread(move || {
             crate::platform::proc::autorelease(|| {
                 let st = a.state::<AppState>();
                 if let Some(m) = st.menu.get() {
-                    fill_menu(&m.menu, &m.all, &hide, lock(&st.hide_new).is_some());
+                    fill_menu(&m.menu, &m.all, &cfg, lock(&st.hide_new).is_some());
                 }
             })
         });
     }
-    if old.hotkeys != new.hotkeys || old.layouts.folders != new.layouts.folders {
+    if old.hotkeys != new.hotkeys || old.layouts.folders != new.layouts.folders || old.hide.icon_keys != new.hide.icon_keys {
         // On the main thread, where the shortcuts are handled too: from here, a shortcut pressed while
         // they are registered would leave both threads waiting for each other.
         let (a, cfg) = (app.clone(), new.clone());
@@ -6254,7 +6669,7 @@ fn icon_spacing(px: Option<u32>) -> Result<Value, String> {
     let run = |args: &[&str]| std::process::Command::new("/usr/bin/defaults").args(args).status().map(|s| s.success()).unwrap_or(false);
     let ok = match px {
         Some(n) => {
-            let n = n.min(24).to_string();
+            let n = n.clamp(1, 28).to_string();
             // Both keys or neither: if the second write fails, put the first back before reporting.
             let prior = std::process::Command::new("/usr/bin/defaults")
                 .args(["-currentHost", "read", "-globalDomain", "NSStatusItemSpacing"])
@@ -6490,6 +6905,78 @@ fn timer_cmd(arg: &str) -> Result<TimerCmd, String> {
     }
 }
 
+/// The argument a link stands for: its values one after another, `after` and `before` with their word.
+/// `?icon=Tailscale&after=Bluetooth` is `Tailscale after Bluetooth`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn link_arg(pairs: impl Iterator<Item = (String, String)>) -> String {
+    let word = |(k, v): (String, String)| if matches!(k.as_str(), "after" | "before") { format!("{k} {v}") } else { v };
+    pairs.map(word).collect::<Vec<_>>().join(" ")
+}
+
+/// Where a new separator goes among your items, or which one goes away: `after cpu`, `before mem`, or the end.
+fn separator_at(bar: &[String], arg: &str, remove: bool) -> Result<usize, String> {
+    let near = arg.strip_prefix("after ").map(|m| (m, 1)).or_else(|| arg.strip_prefix("before ").map(|m| (m, 0)));
+    let is = |i: usize| bar.get(i).is_some_and(|m| m.starts_with("sep:"));
+    let none = || "there is no separator to remove".to_string();
+    let Some((module, offset)) = near else {
+        return if remove { bar.iter().rposition(|m| m.starts_with("sep:")).ok_or_else(none) } else { Ok(bar.len()) };
+    };
+    let module = module.trim().to_ascii_lowercase();
+    let at = bar.iter().position(|m| *m == module).ok_or_else(|| format!("no item called {module}. Yours: {}", bar.join(", ")))?;
+    match (remove, offset) {
+        (false, offset) => Ok(at + offset),
+        (true, 1) => Some(at + 1).filter(|i| is(*i)).ok_or_else(none),
+        (true, _) => at.checked_sub(1).filter(|i| is(*i)).ok_or_else(none),
+    }
+}
+
+/// `Tailscale after Wi-Fi` as (icon, after, neighbour).
+fn order_cmd(arg: &str) -> Option<(String, bool, String)> {
+    let (at, after, word) = [(" before ", false), (" after ", true)]
+        .into_iter()
+        .filter_map(|(word, after)| Some((arg.to_ascii_lowercase().find(word)?, after, word.len())))
+        .min()?;
+    let (who, other) = (arg[..at].trim(), arg[at + word..].trim());
+    (!who.is_empty() && !other.is_empty()).then(|| (who.to_string(), after, other.to_string()))
+}
+
+/// macOS's items by the names a command can use.
+const SYSTEM_NAMES: [(&str, i32); 13] = [
+    ("battery", 0),
+    ("bluetooth", 1),
+    ("bt", 1),
+    ("clock", CLOCK_ITEM),
+    ("displays", 3),
+    ("keyboard", 4),
+    ("sound", 5),
+    ("volume", 5),
+    ("wi-fi", 6),
+    ("wifi", 6),
+    ("screen mirroring", 7),
+    ("control center", 8),
+    ("cc", 8),
+];
+
+/// The icon somebody means by `name`: your own short name for it, an item of macOS, a running app or a bundle id.
+async fn icon_named(app: &AppHandle, st: &AppState, name: &str) -> Result<String, String> {
+    let w = name.trim().to_lowercase();
+    if w.is_empty() {
+        return Err("which icon? Give an app's name, a bundle id, or for example wifi".into());
+    }
+    if let Some(id) = lock(&st.cfg).hide.icon_names.iter().find(|(_, short)| short.to_lowercase() == w).map(|(id, _)| id.clone()) {
+        return Ok(id);
+    }
+    if let Some((_, n)) = SYSTEM_NAMES.iter().find(|(s, _)| *s == w) {
+        return Ok(format!("sys:{n}"));
+    }
+    let apps = on_main(app, || hide::running_apps(false)).await.unwrap_or_default();
+    let found = apps.iter().find(|a| a.id.to_lowercase() == w || a.name.to_lowercase() == w).map(|a| a.id.clone());
+    found
+        .or_else(|| (w.contains('.') || w.starts_with("sys:")).then(|| name.trim().to_string()))
+        .filter(|id| crate::settings::valid_icon_id(id))
+        .ok_or_else(|| format!("no running app called {name}"))
+}
+
 /// `topframe pomodoro` lengths: minutes of work and break, and rounds; 25 / 5 / 4 where left out. A word
 /// that is no number is an error, not a default session.
 fn pomodoro_cmd(arg: &str) -> Result<(u64, u64, u32), String> {
@@ -6626,16 +7113,18 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             *lock(&st.search_q) = arg.chars().filter(|c| !c.is_control()).take(64).collect();
             ui::open_section_popover(app, "search");
         }
-        // Top Frame's own separators: `separator add` | `separator remove`.
+        // Top Frame's own separators: `separator add` | `separator remove`, each also `after` or `before` an item.
         "separator" | "add-separator" | "remove-separator" => {
-            let remove = action == "remove-separator" || arg == "remove";
+            let word = arg.split_whitespace().next().unwrap_or("");
+            let remove = action == "remove-separator" || word == "remove";
+            let place = if matches!(word, "add" | "remove") { arg[word.len()..].trim() } else { arg };
             let mut new = (**lock(&st.cfg)).clone();
+            let at = separator_at(&new.bar, place, remove)?;
             if remove {
-                let last = new.bar.iter().rposition(|m| m.starts_with("sep:")).ok_or("there is no separator to remove")?;
-                new.bar.remove(last);
+                new.bar.remove(at);
             } else {
                 let n = (1..1000).find(|n| !new.bar.contains(&format!("sep:{n}"))).unwrap_or(999);
-                new.bar.push(format!("sep:{n}"));
+                new.bar.insert(at, format!("sep:{n}"));
             }
             apply_settings(app, &st, new)?;
         }
@@ -6725,6 +7214,45 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             let mut new = (**lock(&st.cfg)).clone();
             apply_layout(&mut new.hide, &v);
             apply_settings(app, &st, new)?;
+        }
+        // `show-icon <app>`: only that icon, for a moment. `open-icon <app>`: its menu.
+        "show-icon" | "open-icon" => {
+            let id = icon_named(app, &st, arg).await?;
+            if action == "open-icon" {
+                return to_json(icon_open(app, &id, false).await?);
+            }
+            let (who, system) = icon_parts(&id)?;
+            if !lock(&st.cfg).hide.enabled {
+                return Err(NOTHING_HIDDEN.into());
+            }
+            let apps = if system.is_none() { vec![who] } else { vec![] };
+            hide_show_alone(app, apps, system.into_iter().collect(), ALONE_S);
+        }
+        "notification-center" => return to_json(icon_open(app, &format!("sys:{CLOCK_ITEM}"), false).await?),
+        "reveal-always" => hide_toggle_always(app),
+        "icons" => return icon_list().await,
+        // Whether hovering or a click on empty space brings the icons back: `reveal-on hover off`.
+        "reveal-on" => {
+            let (what, on) = arg.split_once(' ').unwrap_or((arg, ""));
+            let mut new = (**lock(&st.cfg)).clone();
+            let slot = match what {
+                "hover" => &mut new.hide.hover,
+                "click" => &mut new.hide.empty_click,
+                _ => return Err("use: topframe reveal-on hover|click [on|off]".into()),
+            };
+            *slot = match on {
+                "on" => true,
+                "off" => false,
+                "" => !*slot,
+                _ => return Err("use: topframe reveal-on hover|click [on|off]".into()),
+            };
+            apply_settings(app, &st, new)?;
+        }
+        // `move <app> before|after <app>` puts the real icons in order.
+        "move" if order_cmd(arg).is_some() => {
+            let (who, after, other) = order_cmd(arg).unwrap_or_default();
+            let (a, b) = (icon_named(app, &st, &who).await?, icon_named(app, &st, &other).await?);
+            return to_json(icon_move(&a, &b, after).await?);
         }
         // `move <app name or bundle id> visible|hidden|always-hidden|forget`, like `dimble://move`.
         // `forget` takes the app out of every section, so it follows "Keep other apps visible" again.
@@ -6833,6 +7361,8 @@ fn url_allowed(action: &str, arg: &str) -> bool {
         "profiles" | "profile_set" | "profile_restore" => false,
         // Installs a root helper: the password dialog is only ever answered for something you started.
         "helper" => false,
+        // A click on an icon can do anything that icon's app does.
+        "open-icon" => false,
         "powerbank" => powerbank_cmd(arg) == Ok(false),
         "mode" => matches!(arg, "work" | "off" | "status" | "list"),
         "layout" => arg.trim_start_matches("set ").trim_start().starts_with('{') || matches!(arg, "" | "get"),
@@ -7814,6 +8344,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         // The System Settings panes the Permissions group opens: a fixed list, never a free-form address.
         "open_privacy_pane" => match str_arg(&args, "pane")? {
             "input" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"),
+            "accessibility" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
             "disk" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"),
             "location" => open_with_system(wifi::location::SETTINGS_URL),
             "calendars" => open_with_system(personal::CALENDAR_SETTINGS),
@@ -7918,6 +8449,20 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "hide_set" => {
             let mode = if bool_arg(&args, "on")? { "hidden" } else { "all" };
             Box::pin(dispatch(app, "hide_mode", json!({ "mode": mode }))).await
+        }
+        // The real menu of one icon: `id` is a bundle id, or `sys:N` for an item of macOS.
+        "icon_open" => {
+            let right = args.get("right").and_then(Value::as_bool).unwrap_or(false);
+            to_json(icon_open(app, str_arg(&args, "id")?, right).await?)
+        }
+        "icon_list" => icon_list().await,
+        "icon_move" => {
+            let after = bool_arg(&args, "after")?;
+            to_json(icon_move(str_arg(&args, "id")?, str_arg(&args, "next_to")?, after).await?)
+        }
+        "accessibility" => {
+            let ask = args.get("ask").and_then(Value::as_bool).unwrap_or(false);
+            to_json(json!({ "allowed": if ask { axbar::ask() } else { axbar::trusted() } }))
         }
         "launch_app" => {
             let id = str_arg(&args, "id")?;
@@ -8366,6 +8911,7 @@ pub fn run() {
                 if cfg.hide.enabled && hide::supported() {
                     hide_after_placed(&handle, hide::Mode::Hidden);
                     sync_mouse(&handle, &cfg.hide);
+                    follow_displays(&handle);
                     announce_only_picks(|| cfg.save(&st.cfg_path).is_ok());
                 } else {
                     // What a run that crashed left switched off.
@@ -8431,6 +8977,7 @@ pub fn run() {
             // First, because it takes milliseconds and some steps below wait for a password: the switches of the
             // hidden apps outlive this process. Letting go of the allow-list is polite; macOS drops it with us.
             hide::quit();
+            liveact::watch(false, false, || {});
             // Dashboard stops that Top Frame would undo are continued now, not left frozen.
             network_tools::resume_all();
             let st = app.state::<AppState>();
@@ -8470,7 +9017,7 @@ pub fn run() {
             for url in urls.iter().filter(|u| matches!(u.scheme(), "topframe" | "barwatch")) {
                 let action = url.host_str().unwrap_or("").to_string();
                 // Every query value, in order: `move?icon=Tailscale&to=hidden` is "Tailscale hidden".
-                let arg = url.query_pairs().map(|(_, v)| v.into_owned()).collect::<Vec<_>>().join(" ");
+                let arg = link_arg(url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())));
                 if !url_allowed(&action, &arg) {
                     alerts::notify(
                         "Link ignored",
@@ -8493,6 +9040,51 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separators_go_where_you_say() {
+        let bar = ["cpu", "sep:1", "mem", "ping"].map(String::from);
+        assert_eq!(separator_at(&bar, "", false), Ok(4));
+        assert_eq!(separator_at(&bar, "after MEM", false), Ok(3));
+        assert_eq!(separator_at(&bar, "before cpu", false), Ok(0));
+        assert_eq!(separator_at(&bar, "", true), Ok(1));
+        assert_eq!(separator_at(&bar, "after cpu", true), Ok(1));
+        assert_eq!(separator_at(&bar, "before mem", true), Ok(1));
+        assert!(separator_at(&bar, "after mem", true).is_err() && separator_at(&bar, "before cpu", true).is_err());
+        assert!(separator_at(&bar, "after disk", false).unwrap_err().contains("cpu, sep:1, mem, ping"));
+        let link = |q: &[(&str, &str)]| link_arg(q.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        assert_eq!(link(&[("icon", "Tailscale"), ("after", "Bluetooth")]), "Tailscale after Bluetooth");
+        assert_eq!(link(&[("icon", "Tailscale"), ("to", "hidden")]), "Tailscale hidden");
+        assert_eq!(link(&[("after", "cpu")]), "after cpu");
+        assert_eq!(link(&[("minutes", "25")]), "25");
+    }
+
+    #[test]
+    fn icons_can_be_named_and_put_in_order_by_command() {
+        assert_eq!(order_cmd("Tailscale after Wi-Fi"), Some(("Tailscale".into(), true, "Wi-Fi".into())));
+        assert_eq!(order_cmd("My App before com.b"), Some(("My App".into(), false, "com.b".into())));
+        assert_eq!(order_cmd("Tailscale hidden"), None);
+        assert_eq!(order_cmd(" after Wi-Fi"), None);
+        assert_eq!(icon_parts("sys:6"), Ok((String::new(), Some(6))));
+        assert_eq!(icon_parts("com.a.b"), Ok(("com.a.b".into(), None)));
+        assert!(icon_parts("sys:9").is_err() && icon_parts("rm -rf").is_err());
+        assert!(!url_allowed("open-icon", "Tailscale"), "a web page may not click for you");
+        assert!(url_allowed("show-icon", "Tailscale"));
+    }
+
+    #[test]
+    fn the_menu_keeps_its_frame_whatever_order_you_choose() {
+        let groups = ["", "", "stats", "stats", "", "", "copy", "hide", SHOW_NEW_GROUP, "awake", "", "timer", "", ""];
+        let named = |order: &[&str]| {
+            let order: Vec<String> = order.iter().map(|s| s.to_string()).collect();
+            menu_order(&groups, &order).into_iter().map(|i| groups[i]).collect::<Vec<_>>()
+        };
+        assert_eq!(named(&[]), groups, "nothing chosen: as it always was");
+        let all = named(&["timer", "hide"]);
+        assert_eq!(all[..5], ["", "", "timer", "hide", SHOW_NEW_GROUP]);
+        assert_eq!(all[5..9], ["stats", "stats", "copy", "awake"], "the rest follows in its own order");
+        assert!(all[9..].iter().all(|g| g.is_empty()));
+    }
 
     #[test]
     fn bluetooth_device_trigger_holds_for_the_grace_period() {

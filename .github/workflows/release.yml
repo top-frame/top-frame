@@ -161,6 +161,9 @@ jobs:
       - name: Build the universal app and sign it
         run: npx tauri build --target universal-apple-darwin --bundles app -- --locked
 
+      - name: Add the actions for the Shortcuts app
+        run: scripts/make-actions.sh "src-tauri/target/universal-apple-darwin/release/bundle/macos/$(jq -r .productName src-tauri/tauri.conf.json).app"
+
       - name: Verify the app
         run: |
           app_name="$(jq -r .productName src-tauri/tauri.conf.json)"
@@ -254,12 +257,17 @@ jobs:
             echo
             echo "**Full changelog:** [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) · [All releases](https://github.com/${{ github.repository }}/releases)"
           } > notes.md
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/* symbols/* --clobber
-            gh release edit "$tag" --title "$title" --notes-file notes.md "${flags[@]}"
-          else
-            gh release create "$tag" dist/* symbols/* --target "$GITHUB_SHA" --title "$title" --notes-file notes.md "${flags[@]}"
+          # A new release stays a draft until every file is up, so nobody is offered half of it.
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file notes.md "${flags[@]}"
           fi
+          # 5.0.6 failed here: a slow upload was sent twice and GitHub refused the second one. --clobber replaces the file.
+          for try in 1 2 3; do
+            if gh release upload "$tag" dist/* symbols/* --clobber; then break; fi
+            if [ "$try" = 3 ]; then echo "::error::could not upload the files"; exit 1; fi
+            sleep 20
+          done
+          gh release edit "$tag" --draft=false --title "$title" --notes-file notes.md "${flags[@]}"
 
       - name: Update the Homebrew cask
         if: (github.ref_type == 'tag' || inputs.publish) && !inputs.prerelease
@@ -316,4 +324,8 @@ jobs:
           pre="${{ inputs.prerelease }}"
           if [ -n "$pre" ]; then tag="$tag-$pre"; fi
           ls -la dist
-          gh release upload "$tag" dist/* --clobber
+          for try in 1 2 3; do
+            if gh release upload "$tag" dist/* --clobber; then exit 0; fi
+            sleep 20
+          done
+          echo "::error::could not attach the packages"; exit 1

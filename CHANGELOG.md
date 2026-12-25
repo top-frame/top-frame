@@ -5,6 +5,48 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.1.0
+
+**What Dimble can do with menu bar icons, Top Frame now does too**, in its own code. All of it is under Settings › Hide icons
+and Settings › Menu bar. Nothing new runs in the background unless you switch on something that needs it.
+
+### Added
+
+- **⌥⌘K opens an icon's real menu**, hidden or not: type a few letters, press Return. It knows short names (bt, wifi, cc),
+  puts what you open most first, and each icon can get a name and a keyboard shortcut of its own.
+- **The hidden icons in a menu under the chevron**, if you prefer that to icons sliding back into the bar. A click opens the
+  icon's menu; Always Hidden sits in a submenu.
+- **Hidden until it matters:** Battery comes back when it runs low, Wi-Fi when it drops, and each hides again after.
+- **Live Activities stay on the menu bar.** macOS takes them off while one of its own items, such as the clock, is hidden. Those items now come back
+  for as long as an activity runs.
+- **Per display:** a display can show every icon while the pointer is on it.
+- **Order:** put real icons in the order you like, from Settings or with `topframe move Tailscale after Wi-Fi`.
+- **New items for your menu bar:** Siri, Quick Note, media keys, Notification Center, your Shortcuts by folder, and switching
+  to another account. Focus, Time Machine, Timer, Keep awake and VPN can leave the bar while nothing is going on.
+- **Reveal:** ⌥-click the chevron, double-click empty space or press a shortcut for Always Hidden alone. Notification Center
+  opens with a click where the clock was, or with a shortcut.
+- **Looks:** three more chevron styles (wide, dot, small dot), the chevron at the right end, icon spacing from 1 to 28 px.
+- **The right-click menu** opens on every item, not only the first, and you choose its order.
+- **Thirteen actions in the Shortcuts app:** show or hide icons, show or open one, move one, get and set the layout, add or
+  remove a separator, search, and more. macOS starts them with the first shortcut that uses one. After that a
+  helper of about 4 MB waits for the next one, without using the processor.
+- **Commands and links:** `open-icon`, `show-icon`, `icons`, `notification-center`, `reveal-always`, `reveal-on`,
+  `move … before|after …`, and `separator add after …`.
+
+### Fixed
+
+- On macOS 26 every reading of the memory left an error in macOS's own log. Top Frame now asks only for the numbers it shows.
+
+### Good to know
+
+- Opening menus, moving icons and Notification Center need **Accessibility**, because Top Frame clicks for you. It asks when you
+  first use one of them. Everything else works without.
+- Measured on macOS 27, it takes no more CPU than before, 14 instead of 13 MB with nothing hidden. Only while one of macOS's own
+  items is hidden, a helper of about 7 MB listens for Live Activities. Settings › Hide icons turns that off.
+- macOS moves icons itself at times, after an update for example. Top Frame does not put them back in your order on its own.
+- Not taken over: Dimble's sliding and fading animations. They are pictures drawn over the menu bar, need Screen Recording,
+  and cost graphics power on every reveal.
+
 ## 5.0.6
 
 **Hiding one icon hides that icon and nothing else.** Hiding was measured again on a real macOS 27 menu bar, next to how
