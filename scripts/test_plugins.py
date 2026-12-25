@@ -241,7 +241,7 @@ class SystemTests(PluginCase):
             self.assertEqual((rows[0], rows[2]), (title, f"Chip: {chip}"))
 
 
-PRICES = '{"bitcoin":{"usd":65432.10,"usd_24h_change":-1.234},"ethereum":{"usd":3456.7,"usd_24h_change":0.5}}'
+PRICES = '{"btc":{"usd":65432.10,"usd_24h_change":-1.234},"eth":{"usd":3456.7,"usd_24h_change":0.5},"shib":{"usd":2.98e-06,"usd_24h_change":0}}'
 
 
 class CryptoPriceTests(PluginCase):
@@ -249,7 +249,7 @@ class CryptoPriceTests(PluginCase):
 
     def cached(self):
         """The last good answer, kept on the day the run is set to (TZ=UTC, FAKE_NOW=1800000000)."""
-        path = self.cache / "crypto-price.json"
+        path = self.cache / "prices-usd.json"
         path.write_text(PRICES, encoding="utf-8")
         os.utime(path, (1_800_000_000, 1_800_000_000))
 
@@ -261,7 +261,7 @@ class CryptoPriceTests(PluginCase):
     def test_live_prices_and_the_cache_they_are_kept_in(self):
         rows = self.run_plugin("crypto-price", swap=self.curl(PRICES, 0))
         self.assertEqual(rows[:4], ["BTC -1.2%", "---", "Bitcoin: $65,432 · -1.2% | color=red", "Ether: $3,457 · +0.5%"])
-        self.assertEqual((self.cache / "crypto-price.json").read_text(encoding="utf-8"), PRICES)
+        self.assertEqual((self.cache / "prices-usd.json").read_text(encoding="utf-8"), PRICES)
 
     def test_an_empty_answer_keeps_showing_the_cached_prices(self):
         self.cached()
@@ -269,20 +269,30 @@ class CryptoPriceTests(PluginCase):
         self.assertEqual(rows[0], "BTC -1.2%", "the cached change, not the footer the app cuts at 24 characters")
         self.assertEqual(rows[1], "---")
         self.assertIn("Offline. Prices from 15 Jan, 08:00 | color=red", rows)
-        self.assertEqual((self.cache / "crypto-price.json").read_text(encoding="utf-8"), PRICES,
+        self.assertEqual((self.cache / "prices-usd.json").read_text(encoding="utf-8"), PRICES,
                          "the last good answer is what makes the offline row possible")
 
     def test_no_answer_and_no_cache_says_so(self):
         rows = self.run_plugin("crypto-price", swap=self.curl())
         self.assertEqual(rows[:2], ["Crypto ?", "---"])
         self.assertIn("CoinGecko did not answer (offline, or too many requests)", rows)
-        self.assertFalse((self.cache / "crypto-price.json").exists(), "nothing is written over the cache")
+        self.assertFalse((self.cache / "prices-usd.json").exists(), "nothing is written over the cache")
 
     def test_an_answer_that_is_not_prices_is_not_prices(self):
         self.cached()
-        rows = self.run_plugin("crypto-price", swap=self.curl('{"bitcoin":{"usd":null}}', 0))
+        rows = self.run_plugin("crypto-price", swap=self.curl('{"btc":{"usd":null}}', 0))
         self.assertEqual(rows[0], "BTC -1.2%")
-        self.assertEqual((self.cache / "crypto-price.json").read_text(encoding="utf-8"), PRICES)
+        self.assertEqual((self.cache / "prices-usd.json").read_text(encoding="utf-8"), PRICES)
+
+
+    def test_coins_and_currency_of_your_own(self):
+        rows = self.run_plugin("crypto-price", CRYPTO_COIN="shib, btc nope", swap=self.curl(PRICES, 0))
+        self.assertEqual(rows[:5], ["SHIB +0%", "---", "SHIB: $0.00000298 · +0%", "Bitcoin: $65,432 · -1.2% | color=red",
+                                    "NOPE: no price (unknown symbol?)"])
+        rows = self.run_plugin("crypto-price", CRYPTO_COIN="SOL", CRYPTO_CURRENCY="chf", swap=self.curl('{"sol":{"chf":52.5,"chf_24h_change":1}}', 0))
+        self.assertEqual(rows[2], "SOL: 52.50 CHF · +1%")
+        rows = self.run_plugin("crypto-price", CRYPTO_COIN="NOPE", swap=self.curl("{}", 0))
+        self.assertEqual(rows, ["Crypto ?", "---", "CoinGecko has no price for these. Check the symbols and the currency"])
 
 
 class TlsExpiryTests(PluginCase):
@@ -312,6 +322,25 @@ class TlsExpiryTests(PluginCase):
         rows = self.run_plugin("tls-expiry", TLS_HOST="example.com",
                                swap=self.openssl("notAfter=Jan 10 12:00:00 2027 GMT\n"))
         self.assertEqual(rows, ["Cert expired", "---", "example.com: expired on 10 Jan 2027 | color=red"])
+
+
+    def test_several_servers_the_first_to_expire_on_top(self):
+        self.command("openssl", """import sys
+if "x509" in sys.argv:
+    host = sys.stdin.read().strip()
+    print({"a.example:443": "notAfter=Feb  5 12:00:00 2027 GMT", "b.example:993": "notAfter=Jan 25 06:00:00 2027 GMT"}.get(host, ""))
+else:
+    print(sys.argv[sys.argv.index("-connect") + 1])
+""")
+        rows = self.run_plugin("tls-expiry", TLS_HOST="https://a.example/path, b.example:993, c.example", swap=[("/usr/bin/openssl", "openssl")])
+        self.assertEqual(rows, ["Cert 9d", "---", "b.example:993: expires on 25 Jan 2027, in 9 days | color=red",
+                                "a.example: valid until 05 Feb 2027, 21 days left", "c.example did not answer with a certificate"])
+
+    def test_the_last_date_stands_while_the_server_is_away(self):
+        self.run_plugin("tls-expiry", TLS_HOST="example.com", swap=self.openssl("notAfter=Feb  5 12:00:00 2027 GMT\n"))
+        os.utime(self.cache / "cert-example.com-443", (1_800_000_000, 1_800_000_000))
+        rows = self.run_plugin("tls-expiry", now=1_800_086_400, TLS_HOST="example.com", swap=self.openssl(""))
+        self.assertEqual(rows, ["Cert 20d", "---", "example.com: valid until 05 Feb 2027, 20 days left (no answer now, seen 15 Jan)"])
 
 
 class ChargingTests(PluginCase):
@@ -376,13 +405,72 @@ class EmptyResponseTests(PluginCase):
         rows = self.run_plugin("stocks-watch", swap=self.curl_swap())
         self.assertEqual(rows, ["Stocks offline", "---", "Yahoo Finance did not answer (offline, or too many requests)"])
 
-    def test_daylight_empty_forecast_is_an_outage(self):
-        self.command("curl", """import sys
-if '-G' in sys.argv[1:]:
-    print('{\"results\":[{\"latitude\":52.5,\"longitude\":13.4,\"name\":\"Berlin\",\"country\":\"Germany\"}]}')
-""")
+    def test_daylight_without_an_answer_is_an_outage(self):
+        self.answers("curl", "")
         rows = self.run_plugin("daylight", DAYLIGHT_LOCATION="Berlin", swap=self.curl_swap())
         self.assertEqual(rows, ["Daylight offline", "---", "Open-Meteo did not answer"])
+
+
+@unittest.skipUnless(shutil.which("jq"), "needs jq")
+class SkyTests(PluginCase):
+    PLACES = {"results": [
+        {"name": "Paris", "latitude": 48.853, "longitude": 2.349, "timezone": "Europe/Paris", "country": "France", "country_code": "FR", "admin1": "Île-de-France Region"},
+        {"name": "Paris", "latitude": 33.661, "longitude": -95.556, "timezone": "America/Chicago", "country": "United States", "country_code": "US", "admin1": "Texas"},
+        {"name": "Tromsø", "latitude": 69.649, "longitude": 18.956, "timezone": "Europe/Oslo", "country": "Norway", "country_code": "NO", "admin1": "Troms"}]}
+
+    def daylight(self, place, now, places=None):
+        self.answers("curl", json.dumps(places or self.PLACES))
+        return self.run_plugin("daylight", now=now, DAYLIGHT_LOCATION=place, swap=[("/usr/bin/curl", str(self.bin / "curl"))])
+
+    def test_sunrise_and_sunset_in_the_time_of_the_place(self):
+        # 21 June 2026, 12:00 in Paris; the almanac says 05:47 and 21:58.
+        rows = self.daylight("Paris", 1_782_036_000)
+        self.assertEqual(rows, ["9h 58m of light", "---", "Paris, France", "Sunrise 05:47 · sunset 21:58", "Day length: 16h 11m"])
+        # After that the place is known, and nothing is asked.
+        self.command("curl", "raise SystemExit('asked again')\n")
+        again = self.run_plugin("daylight", now=1_782_036_000 + 11 * 3600, DAYLIGHT_LOCATION="Paris", swap=[("/usr/bin/curl", str(self.bin / "curl"))])
+        self.assertEqual(again[0], "Sunrise 05:47", "the one of the next day")
+
+    def test_what_follows_a_comma_picks_the_place(self):
+        self.assertEqual(self.daylight("paris, texas", 1_782_036_000)[2], "Paris, Texas, United States")
+        self.assertEqual(self.daylight("Paris, Germany", 1_782_036_000)[0], "Daylight ?")
+
+    def test_days_without_a_sunrise_or_a_sunset(self):
+        north = {"results": self.PLACES["results"][2:]}
+        self.assertEqual(self.daylight("Tromsø", 1_782_036_000, north)[0], "Light all day")
+        self.assertEqual(self.daylight("Tromsø", 1_797_850_800, north)[0], "No daylight")
+
+    def test_full_and_new_moon_to_the_minute_or_so(self):
+        # 22 December 2026. The almanac: full moon on the 24th at 01:28 UTC, new moon on 7 January at 20:24.
+        rows = self.run_plugin("moon-phase", now=1_797_900_000)
+        self.assertEqual(rows, ["Waxing gibbous", "---", "94% lit", "Next full moon: Thu 24 Dec, 01:28", "Next new moon: Thu 07 Jan, 20:24"])
+
+
+@unittest.skipUnless(shutil.which("jq"), "needs jq")
+class GitHubRunsTests(PluginCase):
+    def runs(self, *runs, **env):
+        rows = [{"workflow_id": w, "name": f"Flow {w}", "head_sha": sha, "head_branch": "main", "status": "completed" if end else "in_progress", "conclusion": end,
+                 "display_title": "Fix it", "updated_at": "2026-12-21T20:30:00Z", "html_url": f"https://github.com/a/b/actions/runs/{i}"} for i, (w, sha, end) in enumerate(runs)]
+        self.command("curl", f"import sys\nopen({str(self.root / 'args')!r}, 'w').write(' '.join(sys.argv))\nsys.stdout.write({json.dumps({'workflow_runs': rows})!r} + '\\n200')\n")
+        return self.run_plugin("github-ci", GITHUB_REPO="a/b", swap=[("/usr/bin/curl", str(self.bin / "curl"))], **env)
+
+    def test_a_failure_next_to_a_newer_pass_counts(self):
+        rows = self.runs((1, "new", "success"), (2, "new", "failure"), (3, "old", "failure"))
+        self.assertEqual(rows, ["CI failed", "---", "Failed: Flow 2 on main | color=red | href=https://github.com/a/b/actions/runs/1",
+                                "Passed: Flow 1 on main | href=https://github.com/a/b/actions/runs/0", "Fix it", "a/b · 21 Dec, 20:30",
+                                "All runs | href=https://github.com/a/b/actions"])
+
+    def test_a_workflow_that_ran_again_counts_by_its_latest_run(self):
+        self.assertEqual(self.runs((1, "new", "success"), (1, "new", "failure"))[0], "CI ok")
+
+    def test_running_skipped_and_cancelled(self):
+        self.assertEqual(self.runs((1, "new", "success"), (2, "new", None))[0], "CI running")
+        self.assertEqual(self.runs((1, "new", "skipped"), (2, "new", "success"))[0], "CI ok")
+        self.assertEqual(self.runs((1, "new", "cancelled"))[0], "CI cancelled")
+
+    def test_one_branch(self):
+        self.runs((1, "new", "success"), GITHUB_BRANCH="release/1.0")
+        self.assertIn("--data-urlencode branch=release/1.0", (self.root / "args").read_text())
 
 
 @unittest.skipUnless(shutil.which("jq"), "needs jq")
@@ -555,6 +643,63 @@ class WebTests(PluginCase):
         self.assertEqual(query[0], "21.5", "brackets and braces in the URL are not a curl pattern")
         self.assertEqual(value("a.none"), ["JSON ?", "---", "Path: a.none", f"No value at that path in http://{self.host}/v.json"])
 
+    def test_a_json_token_is_sent_as_a_header_and_not_as_an_argument(self):
+        self.command("curl", """import os, sys
+open(os.environ["SEEN"], "w").write(" ".join(sys.argv[1:]) + "\\n===\\n" + sys.stdin.read())
+print('{"state":"21.5"}\\n200', end="")
+""")
+        for token, header in [("abc-123", "Authorization: Bearer abc-123"), ("X-API-Key: abc-123", "X-API-Key: abc-123")]:
+            rows = self.run_plugin("json-api", JSON_API_URL="http://home.local/s?k=hush", JSON_API_PATH="state", JSON_API_TOKEN=token,
+                                   SEEN=str(self.root / "seen"), swap=[("/usr/bin/curl", str(self.bin / "curl"))])
+            self.assertEqual(rows[0], "21.5")
+            args, config = (self.root / "seen").read_text().split("\n===\n")
+            self.assertNotIn("hush", args)
+            self.assertNotIn("abc-123", args)
+            self.assertEqual(config, f'url = "http://home.local/s?k=hush"\nheader = "{header}"\n')
+
+    def test_websites_up_and_down(self):
+        Site.pages = {"/ok": b"fine"}
+        sites = f"http://{self.host}/ok, http://{self.host}/gone"
+        rows = self.run_plugin("website-check", CHECK_SITES=sites)
+        self.assertEqual(rows[:3], ["127.0.0.1:%s down" % self.host.split(":")[1], "---",
+                                    f"{self.host}/gone: down since 15 Jan, 08:00, error 404 | color=red | href=http://{self.host}/gone"])
+        self.assertRegex(rows[3], rf"^{self.host}/ok: up, \d+ ms \| href=http://{self.host}/ok$")
+        rows = self.run_plugin("website-check", now=1_800_007_200, CHECK_SITES=sites)
+        self.assertIn("down since 15 Jan, 08:00", rows[2], "since the first time, not since this run")
+        Site.pages["/gone"] = b"back"
+        self.assertEqual(self.run_plugin("website-check", CHECK_SITES=sites)[0], "Sites up")
+        Site.pages = {}
+        self.assertIn("down since 15 Jan, 10:00", self.run_plugin("website-check", now=1_800_007_200, CHECK_SITES=sites)[2], "a new outage")
+        self.assertEqual(self.run_plugin("website-check", CHECK_SITES="http://127.0.0.1:1,http://127.0.0.1:2")[0], "Sites offline")
+        self.assertEqual(self.run_plugin("website-check", CHECK_SITES='a.example"\nurl="b')[0], "Sites ?")
+
+    def test_service_status(self):
+        def page(name, indicator, says):
+            return json.dumps({"page": {"name": name}, "status": {"indicator": indicator, "description": says}}).encode()
+
+        def shown(services):
+            return self.run_plugin("service-status", STATUS_SERVICES=services, swap=[
+                ('case "$host" in\n    *[!a-z0-9.-]*', 'case "$host" in\n    127*) ;; *[!a-z0-9.-]*'), ('"https://%s/api', '"http://%s/api'), ("--proto-redir =https", "")])
+
+        Site.pages = {"/api/v2/status.json": page("Hub", "none", "All Systems Operational")}
+        self.assertEqual(shown(self.host), ["Hub ok", "---", f"Hub: All Systems Operational | href=https://{self.host}/"])
+        Site.pages = {"/api/v2/status.json": page("Hub", "major", "Partial System Outage"),
+                      "/api/v2/incidents/unresolved.json": b'{"incidents":[{"name":"Slow | runs"}]}'}
+        self.assertEqual(shown(self.host), ["Hub outage", "---", f"Hub: Partial System Outage | color=red | href=https://{self.host}/", "Incident: Slow · runs"])
+        Site.pages = {}
+        self.assertEqual(shown(self.host)[0], "Status offline")
+        self.assertEqual(shown("nosuch")[0], "Status ?")
+
+    def test_exchange_rates(self):
+        Site.pages = {"/v1/latest": b'{"base":"EUR","date":"2026-12-24","rates":{"USD":1.0695,"GBP":0.83718,"KRW":1427.5}}'}
+        swap = [("https://api.frankfurter.dev", f"http://{self.host}")]
+        rows = self.run_plugin("exchange-rate", RATE_TO="eur, gbp, usd, xxx", swap=swap)
+        self.assertEqual(rows[:6], ["USD 0.93502 EUR", "---", "1 USD = 0.93502 EUR · 1 EUR = 1.0695 USD", "1 USD = 0.78278 GBP · 1 GBP = 1.2775 USD",
+                                    "XXX: the European Central Bank has no rate for it", "Rates of 24 Dec 2026"])
+        Site.pages = {}
+        rows = self.run_plugin("exchange-rate", RATE_FROM="krw", RATE_TO="USD", swap=swap)
+        self.assertEqual((rows[0], rows[3]), ("KRW 0.00074921 USD", "Rates of 24 Dec 2026, offline now"), "another pair, from the rates kept")
+
     def test_docker_ps_handles_truncated_json(self):
         import socket
         sock_path = self.root / "docker.sock"
@@ -571,6 +716,14 @@ class WebTests(PluginCase):
         rows = self.run_plugin("github-notifications", GITHUB_TOKEN="tok", swap=[("/usr/bin/curl", str(self.bin / "curl"))])
         self.assertEqual(rows[:2], ["GitHub ?", "---"])
         self.assertIn("does not understand", rows[2])
+
+    def test_github_notifications_open_what_they_are_about(self):
+        self.answers("curl", json.dumps([
+            {"subject": {"title": "Fix", "url": "https://api.github.com/repos/a/b/pulls/8"}, "repository": {"name": "b"}},
+            {"subject": {"title": "v2", "url": "https://api.github.com/repos/a/b/releases/9"}, "repository": {"name": "b"}},
+            {"subject": {"title": "Odd", "url": "https://evil.example/repos/a/b/pulls/8"}, "repository": {"name": "b"}}]) + "\n200")
+        rows = self.run_plugin("github-notifications", GITHUB_TOKEN="tok", swap=[("/usr/bin/curl", str(self.bin / "curl"))])
+        self.assertEqual(rows[2:5], ["Fix · b | href=https://github.com/a/b/pull/8", "v2 · b", "Odd · b"])
 
     def test_json_null_is_a_value_not_a_missing_path(self):
         Site.pages = {"/v.json": b'{"a":null,"items":[null]}'}

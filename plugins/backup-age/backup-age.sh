@@ -14,17 +14,21 @@ say() { printf '%s\n---\n' "$1"; shift; printf '%s\n' "$@"; exit 0; }
 
 repo=${RESTIC_REPOSITORY:-}
 path=${RSYNC_TARGET:-}
+# "~" is the home folder. $HOME is the plugin's cache here, so the real one is the part before /Library/.
+home=${TOPFRAME_CACHE:-$HOME}
+home=${home%%/Library/*}
+case "$repo" in '~/'*) repo="$home/${repo#??}" ;; esac
+case "$path" in '~/'*) path="$home/${path#??}" ;; esac
 if [ -n "$repo" ]; then
   case "$repo" in
     /*) path="${repo%/}/snapshots" ;;
-    '~'*) path=$repo ;;   # told below to use the full path
+    '~'*) path=$repo ;;   # another user's: told below to use the full path
     *) say 'Backup ?' 'A remote restic repository has no local time to read' \
-         'Let the job touch a file when done and set RSYNC_TARGET to it' ;;
+         'Let the job touch a file when done, and enter that file instead' ;;
   esac
 fi
-[ -n "$path" ] || say 'Set up Backup age' 'Set RESTIC_REPOSITORY or RSYNC_TARGET in Settings › Plugins' \
-  'RSYNC_TARGET can be any file or folder your backup writes to'
-case "$path" in /*) ;; *) say 'Backup ?' 'Use the full path, starting with /' ;; esac
+[ -n "$path" ] || say 'Set up Backup age' 'Enter a restic repository, or any file or folder' 'your backup writes to, in Settings › Plugins'
+case "$path" in /*) ;; *) say 'Backup ?' 'Use the full path, starting with / or ~/' ;; esac
 
 at=$(/usr/bin/stat -f %m "$path" 2>/dev/null) || at=""
 [ -n "$at" ] || say 'Backup ?' 'File or folder not found. Is the backup disk connected?'

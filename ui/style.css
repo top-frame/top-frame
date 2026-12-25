@@ -759,7 +759,9 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .history-mark { flex: 1 1 0; min-width: 1px; height: var(--v); background: var(--accent); border-radius: calc(2px * var(--sq)) calc(2px * var(--sq)) 0 0; opacity: .8; }
 .history-mark:hover { opacity: 1; }
 .history-detail { margin-top: 4px; }
-.plugin-env-fields label { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+.plugin-env-fields label { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 52px; }
+.plugin-env-name small { display: block; margin-top: 1px; color: var(--fg2); font-size: 11px; }
+.plugin-output .is-bad { color: var(--bad-t); }
 .plugin-env-clear { display: inline-flex; gap: 4px; align-items: center; color: var(--fg2); font-size: 11px; }
 .perm-hint { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .also > .perm-hint { padding-bottom: 10px; } /* the last thing in its card */

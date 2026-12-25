@@ -1609,11 +1609,23 @@ test("a plugin update names what it newly asks for, and plain settings are reada
   const card = page.locator(".plugin-card", { hasText: "Humanizer" });
   await expect(card.locator(".plugin-update")).toContainText("It also asks for network access.");
   await expect(card.getByRole("button", { name: "Update", exact: true })).toBeVisible();
-  await card.getByText("Environment variables").click();
-  await expect(card.getByLabel("HUMANIZER_TONE", { exact: true })).toHaveAttribute("type", "text");
-  await expect(card.getByLabel("HUMANIZER_TONE", { exact: true })).toHaveValue("plain");
+  await card.locator(".plugin-env > summary").click();
+  // A setting the plugin gives a name and a hint shows those; one without keeps its variable name.
+  const tone = card.getByLabel("Tone", { exact: true });
+  await expect(tone).toHaveAttribute("type", "text");
+  await expect(tone).toHaveValue("plain");
+  await expect(tone).toHaveAccessibleDescription("plain, friendly or formal");
+  await expect(card.locator(".plugin-env-fields")).not.toContainText("HUMANIZER_TONE");
   await expect(card.getByLabel("HUMANIZER_KEY", { exact: true })).toHaveAttribute("type", "password");
   await expect(card.getByLabel("HUMANIZER_KEY", { exact: true })).toHaveValue("");
+});
+
+test("a plugin row marked red is red, the others are not", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const rows = page.locator(".plugin-card", { hasText: "Humanizer" }).locator(".plugin-output").first().locator("div");
+  await expect(rows.filter({ hasText: "Tone · friendly" })).toHaveClass("is-bad");
+  await expect(rows.filter({ hasText: "Draft" })).not.toHaveClass("is-bad");
 });
 
 test("the lid action stays off until it is armed, also after installing the power helper", async ({ page }) => {
@@ -2109,9 +2121,9 @@ test("emptying a readable plugin field clears it, a secret left empty stays", as
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const card = page.locator(".plugin-card", { hasText: "Humanizer" });
-  await card.getByText("Environment variables").click();
-  await card.getByLabel("HUMANIZER_TONE", { exact: true }).fill("");
-  await card.getByRole("button", { name: "Save environment" }).click();
+  await card.locator(".plugin-env > summary").click();
+  await card.getByLabel("Tone", { exact: true }).fill("");
+  await card.getByRole("button", { name: "Save settings" }).click();
   await expect.poll(() => page.evaluate(() => window.testEnv)).toEqual({ id: "humanizer", values: { HUMANIZER_TONE: null } });
 });
 

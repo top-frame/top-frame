@@ -13,6 +13,16 @@
     "RESTIC_REPOSITORY",
     "RSYNC_TARGET"
   ],
+  "settingInfo": {
+    "RESTIC_REPOSITORY": {
+      "label": "Restic repository",
+      "hint": "Folder of a local repository, for example /Volumes/Backup/restic"
+    },
+    "RSYNC_TARGET": {
+      "label": "Or any file or folder",
+      "hint": "One your backup writes to, for example ~/.last-backup"
+    }
+  },
   "permissions": {
     "network": false
   },

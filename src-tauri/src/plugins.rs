@@ -50,6 +50,9 @@ pub struct Manifest {
     /// accepted, they are shown in Settings, and they are not redacted from the output.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plain_settings: Vec<String>,
+    /// How Settings names each variable, and one line on what goes in. Without it the bare name is shown.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub setting_info: std::collections::BTreeMap<String, SettingInfo>,
     #[serde(default)]
     pub permissions: Permissions,
     #[serde(default = "default_render")]
@@ -82,6 +85,14 @@ pub struct Manifest {
     /// Store metadata: one of `CATEGORIES`, used for the store's category chips.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+}
+
+/// What Settings shows for one variable instead of its bare name.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SettingInfo {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hint: String,
 }
 
 /// A store icon name: 1-24 of `a-z`, `0-9` and `-`.
@@ -168,6 +179,17 @@ fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
     }
     if let Some(name) = m.plain_settings.iter().find(|name| !m.environment.contains(name)) {
         return Err(format!("plainSettings names {name}, which is not in environment"));
+    }
+    for (name, info) in &mut m.setting_info {
+        if !m.environment.contains(name) {
+            return Err(format!("settingInfo names {name}, which is not in environment"));
+        }
+        info.label = info.label.trim().to_string();
+        info.hint = info.hint.trim().to_string();
+        let long = |text: &str, most: usize| text.chars().count() > most || text.chars().any(char::is_control);
+        if info.label.is_empty() || long(&info.label, 40) || long(&info.hint, 160) {
+            return Err(format!("settingInfo for {name} needs a label of at most 40 characters, and a hint of at most 160"));
+        }
     }
     let entry = Path::new(&m.entry);
     if entry.is_absolute() || entry.components().any(|c| !matches!(c, Component::Normal(_))) {
@@ -278,6 +300,7 @@ const KNOWN_KEYS: &[&str] = &[
     "timeoutSeconds",
     "environment",
     "plainSettings",
+    "settingInfo",
     "permissions",
     "render",
     "urlScheme",
@@ -756,6 +779,7 @@ fn code_parts(code: &str) -> Result<(Manifest, String), String> {
         timeout_seconds: 8,
         environment: vec![],
         plain_settings: vec![],
+        setting_info: Default::default(),
         permissions: Permissions::default(),
         render: "menu-bar".into(),
         url_scheme: Some(code.clone()),
@@ -931,7 +955,7 @@ fn record_of(p: &Path, m: &Manifest, s: &Value) -> Value {
     let env_saved = json!(env_saved);
     // The saved values Settings may show: only those the manifest calls plain.
     plain.retain(|key, _| m.plain_settings.contains(key));
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"openTarget":open_url(m, &s["items"]),"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"envSaved":env_saved,"plainSettings":m.plain_settings,"settings":plain,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"order":s["order"],"truncated":s["truncated"].as_bool().unwrap_or(false),"droppedBytes":s["droppedBytes"],"droppedLines":s["droppedLines"],"cacheBytes":cache_bytes(&p.join("cache"))})
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"openTarget":open_url(m, &s["items"]),"permissions":{"network":m.permissions.network,"data":m.permissions.data},"envKeys":m.environment,"envSaved":env_saved,"plainSettings":m.plain_settings,"settingInfo":m.setting_info,"settings":plain,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false),"order":s["order"],"truncated":s["truncated"].as_bool().unwrap_or(false),"droppedBytes":s["droppedBytes"],"droppedLines":s["droppedLines"],"cacheBytes":cache_bytes(&p.join("cache"))})
 }
 /// Where the plugins that ship with Top Frame are read from. `TOPFRAME_PLUGINS_DIR` overrides it
 /// (the sandbox and tests use that); a bundled app keeps them in Contents/Resources/plugins, and a
@@ -983,12 +1007,12 @@ fn store_entry(m: &Manifest) -> Value {
         "id": m.id, "name": m.name, "description": m.description, "render": m.render,
         "refreshSeconds": m.refresh_seconds, "timeoutSeconds": m.timeout_seconds,
         "permissions": {"network": m.permissions.network, "data": m.permissions.data},
-        "envKeys": m.environment, "plainSettings": m.plain_settings, "guide": m.guide, "open": m.open,
+        "envKeys": m.environment, "plainSettings": m.plain_settings, "settingInfo": m.setting_info, "guide": m.guide, "open": m.open,
         "quality": m.quality, "ramMb": m.ram_mb, "icon": m.icon, "category": m.category,
     })
 }
 
-/// The store's entries are built once per bundled folder (35 manifests + READMEs + 35 SVG
+/// The store's entries are built once per bundled folder (38 manifests + READMEs + 38 SVG
 /// previews takes tens of milliseconds with debug assertions on, and every Plugins open asked for
 /// them again). The folder only changes when the app is updated, so a path-keyed cache is enough.
 static STORE_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, Value)>>> = std::sync::OnceLock::new();
@@ -1443,6 +1467,12 @@ pub fn set_env(base: &Path, id: &str, values: &Value) -> Result<Value, String> {
     if let Err(e) = written.and_then(|_| fs::rename(&tmp, &path).map_err(|e| e.to_string())) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
+    }
+    // What it shows belongs to the old settings, and its next turn can be hours away: it is due now.
+    let mut s = state(&p);
+    if s["enabled"].as_bool().unwrap_or(false) {
+        s["lastRunMs"] = json!(0);
+        write_state(&p, &s)?;
     }
     Ok(json!({"saved":true}))
 }
@@ -2405,6 +2435,7 @@ for f in plugins/other/.env.json clipboard.json clipboard.json.bad scratchpad.tx
             timeout_seconds: 5,
             environment: vec![],
             plain_settings: vec![],
+            setting_info: Default::default(),
             permissions: Permissions::default(),
             render: "menu-bar".into(),
             url_scheme: Some("KIOSK".into()),
@@ -2445,6 +2476,7 @@ for f in plugins/other/.env.json clipboard.json clipboard.json.bad scratchpad.tx
             timeout_seconds: 5,
             environment: vec![],
             plain_settings: vec![],
+            setting_info: Default::default(),
             permissions: Permissions::default(),
             render: "menu-bar".into(),
             url_scheme: Some("kiosk".into()),
@@ -2924,6 +2956,7 @@ for f in plugins/other/.env.json clipboard.json clipboard.json.bad scratchpad.tx
             timeout_seconds: 5,
             environment: vec![],
             plain_settings: vec![],
+            setting_info: Default::default(),
             permissions: Permissions::default(),
             render: "menu-bar".into(),
             url_scheme: None,
@@ -3000,6 +3033,45 @@ for f in plugins/other/.env.json clipboard.json clipboard.json.bad scratchpad.tx
         // The next update asks for nothing new, so it stays on.
         set_enabled(&base, &new.id, true).unwrap();
         assert_eq!(install_bundled(&base, &new.id).unwrap().unwrap()["enabled"], true);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn every_bundled_setting_has_a_name_and_a_hint() {
+        for (_, m) in bundled_manifests().iter() {
+            for key in &m.environment {
+                assert!(m.setting_info.get(key).is_some_and(|i| !i.label.is_empty() && !i.hint.is_empty()), "{}: {key}", m.id);
+            }
+        }
+    }
+
+    #[test]
+    fn setting_info_belongs_to_a_declared_setting_and_stays_short() {
+        let mut m = bundled_manifests().iter().find(|(_, m)| m.id == "port-check").expect("port-check is bundled").1.clone();
+        validate_manifest(&mut m).unwrap();
+        let mut long = m.clone();
+        long.setting_info.get_mut("CHECK_HOST").unwrap().label = "x".repeat(41);
+        assert!(validate_manifest(&mut long).unwrap_err().contains("CHECK_HOST"));
+        m.setting_info.insert("OTHER".into(), SettingInfo { label: "Other".into(), hint: String::new() });
+        assert!(validate_manifest(&mut m).unwrap_err().contains("OTHER"));
+    }
+
+    #[test]
+    fn saving_the_settings_of_a_plugin_that_is_on_makes_it_due() {
+        let base = std::env::temp_dir().join(format!("topframe-env-due-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        install_bundled(&base, "tls-expiry").unwrap().unwrap();
+        let p = base.join("tls-expiry");
+        let ran = json!({"enabled": true, "lastRunMs": 1_000_000});
+        write_state(&p, &ran).unwrap();
+        assert_eq!(due_in(&p, 1_001_000), Some(21_600_000 - 1000));
+        set_env(&base, "tls-expiry", &json!({"TLS_HOST": "example.com"})).unwrap();
+        assert_eq!(due_in(&p, 1_001_000 + 21_600_000), Some(0));
+        assert_eq!(state(&p)["lastRunMs"], 0, "not at its next turn, hours away");
+        // One that is off stays as it was.
+        write_state(&p, &json!({"enabled": false, "lastRunMs": 1_000_000})).unwrap();
+        set_env(&base, "tls-expiry", &json!({"TLS_HOST": "example.org"})).unwrap();
+        assert_eq!((due_in(&p, 1_001_000), state(&p)["lastRunMs"].clone()), (None, json!(1_000_000)));
         let _ = fs::remove_dir_all(&base);
     }
 

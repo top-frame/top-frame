@@ -13,6 +13,16 @@
     "CHECK_HOST",
     "CHECK_PORT"
   ],
+  "settingInfo": {
+    "CHECK_HOST": {
+      "label": "Server",
+      "hint": "Host name, IP address or web address. Empty: 1.1.1.1"
+    },
+    "CHECK_PORT": {
+      "label": "Port",
+      "hint": "22 for SSH, 443 for a website. Empty: the one in the address, or 443"
+    }
+  },
   "permissions": {
     "network": true
   },

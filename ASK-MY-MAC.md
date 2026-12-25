@@ -24,12 +24,12 @@ Below the answer it lists the recordings it used, so you can check it.
 
 | Setting | With Ollama | With a hosted service |
 | --- | --- | --- |
-| `ASK_QUESTION` | Your question | Your question |
-| `ASK_PROVIDER` | empty, or `ollama` | `openai` |
-| `ASK_BASE_URL` | empty (`http://localhost:11434`) | The service's address, usually ending in `/v1` |
-| `ASK_MODEL` | A model you have pulled, such as `llama3.1` | The model's name at that service |
-| `ASK_API_KEY` | empty | Your key |
-| `ASK_DATA_DIR` | empty | empty |
+| Question (`ASK_QUESTION`) | Your question | Your question |
+| Service (`ASK_PROVIDER`) | empty, or `ollama` | `openai` |
+| Service address (`ASK_BASE_URL`) | empty (`http://localhost:11434`) | The service's address, usually ending in `/v1` |
+| Model (`ASK_MODEL`) | A model you have pulled, such as `llama3.1` | The model's name at that service |
+| API key (`ASK_API_KEY`) | empty | Your key |
+| Recordings folder (`ASK_DATA_DIR`) | empty | empty |
 
 While it is switched on it asks the same question again every 6 hours. A hosted service may charge for that.
 Switch the plugin off when you have your answer.
@@ -57,12 +57,12 @@ So "why was the fan loud last month?" cannot be answered, and the plugin says so
 
 | It says | Do this |
 | --- | --- |
-| Set ASK_QUESTION… | Enter a question |
-| Choose a model backend… | Enter `ASK_MODEL`, and `ASK_BASE_URL` for a hosted service |
+| Enter a question… | Enter a question |
+| Choose a model… | Enter the model, and the service address for a hosted service |
 | This plugin needs Node.js | `brew install node`. Node from nvm or a download is not found, because plugins see only Homebrew's folders |
 | Recordings not readable | Reinstall the plugin, so that it asks for permission to read your recordings |
 | No recorded samples… | Turn on Record local system history and wait a while |
-| No answer: … Failed to connect | Start Ollama, or check `ASK_BASE_URL` |
+| No answer: … Failed to connect | Start Ollama, or check the service address |
 | No answer: the model backend returned no answer | `ollama pull` the model, or check its name |
 
 Models make mistakes. Compare the answer with the recordings listed under it.

@@ -11,6 +11,12 @@
   "plainSettings": [
     "STOCKS_TICKERS"
   ],
+  "settingInfo": {
+    "STOCKS_TICKERS": {
+      "label": "Symbols",
+      "hint": "Up to eight from Yahoo Finance, for example AAPL,BMW.DE,EURUSD=X. The first one is in the menu bar"
+    }
+  },
   "permissions": {
     "network": true
   },

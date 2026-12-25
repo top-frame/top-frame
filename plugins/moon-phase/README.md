@@ -10,11 +10,11 @@ Turn it on in **Settings › Plugins**. It refreshes every 6 hours.
 Waxing gibbous
 ---
 94% lit
-Next full moon: Thu 24 Dec
-Next new moon: Fri 08 Jan
+Next full moon: Thu 24 Dec, 02:28
+Next new moon: Thu 07 Jan, 21:24
 ```
 
 ## Good to know
 
-- It uses the average lunar month, so a date can be off by up to about half a day.
+- Full and new moons are right to a few minutes, in the time zone of this Mac.
 - Moonrise and moonset depend on where you are and are not shown.
