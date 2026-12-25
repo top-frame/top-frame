@@ -29,8 +29,6 @@ reads only what they ask for. The Windows and Linux previews gain keep-awake tri
 
 - **Settings › Alerts starts with one switch.** Turn alerts on and the choices for this Mac, the battery and the network open. Each limit has a
   switch of its own instead of “0 = off”, and automation rules read as sentences: “When CPU use is above 90% for 60 s: notify me”.
-
-## Unreleased
 - **Plugin settings have names:** “Server” and “Port” with a line on what goes in, instead of `CHECK_HOST`. Saving them runs the plugin at
   once; before, a new setting could take six hours to show.
 - **GitHub Actions counts every workflow of the newest commit.** One that passed could hide another that failed. It can also follow one branch.
@@ -67,8 +65,6 @@ reads only what they ask for. The Windows and Linux previews gain keep-awake tri
 - **Linux without a tray (GNOME without the extension): the dashboard did not open at launch**, so the app seemed not to start.
 - **Windows and Linux: the tray menu and Settings offer only what works there.** Lid action, scheduled power, power bank mode and the closed-lid switch are gone.
 - Windows and Linux: the “Portable build” note can be put away with **Got it**, and texts and notices no longer call the computer a Mac.
-
-## Unreleased
 - Plugin rows that need attention are red on the dashboard, as their descriptions said.
 - **Security:** addresses and tokens a plugin uses no longer show up in the list of running processes.
 - **Security:** a plugin that may read your recordings can no longer read your settings, which can hold webhook secrets. A
