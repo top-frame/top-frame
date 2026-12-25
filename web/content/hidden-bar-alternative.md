@@ -14,7 +14,7 @@ llms_order = 21
 
 Hidden Bar is a small, free app that hides menu bar icons behind an arrow. If that is all you need, keep it. On macOS 27 its App Store version cannot hide icons, so use the build from GitHub or Homebrew. Top Frame is also free and open source. It fits better if you want icon hiding and a system monitor, ping, keep-awake and a charge limit in one app.
 
-Facts about Hidden Bar come from its [GitHub repository](https://github.com/dwarvesf/hidden) and its [1.11.1 release notes](https://github.com/dwarvesf/hidden/releases/tag/v1.11.1). Checked 25 December 2026.
+Facts about Hidden Bar come from its [GitHub repository](https://github.com/dwarvesf/hidden) and its [1.11.1 release notes](https://github.com/dwarvesf/hidden/releases/tag/v1.11.1). Read from copies saved on 5 December and 2 November 2026, so check there for anything newer.
 
 ## If Hidden Bar stopped working on macOS 27
 
