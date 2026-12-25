@@ -1,11 +1,12 @@
 # Roadmap
 
 Ideas and plans, not promises. What ships depends on time, on a clear problem to solve, and on whether it
-fits an app that stays small. Last updated: 24 December 2026.
+fits an app that stays small. Last updated: 25 December 2026.
 
-## Now: 5.0
+## Now: 5.1
 
-5.0 is the stable version since 24 December 2026. It brings weather, meetings, reminders and countdowns to
+5.1 opens, orders and lists the real menu bar icons, brings Battery and Wi-Fi back when they matter, and adds actions
+to the Shortcuts app. 5.0 came out on 24 December 2026 with weather, meetings, reminders and countdowns in
 the menu bar, automation rules, webhooks, energy profiles and a plugin store. The [changelog](CHANGELOG.md)
 has every change, the [releases page](https://github.com/top-frame/top-frame/releases) has the download.
 
@@ -15,7 +16,7 @@ has every change, the [releases page](https://github.com/top-frame/top-frame/rel
   message. This needs a paid Apple developer account. It also lets macOS manage the power helper without a
   password dialog ([#263](https://github.com/top-frame/top-frame/issues/263)); the code for that is in place.
 - **Hidden icons per display** ([#265](https://github.com/top-frame/top-frame/issues/265)). Readings per display
-  are in 5.0.
+  are in 5.0. Since 5.1 a display can show every icon; a separate set of hidden icons for each is still open.
 - **Hide icons while the screen is shared** ([#511](https://github.com/top-frame/top-frame/issues/511)).
 - **Accessibility** ([#264](https://github.com/top-frame/top-frame/issues/264)). Finish the VoiceOver and keyboard
   pass.

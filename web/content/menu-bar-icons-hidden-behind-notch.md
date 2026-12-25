@@ -1,7 +1,7 @@
 +++
 title = "Menu bar icons hidden by the notch: fixes"
 description = "Why menu bar icons vanish behind the MacBook notch, and the fixes that make room: Command-drag, Scale to fit, icon spacing and macOS 27 hiding."
-updated = 2026-12-22
+updated = 2026-12-25
 template = "page.html"
 [extra]
 short = "Icons hidden by the notch"
@@ -41,7 +41,9 @@ Top Frame has an **Icon spacing** setting. Open **Settings › Menu bar › Look
 - **Roomy**: 12 px
 - **macOS default**
 
-Picking a value applies it at once. Top Frame restarts the system's menu bar items so the change shows straight away. The app writes two keys, `NSStatusItemSpacing` and `NSStatusItemSelectionPadding`, and it caps the value at 24 px. Choosing **macOS default** removes both keys. How much room you gain depends on how many items you have.
+Since 5.1 a slider also sets any value from 1 to 28 px.
+
+Picking a value applies it at once. Top Frame restarts the system's menu bar items so the change shows straight away. The app writes two keys, `NSStatusItemSpacing` and `NSStatusItemSelectionPadding`. Choosing **macOS default** removes both keys. How much room you gain depends on how many items you have.
 
 ## The same change from Terminal, without Top Frame
 

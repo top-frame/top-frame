@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Top Frame — the free, open-source macOS menu bar app</title>
-<meta name="description" content="Hide menu bar icons, see every stat, ping your hosts, keep the Mac awake and cap the charge. One tiny native app, about 20 MB. Free and open source, no account, no telemetry.">
+<meta name="description" content="Hide menu bar icons, see every stat, ping your hosts, keep the Mac awake and cap the charge. One tiny native app, about 16 MB. Free and open source, no account, no telemetry.">
 <meta property="og:title" content="Top Frame — the free, open-source macOS menu bar app">
-<meta property="og:description" content="Hide icons, every stat, ping and DNS, keep awake. About 20 MB. Free and open source.">
+<meta property="og:description" content="Hide icons, every stat, ping and DNS, keep awake. About 16 MB. Free and open source.">
 <meta property="og:image" content="assets/social.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
@@ -116,7 +116,7 @@
 
 <main>
 <div class="wrap hero">
-  <div class="pill"><i></i> Free · open source · ~20 MB</div>
+  <div class="pill"><i></i> Free · open source · ~16 MB</div>
   <h1>Your menu bar<br>is a <span class="r">mess.</span></h1>
   <p class="lede">Top Frame hides menu bar icons, shows every stat at a glance, pings your hosts,
   keeps the Mac awake and caps the charge. One tiny native app instead of four.</p>
@@ -159,13 +159,12 @@
     <div class="tblwrap">
       <table>
         <tr><th></th><th>Bartender + iStat + Amphetamine + AlDente</th><th>Top Frame</th></tr>
-        <tr><td>Cost</td><td>~$35+ in licences</td><td class="best">Free, GPL-3.0</td></tr>
-        <tr><td>Memory</td><td>~250+ MB across four apps</td><td class="best">~20 MB idle</td></tr>
-        <tr><td>Privacy</td><td>Separate accounts and telemetry</td><td class="best">No account, no telemetry</td></tr>
-        <tr><td>Web view at idle</td><td>Varies</td><td class="best">None</td></tr>
+        <tr><td>Cost</td><td>Bartender and iStat Menus are paid, Amphetamine is free</td><td class="best">Free, GPL-3.0</td></tr>
+        <tr><td>Memory</td><td>Four apps running side by side</td><td class="best">About 16 MB idle</td></tr>
+        <tr><td>Privacy</td><td>Each app has its own policy</td><td class="best">No account, no telemetry</td></tr>
       </table>
     </div>
-    <p class="fine" style="margin-top:14px">Full feature parity: <a href="https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md">docs/COMPARISON.md</a></p>
+    <p class="fine" style="margin-top:14px">Feature by feature, with what Top Frame does not do: <a href="https://top-frame.github.io/top-frame/compare/">the full comparison</a></p>
   </div>
 </section>
 
@@ -177,7 +176,6 @@
 
     <h3 style="margin:22px 0 8px">Homebrew (recommended)</h3>
     <pre id="brew">brew tap top-frame/top-frame https://github.com/top-frame/top-frame
-brew trust top-frame/top-frame
 brew install --cask top-frame/top-frame/top-frame</pre>
     <button class="copybtn" data-copy="brew">Copy</button>
 
@@ -199,7 +197,7 @@ brew install --cask top-frame/top-frame/top-frame</pre>
       <details open><summary>Is it really free?</summary>
         <p>Yes. GPL-3.0 open source, no paid tier, no account and no telemetry.</p></details>
       <details><summary>How much memory does it use?</summary>
-        <p>About 20 MB while idle. The menu bar process never opens a web view; the dashboard is a
+        <p>About 16 MB while idle, measured on an M3 Max. The menu bar process never opens a web view; the dashboard is a
         short-lived second process that exits when you close it.</p></details>
       <details><summary>Does it work on my Mac?</summary>
         <p>Monitoring works on macOS 12 and later, Apple silicon or Intel. Icon hiding needs macOS 27

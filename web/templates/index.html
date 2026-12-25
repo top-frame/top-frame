@@ -481,7 +481,7 @@
 </svg>
 </summary>
 <div class="fold-copy prose">
-<p>Arrange icons, group apps into folders and save layouts that switch when a display connects. Reveal hidden apps with a chevron, a shortcut or a hover.</p>
+<p>Arrange icons, group apps into folders and save layouts that switch when a display connects. Reveal hidden apps with a chevron, a shortcut or a hover, or press ⌥⌘K and open an icon’s menu while it stays hidden.</p>
 <p>
 <strong>Icon hiding is experimental.</strong> It requires macOS 27 and uses a <a href="https://github.com/top-frame/top-frame#limits">private macOS API</a> that may change.</p>
 </div>
@@ -914,8 +914,9 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <li style="--i:4"><span class="ledger-what">raw.githubusercontent.com</span><span class="ledger-when">When you open the plugin gallery or install a gallery item</span><em>On demand · pinned and verified</em></li>
 <li style="--i:5"><span class="ledger-what">api.ipify.org</span><span class="ledger-when">Every 10 minutes, only with Show public IP on</span><em>Opt-in</em></li>
 <li style="--i:6"><span class="ledger-what">ipinfo.io</span><span class="ledger-when">VPN exit IP and approximate location every 15 minutes while connected</span><em>VPN location is on by default · switch off in Settings</em></li>
-<li style="--i:7"><span class="ledger-what">Plugins with network permission</span><span class="ledger-when">May make requests during scheduled or manual runs</span><em>Off by default · permission is declared in each manifest</em></li>
-<li style="--i:8"><span class="ledger-what">Your alert webhook</span><span class="ledger-when">Each shown alert, as JSON (title, text, time), to the https:// address you enter; no metric history</span><em>Off until you enter an address · the one optional outbound connection you set up yourself</em></li>
+<li style="--i:7"><span class="ledger-what">open-meteo.com</span><span class="ledger-when">Weather and, if you want it, air quality for the place you set</span><em>Off until you set a place</em></li>
+<li style="--i:8"><span class="ledger-what">Plugins with network permission</span><span class="ledger-when">May make requests during scheduled or manual runs</span><em>Off by default · permission is declared in each manifest</em></li>
+<li style="--i:9"><span class="ledger-what">Your webhooks</span><span class="ledger-when">The events you choose, such as alerts and rules, as JSON to the https:// addresses you enter; no metric history</span><em>Off until you enter an address</em></li>
 </ul>
 <a class="text-link" href="https://github.com/top-frame/top-frame/blob/main/docs/SECURITY_ARCHITECTURE.md">Security architecture<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true">
 <path d="M7 7h10v10">
@@ -1236,6 +1237,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <p>Open the downloaded DMG, drag <strong>Top Frame</strong> to Applications and open it. The app is ad-hoc signed, not notarized by Apple.</p>
 <p>If macOS blocks the first launch, check the file against the <a href="{{ dlbase }}SHA256SUMS.txt">release checksums</a>. If you trust it, choose <strong>Open Anyway</strong> in System Settings › Privacy &amp; Security, or run <code>xattr -dr com.apple.quarantine "/Applications/Top Frame.app"</code> once.</p>
 <p>Download didn’t start? <a href="{{ dl }}macOS.dmg" download>Retry DMG</a> or visit the <a href="{{ config.extra.repo }}/releases/latest">latest release</a>.</p>
+<p>Top Frame is free and open source. If you like it, <a href="{{ config.extra.repo }}">star it on GitHub</a> so other people can find it.</p>
 </div>
 <a href="#download" class="button button-dark" data-close>Other installation options</a>
 </div>
@@ -1251,6 +1253,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <p>Run the setup EXE for a guided install, or open the MSI with Windows Installer. Windows installers are unsigned, so SmartScreen may warn before the first launch.</p>
 <p>To check the download first, compare it with the <a href="{{ dlbase }}SHA256SUMS-windows.txt">Windows checksums</a>. Only continue if you trust the file.</p>
 <p>Download didn’t start? <a href="{{ dl }}Windows-x64-setup.exe" download>Retry setup EXE</a> or visit the <a href="{{ config.extra.repo }}/releases/latest">latest release</a>.</p>
+<p>Top Frame is free and open source. If you like it, <a href="{{ config.extra.repo }}">star it on GitHub</a> so other people can find it.</p>
 </div>
 <a href="#download" class="button button-dark" data-close>Other installation options</a>
 </div>
@@ -1266,6 +1269,7 @@ brew install --cask top-frame/top-frame/top-frame</code>
 <p>For the AppImage, mark the file as executable first: <code>chmod +x Top-Frame-{{ v }}-Linux-x86_64.AppImage</code>, then run it. On Debian or Ubuntu, open the DEB with your package installer instead.</p>
 <p>The tray icon needs a tray host. On GNOME, enable the AppIndicator extension.</p>
 <p>To check the download first, compare it with the <a href="{{ dlbase }}SHA256SUMS-linux.txt">Linux checksums</a>. Only continue if you trust the file.</p>
+<p>Top Frame is free and open source. If you like it, <a href="{{ config.extra.repo }}">star it on GitHub</a> so other people can find it.</p>
 </div>
 <a href="#download" class="button button-dark" data-close>Other installation options</a>
 </div>
