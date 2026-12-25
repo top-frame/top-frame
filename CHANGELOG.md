@@ -17,6 +17,9 @@ features of its own.**
 
 - **Disks have readable names on Windows and Linux.** Linux shows System, Backup or films instead of `/dev/nvme0n1p2`, leaves out the boot
   partitions and lists a disk that is mounted twice once. Windows adds the drive letter.
+- **Linux: the Processes page lists programs, not their threads.** One browser could fill the whole memory list with rows of the same
+  size. Names longer than 15 letters are shown whole.
+- Settings and Customize no longer offer cards and modules that only a Mac can fill, such as Reminders, Focus and Time Machine.
 - A disk with a very long name no longer pushes its size out of the card.
 
 ## Unreleased

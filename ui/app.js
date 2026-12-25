@@ -734,6 +734,13 @@
   const diagBtn = (msg) => btn("Copy diagnostics", async () => { const r = await call("diagnostics"); const yes = ok(r) && (await copyText(r)); msg.className = yes ? "msg" : "msg err"; msg.textContent = yes ? "Copied" : ok(r) ? "Could not copy" : errText(r); });
   /** Names a card from its title, and makes the title a heading so heading navigation reaches each card. */
   const nameCard = (c) => { const t = $(".ct", c); t.id = "ct" + ++gid; t.setAttribute("role", "heading"); t.setAttribute("aria-level", "3"); c.setAttribute("role", "group"); c.setAttribute("aria-labelledby", t.id); return c; };
+  // Cards and menu bar modules that only macOS can fill; Bluetooth and temperatures depend on the platform.
+  const MAC_READINGS = ["privacy", "meeting", "reminders", "focus", "personal", "audio", "timemachine"];
+  const readable = ([id]) => {
+    if (!portable()) return true;
+    const p = (lastDash || ctxData)?.platform || {};
+    return !(MAC_READINGS.includes(id) || (p.bluetooth === false && ["bt", "btbatt"].includes(id)) || (p.sensors === false && ["temp", "fan"].includes(id)));
+  };
   const MAC_CARDS = new Set(["Charge limit", "Lid action", "Mac", "Now playing", "Starts at login", "Menu bar icons", "Speed test", "Network by app", "App bandwidth history", "Clipboard history", "Plugins"]);
   const card = (title, ico, right) => {
     const c = tpl(`<section class="card"><div class="ch">${badge(ico)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
@@ -1350,6 +1357,7 @@
       const rowOf = (label, prefKey, def, items, hiddenList) => {
         const chips = el("div", "mods"), cur = () => pref(prefKey, def).split(",").filter(Boolean);
         const sync = () => { const list = cur(); [...chips.children].forEach((lab, i) => { const cb = lab.querySelector("input"); if (cb) cb.checked = list.includes(items[i][0]) !== hiddenList; }); };
+        chips.items = items;
         items.forEach(([id, name]) => chips.append(checkLabel(name, cur().includes(id) !== hiddenList, (on) => {
           const list = cur().filter((x) => x !== id);
           if (on !== hiddenList) list.push(id);
@@ -1397,10 +1405,10 @@
       // so a change made in Settings while it was closed shows up ticked.
       const panel = ov.customPanel, chips = () => panel.querySelectorAll(".mods");
       const rebuild = () => {
-        const defs = [[TILE_DEFAULT, "tiles", false], [CARDS_OFF, "cards", true]], items = [TILES, CARDS];
+        const defs = [[TILE_DEFAULT, "tiles", false], [CARDS_OFF, "cards", true]];
         chips().forEach((box, n) => {
           const list = pref(defs[n][1], defs[n][0]).split(",").filter(Boolean);
-          [...box.children].forEach((lab, i) => { const cb = lab.querySelector("input"); if (cb) cb.checked = list.includes(items[n][i][0]) !== defs[n][2]; });
+          [...box.children].forEach((lab, i) => { const cb = lab.querySelector("input"); lab.hidden = !readable(box.items[i]); if (cb) cb.checked = list.includes(box.items[i][0]) !== defs[n][2]; });
         });
       };
       ov.customRebuild = rebuild;
@@ -1716,8 +1724,8 @@
   function openFinder() {
     const app = $(".app"); if (!app || $(".cmdk:not(.out)", app)) return;
     const seen = new Set(), items = [];
-    CARDS.forEach(([id, label]) => { if (!seen.has(id)) { seen.add(id); items.push([id, label]); } });
-    TILES.forEach(([id, label]) => { const key = TILE_CARD[id] || id; if (!seen.has(key)) { seen.add(key); items.push([key, label]); } });
+    CARDS.filter(readable).forEach(([id, label]) => { if (!seen.has(id)) { seen.add(id); items.push([id, label]); } });
+    TILES.filter(readable).forEach(([id, label]) => { const key = TILE_CARD[id] || id; if (!seen.has(key)) { seen.add(key); items.push([key, label]); } });
     const box = tpl(`<div class="cmdk cmdk-find" role="dialog" aria-modal="true" aria-label="Find a card"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="find-list" aria-autocomplete="list" placeholder="Find a card… (type a name, Enter opens more stats)"></div><div class="cmdk-l" id="find-list" role="listbox"></div></div></div>`);
     const q = $("input", box), list = $(".cmdk-l", box), previous = document.activeElement;
     let shown = items, sel = 0;
@@ -3981,8 +3989,8 @@
 
   function dashboardGroups() {
     const viewSel = prefSelect([["simple", "Simple: just the numbers"], ["detailed", "Detailed: cards with graphs"]], "view", "detailed");
-    const tiles = el("div", "set col"); tiles.append(el("div", "t", "Numbers in the simple view"), prefChips("tiles", TILE_DEFAULT, TILES, false));
-    const cards = el("div", "set col"); cards.append(el("div", "t", "Cards in the detailed view"), prefChips("cards", CARDS_OFF, CARDS, true));
+    const tiles = el("div", "set col"); tiles.append(el("div", "t", "Numbers in the simple view"), prefChips("tiles", TILE_DEFAULT, TILES.filter(readable), false));
+    const cards = el("div", "set col"); cards.append(el("div", "t", "Cards in the detailed view"), prefChips("cards", CARDS_OFF, CARDS.filter(readable), true));
     return [
       group("View",
         row("Dashboard style", "Simple shows numbers with small graphs. Also on the Overview tab", viewSel),
@@ -4102,7 +4110,7 @@
       }));
       const placed = MOD_KINDS.flatMap(([, ids]) => ids);
       rebuild(addWrap, () => MOD_KINDS.map(([kind, ids], k) => {
-        const all = k === MOD_KINDS.length - 1 ? MODS.map(([id]) => id).filter((id) => !placed.includes(id)) : ids, rest = all.filter((id) => !S.bar.includes(id));
+        const all = k === MOD_KINDS.length - 1 ? MODS.map(([id]) => id).filter((id) => !placed.includes(id)) : ids, rest = all.filter((id) => !S.bar.includes(id) && readable([id]));
         const line = el("div", "addrow"), chips = el("div", "mods"); line.hidden = !rest.length;
         chips.append(...rest.map((id) => { const b = el("button", "addchip", "+ " + modName(id).replace(/ \(.*\)$/, "")); b.type = "button"; b.title = modName(id); b.setAttribute("aria-label", "Add " + modName(id)); b.addEventListener("click", () => add(id)); return b; }));
         line.append(el("span", "mut small", kind), chips); return line;

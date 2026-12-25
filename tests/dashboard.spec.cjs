@@ -2191,6 +2191,12 @@ for (const os of ["windows", "linux"]) test(`the Wi-Fi card on ${os} shows the r
   await page.goto("/index.html#mock");
   const card = page.locator('section[data-m="wifi"]');
   await expect(card.getByText("Home", { exact: true })).toBeVisible();
+  // Customize offers what this platform can read, each with its own tick.
+  await page.getByRole("button", { name: "Customize", exact: true }).click();
+  const cards = page.locator(".ov-custom .mods").last();
+  for (const name of ["Bluetooth", "Time Machine", "Audio output"]) await expect(cards.getByLabel(name)).toBeHidden();
+  await expect(cards.getByLabel("Weather")).toBeChecked();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(card.getByText(/-58 dBm .*channel 44/)).toBeVisible();
   // Windows has no switch to offer; Linux has one.
   if (os === "windows") await expect(page.getByText("Off for")).toBeHidden(); else await expect(page.getByText("Off for")).toBeVisible();
@@ -2229,6 +2235,12 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   await page.locator(".nav", { hasText: "Menu bar" }).click();
   await expect(page.locator(".mods2 .modrow", { hasText: "Copy stats" })).toHaveCount(1); // folded until opened
   for (const name of ["Lid action", "Power bank mode", "Scheduled power", "Numbers only"]) await expect(page.locator(".mods2 .modrow", { hasText: name })).toHaveCount(0);
+  // Readings that only a Mac has are not offered as modules or cards.
+  await expect(page.getByRole("button", { name: "Add Weather" })).toHaveCount(1);
+  for (const name of ["Time Machine", "Reminders due", "Focus status", "Audio output", "Bluetooth batteries", "Camera and mic"]) await expect(page.getByRole("button", { name: "Add " + name })).toHaveCount(0);
+  await page.locator(".nav", { hasText: "Dashboard" }).click();
+  await expect(page.getByLabel("Countdowns")).toHaveCount(1);
+  for (const name of ["Time Machine", "Calendar & Focus", "Audio output"]) await expect(page.getByLabel(name)).toHaveCount(0);
   // Updating itself needs the Mac app bundle: the download page is offered instead.
   await page.locator(".nav", { hasText: "About" }).click();
   await page.getByRole("button", { name: "Check for updates" }).click();
