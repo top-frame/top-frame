@@ -129,7 +129,7 @@ pub fn problem() -> Option<String> {
         let why = "Top Frame does not run from the Applications folder, so macOS would hide CPU, RAM and its other icons as well. The clock and other icons of macOS stay until you move it there";
         return Some(why.into());
     }
-    let what = if stuck() { "Some hidden icons could not be brought back" } else { "Other icons can go with the ones you pick" };
+    let what = if stuck() { "Some hidden icons could not be brought back" } else { "Not every icon you picked could be hidden" };
     refused.or_else(|| lock(&UNSWITCHED).clone().map(|why| format!("{what}: {why}"))).or_else(shared)
 }
 
@@ -258,8 +258,8 @@ pub fn allowlist(cfg: &HideSettings, own: &str, mode: Mode, known: &[String]) ->
 pub enum Applied {
     /// The allow-list is live (or already was).
     Done,
-    /// Not all is in place yet: hide again after `SETTLE`. The assertion was released so a hidden icon can come
-    /// back, and macOS has to place the icons first, or it was just told which icon a switch is for.
+    /// Not all is in place yet: hide again after `SETTLE`. macOS was just told which icon a switch is for, or still
+    /// has to place icons that came back.
     Released,
 }
 

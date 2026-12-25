@@ -1079,12 +1079,11 @@ test("a copy outside the Applications folder offers to move itself before macOS 
   });
   await page.getByRole("button", { name: "Hide icons" }).click();
   await page.getByRole("button", { name: "Turn on hiding" }).click();
-  await page.locator(".perm-hint", { hasText: "does not run from the Applications folder" }).getByRole("button", { name: "Move to Applications" }).click();
-  await expect.poll(() => page.evaluate(() => window.moved)).toBe(1);
-  await page.locator(".sysrow", { hasText: "Wi-Fi" }).getByRole("combobox").selectOption("hidden");
   const dialog = page.getByRole("dialog", { name: "Move Top Frame to Applications?" });
   await expect(dialog).toContainText("The old copy goes to the Trash");
   await dialog.getByRole("button", { name: "Move and reopen" }).click();
+  await expect.poll(() => page.evaluate(() => window.moved)).toBe(1);
+  await page.locator(".perm-hint", { hasText: "does not run from the Applications folder" }).getByRole("button", { name: "Move to Applications" }).click();
   await expect.poll(() => page.evaluate(() => window.moved)).toBe(2);
 });
 

@@ -5326,6 +5326,14 @@ fn announce_access(app: &AppHandle, rules: &HideSettings) {
     static ASKED: AtomicBool = AtomicBool::new(false);
     static NOTED: AtomicBool = AtomicBool::new(false);
     let st = app.state::<AppState>();
+    if hide::misplaced() {
+        // The clock was to go and stays: said once per run, and the first time ever with the button that changes it.
+        announce_problem();
+        let told = st.data_dir.join("misplaced");
+        if !told.exists() && std::fs::write(&told, "").is_ok() && st.ui_open.load(Relaxed) == 0 {
+            ui::open_section(app, "hide");
+        }
+    }
     let file = st.data_dir.join("switch-access");
     if !hide::asks() {
         if !NOTED.swap(true, Relaxed) && !switches::no_access() {
