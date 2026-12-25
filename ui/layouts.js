@@ -177,10 +177,10 @@
         change();
       }));
       for (const title of names) {
-        const row = make("div", "", "pill");
+        const row = make("div", "", "pill layout-saved"), acts = make("div", "", "pill");
         const use = button("Use", () => useLayout(title));
         use.title = "Switches to it now. Your settings stay as they are"; use.setAttribute("aria-label", "Use " + title);
-        row.append(make("span", title), ...(call ? [use] : []), button("Restore", () => {
+        acts.append(...(call ? [use] : []), button("Restore", () => {
           const snap = layout.snapshots[title];
           settings.bar = [...snap.bar];
           settings.hide.visible = [...snap.visible];
@@ -202,6 +202,7 @@
             layout.auto = rules;
           });
         }));
+        row.append(make("span", title, "grow"), acts);
         profiles.append(row);
       }
       const opts = [["", "Current layout"], ...names.map((n) => [n, n])];
@@ -216,22 +217,8 @@
       const box = make("div", "", "set col"), title = make("div", "Switch by itself", "t");
       title.append(make("small", "The first rule that fits wins, before the two displays above. Several conditions in one rule all have to be true. Your settings come back when no rule fits"));
       box.append(title);
-      layout.auto.forEach((rule, i) => {
-        rule.when ??= {};
-        const row = make("div", "", "layout-rule"), head = make("div", "", "pill"), what = `rule ${i + 1}`;
-        head.append(make("span", "Use"), select(names.map((n) => [n, n]), rule.layout, `Layout of ${what}`, (value) => { rule.layout = value; save(); }), make("span", "while"));
-        if (i) {
-          const up = button("Move up", () => { layout.auto.splice(i - 1, 0, ...layout.auto.splice(i, 1)); change(); });
-          up.setAttribute("aria-label", `Move ${what} up`); head.append(up);
-        }
-        const gone = button("Delete", () => { layout.auto.splice(i, 1); change(); offerUndo("Deleted the rule.", () => layout.auto.splice(i, 0, rule)); });
-        gone.setAttribute("aria-label", `Delete ${what}`); head.append(gone);
-        row.append(head, window.TopFrameWhen.editor(rule.when, { apps: installed, what, change: save }));
-        box.append(row);
-      });
-      const add = button("Add a rule", () => { layout.auto.push({ layout: names[0], when: {} }); change(); });
-      add.disabled = !names.length || layout.auto.length >= 24;
-      box.append(add);
+      box.append(...window.TopFrameWhen.rules(layout.auto, { key: "layout", options: names.map((n) => [n, n]), label: "Layout", apps: installed, save, change,
+        removed: (rule, i) => offerUndo("Deleted the rule.", () => layout.auto.splice(i, 0, rule)) }));
       if (!names.length) box.append(make("small", "Save a layout first, then pick when to use it.", "mut small"));
       return box;
     }

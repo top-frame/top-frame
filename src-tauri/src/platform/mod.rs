@@ -152,6 +152,10 @@ pub mod proc;
 pub mod route;
 #[cfg(any(target_os = "linux", test))]
 pub mod tray;
+#[cfg(any(not(target_os = "macos"), test))]
+pub mod tray_number;
+#[cfg(any(not(target_os = "macos"), test))]
+pub mod wifi;
 
 #[cfg(target_os = "macos")]
 mod macos;

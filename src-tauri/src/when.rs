@@ -1,4 +1,4 @@
-//! Conditions that bring a hidden icon back or switch the menu bar layout by themselves: "on battery", "on
+//! Conditions that bring a hidden icon back, or switch the menu bar layout or the mode by themselves: "on battery", "on
 //! another Wi-Fi than Home", "while Zoom runs", "on weekdays from 9 to 17".
 //!
 //! A `When` holds while everything it asks for is true, and one that asks for nothing never holds. The
@@ -7,8 +7,8 @@
 
 use crate::{
     iokit::Battery,
-    layouts::Layouts,
-    settings::{valid_bundle_id, valid_icon_id, HideSettings},
+    modes::Mode,
+    settings::{valid_bundle_id, valid_icon_id, HideSettings, Settings},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,7 +19,7 @@ use std::{
 /// How long something has to stay gone before an icon hides again, and how long another layout has to be the
 /// right one before the bar changes. Wi-Fi and VPN drop for a few seconds on every wake.
 pub const SETTLE: Duration = Duration::from_secs(5);
-/// Rules for switching layouts, and icons with conditions, kept at most.
+/// Rules for switching layouts or modes, and icons with conditions, kept at most.
 const MAX_RULES: usize = 24;
 const MAX_ICONS: usize = 64;
 
@@ -53,6 +53,15 @@ pub struct When {
 pub struct LayoutRule {
     /// Name of a layout snapshot.
     pub layout: String,
+    pub when: When,
+}
+
+/// The mode to switch to while a condition holds.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct ModeRule {
+    /// A mode's key, such as `gaming`.
+    pub mode: String,
     pub when: When,
 }
 
@@ -158,6 +167,15 @@ pub fn sanitize_rules(rules: &mut Vec<LayoutRule>, known: impl Fn(&str) -> bool)
     rules.iter_mut().for_each(|r| r.when.sanitize());
 }
 
+pub fn sanitize_modes(rules: &mut Vec<ModeRule>) {
+    rules.retain(|r| Mode::parse(&r.mode).is_some());
+    rules.truncate(MAX_RULES);
+    for r in rules {
+        r.mode = Mode::parse(&r.mode).map_or("", Mode::key).into();
+        r.when.sanitize();
+    }
+}
+
 pub fn sanitize_icons(icons: &mut BTreeMap<String, When>) {
     icons.retain(|id, _| valid_icon_id(id));
     while icons.len() > MAX_ICONS {
@@ -171,10 +189,15 @@ fn icon_rules(hide: &HideSettings, may_hide: bool) -> impl Iterator<Item = (&Str
     hide.icon_when.iter().filter(move |_| may_hide && hide.enabled)
 }
 
+/// The conditions of the rules that switch the layout and the mode.
+fn switch_rules(cfg: &Settings) -> impl Iterator<Item = &When> {
+    cfg.layouts.auto.iter().map(|r| &r.when).chain(cfg.mode_when.iter().map(|r| &r.when))
+}
+
 /// The readings the conditions in use depend on.
-pub fn needs(layouts: &Layouts, hide: &HideSettings, may_hide: bool) -> Needs {
+pub fn needs(cfg: &Settings, may_hide: bool) -> Needs {
     let mut n = Needs::default();
-    for w in layouts.auto.iter().map(|r| &r.when).chain(icon_rules(hide, may_hide).map(|(_, w)| w)) {
+    for w in switch_rules(cfg).chain(icon_rules(&cfg.hide, may_hide).map(|(_, w)| w)) {
         n.battery |= !w.power.is_empty() || w.battery_below > 0;
         n.wifi |= w.names_wifi();
         n.vpn |= w.vpn.is_some();
@@ -186,11 +209,11 @@ pub fn needs(layouts: &Layouts, hide: &HideSettings, may_hide: bool) -> Needs {
 }
 
 /// Whether some condition names a Wi-Fi network, which macOS tells only with Location Services.
-pub fn names_wifi(layouts: &Layouts, hide: &HideSettings) -> bool {
-    layouts.auto.iter().map(|r| &r.when).chain(hide.icon_when.values()).any(When::names_wifi)
+pub fn names_wifi(cfg: &Settings) -> bool {
+    switch_rules(cfg).chain(cfg.hide.icon_when.values()).any(When::names_wifi)
 }
 
-/// Which layout and which icons the conditions ask for, steadied over a few seconds.
+/// Which layout, mode and icons the conditions ask for, steadied over a few seconds.
 #[derive(Default)]
 pub struct Rt {
     /// The layout picked by hand (`topframe snapshot use`); it stays until `auto` or until Top Frame quits.
@@ -201,12 +224,19 @@ pub struct Rt {
     started: bool,
     /// Icons that are back, with when their condition last held.
     icons: BTreeMap<String, Instant>,
+    /// The mode the rules ask for, with when its rule last held.
+    mode: Option<(Mode, Instant)>,
 }
 
 impl Rt {
     /// The layout in use when neither the hand nor a rule picks one is the display's: see `Layouts::pick`.
     pub fn auto(&self) -> &str {
         &self.auto
+    }
+
+    /// Another layout is about to take over, so somebody has to look again once `SETTLE` is over.
+    pub fn undecided(&self) -> bool {
+        self.next.is_some()
     }
 
     /// Looks at the layout rules; the first that holds wins. True when the layout has to change.
@@ -230,6 +260,16 @@ impl Rt {
         true
     }
 
+    /// The mode of the first rule that holds. It is asked for at once, because a switch of modes waits out its own
+    /// three seconds, and stays a few seconds after its rule ended.
+    pub fn observe_mode(&mut self, rules: &[ModeRule], facts: &Facts, now: Instant) -> Option<Mode> {
+        if let Some(mode) = rules.iter().find(|r| r.when.holds(facts)).and_then(|r| Mode::parse(&r.mode)) {
+            self.mode = Some((mode, now));
+        }
+        self.mode = self.mode.filter(|(_, seen)| !rules.is_empty() && now.saturating_duration_since(*seen) < SETTLE);
+        self.mode.map(|(mode, _)| mode)
+    }
+
     /// The icons to bring back. They come at once and go a few seconds after their condition ended.
     pub fn observe_icons(&mut self, hide: &HideSettings, may_hide: bool, facts: &Facts, now: Instant) -> Vec<String> {
         for (id, _) in icon_rules(hide, may_hide).filter(|(_, w)| w.holds(facts)) {
@@ -244,6 +284,7 @@ impl Rt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layouts::Layouts;
 
     fn battery(percent: f32, plugged: bool) -> Battery {
         Battery { percent, plugged, ..Battery::default() }
@@ -361,10 +402,12 @@ mod tests {
         let at = |s: u64| start + Duration::from_secs(s);
         let mut rt = Rt::default();
         assert!(rt.observe_layout(&rules, &on, at(0)));
+        assert!(!rt.undecided(), "nothing to come back for");
         assert!(!rt.observe_layout(&rules, &off, at(1)) && !rt.observe_layout(&rules, &off, at(4)));
+        assert!(rt.undecided(), "the sampler looks again soon, also when its ticks are a minute apart");
         assert!(!rt.observe_layout(&rules, &on, at(5)), "it came back in time");
         assert!(!rt.observe_layout(&rules, &off, at(8)) && !rt.observe_layout(&rules, &off, at(12)), "and counts from the start again");
-        assert!(rt.observe_layout(&rules, &off, at(13)));
+        assert!(rt.observe_layout(&rules, &off, at(13)) && !rt.undecided());
         assert_eq!(rt.auto(), "");
     }
 
@@ -390,17 +433,47 @@ mod tests {
 
     #[test]
     fn only_what_is_asked_for_is_read() {
-        let (none, off) = (Layouts::default(), HideSettings::default());
-        assert_eq!(needs(&none, &off, true), Needs::default());
-        let vpn = Layouts { auto: vec![on_vpn("Work")], ..Layouts::default() };
-        assert_eq!(needs(&vpn, &off, true), Needs { vpn: true, ..Needs::default() });
+        let with = |layouts: Vec<LayoutRule>, hide: HideSettings| Settings {
+            layouts: Layouts { auto: layouts, ..Layouts::default() },
+            hide,
+            ..Settings::default()
+        };
+        assert_eq!(needs(&Settings::default(), true), Needs::default());
+        let vpn = with(vec![on_vpn("Work")], HideSettings::default());
+        assert_eq!(needs(&vpn, true), Needs { vpn: true, ..Needs::default() });
         let desk = LayoutRule { when: When { external_display: Some(false), ..When::default() }, ..LayoutRule::default() };
-        assert_eq!(needs(&Layouts { auto: vec![desk], ..Layouts::default() }, &off, true), Needs { display: true, ..Needs::default() });
-        let mut cfg = hides(BTreeMap::from([("sys:0".to_string(), When { battery_below: 30, app: "com.a".into(), ..wifi("on", "Home") })]));
-        assert_eq!(needs(&none, &cfg, true), Needs { battery: true, wifi: true, apps: true, ..Needs::default() });
-        assert!(names_wifi(&none, &cfg) && !names_wifi(&vpn, &off));
-        assert_eq!(needs(&none, &cfg, false), Needs::default(), "no icon can come back where none can hide");
-        cfg.enabled = false;
-        assert_eq!(needs(&none, &cfg, true), Needs::default());
+        assert_eq!(needs(&with(vec![desk], HideSettings::default()), true), Needs { display: true, ..Needs::default() });
+        let icons = BTreeMap::from([("sys:0".to_string(), When { battery_below: 30, app: "com.a".into(), ..wifi("on", "Home") })]);
+        let mut cfg = with(vec![], hides(icons));
+        assert_eq!(needs(&cfg, true), Needs { battery: true, wifi: true, apps: true, ..Needs::default() });
+        assert!(names_wifi(&cfg) && !names_wifi(&vpn));
+        assert_eq!(needs(&cfg, false), Needs::default(), "no icon can come back where none can hide");
+        cfg.hide.enabled = false;
+        assert_eq!(needs(&cfg, true), Needs::default());
+        cfg.mode_when = vec![ModeRule { mode: "work".into(), when: wifi("on", "Office") }];
+        assert_eq!(needs(&cfg, false), Needs { wifi: true, ..Needs::default() }, "modes switch on every macOS");
+    }
+
+    #[test]
+    fn the_first_mode_rule_that_holds_wins_and_a_short_drop_changes_nothing() {
+        let rule = |mode: &str, when| ModeRule { mode: mode.into(), when };
+        let mut rules = vec![
+            rule("gaming", When { app: "com.game".into(), ..When::default() }),
+            rule("battery-saver", When { vpn: Some(true), ..When::default() }),
+            rule("party", When { call: true, ..When::default() }),
+        ];
+        sanitize_modes(&mut rules);
+        assert_eq!(rules.iter().map(|r| r.mode.as_str()).collect::<Vec<_>>(), ["gaming", "battery_saver"]);
+        let (start, game) = (Instant::now(), ["com.game".to_string()]);
+        let at = |s: u64| start + Duration::from_secs(s);
+        let (none, vpn) = (Facts::default(), Facts { vpn: true, ..Facts::default() });
+        let mut rt = Rt::default();
+        assert_eq!(rt.observe_mode(&rules, &none, at(0)), None);
+        assert_eq!(rt.observe_mode(&rules, &vpn, at(1)), Some(Mode::BatterySaver));
+        assert_eq!(rt.observe_mode(&rules, &Facts { running: &game, ..vpn }, at(2)), Some(Mode::Gaming), "the first rule");
+        assert_eq!(rt.observe_mode(&rules, &none, at(6)), Some(Mode::Gaming), "gone for four seconds");
+        assert_eq!(rt.observe_mode(&rules, &none, at(7)), None);
+        rt.observe_mode(&rules, &vpn, at(8));
+        assert_eq!(rt.observe_mode(&[], &vpn, at(9)), None, "without rules it ends at once");
     }
 }

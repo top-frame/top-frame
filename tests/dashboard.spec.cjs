@@ -532,6 +532,7 @@ test("the finder opens the real menu of an icon, knows short names, and puts wha
 test("an icon gets a short name and a shortcut of its own", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Single icons", exact: true }).click(); // folded until opened
   const saved = () => page.evaluate(async () => { const h = (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).hide; return [h.icon_names, h.icon_keys]; });
   const group = page.locator("section.group", { has: page.getByRole("heading", { name: "Single icons" }) });
   await group.getByLabel("Icon to name").selectOption("sys:6");
@@ -552,6 +553,7 @@ test("an icon gets a short name and a shortcut of its own", async ({ page }) => 
 test("the icons are listed as they stand on the menu bar and can be moved", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Order", exact: true }).click(); // folded until opened
   const group = page.locator("section.group", { has: page.getByRole("heading", { name: "Order", exact: true }) });
   await group.getByRole("button", { name: "Show my icons" }).click();
   await expect(group.locator(".modrow .grow")).toHaveText(["Tailscale", "Safari", "Wi-Fi"]); // not the clock, which macOS keeps in place
@@ -661,7 +663,7 @@ test("system history power card has an icon", async ({ page }) => {
 test("quiet hours can end at midnight", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts" }).click();
-  await expect(page.locator("select option", { hasText: "24:00 (midnight)" })).toHaveCount(1);
+  await expect(page.locator("select option", { hasText: /^24:00$/ })).toHaveCount(1);
 });
 
 test("settings search does not build live sections per keystroke", async ({ page }) => {
@@ -1131,6 +1133,7 @@ test("shortcut buttons name the action and the current keys", async ({ page }) =
 test("changing the unsorted policy redraws the hide layout immediately", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
   const lanes = page.locator(".group").filter({ has: page.getByText("Drag apps between the sections", { exact: false }) }).locator(".lane");
   const toggle = page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input");
   await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
@@ -1143,6 +1146,7 @@ test("changing the unsorted policy redraws the hide layout immediately", async (
 test("the hide layout says when hiding is off or takes every other app along", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
   const lanes = page.locator(".lanes .lane"), onlyPicks = page.getByRole("button", { name: "Hide only my picks" });
   const toggle = page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input");
   await page.getByRole("button", { name: "Turn on hiding" }).click();
@@ -1160,6 +1164,7 @@ test("the hide layout says when hiding is off or takes every other app along", a
 test("hiding off does not keep quiet about the other apps that will hide", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
   await page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input").uncheck();
   await expect(page.getByText("Every app that is not in Visible will hide, not only the ones you pick.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn on hiding" })).toBeVisible();
@@ -1173,6 +1178,46 @@ test("Hide now switches hiding on, and the page follows", async ({ page }) => {
   await page.getByRole("button", { name: "Hide now" }).click();
   await expect(hiding).toBeChecked();
   await expect(page.getByText("Hiding is off, so every icon shows.")).toHaveCount(0);
+});
+
+test("Hide icons starts with the switch and folds away what is for later", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const groups = page.locator(".content .group");
+  await expect(groups.first()).toContainText("Hide menu bar icons");
+  await expect(groups.nth(1).getByRole("heading", { name: "Apps", exact: true })).toBeVisible();
+  // A folded group says what is inside, and the words stay out of the button's name.
+  const single = page.getByRole("button", { name: "Single icons", exact: true });
+  await expect(single).toHaveAttribute("aria-expanded", "false");
+  await expect(single).toHaveAccessibleDescription("A short name or a keyboard shortcut for one icon");
+  await expect(page.getByLabel("Icon to name")).toBeHidden();
+  await expect(page.getByRole("button", { name: "When it matters", exact: true })).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a folded group of Hide icons that has something set starts open", async ({ page }) => {
+  await answers(page, () => {
+    window.__own = { settings_get: async (_, next) => { const s = await next(); s.hide.when_battery = "below20"; s.layouts.snapshots = { Desk: { hide: s.hide, bar: s.bar } }; return s; } };
+  });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  for (const [name, open] of [["When it matters", "true"], ["Folders & layouts", "true"], ["Order", "false"], ["Your own conditions", "false"]]) await expect(page.getByRole("button", { name, exact: true }), name).toHaveAttribute("aria-expanded", open);
+});
+
+test("the Input Monitoring hint shows only while hiding needs it, and goes once macOS allows it", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const allow = page.getByRole("button", { name: "Allow Input Monitoring" });
+  const sw = (name) => page.locator(".set", { has: page.getByText(name, { exact: true }) }).locator("input");
+  await expect(sw("Reveal on hover")).toBeVisible();
+  await expect(allow).toHaveCount(0); // hiding is off
+  await sw("Hide menu bar icons").check();
+  await expect(allow).toBeVisible();
+  await sw("Middle click in the menu bar").uncheck();
+  await sw("Hide again when I click elsewhere").uncheck();
+  await expect(allow).toHaveCount(0); // the chevron needs no permission
+  await sw("Reveal on hover").check();
+  await allow.click();
+  await expect(allow).toHaveCount(0);
 });
 
 test("the hints of the hide layout work from the search results", async ({ page }) => {
@@ -1213,6 +1258,7 @@ test("a pick waits for one click on Allow instead of taking other icons along", 
     };
   });
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "Turn on hiding" }).click(); // asks macOS again
   const row = page.locator(".set", { has: page.getByText("Hide only what I pick", { exact: true }) });
   await expect(row).toContainText("Not allowed");
@@ -1278,6 +1324,7 @@ test("folder and snapshot names use in-app dialogs without browser prompts", asy
   });
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Folders & layouts", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "New folder" }).click();
   let dialog = page.getByRole("dialog", { name: "Folder name" });
   await dialog.getByRole("textbox", { name: "Folder name" }).fill("Work");
@@ -1306,6 +1353,7 @@ const settingsNow = (page) => page.evaluate(() => window.__TAURI__.core.invoke("
 test("a hidden icon can come back on conditions of its own", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Your own conditions", exact: true }).click(); // folded until opened
   const group = page.locator(".layout-rule");
   await page.getByRole("combobox", { name: "Icon that comes back" }).selectOption({ label: "Control Center" });
   await expect(group).toContainText("Pick at least one condition");
@@ -1333,6 +1381,7 @@ test("a hidden icon can come back on conditions of its own", async ({ page }) =>
 test("a layout can be used by hand or switch by itself", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Folders & layouts", exact: true }).click(); // folded until opened
   await expect(page.getByRole("button", { name: "Add a rule" })).toBeDisabled();
   for (const name of ["Desk", "Travel"]) {
     await page.getByRole("button", { name: "Save current layout" }).click();
@@ -2224,6 +2273,7 @@ test("the VPN card names the tunnel's interface once", async ({ page }) => {
 test("selecting text in a dialog and letting go outside does not close it", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Folders & layouts", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "New folder" }).click();
   const field = page.getByRole("dialog", { name: "Folder name" }).getByRole("textbox", { name: "Folder name" });
   await field.fill("Work");
@@ -2306,11 +2356,41 @@ test("Windows and Linux leave out what needs macOS and use Ctrl", async ({ page 
   for (const c of ["top_net", "net_mon", "now_playing", "dns_info", "sys_toggles", "charge_get", "lid_status"]) expect(await page.evaluate((n) => window.__cmds.includes(n), c), c).toBe(false);
 });
 
+for (const os of ["windows", "linux"]) test(`the Wi-Fi card on ${os} shows the reading and never speaks of macOS`, async ({ page }) => {
+  await page.addInitScript((os) => { window.__os = os; }, os);
+  await answers(page, () => {
+    localStorage.setItem("bw-cards", ",");
+    const platform = { native: false, os: window.__os, system_stats: true, battery: true, wifi: true, bluetooth: false, icon_hiding: false, keep_awake: true, call_audio_triggers: false, charge_limit: false, lid_action: false, scheduled_power: false };
+    const wifi = { on: true, ssid: "Home", rssi: -58, noise: 0, tx_rate: 0, channel: 44, band: 5, name_access: "allowed", bssid: null, phy: "" };
+    window.__own = {
+      dash: async (args, next) => { const d = await next(); return { ...d, platform, snap: { ...d.snap, wifi: window.__idle ? { ...wifi, ssid: null, rssi: 0, channel: 0 } : wifi } }; },
+      wifi_scan: async (args, next) => ({ ...(await next()), name_access: "allowed" }),
+    };
+  });
+  await page.goto("/index.html#mock");
+  const card = page.locator('section[data-m="wifi"]');
+  await expect(card.getByText("Home", { exact: true })).toBeVisible();
+  // Customize offers what this platform can read, each with its own tick.
+  await page.getByRole("button", { name: "Customize", exact: true }).click();
+  const cards = page.locator(".ov-custom .mods").last();
+  for (const name of ["Bluetooth", "Time Machine", "Audio output"]) await expect(cards.getByLabel(name)).toBeHidden();
+  await expect(cards.getByLabel("Weather")).toBeChecked();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(card.getByText(/-58 dBm .*channel 44/)).toBeVisible();
+  // Windows has no switch to offer; Linux has one.
+  if (os === "windows") await expect(page.getByText("Off for")).toBeHidden(); else await expect(page.getByText("Off for")).toBeVisible();
+  await page.getByRole("button", { name: "Scan nearby networks" }).click();
+  await expect(page.getByText(/networks? found at/)).toBeVisible();
+  await expect(card.getByText(/macOS|Location|Control Center/).filter({ visible: true })).toHaveCount(0);
+  await page.evaluate(() => { window.__idle = true; });
+  await expect(page.getByText("Pick a network in the system's network menu")).toBeVisible();
+});
+
 test("Settings on Windows and Linux leaves out what needs macOS", async ({ page }) => {
   await answers(page, () => {
     localStorage.setItem("bw-adv", "1"); sessionStorage.setItem("bw-section", "hide");
     const platform = { native: false, os: "windows", wifi: false, bluetooth: false, icon_hiding: false, call_audio_triggers: false, charge_limit: false, lid_action: false };
-    window.__own = { dash: async (args, next) => ({ ...(await next()), platform }), update_check: () => ({ newer: true, latest: "v9.9.9", url: "https://example.com/v9.9.9" }) };
+    window.__own = { bar_fit: async (args, next) => ({ ...(await next()), unplaced: ["main"] }), dash: async (args, next) => ({ ...(await next()), platform }), update_check: () => ({ newer: true, latest: "v9.9.9", url: "https://example.com/v9.9.9" }) };
   });
   await page.goto("/index.html#mock-settings");
   await expect(page.locator(".nav", { hasText: "General" })).toBeVisible();
@@ -2334,6 +2414,19 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   await page.locator(".nav", { hasText: "Menu bar" }).click();
   await expect(page.locator(".mods2 .modrow", { hasText: "Copy stats" })).toHaveCount(1); // folded until opened
   for (const name of ["Lid action", "Power bank mode", "Scheduled power", "Numbers only"]) await expect(page.locator(".mods2 .modrow", { hasText: name })).toHaveCount(0);
+  // Readings that only a Mac has are not offered as modules or cards.
+  await expect(page.getByRole("button", { name: "Add Weather" })).toHaveCount(1);
+  for (const name of ["Time Machine", "Reminders due", "Focus status", "Audio output", "Bluetooth batteries", "Camera and mic"]) await expect(page.getByRole("button", { name: "Add " + name })).toHaveCount(0);
+  await expect(page.getByText("when you point at the tray icon")).toBeVisible();
+  for (const text of ["Numbers only", "One item per module", "Separator strength"]) await expect(page.locator(".set", { hasText: text }).filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByLabel("CPU style")).toBeHidden();
+  await page.getByLabel("Tray icon").selectOption("cpu");
+  await expect.poll(async () => (await rpcIn(page)("settings_get")).tray_number).toBe("cpu");
+  await expect.poll(() => page.evaluate(() => window.__cmds.includes("bar_fit"))).toBe(true);
+  await expect(page.getByText("No room right now")).toBeHidden();
+  await page.locator(".nav", { hasText: "Dashboard" }).click();
+  await expect(page.getByLabel("Countdowns")).toHaveCount(1);
+  for (const name of ["Time Machine", "Calendar & Focus", "Audio output"]) await expect(page.getByLabel(name)).toHaveCount(0);
   // Updating itself needs the Mac app bundle: the download page is offered instead.
   await page.locator(".nav", { hasText: "About" }).click();
   await page.getByRole("button", { name: "Check for updates" }).click();
@@ -2618,7 +2711,7 @@ test("a history with one sample draws no lone bar or dot", async ({ page }) => {
   await answer(page, { dvr: [{ ts: 1793520000, cpu: 20, mem: 1e9, read: 0, write: 0, down: 0, up: 0, battery: 80, temp: 50, system_watts: 18 }], battery_history: [{ date: "2026-01-01", health: 96, cycles: 420 }] });
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "System history" }).click();
-  await expect(page.getByText("2026-01-01 · 96% · 420 cycles")).toBeVisible();
+  await expect(page.getByText("Jan 1, 2026 · 96% · 420 cycles")).toBeVisible();
   await expect(page.locator(".dvr-track")).toBeHidden();
   await expect(page.locator(".card", { hasText: "Battery health" }).last().locator(".history-chart")).toBeHidden();
 });
@@ -2647,6 +2740,7 @@ test("dragging an app lights up only a section it can move to", async ({ page })
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
   const lanes = page.locator(".lanes").first().locator(".lane"), chip = lanes.nth(0).locator(".achip", { hasText: "Tailscale" });
+  await lanes.nth(1).scrollIntoViewIfNeeded(); // both sections on the screen
   await chip.scrollIntoViewIfNeeded();
   await chip.hover(); await page.mouse.down();
   const own = await lanes.nth(0).locator(".lane-box").boundingBox(), to = await lanes.nth(1).locator(".lane-box").boundingBox();
@@ -2670,18 +2764,18 @@ test("the apps of a section fill its rows from the left", async ({ page }) => {
   expect(secondRow[0][0]).toBe(boxes[0][0]);
 });
 
-test("a system item in the icon finder keeps its small square tile", async ({ page }) => {
+test("a system item in the icon finder is as wide as an app icon, so the names line up", async ({ page }) => {
   await page.goto("/index.html#mock-tools");
-  const tile = page.locator(".approw .sysico").first();
-  await expect(tile).toBeVisible();
-  const box = await tile.boundingBox();
-  expect(Math.round(box.width)).toBe(28);
+  const width = async (sel) => Math.round((await page.locator(".approw " + sel).first().boundingBox()).width);
+  await expect(page.locator(".approw .sysico").first()).toBeVisible();
+  expect(await width(".sysico")).toBe(await width(".appico"));
 });
 
 test("a dragged app lights up another folder and moves into it, and × takes it out again", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 2600 });
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Folders & layouts", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "New folder" }).click();
   await page.getByRole("dialog").getByRole("textbox").fill("Work");
   await page.keyboard.press("Enter");
@@ -2777,4 +2871,143 @@ test("the data plan is set in Settings and shown with what is left, on the Netwo
   await open({ gb: 0, reset_day: 7, only_metered: false });
   await expect(page.getByRole("combobox", { name: "Data usage time range" })).toBeVisible();
   await expect(box).toBeHidden();
+});
+
+test("modes can switch on by rules of your own, in the order you set", async ({ page }) => {
+  page.setDefaultTimeout(5000);
+  const saved = () => page.evaluate(async () => (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).mode_when);
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Automatic modes" }).click();
+  const add = page.getByRole("button", { name: "Add a rule", exact: true });
+  await add.click();
+  await page.getByRole("combobox", { name: "Add a condition for rule 1" }).selectOption({ label: "App running" });
+  await page.getByRole("combobox", { name: "App for rule 1" }).selectOption({ label: "Safari" });
+  await expect(page.getByRole("combobox", { name: "App for rule 1" })).toHaveValue("com.apple.Safari");
+  await add.click();
+  await page.getByRole("combobox", { name: "Mode of rule 2" }).selectOption({ label: "Work" });
+  await page.getByRole("combobox", { name: "Add a condition for rule 2" }).selectOption({ label: "Days and hours" });
+  await expect.poll(async () => (await saved()).map((r) => r.mode)).toEqual(["gaming", "work"]);
+  expect((await saved())[0].when.app).toBe("com.apple.Safari");
+  await page.getByRole("button", { name: "Move rule 2 up" }).click();
+  await expect.poll(async () => (await saved()).map((r) => r.mode)).toEqual(["work", "gaming"]);
+  await page.getByRole("button", { name: "Delete rule 1" }).click();
+  await expect.poll(async () => (await saved()).map((r) => r.mode)).toEqual(["gaming"]);
+});
+
+test("the smallest Settings window keeps every control inside its box and off the names", async ({ page }) => {
+  await page.setViewportSize({ width: 660, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("bw-adv", "1"));
+  await page.goto("/index.html#mock-settings");
+  await expect(page.locator(".nav[data-id=menubar]")).toBeVisible();
+  const ids = await page.locator(".nav[data-id]").evaluateAll((all) => all.map((n) => n.dataset.id));
+  const bad = [];
+  for (const id of ids) {
+    await page.locator(`.nav[data-id="${id}"]`).click();
+    await expect(page.locator(`.nav[data-id="${id}"]`)).toHaveClass(/\bon\b/);
+    bad.push(...(await page.evaluate((section) => {
+      document.querySelectorAll(".content .fold:not(.open) .fold-b").forEach((b) => b.click());
+      const out = [], shown = (n) => n.getClientRects().length > 0;
+      for (const group of document.querySelectorAll(".content .group")) {
+        const right = group.getBoundingClientRect().right;
+        for (const n of group.querySelectorAll("button, select, input, .numwrap")) if (shown(n) && n.getBoundingClientRect().right > right) out.push(`${section}: "${n.textContent || n.className}" runs out of its box`);
+      }
+      for (const row of document.querySelectorAll(".content .modrow")) {
+        const name = row.querySelector(".grow"); if (!name || !shown(name) || !name.textContent) continue;
+        const range = document.createRange(); range.selectNodeContents(name);
+        const a = range.getBoundingClientRect();
+        for (const n of row.querySelectorAll("button, select, input")) {
+          const b = n.getBoundingClientRect();
+          if (shown(n) && b.left < a.right - 1 && b.right > a.left + 1 && b.top < a.bottom - 1 && b.bottom > a.top + 1) out.push(`${section}: a control covers "${name.textContent}"`);
+        }
+      }
+      return out;
+    }, id)));
+  }
+  expect(bad).toEqual([]);
+});
+
+test("the narrowest dashboard keeps each tab's words inside the tab, and shows health notes whole", async ({ page }) => {
+  await page.setViewportSize({ width: 380, height: 700 });
+  await page.addInitScript(() => localStorage.setItem("bw-view", "detailed"));
+  await page.goto("/index.html#mock");
+  await expect(page.locator(".hrow b").first()).toBeVisible();
+  expect(await page.locator(".seg button").evaluateAll((all) => all.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent))).toEqual([]);
+  expect(await page.locator(".hrow b, .hrow small").evaluateAll((all) => all.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent))).toEqual([]);
+});
+
+test("a finished speed test is not followed by a line that says there are no results", async ({ page }) => {
+  await answer(page, { speed_log: [] });
+  await page.goto("/index.html#mock-net");
+  const card = page.locator(".card", { has: page.getByRole("button", { name: "Run speed test" }) });
+  await expect(card.getByText("No results yet")).toBeVisible();
+  await card.getByRole("button", { name: "Run speed test" }).click();
+  await expect(card.getByText("Recent results")).toBeVisible();
+  await expect(card.getByText("No results yet")).toBeHidden();
+});
+
+test("dates in Battery are written out, and Presets shows only when there are any", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=battery]").click();
+  const tracked = page.locator(".kv > span", { hasText: /days, since/ });
+  await expect(tracked).toBeVisible();
+  await expect(tracked).not.toHaveText(/\d{4}-\d\d-\d\d/);
+  await expect(page.getByRole("button", { name: "Full by 05:30" })).toBeVisible();
+  await answer(page, { charge_status: { state: "off", presets: [] } });
+  await page.reload();
+  await page.locator(".nav[data-id=battery]").click();
+  await expect(page.getByText("Don't charge a hot pack")).toBeVisible();
+  await expect(page.getByText("Presets", { exact: true })).toBeHidden();
+});
+
+test("the accent picker starts at the accent in use", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-theme", "nord"));
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=appearance]").click();
+  await expect(page.getByLabel("Pick any accent colour")).toHaveValue("#88c0d0");
+});
+
+test("a narrow dashboard with larger text keeps health notes and Tools rows readable", async ({ page }) => {
+  await page.setViewportSize({ width: 380, height: 700 });
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "detailed"); localStorage.setItem("bw-textsize", "125"); });
+  await page.goto("/index.html#mock");
+  await expect(page.locator(".hrow b").first()).toBeVisible();
+  for (const note of await page.locator(".hrow .grow").all()) expect((await note.boundingBox()).width).toBeGreaterThan(95); // room for whole words
+  await page.goto("about:blank"); await page.goto("/index.html#mock-tools");
+  const name = page.locator(".list .li > span:first-child", { hasText: "Claude Code · thermal throttling" });
+  await expect(name).toBeVisible();
+  expect(await name.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+});
+
+test("at the largest text a system item's icon and name still start on the left", async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("bw-textsize", "200"));
+  await page.goto("/index.html#mock-tools");
+  const item = page.locator("#p-tools .list .li", { has: page.locator(".sysico") }).first();
+  await expect(item).toBeVisible();
+  // The icon's box is as wide as an app's, so the name beside it starts where the other names do.
+  const [icon, name] = [await item.locator(".sysico").boundingBox(), await item.locator(".sysico + span").boundingBox()];
+  expect(icon.width).toBeLessThan(40);
+  expect(name.x - icon.x).toBeLessThan(60);
+});
+
+test("a long alert text leaves the alert's name in view in the smallest Settings window", async ({ page }) => {
+  await page.setViewportSize({ width: 660, height: 900 });
+  await answer(page, { alert_history: [{ at: Math.floor(Date.now() / 1000), key: "cpu", title: "High CPU load", outcome: "blocked_by_mode", reason: "Gaming mode hides other notices until the game is over. ".repeat(3) }] });
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=alerts]").click();
+  const name = page.locator(".content .list .li > span:first-child", { hasText: "High CPU load" }).first();
+  await expect(name).toBeAttached();
+  await page.evaluate(() => document.querySelectorAll(".content .fold:not(.open) .fold-b").forEach((b) => b.click()));
+  await expect(name).toBeVisible();
+  expect(await name.evaluate((n) => n.clientWidth > 0 && n.scrollWidth <= n.clientWidth)).toBe(true);
+});
+
+test("a wide dashboard shows the connection banner across every column", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await answers(page, () => { window.__own = { dash: async (a, next) => { const d = await next(); d.ping.captive = { state: "offline", url: null }; return d; } }; });
+  await page.goto("/index.html#mock-net");
+  const banner = page.locator("#p-net .banner");
+  await expect(banner).toBeVisible();
+  expect((await banner.boundingBox()).width).toBeGreaterThan(700);
 });

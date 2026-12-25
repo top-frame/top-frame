@@ -852,6 +852,8 @@ pub struct Settings {
     /// The timer plays a sound when it ends.
     pub timer_sound: bool,
     pub mode_auto: crate::modes::SettingsAuto,
+    /// Modes that switch on by conditions of your own; the first rule that holds wins.
+    pub mode_when: Vec<crate::when::ModeRule>,
     pub dvr_enabled: bool,
     /// How many days of DVR recordings to keep, today included (#B6): 1-30, default 2 (48 h).
     pub dvr_keep_days: u32,
@@ -936,6 +938,8 @@ pub struct Settings {
     /// Layout version of this file, see `SCHEMA_VERSION`. Missing reads as 0.
     #[serde(default)]
     pub schema: u32,
+    /// Windows and Linux: a live percentage in place of the tray icon's logo: `cpu`, `mem`, `batt`, or empty for the logo.
+    pub tray_number: String,
     /// Packet loss after the latency in the ping menu bar item, when it is above zero.
     pub ping_loss_in_bar: bool,
     /// Full scale of the power gauge, in watts (50-1000).
@@ -1010,6 +1014,7 @@ impl Default for Settings {
             clock_12h: false,
             timer_sound: true,
             mode_auto: crate::modes::SettingsAuto::default(),
+            mode_when: Vec::new(),
             dvr_enabled: false,
             dvr_keep_days: 2,
             agent_history: false,
@@ -1052,6 +1057,7 @@ impl Default for Settings {
             plan_up_mbps: 0.0,
             ptr_lookups: false,
             schema: 0,
+            tray_number: String::new(),
             ping_loss_in_bar: false,
             power_full_w: 150,
             temp_full_c: 110,
@@ -1354,6 +1360,7 @@ impl Settings {
             list.truncate(24);
         }
         one_of(&mut self.bar_mode, &["items", "single"], "items");
+        one_of(&mut self.tray_number, &["", "cpu", "mem", "batt"], "");
         self.awake.sanitize();
         self.powerbank.min_battery = self.powerbank.min_battery.min(90);
         // The same "off, or 50-110 °C" as the keep-awake limit. Without the floor, a value from the
@@ -1450,6 +1457,7 @@ impl Settings {
         a.rule_cooldown.values_mut().for_each(|v| *v = (*v).clamp(1, 1440));
 
         self.layouts.sanitize();
+        crate::when::sanitize_modes(&mut self.mode_when);
         // A folder's shortcut must not repeat a `HOTKEYS` shortcut (as the user set it) or another folder's.
         let mut used: Vec<String> =
             HOTKEYS.iter().map(|(id, default, _)| self.hotkeys.get(*id).cloned().unwrap_or_else(|| default.to_string())).collect();

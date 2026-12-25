@@ -124,6 +124,8 @@ pub struct AppState {
     pub pop_pid: Mutex<Option<u32>>,
     /// The dashboard process is alive but hidden, ready to be shown again.
     pub pop_hidden: AtomicBool,
+    /// A hidden dashboard has drawn its page and listens for the click. False while it still starts.
+    pub pop_ready: AtomicBool,
     /// What a hidden dashboard should show when it comes back: (anchor, module to focus).
     pub ui_req: Mutex<Option<ui::Reopen>>,
     pub set_pid: Mutex<Option<u32>>,
@@ -2350,7 +2352,7 @@ pub fn awake_toggle(app: &AppHandle) {
 }
 
 /// Whether power bank mode is on.
-fn powerbank_on(st: &AppState) -> bool {
+pub(crate) fn powerbank_on(st: &AppState) -> bool {
     st.powerbank.load(Relaxed)
 }
 
@@ -2792,10 +2794,11 @@ fn tm_tick(app: &AppHandle, st: &AppState, cfg: &Settings) {
     };
     let a = app.clone();
     thread::spawn(move || {
-        let (reading, full) = timemachine::read(prev.as_ref());
+        let (mut reading, full) = timemachine::read(prev.as_ref());
         let st = a.state::<AppState>();
         {
             let mut rt = lock(&st.tm);
+            timemachine::keep_last(&mut reading, rt.reading.as_ref());
             rt.reading = Some(reading);
             rt.at = history::unix_now();
             if full {
@@ -3382,7 +3385,8 @@ fn spawn_sampler(app: AppHandle) {
                 let cost = monitor_cost(&st, mode);
                 let cfg = mode_cfg(&st, base_cfg);
                 let pending_mode = lock(&st.modes).pending().is_some();
-                let ui = st.ui_open.load(Relaxed) > 0;
+                // A dashboard starting ahead of the click counts until it is ready, so its first page has every card.
+                let ui = st.ui_open.load(Relaxed) > 0 || st.pop_hidden.load(Relaxed) && !st.pop_ready.load(Relaxed);
                 // Display asleep or screen locked: nothing draws, the bar's own readings stop and the loop
                 // slows down. Alerts, triggers and recording go on. A lock is looked for every 10 s, an
                 // unlock on every tick.
@@ -3472,7 +3476,7 @@ fn spawn_sampler(app: AppHandle) {
                         }
                         (t, d, b, w)
                     };
-                    let when = when::needs(&cfg.layouts, &cfg.hide, hide::supported());
+                    let when = when::needs(&cfg, hide::supported());
                     let plan_metered = cfg.data_plan.gb > 0 && cfg.data_plan.only_metered;
                     let want = stats::Want {
                         plan: cfg.data_plan,
@@ -3488,6 +3492,7 @@ fn spawn_sampler(app: AppHandle) {
                             || cfg.mode_auto.battery
                             || cfg.alerts.enabled && cfg.alerts.battery_low > 0
                             || has("batt")
+                            || cfg!(not(target_os = "macos")) && cfg.tray_number == "batt"
                             || aw.low_battery > 0
                             || aw.on_power
                             || aw.battery_above > 0
@@ -3640,12 +3645,15 @@ fn spawn_sampler(app: AppHandle) {
                     } else {
                         (false, false)
                     };
+                    let ruled = when_tick(&a, &cfg, &snap, when, privacy.0 || privacy.1);
                     let candidate = if powerbank || lock(&st.lid).armed {
                         None
                     } else if cfg.mode_auto.thermal && snap.thermal >= 2 {
                         Some(modes::Mode::Cooldown)
                     } else if cfg.mode_auto.meeting && (privacy.0 || privacy.1) {
                         Some(modes::Mode::Meeting)
+                    } else if ruled.is_some() {
+                        ruled
                     } else if cfg.mode_auto.battery && on_battery {
                         Some(modes::Mode::BatterySaver)
                     } else {
@@ -3947,7 +3955,6 @@ fn spawn_sampler(app: AppHandle) {
                         lock(&st.wifi_roam).observe(w.ssid.as_deref(), w.bssid.as_deref(), now);
                     }
                     personal_tick(&a, &st, &cfg);
-                    when_tick(&a, &cfg, &snap, when, privacy.0 || privacy.1);
                     moments_tick(&a, &cfg.hide, &snap);
                     if !dark {
                         // Only the chevron's tooltip shows this count, and it lists every running app.
@@ -4027,6 +4034,8 @@ fn spawn_sampler(app: AppHandle) {
                     let wait = (t - now).num_seconds() - i64::from(cfg.schedule.warn_s);
                     tick.min(wait.max(0) as u64 + 1)
                 });
+                // Ticks can be a minute apart: a layout that has to change does not wait for the next one.
+                let tick = if !dark && !cfg.paused && lock(&st.when).undecided() { tick.min(when::SETTLE.as_secs()) } else { tick };
                 thread::park_timeout(Duration::from_secs(tick));
             }
         })
@@ -5339,8 +5348,8 @@ fn moments_tick(app: &AppHandle, cfg: &HideSettings, snap: &stats::Snapshot) {
 }
 
 /// Layouts that switch by themselves and icons with a condition of their own (`when`). Runs with every tick;
-/// `needs` is what the sampler was asked to read for them.
-fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: when::Needs, call: bool) {
+/// `needs` is what the sampler was asked to read for them. Returns the mode the rules ask for.
+fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: when::Needs, call: bool) -> Option<modes::Mode> {
     /// Looking through every running app is not for each tick.
     static RUNNING: Mutex<(Option<Instant>, Vec<String>)> = Mutex::new((None, Vec::new()));
     let st = app.state::<AppState>();
@@ -5360,10 +5369,10 @@ fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: whe
         now: history::unix_now(),
     };
     let before = layout_in_use(&st, cfg);
-    let icons = {
-        let mut rt = lock(&st.when);
-        rt.observe_layout(&cfg.layouts.auto, &facts, Instant::now());
-        rt.observe_icons(&cfg.hide, hide::supported(), &facts, Instant::now())
+    let (icons, mode) = {
+        let (mut rt, at) = (lock(&st.when), Instant::now());
+        rt.observe_layout(&cfg.layouts.auto, &facts, at);
+        (rt.observe_icons(&cfg.hide, hide::supported(), &facts, at), rt.observe_mode(&cfg.mode_when, &facts, at))
     };
     let icons_changed = moments::matter(icons);
     let after = layout_in_use(&st, cfg);
@@ -5373,6 +5382,7 @@ fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: whe
     } else if icons_changed {
         rehide(app);
     }
+    mode
 }
 
 /// Looks which display the pointer is on while one of them keeps every icon (`hide.show_on`): reveals there, and
@@ -6476,7 +6486,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
             })
         });
     }
-    let names_wifi = |s: &Settings| !s.awake.wifi.is_empty() || when::names_wifi(&s.layouts, &s.hide);
+    let names_wifi = |s: &Settings| !s.awake.wifi.is_empty() || when::names_wifi(s);
     if !names_wifi(&old) && names_wifi(&new) {
         let a = app.clone();
         thread::spawn(move || {
@@ -8681,6 +8691,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if shown && was_hidden {
                 st.ui_open.fetch_add(1, Relaxed);
             } else if !shown && !was_hidden {
+                st.pop_ready.store(true, Relaxed);
                 st.ui_open.fetch_sub(1, Relaxed);
                 st.closed_at.store(st.now_ms(), Relaxed);
                 *lock(&st.procs) = None;
@@ -8690,6 +8701,12 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             Ok(Value::Null)
         }
         "ui_take" => to_json(lock(&st.ui_req).take()),
+        // A dashboard started ahead of the click is ready: whatever was clicked meanwhile is its answer.
+        "ui_ready" => {
+            let mut req = lock(&st.ui_req);
+            st.pop_ready.store(true, Relaxed);
+            to_json(req.take())
+        }
         // Saved daily totals (today's running numbers are in the snapshot).
         "usage_history" => {
             let u = history::Usage::load(&st.data_dir.join("usage.json"));
@@ -8917,6 +8934,8 @@ pub fn run() {
         tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("bw-async").enable_all().build().expect("tokio runtime");
     tauri::async_runtime::set(rt.handle().clone()); // `rt` lives until the process exits
 
+    #[cfg(target_os = "linux")]
+    glib::set_application_name("Top Frame");
     let app = tauri::Builder::default()
         // Preserve the existing launch-at-login registration across the app rename.
         .plugin(tauri_plugin_autostart::Builder::new().app_name("TopFrame").build())
@@ -8964,6 +8983,7 @@ pub fn run() {
                 trim_in: AtomicU32::new(3),
                 pop_pid: Mutex::new(None),
                 pop_hidden: AtomicBool::new(false),
+                pop_ready: AtomicBool::new(false),
                 ui_req: Mutex::new(None),
                 set_pid: Mutex::new(None),
                 sampler: OnceLock::new(),

@@ -5,6 +5,62 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.1.3
+
+**The dashboard opens faster, modes follow your own rules, and Windows and Linux gain Wi-Fi.** Rules for modes are off until you add one.
+
+### Added
+
+- **Modes that switch on by your own rules:** Gaming while a game runs, Work on the office Wi-Fi on weekdays, Battery Saver below 30%. The
+  first rule that fits wins, Top Frame tells you three seconds before it switches, and Undo cancels it. Settings › Alerts › Automatic modes.
+- **Wi-Fi on Windows and Linux.** The Wi-Fi card (Customize on the Overview) shows the name, signal and channel, and lists nearby
+  networks. Linux also shows the link speed and has the on/off switch. Alerts, rules and the keep-awake trigger for a network by name
+  work with it. Windows asks for Location only if you press Scan; the card does without.
+- **The tray icon can be a live number** on Windows and Linux: CPU load, memory in use or the battery level. It turns red at 90%, or at
+  20% battery. Settings › Menu bar › Tray icon.
+- **Linux: the readings you pick for the menu bar stand beside the tray icon**, on desktops that show a label there (GNOME with the
+  AppIndicator extension, for example). Before, they showed up nowhere.
+
+### Changed
+
+- **The dashboard opens faster.** It starts loading while the pointer rests on its menu bar icon, so the click only has to show it. If no
+  click comes within 8 seconds it frees its memory again. Settings › Dashboard › “Keep the dashboard ready after closing” set to Off turns
+  this off too, and so do the modes that save power.
+- **Settings › Hide icons starts with what you need first:** the switch, then the apps and system items to hide, then how the icons
+  come back. The rest is folded into one line each, with a few words on what is inside, and opens by itself where something is set.
+- **Permission messages on that page say what does not work and what to do.** The one for Input Monitoring shows only while hiding is
+  on and hover, middle click or a click elsewhere needs it, and it goes once macOS allows it.
+
+### Fixed
+
+- **Disks have readable names on Windows and Linux.** Linux shows System, Backup or films instead of `/dev/nvme0n1p2`, leaves out the boot
+  partitions and lists a disk that is mounted twice once. Windows adds the drive letter.
+- **Linux: the Processes page lists programs, not their threads.** One browser could fill the whole memory list with rows of the same
+  size. Names longer than 15 letters are shown whole.
+- Settings and Customize no longer offer cards and modules that only a Mac can fill, such as Reminders, Focus and Time Machine,
+  and the Menu bar page no longer warns that there is “no room”.
+- A disk with a very long name no longer pushes its size out of the card.
+- A camera, hotspot or countdown item with an icon or text of your own stays hidden while it has nothing to show.
+- Time Machine keeps the date of the last backup while the backup disk is unplugged, so an old backup is still marked.
+- With a data plan for metered networks, monitoring no longer stops for good after the Mac's clock was once set too far ahead.
+- A layout that switches by itself does so within seconds, also in Battery Saver, where it took up to two minutes.
+- Weather just below zero reads 0° instead of -0°, and the chevron says “1 icon hidden” for a single icon.
+- **The smallest Settings window:** in Menu bar, the style menu and the icon field no longer cover a reading's name, and Remove, the
+  arrows and the icon spacing choices stay inside their box.
+- **The narrowest dashboard:** the tab names no longer touch the next tab, and health notes are shown whole, not cut off. With larger text,
+  long names in Tools stay readable and the hints in the time fields fit.
+- **Alerts:** a long text in Recent alerts no longer pushes out the alert's name, and each switch stays beside its name in a small window.
+- **Network:** "No connection" and the sign-in notice go across the whole width of a wide dashboard, and a data plan of 1000 GB or more is
+  counted in GB on both sides.
+- **Largest text sizes:** system icons in the icon list line up with the others.
+- **Speed test:** the card no longer says there are no results right under the result of the test you just ran.
+- **Battery:** dates are written the way your Mac writes them and no longer break in two, Presets hides when there are none, and the
+  buttons no longer touch the edge of their box.
+- Accent colour: the picker starts at the accent in use instead of black, and the theme's own accent shows when it is selected.
+- In a wide dashboard, the cards in Tools are no longer stretched to the height of the one beside them.
+- Spacing and alignment in Folders & layouts, icon conditions, Countdowns, Backup, Quiet hours, Plugins, the details of a tile and the
+  list of keyboard shortcuts.
+
 ## 5.1.2
 
 **The menu bar changes with what you are doing, and many repairs.** Conditions and layouts are off until you add one, and Top Frame

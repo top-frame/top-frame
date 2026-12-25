@@ -41,7 +41,7 @@ Switch the plugin off when you have your answer.
   table can contain the names of apps that were busy. No files are sent.
 - Until a question and a model are set, the plugin does not connect to anything.
 - The key is stored in a file only your user can read, and is cut out of everything the plugin prints.
-- The plugin can read Top Frame's recordings and settings, and cannot change them.
+- The plugin can read Top Frame's recordings and cannot change them. It cannot read the settings of the app.
 
 ## What it knows
 

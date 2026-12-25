@@ -104,7 +104,8 @@ also in `plainSettings` is shown in Settings, may be short, and may appear in th
   CPU time more than `timeoutSeconds`.
 - Tools that talk to a system service can fail even though they start: `ioreg` works, but test each one with
   the lint script.
-- `/bin/sh` is bash 3.2.
+- `/bin/sh` is bash 3.2. Inside `$( )`, give every `case` pattern its opening bracket, `(yes) echo 1 ;;`, or the script
+  does not start. A newer bash on Linux accepts it without, so the check there does not notice.
 
 ## Rules for a good plugin
 

@@ -2,6 +2,8 @@
 //! compact widget image (see `widget`): a two-line label and value, plus an optional mini
 //! chart, ring or capsule. Nothing here creates a window or web view.
 
+#[cfg(not(target_os = "macos"))]
+use crate::platform::tray_number;
 use crate::{
     app, fmt, hide, ping,
     settings::Settings,
@@ -15,7 +17,6 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-#[cfg(target_os = "macos")]
 use tauri::image::Image;
 use tauri::{
     menu::Menu,
@@ -735,7 +736,8 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             let unit = cfg.weather.unit.as_str();
             match &ctx.weather {
                 Some(r) => {
-                    let t = weather::convert(r.temp_c, unit);
+                    // `+ 0.0`: just below zero rounds to minus zero, which would print as `-0°C`.
+                    let t = weather::convert(r.temp_c, unit).round() + 0.0;
                     // Temperature and condition, the two things the bar is for; the rest is detail.
                     let cond: String = r.condition.chars().take(14).collect();
                     let value = format!("{t:.0}{} {cond}", weather::degree(unit));
@@ -854,6 +856,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             parts: vec![Part::Glyph { style: cfg.hide.chevron_style.clone(), open: ctx.hide_open }],
             tip: match ctx.hidden_icons {
                 0 => "Reveal or hide menu bar icons".into(),
+                1 => "1 icon hidden. Reveal or hide menu bar icons".into(),
                 n => format!("{n} icons hidden. Reveal or hide menu bar icons"),
             },
         },
@@ -878,6 +881,11 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
         return Face { parts: vec![], tip: String::new() };
     }
     let mut face = base_face(module, cfg, s, v, ctx);
+    // An item that hides itself (no camera in use, no hotspot) stays hidden: an icon or a template only
+    // changes how it looks.
+    if face.parts.is_empty() {
+        return face;
+    }
     // F13: a custom icon replaces the module's drawn face, keeping its tooltip.
     if let Some(icon) = cfg.bar_icons.get(module).filter(|i| crate::settings::valid_icon(i)) {
         face.parts = vec![Part::Icon { text: icon.clone(), symbol: crate::settings::icon_is_symbol(icon) }];
@@ -1085,6 +1093,9 @@ struct Item {
     dark: bool,
     tip: String,
     tip_at: Instant,
+    /// The number drawn as the icon, `None` for the logo.
+    #[cfg(not(target_os = "macos"))]
+    number: Option<(u8, bool)>,
 }
 
 #[derive(Default)]
@@ -1107,12 +1118,17 @@ impl Bar {
     }
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(any(test, target_os = "macos", target_os = "linux"))]
 fn hash(bytes: &[u8]) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
     bytes.hash(&mut h);
     h.finish()
+}
+
+/// Whether a left click on this status item opens the dashboard; the others act on their own.
+fn opens_dashboard(module: &str) -> bool {
+    !matches!(module, "awake" | CHEVRON) && !is_extra(module)
 }
 
 fn click_handler(module: String) -> impl Fn(&TrayIcon<Wry>, TrayIconEvent) + Send + Sync + 'static {
@@ -1121,6 +1137,14 @@ fn click_handler(module: String) -> impl Fn(&TrayIcon<Wry>, TrayIconEvent) + Sen
         // The list may have changed since: read again while the pointer comes for it.
         if crate::itemmenu::has(&module) && matches!(ev, TrayIconEvent::Enter { .. }) {
             app::refresh_item_menu(app, &module);
+        }
+        if opens_dashboard(&module) {
+            match ev {
+                TrayIconEvent::Enter { .. } => ui::pointer_on(app),
+                TrayIconEvent::Leave { .. } => ui::pointer_off(),
+                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Down, .. } => ui::pointer_down(app),
+                _ => {}
+            }
         }
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, position, .. } = ev {
             if module == "media" {
@@ -1447,11 +1471,28 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>
         dark: false,
         tip: "Top Frame".into(),
         tip_at: Instant::now(),
+        number: None,
     });
     Ok(())
 }
 
-/// Windows and Linux: refreshes the tooltip with the bar's text, throttled like macOS's tips.
+/// The readings as one line of text, for the label Linux desktops can show beside a tray icon.
+#[cfg(any(target_os = "linux", test))]
+fn label_text(parts: &[Part]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for part in parts {
+        match part {
+            Part::Mini { label, value, .. } => out.push(format!("{label} {value}")),
+            Part::Value { text, .. } => out.push(text.clone()),
+            Part::Rows { up, down } => out.push(format!("↓{down} ↑{up}")),
+            _ => {}
+        }
+    }
+    out.join("  ")
+}
+
+/// Windows and Linux: refreshes the tooltip with the bar's text, throttled like macOS's tips. A Linux tray
+/// has no tooltip; there the text stands beside the icon.
 #[cfg(not(target_os = "macos"))]
 pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx, paused: bool) -> bool {
     bar.updated = true;
@@ -1463,6 +1504,27 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
         let _ = it.tray.set_tooltip(Some(tip.as_str()));
         it.tip = f.tip;
         it.tip_at = Instant::now();
+    }
+    let number = if paused { None } else { tray_number::reading(cfg, s) };
+    if number != it.number {
+        let side = tray_number::SIDE as u32;
+        let icon = match number {
+            Some(n) => Some(Image::new_owned(tray_number::draw(n), side, side)),
+            None => it.tray.app_handle().default_window_icon().cloned(),
+        };
+        if it.tray.set_icon(icon).is_ok() {
+            it.number = number;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if f.parts != it.parts {
+        let text = label_text(&f.parts);
+        let key = hash(text.as_bytes());
+        if key != it.picture {
+            let _ = it.tray.set_title(Some(text.as_str()));
+            it.picture = key;
+        }
+        it.parts = f.parts;
     }
     false
 }
@@ -1899,6 +1961,18 @@ mod tests {
     /// Weather and Time Machine faces: honest when there is nothing to show, and never blank once a
     /// reading exists.
     #[test]
+    fn an_icon_or_a_template_does_not_show_an_item_that_hides_itself() {
+        let mut cfg = Settings::default();
+        cfg.bar_icons.insert("privacy".into(), "video.fill".into());
+        cfg.bar_templates.insert("hotspot".into(), "Phone {value}".into());
+        let (s, v) = (snap(), view(None));
+        assert!(face("privacy", &cfg, &s, &v, &Ctx::default()).parts.is_empty(), "no app uses the camera");
+        assert!(face("hotspot", &cfg, &s, &v, &Ctx::default()).parts.is_empty(), "not on a hotspot");
+        let ctx = Ctx { privacy: (true, false), ..Ctx::default() };
+        assert_eq!(face("privacy", &cfg, &s, &v, &ctx).parts, vec![Part::Icon { text: "video.fill".into(), symbol: true }]);
+    }
+
+    #[test]
     fn weather_and_timemachine_faces() {
         let mut cfg = Settings::default();
         // No reading yet: a dash, never a made-up value, and the tip says what to do.
@@ -1927,6 +2001,11 @@ mod tests {
         let f = face("weather", &cfg, &snap(), &view(None), &ctx);
         assert_eq!(f.parts, vec![mini("WX", "46°F Overcast", "100°F Overcast")]);
         assert!(f.tip.contains("Berlin, DE") && f.tip.contains("Overcast"));
+        // Just below zero is 0°, not -0°.
+        cfg.weather.unit = "C".into();
+        let cold = Ctx { weather: Some(weather::Reading { temp_c: -0.4, ..reading.clone() }), ..Ctx::default() };
+        assert_eq!(face("weather", &cfg, &snap(), &view(None), &cold).parts, vec![mini("WX", "0°C Overcast", "100°F Overcast")]);
+        cfg.weather.unit = "F".into();
 
         // Air quality on adds its AQI as a second part; the temperature face is unchanged.
         cfg.weather.air_quality = true;
@@ -2059,6 +2138,21 @@ mod tests {
         // German puts the day first: the layout follows the locale, not the English one.
         assert_eq!(ns_month_day(sep30.timestamp() as f64, Some("de_DE")).as_deref(), Some("30. Sept."));
         assert!(date_reserve().chars().count() >= "Sep 30".len());
+    }
+
+    #[test]
+    fn the_label_of_a_linux_tray_reads_like_the_bar() {
+        let value = |text: &str| Part::Value { text: text.into(), reserve: "".into() };
+        let parts = [
+            Part::Mini { label: "CPU".into(), value: "12%".into(), reserve: "100%".into() },
+            Part::Capsule(0.12),
+            Part::Separator,
+            Part::Rows { up: "3K".into(), down: "1.2M".into() },
+            Part::Separator,
+            value("14 ms"),
+        ];
+        assert_eq!(label_text(&parts), "CPU 12%  ↓1.2M ↑3K  14 ms");
+        assert_eq!(label_text(&[Part::Glyph { style: "dots".into(), open: false }]), "");
     }
 
     #[test]
@@ -2257,5 +2351,15 @@ mod tests {
         assert_eq!(v["unplaced"], serde_json::json!(["mem"]));
         assert!(items.iter().any(|i| i["module"] == "mem" && i["unplaced"] == true), "{v}");
         assert!(items.iter().all(|i| i["width_px"].as_f64().is_some_and(|w| w > 0.0 || !cfg!(target_os = "macos"))), "{v}");
+    }
+
+    #[test]
+    fn only_items_that_open_the_dashboard_start_it_early() {
+        for m in ["cpu", "mem", "batt", MAIN] {
+            assert!(opens_dashboard(m), "{m}");
+        }
+        for m in [CHEVRON, "awake", "media", "notifications", "lock", "app:com.example.a", "sc:Focus", "sep:1"] {
+            assert!(!opens_dashboard(m), "{m} acts on its own");
+        }
     }
 }

@@ -1,7 +1,7 @@
 {
   "name": "top-frame",
   "private": true,
-  "version": "5.1.2",
+  "version": "5.1.3",
   "description": "Free open-source Bartender alternative: hide menu bar icons, monitor CPU, GPU, RAM, battery and temps, ping and DNS, keep awake.",
   "license": "GPL-3.0-or-later",
   "author": "OLLAMA123 & Sollama123",

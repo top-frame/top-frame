@@ -120,7 +120,7 @@ html[data-theme="frosted"] { color-scheme: light;
 }
 
 /* Plugin manager cards. */
-.plugin-head,.plugin-card-top,.plugin-actions { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.plugin-card-top,.plugin-actions { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .plugin-head h2 { margin:0; }
 .plugin-install { display:flex; gap:8px; margin:12px 0; }
 .plugin-install .input { flex:1; min-width:0; }
@@ -175,15 +175,17 @@ html.dense .ch { margin-bottom: 7px; }
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .swatches button { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .2); }
 .swatches button.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--c); }
+/* The theme's own accent has no colour of its own to ring it with. */
+.swatches button.auto.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
 .swatches button.auto { background: conic-gradient(#ff3b30, #ff9500, #ffcc00, #34c759, #007aff, #af52de, #ff3b30); }
 .swatches input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
 .swatches input[type=color]::-webkit-color-swatch { border: 0; border-radius: calc(7px * var(--sq)); }
-.swatches input[type=color] { width: 30px; height: 24px; padding: 0; border: 0; background: none; }
+.swatches input[type=color] { width: 22px; height: 22px; padding: 0; border: 0; background: none; }
 
 /* Keyboard shortcut recorder and cheat sheet. */
 .keyrec { min-width: 130px; padding: 5px 10px; border-radius: calc(8px * var(--sq)); border: 0; background: var(--well); font: 600 12px/1.3 var(--font); color: var(--fg); text-align: center; }
 .keyrec.rec { box-shadow: 0 0 0 2px var(--accent); color: var(--sel-t); }
-.keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; padding: 6px 10px 10px; }
 .keys kbd { justify-self: start; }
 .daychips { display: flex; gap: 4px; flex-wrap: wrap; }
 .daychips label { padding: 4px 9px; border-radius: 99px; background: var(--well); font-size: 12px; cursor: pointer; }

@@ -110,13 +110,26 @@ def close_menu():
     time.sleep(.5)
 
 
+def dashboard(rest):
+    """Clicks the CPU item after the pointer has rested on it for `rest` ms: what click.swift says about the dashboard."""
+    rect = next(i["rect"] for i in json.loads(topframe("bar-rects")) if i["module"] == "cpu")
+    (unit, at), size = next(iter(rect["position"].items())), next(iter(rect["size"].values()))
+    middle = at["x"] + size["width"] / 2, at["y"] + size["height"] / 2
+    return json.loads(sh(work / "click", *middle, rest, *(["px"] if unit == "Physical" else [])).stdout)
+
+
+def keep_ready(seconds):
+    ask("settings_set", {"settings": ask("settings_get")["ok"] | {"ui_keep_s": seconds}})
+
+
 def opens(name, what):
     before = logs[name].read_text().count("open")
     said = topframe("open-icon", f"Menu{name}")
     check(soon(lambda: logs[name].read_text().count("open") == before + 1, 3), what, said)
 
 
-sh("swiftc", "-O", "-o", work / "menu", here / "menu.swift", timeout=300)
+for name in "menu", "click":
+    sh("swiftc", "-O", "-o", work / name, here / f"{name}.swift", timeout=300)
 grant = ("INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,flags,"
          f"indirect_object_identifier) VALUES('kTCCServiceAccessibility','{BUNDLE}',0,2,4,1,0,'UNUSED');")
 sh("sudo", "sqlite3", "/Library/Application Support/com.apple.TCC/TCC.db", grant)
@@ -171,6 +184,27 @@ time.sleep(4)
 check(not same(screen(), closed), "and stays open")
 center("and closes, too", False)
 check(soon(lambda: icons() and CLOCK not in icons()), "the clock hides again after", icons())
+
+# The dashboard starts out of sight while the pointer rests on its icon, and the click only shows it.
+for rest, ready, what in (0, 0, "a click opens the dashboard"), (2000, 5, "a dashboard started before the click opens"):
+    times = []
+    for _ in range(3):
+        keep_ready(ready)
+        seen = dashboard(rest)
+        times.append(seen["ms"])
+        good = seen["ms"] >= 0 and not seen["early"] and not seen["front_changed"]
+        if not good:
+            break
+        time.sleep(1)
+        close_menu()  # Escape only reaches a dashboard that has the keyboard
+        good = soon(lambda: sh(work / "click").stdout.strip() == "false", 4)
+        keep_ready(0)
+        time.sleep(6)  # a kept one is gone after five seconds
+        if not good:
+            seen = "Escape did not close it"
+            break
+    check(good, what, seen)
+    print(f"     {times} ms after the click")
 
 for p in started[::-1]:
     p.terminate()

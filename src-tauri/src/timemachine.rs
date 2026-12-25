@@ -131,6 +131,18 @@ fn still_stands(prev: &Reading, now: &Reading) -> bool {
     prev.error.is_none() && now.error.is_none() && (now.running || !prev.running)
 }
 
+/// Fills in the newest backup from the reading before when `tmutil` could not name it: an unplugged backup
+/// disk does not undo the backup on it, and that is when an old one has to be noticed.
+pub fn keep_last(r: &mut Reading, before: Option<&Reading>) {
+    if let Some(p) = before.filter(|p| r.last.is_none() && !r.off && ids(p) == ids(r)) {
+        r.last = p.last;
+    }
+}
+
+fn ids(r: &Reading) -> Vec<&str> {
+    r.destinations.iter().map(|d| d.id.as_str()).collect()
+}
+
 /// Read Time Machine. Each `tmutil` call is bounded; a missing reply is reported as unknown. With
 /// `prev` (a recent reading) only the status is asked, unless a backup has ended since. Also says
 /// whether everything was asked.
@@ -204,6 +216,22 @@ mod tests {
         assert_eq!(pct, None, "-1 is not measurable");
         assert_eq!(parse_status("Percent = \"1\";").2, Some(100.0));
         assert_eq!(parse_status("Percent = \"42\";").2, Some(42.0));
+    }
+
+    #[test]
+    fn an_unplugged_disk_does_not_forget_the_last_backup() {
+        let disk = |id: &str| vec![Dest { id: id.into(), ..Dest::default() }];
+        let before = Reading { last: Some(1000), destinations: disk("A"), ..Reading::default() };
+        let after = |r: Reading| {
+            let mut r = r;
+            keep_last(&mut r, Some(&before));
+            r.last
+        };
+        let r = Reading { destinations: disk("A"), ..Reading::default() };
+        assert_eq!(after(r.clone()), Some(1000));
+        assert_eq!(after(Reading { last: Some(2000), ..r.clone() }), Some(2000), "a newer answer counts");
+        assert_eq!(after(Reading { destinations: disk("B"), ..r.clone() }), None, "another disk has its own backups");
+        assert_eq!(after(Reading { off: true, destinations: vec![], ..r }), None);
     }
 
     #[test]

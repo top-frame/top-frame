@@ -273,6 +273,8 @@
   /** A KeyboardEvent.code Top Frame can bind (the tray checks the same list). */
   const bindable = (c) => /^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|20))$/.test(c) || c in KEYSYM;
   // Local date, not UTC: an export made at 19:00 in California is still the 9th, not the 10th.
+  /** "2026-10-25" as this Mac writes a date, such as "Oct 25, 2026". Anything else stays as it is. */
+  const niceDay = (day) => (/^\d{4}-\d\d-\d\d$/.test(day) ? new Date(day + "T12:00").toLocaleDateString([], { dateStyle: "medium" }).replace(/ /g, "\u00a0") : day); // never cut in two at the end of a line
   const isoDay = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   async function exportUsage() {
     const h = await call("usage_history"); if (!ok(h)) return h;
@@ -614,7 +616,7 @@
         if (GO[f.go]) row.append(btn(GO[f.go][0], GO[f.go][1], "mini"));
         return row;
       }));
-      set(r.peaks, `Peaks since open · CPU ${pct(peaks.cpu)} · Mem ${pct(peaks.mem)} · ↓ ${rate(peaks.down)}/s${peaks.temp ? " · " + tmp(peaks.temp) : ""}`);
+      set(r.peaks, `Peaks · CPU ${pct(peaks.cpu)} · Mem ${pct(peaks.mem)} · ↓ ${rate(peaks.down)}/s${peaks.temp ? " · " + tmp(peaks.temp) : ""}`);
     };
     return c;
   }
@@ -734,6 +736,13 @@
   const diagBtn = (msg) => btn("Copy diagnostics", async () => { const r = await call("diagnostics"); const yes = ok(r) && (await copyText(r)); msg.className = yes ? "msg" : "msg err"; msg.textContent = yes ? "Copied" : ok(r) ? "Could not copy" : errText(r); });
   /** Names a card from its title, and makes the title a heading so heading navigation reaches each card. */
   const nameCard = (c) => { const t = $(".ct", c); t.id = "ct" + ++gid; t.setAttribute("role", "heading"); t.setAttribute("aria-level", "3"); c.setAttribute("role", "group"); c.setAttribute("aria-labelledby", t.id); return c; };
+  // Cards and menu bar modules that only macOS can fill; Bluetooth and temperatures depend on the platform.
+  const MAC_READINGS = ["privacy", "meeting", "reminders", "focus", "personal", "audio", "timemachine"];
+  const readable = ([id]) => {
+    if (!portable()) return true;
+    const p = (lastDash || ctxData)?.platform || {};
+    return !(MAC_READINGS.includes(id) || (p.bluetooth === false && ["bt", "btbatt"].includes(id)) || (p.sensors === false && ["temp", "fan"].includes(id)));
+  };
   const MAC_CARDS = new Set(["Charge limit", "Lid action", "Mac", "Now playing", "Starts at login", "Menu bar icons", "Speed test", "Network by app", "App bandwidth history", "Clipboard history", "Plugins"]);
   const card = (title, ico, right) => {
     const c = tpl(`<section class="card"><div class="ch">${badge(ico)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
@@ -939,7 +948,7 @@
     lid: ["close the lid", "closing the lid", "poweroff restart when the lid closes"],
     schedule: ["scheduled poweroff", "restart at a set time", "sleep timer"],
     ping: ["ping hosts", "packet loss", "dns servers", "internet connection", "public ip address", "data usage cap", "metered wifi", "vpn location", "monthly data plan limit allowance hotspot tethering"],
-    alerts: ["notifications", "quiet hours", "disk space", "low battery", "cpu temperature", "webhook", "automation rules", "weekly summary"],
+    alerts: ["notifications", "quiet hours", "disk space", "low battery", "cpu temperature", "webhook", "automation rules", "weekly summary", "automatic modes", "switch to gaming work meeting mode automatically while an app runs"],
     dvr: ["system history", "recording", "timeline replay", "incident report", "memory leak"],
     plugins: ["plugin store", "add-ons extensions widgets"],
     about: ["version", "release notes", "changelog", "backup restore", "export import settings", "reset all settings", "diagnostics", "command line terminal"],
@@ -1228,6 +1237,7 @@
         const t = await call("wifi_timer"); if (!done(t)) return;
         set(wLeft, !t ? "" : t.error ? "Could not switch back on: " + t.error : t.left > 0 ? `Back on in ${Math.ceil(t.left / 60)} min` : "Switching back on…");
       };
+      w.sws = [sw, wOff];
       wOff.append(el("span", "sub", "Off for"), btn("30 min", offFor(30), "mini"), btn("1 h", offFor(60), "mini"), wLeft);
       w.append(wOff, scanPanel());
     }
@@ -1349,6 +1359,7 @@
       const rowOf = (label, prefKey, def, items, hiddenList) => {
         const chips = el("div", "mods"), cur = () => pref(prefKey, def).split(",").filter(Boolean);
         const sync = () => { const list = cur(); [...chips.children].forEach((lab, i) => { const cb = lab.querySelector("input"); if (cb) cb.checked = list.includes(items[i][0]) !== hiddenList; }); };
+        chips.items = items;
         items.forEach(([id, name]) => chips.append(checkLabel(name, cur().includes(id) !== hiddenList, (on) => {
           const list = cur().filter((x) => x !== id);
           if (on !== hiddenList) list.push(id);
@@ -1396,10 +1407,10 @@
       // so a change made in Settings while it was closed shows up ticked.
       const panel = ov.customPanel, chips = () => panel.querySelectorAll(".mods");
       const rebuild = () => {
-        const defs = [[TILE_DEFAULT, "tiles", false], [CARDS_OFF, "cards", true]], items = [TILES, CARDS];
+        const defs = [[TILE_DEFAULT, "tiles", false], [CARDS_OFF, "cards", true]];
         chips().forEach((box, n) => {
           const list = pref(defs[n][1], defs[n][0]).split(",").filter(Boolean);
-          [...box.children].forEach((lab, i) => { const cb = lab.querySelector("input"); if (cb) cb.checked = list.includes(items[n][i][0]) !== defs[n][2]; });
+          [...box.children].forEach((lab, i) => { const cb = lab.querySelector("input"); lab.hidden = !readable(box.items[i]); if (cb) cb.checked = list.includes(box.items[i][0]) !== defs[n][2]; });
         });
       };
       ov.customRebuild = rebuild;
@@ -1433,7 +1444,7 @@
         const key = JSON.stringify([cur, st.rows.map((r) => r[0]), extra.map((r) => r[0])]);
         swap(bodyEl, key, () => [
           ...(st.rows.length ? [kvEl(st.rows)] : []),
-          ...(extra.length ? [el("div", "sub", "Details"), listEl(extra)] : []),
+          ...(extra.length ? [el("div", "sub pop-more", "Details"), listEl(extra)] : []),
           ...(vals.length ? [] : [el("div", "sub", "No further readings for this module right now.")]),
         ]);
         if (bodyEl.dataset.k === key) $$(".kv > :nth-child(even), .li > :last-child", bodyEl).forEach((n, i) => set(n, vals[i]));
@@ -1582,7 +1593,7 @@
       case "wifi": {
         const w = s.wifi;
         if (!w || !w.on) { set("Wi-Fi", w ? "Off" : "—", w ? "Wi-Fi is switched off" : "No Wi-Fi reading"); break; }
-        set("Wi-Fi", w.rssi ? w.rssi + " dBm" : "—", w.ssid || (w.name_access === "ask" ? "Name needs Location access" : "Not on Wi-Fi"));
+        set("Wi-Fi", w.rssi ? w.rssi + " dBm" : "—", w.ssid || (w.name_access === "ask" ? "Name needs Location access" : w.rssi ? "Connected" : "Not on Wi-Fi"));
         kv(["Network", w.ssid || "not shared"]); kv(["Signal", w.rssi ? `${w.rssi} dBm (${wifiBars(w.rssi)} of 4 bars)` : "—"]); kv(["Noise", w.noise ? w.noise + " dBm" : "—"]);
         kv(["Link rate", w.tx_rate ? w.tx_rate + " Mbit/s" : "—"]); kv(["Channel", w.channel ? `${w.channel} (${bandText(w.band)})` : "—"]); kv(["PHY", w.phy || "—"]);
         (d.wifi_roam || []).slice(0, 5).forEach((r) => extra.push(["Roam", `${r.ssid || r.to || "?"} · ${r.ts ? agoText(r.ts) : ""}`.trim()]));
@@ -1715,8 +1726,8 @@
   function openFinder() {
     const app = $(".app"); if (!app || $(".cmdk:not(.out)", app)) return;
     const seen = new Set(), items = [];
-    CARDS.forEach(([id, label]) => { if (!seen.has(id)) { seen.add(id); items.push([id, label]); } });
-    TILES.forEach(([id, label]) => { const key = TILE_CARD[id] || id; if (!seen.has(key)) { seen.add(key); items.push([key, label]); } });
+    CARDS.filter(readable).forEach(([id, label]) => { if (!seen.has(id)) { seen.add(id); items.push([id, label]); } });
+    TILES.filter(readable).forEach(([id, label]) => { const key = TILE_CARD[id] || id; if (!seen.has(key)) { seen.add(key); items.push([key, label]); } });
     const box = tpl(`<div class="cmdk cmdk-find" role="dialog" aria-modal="true" aria-label="Find a card"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="find-list" aria-autocomplete="list" placeholder="Find a card… (type a name, Enter opens more stats)"></div><div class="cmdk-l" id="find-list" role="listbox"></div></div></div>`);
     const q = $("input", box), list = $(".cmdk-l", box), previous = document.activeElement;
     let shown = items, sel = 0;
@@ -1752,7 +1763,8 @@
   // Weather (F1 + air quality), Time Machine (F2) and the countdown list (F12).
   // The display unit comes from the `weather.unit` setting (`tickOnce` reads it with the clocks).
   let weatherUnit = "C", weatherRefreshMin = 15;
-  const wxTemp = (c, d = 0) => ((weatherUnit === "F" ? (c * 9) / 5 + 32 : c).toFixed(d) + "°" + weatherUnit);
+  // Rounded first: -0.4 on its own would read "-0°".
+  const wxTemp = (c, d = 0) => (+(weatherUnit === "F" ? (c * 9) / 5 + 32 : c).toFixed(d)).toFixed(d) + "°" + weatherUnit;
   function drawWeatherCard(d) {
     const w = d.weather, air = d.air, err = d.weather_error, aerr = d.air_error;
     hide(ov.weather, !(w || err));
@@ -2472,7 +2484,7 @@
         if (r.name_access !== "restricted") why.append(" ", nameBtn(r.name_access));
         msg.append(why);
       } else if (hidden) msg.append(el("div", "sub", "Hidden networks do not broadcast their name."));
-      list.replaceChildren(...(r.networks.length ? r.networks.map((n) => liRow(`${n.ssid || "Hidden or needs Location access"}${n.joined ? " (joined)" : ""}`, `${bandText(n.band)} · ch ${n.channel} · ${n.rssi} dBm · ${n.security}`)) : [el("div", "sub", "No networks found.")]));
+      list.replaceChildren(...(r.networks.length ? r.networks.map((n) => liRow(`${n.ssid || (r.name_access === "allowed" ? "Hidden network" : "Hidden or needs Location access")}${n.joined ? " (joined)" : ""}`, `${bandText(n.band)} · ch ${n.channel} · ${n.rssi} dBm · ${n.security}`)) : [el("div", "sub", "No networks found.")]));
       // Congestion: how many networks share each channel, and the emptiest usual channels per band.
       const least = r.least.map((c) => `${bandText(c.band)} ch ${c.channel} (${c.count})`).join(" · ");
       const perChannel = r.channels.map((c) => `${bandText(c.band)} ch ${c.channel}: ${c.count}`).join(" · ");
@@ -2497,6 +2509,8 @@
     // BSSID, so an RSSI of 0 alone must not turn the card into "Not connected" (Astra F21).
     const r = ov.wifi.r, conn = w.on && (w.rssi !== 0 || !!(w.ssid || w.bssid));
     if (!ov.wifi.sw.disabled) ov.wifi.sw.checked = w.on;
+    // Windows: the reading is there, a switch is not.
+    ov.wifi.sws.forEach((n) => { n.hidden = lastDash?.platform?.os === "windows"; });
     ov.wifi.drawBack(w.on);
     const bars = !conn ? 0 : wifiBars(w.rssi);
     [...r.sig.children].forEach((b, i) => b.classList.toggle("on", i < bars));
@@ -2506,7 +2520,7 @@
     swap(r.q, qk, () => (q ? [chip(q[0], q[1])] : []));
     swap(r.name, !w.on ? "off" : !conn ? "idle" : w.ssid ? "n:" + w.ssid : "a:" + w.name_access, () => (
       !w.on ? ["Wi-Fi is off"] : !conn ? ["Not connected"] : w.ssid ? [w.ssid] : w.name_access === "allowed" ? ["Connected"] : w.name_access === "restricted" ? [el("span", "mut", "Name hidden by a profile on this Mac")] : [el("span", "mut", "Name hidden "), nameBtn(w.name_access)]));
-    set(r.meta, conn ? `${w.rssi} dBm${w.snr ? ` · SNR ${w.snr} dB` : ""} · ${w.band ? bandText(w.band) + " · " : ""}${w.channel ? "channel " + w.channel : "channel not reported"}` : w.on ? "Pick a network in Control Center" : "Switch it on to connect");
+    set(r.meta, conn ? `${w.rssi} dBm${w.snr ? ` · SNR ${w.snr} dB` : ""} · ${w.band ? bandText(w.band) + " · " : ""}${w.channel ? "channel " + w.channel : "channel not reported"}` : w.on ? (portable() ? "Pick a network in the system's network menu" : "Pick a network in Control Center") : lastDash?.platform?.os === "windows" ? "Switch it on in Windows to connect" : "Switch it on to connect");
     // F9: the full detail (BSSID, PHY mode, band, link speed, noise) with "not reported" for anything macOS hides.
     const rows = conn ? [
       ["BSSID", w.bssid || "not reported"],
@@ -2648,7 +2662,8 @@
     const left = p.limit - p.used, frac = p.used / Math.max(1, p.limit), over = p.pace != null && p.pace > p.limit;
     const month = (new Date(p.resets + "T12:00") - new Date(p.from + "T12:00")) / 864e5, gone = Math.min(1, Math.max(0, 1 - p.days_left / Math.max(1, month)));
     swap(box, JSON.stringify([size(p.used), p.limit, p.resets, p.days_left, p.since, p.pace && size(p.pace), p.level, p.only_metered]), () => {
-      const line = bar(frac, p.level === 100 ? "--bad" : p.level === 80 || over ? "--warn" : ""), mark = el("b", "dplan-now"), words = `${size(p.used)} of ${Math.round(p.limit / 1073741824)} GB used`;
+      const line = bar(frac, p.level === 100 ? "--bad" : p.level === 80 || over ? "--warn" : ""), mark = el("b", "dplan-now"), gbs = (n) => `${Math.round(n / 1073741824)} GB`,
+        words = `${p.used >= 1099511627776 ? gbs(p.used) : size(p.used)} of ${gbs(p.limit)} used`; // both in GB, as the plan is set
       line.setAttribute("role", "meter"); line.setAttribute("aria-label", "Data plan"); line.setAttribute("aria-valuemin", "0"); line.setAttribute("aria-valuemax", "100");
       line.setAttribute("aria-valuenow", String(Math.min(100, Math.round(frac * 100)))); line.setAttribute("aria-valuetext", words);
       mark.style.left = gone * 100 + "%"; mark.title = "Today, if you spread the plan evenly";
@@ -2937,7 +2952,7 @@
     // Cards are cheap to add and hard to find. Five labelled clusters beat a 16-card column.
     const sec = (title, one) => { const s = el("section", "tsec" + (one ? " one" : "")); s.append(el("h2", "", title)); p.append(s); return s; };
     tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents"), plugins: sec("Plugins") };
-    const speed = card("Speed test", "gauge"), sRow = el("div", "pill"), sRes = el("div");
+    const speed = card("Speed test", "gauge"), sRow = el("div", "pill"), sRes = el("div", "speed-res");
     const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and reports throughput and latency under load. About 30–60 s; fast lines use 1 GB or more.");
     const lat = (v) => (v == null ? "—" : ms(v));
     const mbps = (v) => (Number.isFinite(v) ? `${v.toFixed(0)} Mbit/s` : "—");
@@ -2991,7 +3006,8 @@
       logged = rows.length; drawSpeed();
       barChart(week, rows, (x) => x.down, (x) => `${new Date(x.t * 1000).toLocaleString()}: ↓ ${x.down.toFixed(0)} Mbit/s`);
       const low = Math.min(...rows.map((x) => x.down)).toFixed(0), high = Math.max(...rows.map((x) => x.down)).toFixed(0);
-      weekMsg.textContent = rows.length ? `Last 7 days: ${rows.length} result${rows.length === 1 ? "" : "s"}, ↓ ${low === high ? high : `${low}–${high}`} Mbit/s` : "Last 7 days: no results yet. Run a test, or schedule one in Settings.";
+      weekMsg.textContent = rows.length ? `Last 7 days: ${rows.length} result${rows.length === 1 ? "" : "s"}, ↓ ${low === high ? high : `${low}–${high}`} Mbit/s` : "No results yet. Run a test, or schedule one in Settings.";
+      hide(weekMsg, !rows.length && histGet().length > 0); // older results are listed above
     };
     hide(week, true);
     speed.append(sRow, sOut, sRes, speedHist, week, weekRow);
@@ -3046,7 +3062,7 @@
     tools.awakeLog = el("div", "list");
     aRow.append(tools.awakeMore, tools.awakeStop);
     const aMin = el("input"), aCustom = el("div", "pill");
-    aMin.type = "text"; aMin.placeholder = "Minutes (45), or a time (6:30 pm)"; aMin.style.flex = "1";
+    aMin.type = "text"; aMin.placeholder = "Minutes or 6:30 pm"; aMin.style.flex = "1";
     const startCustom = async () => {
       const m = minutesFrom(aMin.value);
       if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)", true); return; }
@@ -3089,7 +3105,7 @@
     tools.timerMore = btn("+5 min", () => { const left = (lastDash && lastDash.timer && lastDash.timer[0]) || 0; call("timer_start", { secs: left + 300 }).then(failToast); });
     tools.timerStop = btn("Stop", async () => { const r = await call("timer_stop"); if (!done(r)) toast(errText(r), true); }, "danger");
     tRow.append(tools.timerMore, tools.timerStop);
-    const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes (45), or a time (6:30 pm)"; tIn.style.flex = "1";
+    const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes or 6:30 pm"; tIn.style.flex = "1";
     const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)", true); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); };
     tIn.addEventListener("keydown", (e) => { if (e.key === "Enter") startTimer(); });
     tCustom.append(tIn, btn("Start", startTimer));
@@ -3356,7 +3372,7 @@
     barChart(chart, values, (x) => x[field], (x) => `${x.date || new Date(x.ts * 1000).toLocaleTimeString()} · ${num(x[field])}${unit}`);
     c.querySelectorAll(".history-detail").forEach((n) => n.remove());
     if (!values.length) { chart.after(el("div", "sub history-detail", "No history yet")); return; }
-    const last = at(values, -1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date || "Latest"} · ${num(last[field])}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
+    const last = at(values, -1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date ? niceDay(last.date) : "Latest"} · ${num(last[field])}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
     chart.after(detail);
   }
   /** NVMe health the disk history stores (spare, critical warning, media errors), from the latest row that has them. */
@@ -3493,7 +3509,7 @@
       const df = r.disk_forecast;
       if (df) {
         out.push(kvEl([["Free", `${size(df.free)} of ${size(df.total)}${df.used_pct != null ? " (" + Math.round(df.used_pct) + "% used)" : ""}`],
-          ["Trend", df.days_left != null ? `${size(df.per_day)}/day · full in ${Math.round(df.days_left)} days (${df.full_by})` : (df.note || "not shrinking")]]));
+          ["Trend", df.days_left != null ? `${size(df.per_day)}/day · full in ${Math.round(df.days_left)} days (${niceDay(df.full_by)})` : (df.note || "not shrinking")]]));
       } else out.push(el("div", "sub", "—"));
       out.push(el("div", "sub", "Disk health (SMART)"));
       if (r.smart) {
@@ -3515,7 +3531,7 @@
       out.push(el("div", "sub", "Crash digest"));
       const cd = r.crash_digest;
       if (cd) {
-        if ((cd.groups || []).length) out.push(listEl(cd.groups.map((g) => [g.app, `${g.count} crash${g.count === 1 ? "" : "es"} · last ${String(g.last || "").slice(0, 16)}`])));
+        if ((cd.groups || []).length) out.push(listEl(cd.groups.map((g) => [g.app, `${g.count} crash${g.count === 1 ? "" : "es"} · last ${niceDay(String(g.last || "").slice(0, 10))}`])));
         if (cd.note) out.push(el("div", "sub", cd.note));
         else if (!(cd.groups || []).length) out.push(el("div", "sub", "No crashes in the scanned reports."));
       } else out.push(el("div", "sub", "—"));
@@ -3737,7 +3753,7 @@
       swap(tools.awakeAgents, agKey, () => ag.map((x) => liRow(x.name, x.working ? "working" : "idle")));
       // The newest 20 finished sessions, from the local keep-awake log.
       const log = (d.awake_log || []).filter((x) => x.secs >= 60), logKey = JSON.stringify(log);
-      swap(tools.awakeLog, logKey, () => (log.length ? log.map((x) => liRow(`${new Date(x.start * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} · ${dur(x.secs)}`, `${x.reason} · ${x.ended}`)) : [liRow("No finished sessions yet", "")]));
+      swap(tools.awakeLog, logKey, () => (log.length ? log.map((x) => liRow(`${new Date(x.start * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} · ${dur(x.secs)}`, `${x.reason} · ${x.ended}`)) : [el("div", "sub", "No finished sessions yet")]));
       set(tools.awakeInfo, (d.awake ? (d.awake_trigger ? (d.awake_why ? d.awake_why + ": keeping the Mac awake. " : "Started by a trigger. ") : d.awake_left != null ? "Stays awake until the time is up. " : "Stays awake until you stop it. ") : "Keeps the Mac from sleeping. Pick how long. ") + (n ? `${n} session${n > 1 ? "s" : ""}, ${dur(total)} awake since launch.` : ""));
       if (tools.powerbankBtn) {
         const on = !!d.powerbank;
@@ -3777,6 +3793,10 @@
   const STYLE_OPTS = { cpu: ALL, mem: ALL, gpu: ALL, ping: [...ALL, "status"], net: ["auto", "text", "bars", "line"], batt: ["auto", "text", "ring", "pie"], disk: ONE, temp: ONE, power: ONE, fan: ONE, timer: ONE, load: ONE, vpn: ["auto", "text"] };
   /** Items that can leave the menu bar while idle: id, label, macOS only. */
   const ONLY_ACTIVE = [["focus", "Focus", true], ["timemachine", "Time Machine", true], ["timer", "Timer"], ["awake", "Keep awake"], ["vpn", "VPN"]];
+  /** Where Windows and Linux show what is picked for the menu bar: they have one tray icon. */
+  const trayNote = () => ctxData.platform?.os === "windows"
+    ? "Windows shows these readings when you point at the tray icon."
+    : "These readings stand beside the tray icon on desktops that show a label there, such as GNOME with the AppIndicator extension.";
   const MENU_NAMES = [["stats", "Stats rows"], ["sparkline", "Ping graph and loss"], ["copy", "Copy stats"], ["numbers", "Numbers only"], ["hide", "Hide icons"], ["awake", "Keep awake"], ["powerbank", "Power bank mode"], ["lid", "Lid action"], ["schedule", "Scheduled power"], ["timer", "Timer"], ["pause", "Pause monitoring"]];
   /** Entries of that menu that only a Mac has (`in_menu` in app.rs). */
   const MAC_MENU = ["numbers", "hide", "powerbank", "lid", "schedule"];
@@ -3944,7 +3964,7 @@
     const isChangedPref = control?._prefKey && pref(control._prefKey, control._prefDefault) !== control._prefDefault;
     r.append(t); if (control) { r.append(control); labelRow(control, name.id, subEl && subEl.id); }
     if (isChangedSetting || isChangedPref) {
-      r.classList.add("modified"); name.after(el("span", "modified-mark", "Modified")); // beside the title: under the description it made the row taller
+      r.classList.add("modified"); name.after(" ", el("span", "modified-mark", "Modified")); // beside the title: under the description it made the row taller
       const reset = btn("Reset", () => resetRow(control), "mini"); reset.setAttribute("aria-label", "Reset to its default value"); reset.title = `Reset ${title} to its default`; r.append(reset);
     }
     return r;
@@ -3975,7 +3995,7 @@
   function number(get, setv, min, max, suffix, floor = 0) {
     const w = el("span", "numwrap"), i = el("input"); i.type = "number"; i.min = min; i.max = max; i.value = get() ?? 0;
     // Clamped and whole: the tray stores these as unsigned integers and refuses anything else. A nonzero value under `floor` is raised to it, as the tray does.
-    i.addEventListener("change", () => { let v = Math.round(Math.min(max, Math.max(min, Number(i.value) || 0))); if (v && v < floor) v = floor; i.value = v; setv(v); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", (suffix === "%" ? "" : " ") + suffix)); return w;
+    i.addEventListener("change", () => { let v = Math.round(Math.min(max, Math.max(min, Number(i.value) || 0))); if (v && v < floor) v = floor; i.value = v; setv(v); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", suffix)); return w;
   }
   // Bind a control to obj[key]: the setting key names are the ones the tray process stores.
   const onoff = (o, k) => { const c = toggle(() => o[k], (v) => (o[k] = v)); c._settingPath = settingPath(o, k); return c; };
@@ -4025,8 +4045,8 @@
 
   function dashboardGroups() {
     const viewSel = prefSelect([["simple", "Simple: just the numbers"], ["detailed", "Detailed: cards with graphs"]], "view", "detailed");
-    const tiles = el("div", "set col"); tiles.append(el("div", "t", "Numbers in the simple view"), prefChips("tiles", TILE_DEFAULT, TILES, false));
-    const cards = el("div", "set col"); cards.append(el("div", "t", "Cards in the detailed view"), prefChips("cards", CARDS_OFF, CARDS, true));
+    const tiles = el("div", "set col"); tiles.append(el("div", "t", "Numbers in the simple view"), prefChips("tiles", TILE_DEFAULT, TILES.filter(readable), false));
+    const cards = el("div", "set col"); cards.append(el("div", "t", "Cards in the detailed view"), prefChips("cards", CARDS_OFF, CARDS.filter(readable), true));
     return [
       group("View",
         row("Dashboard style", "Simple shows numbers with small graphs. Also on the Overview tab", viewSel),
@@ -4037,7 +4057,7 @@
         row("Network speeds", null, prefSelect([["bytes", "Bytes (MB/s)"], ["bits", "Bits (Mbit/s)"]], "units", "bytes"))),
       group("Motion", (() => { const w = el("div", "set col"); w.append(el("div", "t", "Animation"), optionCards([["off", "Instant", "m-off"], ["snappy", "Snappy", "m-snappy"], ["expressive", "Expressive", "m-expr"]], () => pref("animation", "snappy"), (v) => { setPref("animation", v); applyMotion(); flash("Saved"); })); return w; })()),
       adv(group("Memory",
-        row("Keep the dashboard ready after closing", "Opens instantly within this time, then frees its memory", select([[0, "Off"], [5, "5 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"]], () => S.ui_keep_s ?? 5, (v) => (S.ui_keep_s = v))))),
+        row("Keep the dashboard ready after closing", "Opens instantly within this time, then frees its memory. Off also stops it from loading while the pointer rests on its icon", select([[0, "Off"], [5, "5 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"]], () => S.ui_keep_s ?? 5, (v) => (S.ui_keep_s = v))))),
       (() => {
         const I = S.insights, box = el("div");
         const drawI = () => {
@@ -4094,12 +4114,15 @@
     return r;
   }
 
-  /** A group that shows only its title until it is opened. Search results show it in full. `open`: how it starts out. */
+  /** A group that shows only its title until it is opened. Search results show it in full. `open`: how it starts out.
+   *  `hint`: what is inside, in a few words under the title while it is closed. */
   const openFolds = new Map();
-  function fold(g, open = false) {
+  function fold(g, open = false, hint = "") {
     const h = $("h2", g), title = h.textContent, b = tpl(`<button type="button" class="fold-b"><span></span><i aria-hidden="true">›</i></button>`);
     const set = (on) => { g.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); openFolds.set(title, on); };
-    $("span", b).textContent = title; h.replaceChildren(b); g.classList.add("fold"); g._unfold = (on = true) => set(on);
+    $("span", b).textContent = title; h.replaceChildren(b);
+    if (hint) { const s = el("small", "", hint); s.id = "fold-" + title.replace(/\W+/g, "-"); s.setAttribute("aria-hidden", "true"); b.setAttribute("aria-describedby", s.id); $("span", b).append(s); } // the title stays the button's name
+    g.classList.add("fold"); g._unfold = (on = true) => set(on);
     b.addEventListener("click", () => set(!g.classList.contains("open")));
     set(openFolds.has(title) ? openFolds.get(title) : open);
     return g;
@@ -4119,7 +4142,7 @@
         const rm = btn("Remove", () => { S.bar = S.bar.filter((m) => m !== id); save(); redraw(); }, "mini"); rm.setAttribute("aria-label", "Remove " + name + " from the menu bar");
         const opts = STYLE_OPTS[id], styles = STYLES.filter(([v]) => opts && opts.includes(v));
         const sel = extra || !opts ? el("span") : select(styles, () => (styles.some(([v]) => v === S.widgets[id]) ? S.widgets[id] : "auto"), (v) => { if (v === "auto") delete S.widgets[id]; else S.widgets[id] = v; });
-        if (sel.tagName === "SELECT") sel.setAttribute("aria-label", name + " style");
+        if (sel.tagName === "SELECT") { sel.setAttribute("aria-label", name + " style"); macOnly(sel); } // the picture is drawn on macOS only
         if (S.bar_text_only && opts) sel.disabled = true;
         const up = btn("↑", () => { const i = S.bar.indexOf(id); if (i > 0) { [S.bar[i - 1], S.bar[i]] = [S.bar[i], S.bar[i - 1]]; save(); redraw(); } }, "mini"); up.setAttribute("aria-label", "Move " + name + " up");
         const dn = btn("↓", () => { const i = S.bar.indexOf(id); if (i >= 0 && i < S.bar.length - 1) { [S.bar[i + 1], S.bar[i]] = [S.bar[i], S.bar[i + 1]]; save(); redraw(); } }, "mini"); dn.setAttribute("aria-label", "Move " + name + " down");
@@ -4128,6 +4151,7 @@
         if (!extra) {
           iconIn = el("input", "iconin" + ((S.bar_icons || {})[id] ? "" : " adv")); iconIn.type = "text"; iconIn.value = (S.bar_icons || {})[id] || ""; iconIn.placeholder = "Icon"; iconIn.title = "SF Symbol name (like bolt.fill) or one emoji";
           iconIn.setAttribute("aria-label", name + " icon");
+          macOnly(iconIn);
           iconIn.addEventListener("change", () => {
             S.bar_icons = S.bar_icons || {};
             const v = iconIn.value.trim();
@@ -4142,11 +4166,11 @@
           });
         }
         // The arrows stay enabled at both ends: a disabled one would drop the keyboard focus on arrival.
-        r.append(el("span", "grow", name), ...(iconIn ? [iconIn] : []), sel, wrapEl("updown", up, dn), rm); return r;
+        r.append(el("span", "grow", name), ...(iconIn ? [iconIn] : []), sel, wrapEl("updown", up, dn, rm)); return r;
       }));
       const placed = MOD_KINDS.flatMap(([, ids]) => ids);
       rebuild(addWrap, () => MOD_KINDS.map(([kind, ids], k) => {
-        const all = k === MOD_KINDS.length - 1 ? MODS.map(([id]) => id).filter((id) => !placed.includes(id)) : ids, rest = all.filter((id) => !S.bar.includes(id));
+        const all = k === MOD_KINDS.length - 1 ? MODS.map(([id]) => id).filter((id) => !placed.includes(id)) : ids, rest = all.filter((id) => !S.bar.includes(id) && readable([id]));
         const line = el("div", "addrow"), chips = el("div", "mods"); line.hidden = !rest.length;
         chips.append(...rest.map((id) => { const b = el("button", "addchip", "+ " + modName(id).replace(/ \(.*\)$/, "")); b.type = "button"; b.title = modName(id); b.setAttribute("aria-label", "Add " + modName(id)); b.addEventListener("click", () => add(id)); return b; }));
         line.append(el("span", "mut small", kind), chips); return line;
@@ -4184,7 +4208,7 @@
           label.addEventListener("change", () => { c.label = label.value.trim(); save(); });
           date.type = "date"; date.value = c.date || ""; date.setAttribute("aria-label", "Countdown date");
           date.addEventListener("change", () => { c.date = date.value; save(); });
-          r.append(btn("Remove", () => { S.countdowns.splice(i, 1); save(); draw(); }, "mini"), label, date);
+          r.append(label, date, btn("Remove", () => { S.countdowns.splice(i, 1); save(); draw(); }, "mini"));
           return r;
         });
         const addBtn = btn("Add countdown", () => {
@@ -4222,7 +4246,7 @@
         const f = await call("bar_fit");
         if (!fitLine.isConnected) return;
         if (!ok(f) || !f) { fitLine.hidden = fitWarn.hidden = true; return; }
-        const off = Array.isArray(f.unplaced) ? f.unplaced : [];
+        const off = Array.isArray(f.unplaced) && !portable() ? f.unplaced : []; // one tray icon always has its place
         fitWarn.hidden = !off.length;
         if (off.length) fitWarn.textContent = `No room right now for ${off.map(modName).join(", ")}. Remove something, or choose what stays under “When the bar runs out of room”.`;
         if (off.length) {
@@ -4243,16 +4267,18 @@
     };
     refreshFit();
     return [
-      group("In your menu bar", modsRow, fitWarn, addMods, adv(note("Type an SF Symbols name (like bolt.fill) or one emoji in an Icon box to replace that reading's look. Leave it empty for the normal face."))),
+      group("In your menu bar", modsRow, fitWarn, addMods, macOnly(adv(note("Type an SF Symbols name (like bolt.fill) or one emoji in an Icon box to replace that reading's look. Leave it empty for the normal face.")))),
       group("Look",
-        row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); })),
+        portable() ? note(trayNote()) : null,
+        portable() ? row("Tray icon", "The logo, or a live percentage that turns red when it needs attention", choose([["", "Logo"], ["cpu", "CPU load"], ["mem", "Memory in use"], ["batt", "Battery level"]], S, "tray_number", "")) : null,
+        macOnly(row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); }))),
         row("Show labels", "A small CPU / MEM label above each value", onoff(S, "bar_labels")),
         row("12-hour clock", "For the Clock module", onoff(S, "clock_12h")),
         adv(row("Loss beside the ping", "Packet loss after the latency, shown only when it is above zero", onoff(S, "ping_loss_in_bar"))),
-        adv(row("Power gauge full scale", "The wattage that fills the power gauge", amount(S, "power_full_w", 50, 1000, " W"))),
-        adv(row("Temperature gauge full scale", "The temperature that fills the gauge", amount(S, "temp_full_c", 50, 150, " °C"))),
-        adv(row("Separator strength", "How dark the separators are", amount(S, "sep_opacity", 10, 100, "%"))),
-        row("Layout", "One item per module, or everything in one item", sel),
+        macOnly(adv(row("Power gauge full scale", "The wattage that fills the power gauge", amount(S, "power_full_w", 50, 1000, " W")))),
+        macOnly(adv(row("Temperature gauge full scale", "The temperature that fills the gauge", amount(S, "temp_full_c", 50, 150, " °C")))),
+        macOnly(adv(row("Separator strength", "How dark the separators are", amount(S, "sep_opacity", 10, 100, "%")))),
+        macOnly(row("Layout", "One item per module, or everything in one item", sel)),
         macOnly(spacingRow()),
         row("Update every", "Longer intervals use less energy", choose(SPEEDS, S, "bar_interval_s")),
         adv(row("On battery, update every", "Saves battery while unplugged", choose([[0, "Same as above"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], S, "battery_interval_s", 0)))),
@@ -4329,7 +4355,7 @@
   }
 
   // "to" may be 24 (midnight at the end of the day); the backend accepts 0-23 for "from" and 0-24 for "to" (#89).
-  const hourSel = (o, k, end) => choose(Array.from({ length: end ? 25 : 24 }, (_, h) => [h, h === 24 ? "24:00 (midnight)" : String(h).padStart(2, "0") + ":00"]), o, k);
+  const hourSel = (o, k, end) => choose(Array.from({ length: end ? 25 : 24 }, (_, h) => [h, h === 24 ? "24:00" : String(h).padStart(2, "0") + ":00"]), o, k);
   // One row per mode: which alert kinds it still shows (settings `alerts.mode_groups`, keyed by mode).
   const ALERT_MODES = [["gaming", "Gaming"], ["work", "Work"], ["meeting", "Meeting"], ["battery_saver", "Battery Saver"], ["cooldown", "Cooldown"]];
   const ALERT_KINDS = [["battery", "Battery"], ["thermal", "Thermal"], ["network", "Network"], ["other", "Other"]];
@@ -4430,11 +4456,21 @@
         row("Time", "Sent on the first look after this time, even if the Mac was asleep", hourSel(A, "weekly_hour")))),
       fold(group("Repeat time per alert", note("Minutes before the same alert may show again. 0 = use the quiet time above."),
         ...[["cpu", "High CPU load"], ["mem", "Memory pressure"], ["disk", "Disk almost full"], ["batt_low", "Battery low"], ["batt_full", "Battery full"], ["temp", "Mac running hot"], ["ping", "Slow network"], ["loss", "Packet loss"], ["outage", "Network down"], ["outage_end", "Network back"], ["captive", "Captive portal"], ["swap", "Heavy swapping"], ["charged", "Battery charged"], ["wifi", "Wi-Fi changed"], ["vpn", "VPN changed"], ["thermal", "Thermal throttling"], ["bluetooth_low", "Bluetooth battery"], ["data", "Data limit"]].map(([k, title]) => row(title, null, amount(A.rule_cooldown, k, 0, 1440, "min"))))),
-      fold(group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active" + (ok(ctxData.hide) && ctxData.hide?.supported ? ". Hides the other apps' menu bar icons meanwhile" : ""), onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal")))),
+      fold(group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active" + (ok(ctxData.hide) && ctxData.hide?.supported ? ". Hides the other apps' menu bar icons meanwhile" : ""), onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal")), modeRules())),
       fold(group("Notices per mode", note("Which kinds of notice still show in each mode. Held notices follow the same rule. Work shows everything."), ...modeAlertRows(A))),
       fold(rulesGroup()),
       fold(webhooksGroup(webhookRow(A))),
     ];
+  }
+
+  /** Modes that switch on by conditions of your own (when.rs). */
+  function modeRules() {
+    const list = (S.mode_when ||= []), native = ctxData.platform?.native !== false, box = el("div", "set col"), title = el("div", "t", "Your own rules"), rows = el("div", "when-modes");
+    title.append(el("small", "", "The first rule that fits wins. Cooldown and Meeting above come first, Battery Saver above comes last. The mode ends a few seconds after its rule does"));
+    const draw = () => rebuild(rows, () => window.TopFrameWhen.rules(list, { key: "mode", options: ALERT_MODES, label: "Mode", save, change: () => { save(); draw(); },
+      // Running apps and the camera are read on a Mac only.
+      apps: ctxData.running || [], without: native ? [] : ["app", "call"] }));
+    draw(); box.append(title, rows); return box;
   }
 
   // Rules engine (#287): a metric crossing a threshold for a while runs an action. The global command
@@ -4841,9 +4877,9 @@
     // Folders are drawn only in the macOS menu bar; elsewhere the editor would save folders nothing shows.
     const folderEditor = ctxData.platform?.native === false ? null : window.TopFrameLayouts?.editor(S, apps || [], save, () => redrawLanes(), (id) => appInfo.get(id)?.name || id.split(".").pop(), call);
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
-    if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
+    if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "Older versions of macOS have no way to hide the icon of one app.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     // What macOS makes of the settings: whether it refuses to hide, and which icons it takes away on top.
-    const trouble = el("div", "also"), goneToo = el("div", "also"), denied = el("div", "also"), access = el("span", "chip"), allow = accessBtn("Allow", (s) => drawState(s), "mini");
+    const trouble = el("div", "also"), goneToo = el("div", "also"), denied = el("div", "also"), access = el("span", "chip"), allow = accessBtn("Allow", (s) => drawState(s), "mini"), im = el("div");
     const move = () => { flash("Moving Top Frame, it opens again in a moment"); call("move_to_applications").then(failToast); };
     const drawState = (status) => {
       Object.assign(hide, status);
@@ -4851,10 +4887,10 @@
       access.className = "chip" + (hide.switch_access ? "" : " warn"); access.textContent = hide.switch_access ? "Allowed" : "Not allowed"; allow.hidden = !!hide.switch_access;
       const names = (hide.gone_too || []).join(", ");
       denied.replaceChildren(...(hide.denied && !hide.switch_access ? [wrapEl("perm-hint", note("macOS did not allow it. Leave the folder in that window as it is and click Allow again, or switch on Full Disk Access for Top Frame, which works as well.", true), btn("Open Full Disk Access", () => call("open_privacy_pane", { pane: "disk" }).then(failToast)))] : []));
-      goneToo.replaceChildren(...(hide.asks ? [wrapEl("perm-hint", note(`The apps you picked are not hidden yet, because macOS would also hide ${names}. One click changes that: choose Allow here, and again in the window that opens. Then only the icons you pick go.`), accessBtn("Allow", drawState, "primary"))]
-        : names ? [note(`Hidden by macOS as well now: ${names}.`)] : []));
+      goneToo.replaceChildren(...(hide.asks ? [wrapEl("perm-hint", note(`Your apps are not hidden yet: without your OK, macOS would also hide ${names}. Click Allow here, and again in the window that opens. Then only the icons you pick go.`), accessBtn("Allow", drawState, "primary"))]
+        : names ? [note(`Hidden by macOS as well now: ${names}.` + (H.system_items.length < SYS.length ? " That happens while a system item is hidden." : ""))] : []));
+      drawMouse();
     };
-    drawState({});
     let asked = false, offered = false;
     afterSave = () => setTimeout(async () => {
       if (!goneToo.isConnected) return;
@@ -4865,34 +4901,37 @@
       if (s.asks && !asked) { asked = true; if (await window.TopFrameDialogs.confirm("macOS keeps the switches for single menu bar icons to itself until you allow it once. In the window that opens, click Allow. Nothing else is read or changed.", { title: "Hide only the icons you pick?", confirmLabel: "Continue" })) askAccess(drawState); }
     }, 1000);
     const showNew = onoff(H, "show_new"), hideOn = onoff(H, "enabled");
-    for (const c of [showNew, hideOn]) c.addEventListener("change", () => redrawLanes());
-    const out = [group("Hiding",
-      note("Experimental (macOS 27). A hidden app can show for a moment when it starts. Quitting Top Frame brings every icon back."),
-      row("Hide menu bar icons", "Pick the apps under Layout below. Hidden ones come back on reveal.", hideOn),
-      row("Keep other apps visible", "Off: every app that is not in Visible hides", showNew),
-      row("Hide only what I pick", "Lets Top Frame use macOS's own switch for each app. One click in the window that opens", wrapEl("pill", access, allow)),
-      row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
-      row("Clicks on the clock", "While other macOS items are hidden, the clock ignores clicks. On: Top Frame passes them on, so Notification Center opens. Needs Accessibility and Input Monitoring", axSwitch(H, "clock_click")),
-      row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
-    // Hover, click-away and middle click need a global mouse monitor, which macOS only delivers with
-    // Input Monitoring; without it they silently do nothing, so say so (#114).
-    const im = hide.input_monitoring === false ? wrapEl("perm-hint", note("Hover, middle click and click-away need Input Monitoring. macOS does not tell apps without it about mouse clicks in the menu bar."),
-      btn("Allow Input Monitoring", async () => { const r = await call("request_input_monitoring"); if (!done(r)) flash(errText(r)); else flash(r && r.input_monitoring ? "Input Monitoring allowed" : "Turn on Top Frame in System Settings › Privacy & Security › Input Monitoring"); }, "primary")) : null;
-    // The Input Monitoring hint sits in Reveal, next to the options that need it.
-    out.push(group("Reveal", ...(im ? [im] : []),
-      row("Reveal on hover", "Rest the pointer in the right part of the menu bar", onoff(H, "hover")),
-      adv(row("Hover delay", null, choose([...new Set([100, 200, 300, 500, 800, 1200, 2000, H.hover_delay_ms])].sort((a, b) => a - b).map((v) => [v, v < 1000 ? v + " ms" : v / 1000 + " s"]), H, "hover_delay_ms"))),
-      row("Middle click in the menu bar", "Reveals or hides, wherever you click in the bar", onoff(H, "middle_click")),
-      adv(row("Middle click reveals everything", "Always hidden apps too", onoff(H, "middle_click_all"))),
-      adv(row("Click empty menu bar space", "Reveals or hides. Clicks that open a menu or hit an icon are ignored", onoff(H, "empty_click"))),
-      adv(row("Right click empty menu bar space", "Reveals or hides too, the same as a left click there", onoff(H, "empty_right_click"))),
-      adv(row("Double-click empty menu bar space", "Reveals everything, Always hidden apps too", onoff(H, "empty_double"))),
-      adv(row("Hover width", "How much of the menu bar's right side reveals on hover", choose([...new Set([25, 45, 65, H.hover_width])].sort((a, b) => a - b).map((v) => [v, v + "%"]), H, "hover_width"))),
+    // Hover, click-away and the clicks need a global mouse monitor, which macOS only delivers with Input
+    // Monitoring; without it they silently do nothing, so say so (#114). Only once hiding is on and one of them is.
+    const MOUSE = ["hover", "middle_click", "click_away", "empty_click", "empty_right_click", "empty_double"];
+    const drawMouse = () => im.replaceChildren(...(hide.input_monitoring !== false || !H.enabled || !MOUSE.some((k) => H[k]) ? [] : [wrapEl("perm-hint",
+      note("Hover, middle click and hiding again on a click elsewhere do nothing yet: macOS has to let Top Frame notice the mouse in the menu bar. The chevron works without it."),
+      btn("Allow Input Monitoring", async () => {
+        const r = await call("request_input_monitoring");
+        if (!done(r)) return flash(errText(r));
+        if (r && r.input_monitoring) drawState({ input_monitoring: true });
+        flash(r && r.input_monitoring ? "Input Monitoring allowed" : "Turn on Top Frame in System Settings › Privacy & Security › Input Monitoring");
+      }, "primary"))]));
+    const mouse = (k) => { const c = onoff(H, k); c.addEventListener("change", drawMouse); return c; };
+    for (const c of [showNew, hideOn]) c.addEventListener("change", () => { redrawLanes(); drawMouse(); });
+    drawState({});
+    const out = [], back = group("Bringing icons back",
       row("Chevron in the menu bar", "Click reveals or hides, double-click reveals everything, ⌥-click only what is Always hidden", onoff(H, "chevron")),
       adv(row("Chevron style", null, choose([["chevron", "Chevrons"], ["wide", "Wide chevron"], ["arrow", "Arrow"], ["dots", "Dots"], ["twodots", "Two dots"], ["dot", "Dot"], ["smalldot", "Small dot"], ["eye", "Eye"], ["line", "Line"], ["circle", "Circle"], ["grid", "Grid"], ["panel", "Panel"]], H, "chevron_style"))),
       row("Chevron click", "The list opens an icon's menu without moving the rest of the bar", choose([["bar", "Brings the icons back"], ["list", "Lists them in a menu"]], H, "reveal_as", "bar")),
       adv(row("Chevron position", "Among Top Frame's own items", choose([[false, "Left end"], [true, "Right end"]], H, "chevron_right"))),
-      note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts.")));
+      im,
+      row("Reveal on hover", "Rest the pointer in the right part of the menu bar", mouse("hover")),
+      adv(row("Hover delay", null, choose([...new Set([100, 200, 300, 500, 800, 1200, 2000, H.hover_delay_ms])].sort((a, b) => a - b).map((v) => [v, v < 1000 ? v + " ms" : v / 1000 + " s"]), H, "hover_delay_ms"))),
+      adv(row("Hover width", "How much of the menu bar's right side reveals on hover", choose([...new Set([25, 45, 65, H.hover_width])].sort((a, b) => a - b).map((v) => [v, v + "%"]), H, "hover_width"))),
+      row("Middle click in the menu bar", "Reveals or hides, wherever you click in the bar", mouse("middle_click")),
+      adv(row("Middle click reveals everything", "Always hidden apps too", onoff(H, "middle_click_all"))),
+      adv(row("Click empty menu bar space", "Reveals or hides. Clicks that open a menu or hit an icon are ignored", mouse("empty_click"))),
+      adv(row("Right click empty menu bar space", "Reveals or hides too, the same as a left click there", mouse("empty_right_click"))),
+      adv(row("Double-click empty menu bar space", "Reveals everything, Always hidden apps too", mouse("empty_double"))),
+      row("Hide again after", "After Reveal. Reveal all stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
+      row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", mouse("click_away")),
+      note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts."));
     if (apps) {
       // Layout editor: drag app chips between the three sections (or use the arrow on a chip, or ← → on a focused chip).
       let from = null; // the section a dragged app comes from
@@ -4960,15 +4999,15 @@
         if (from) late = true; else draw();
         folderEditor?.refresh?.();
       });
-      const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
-      out.push(group("Layout", r1));
+      const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections, or click › on an app" + ((S.layouts?.folders || []).length ? ". Apps in a folder are further down" : "")), ...(laneApps().length > 8 ? [find] : []), lanes);
+      out.push(group("Apps", r1));
     }
     // System items (#657): the clock, Control Center and macOS's other items get the same three
     // sections as apps, one row each like System Settings › Menu Bar. Shown even when the app list
     // could not be read.
     H.system_always_hidden ||= [];
     const sysAt = (id) => (H.system_items.includes(id) ? "visible" : H.system_always_hidden.includes(id) ? "always" : "hidden");
-    out.push(group("System items", note("Always hidden items only come back with Reveal all. While one of these is hidden, macOS also takes away what it cannot keep: Focus, AirDrop, and apps that run from outside the Applications folder."), ...SYS.map(([id, label]) => {
+    out.push(group("System items", note("While one of these is hidden, macOS also hides Focus, AirDrop and apps that run from outside the Applications folder. Always hidden items only come back with Reveal all."), ...SYS.map(([id, label]) => {
       const r = row(label, null, select([["visible", "Visible"], ["hidden", "Hidden"], ["always", "Always hidden"]], () => sysAt(id), (to) => {
         H.system_items = H.system_items.filter((x) => x !== id); H.system_always_hidden = H.system_always_hidden.filter((x) => x !== id);
         if (to === "visible") H.system_items.push(id); else if (to === "always") H.system_always_hidden.push(id);
@@ -4977,19 +5016,22 @@
       return r;
     })));
     H.when_battery ||= ""; H.when_wifi ||= ""; H.show_on ||= []; H.live_activities ??= true;
-    out.push(group("When it matters", note("A hidden icon comes back by itself while it has something to say, and hides again after."),
+    out.push(back);
+    // The rest is for later: one line each, open where something is set.
+    out.push(fold(group("When it matters", note("A hidden icon comes back by itself while it has something to say, and hides again after."),
       row("Battery", null, choose([["", "Stays hidden"], ["battery", "On battery power"], ["below20", "Below 20 %"], ["below30", "Below 30 %"], ["below40", "Below 40 %"], ["charging", "While charging"], ["charging_or_low", "Charging, or below 20 %"]], H, "when_battery")),
       row("Wi-Fi", null, choose([["", "Stays hidden"], ["off_network", "When the network is gone"], ["off_network_or_hotspot", "Network gone, or on a phone's hotspot"]], H, "when_wifi")),
-      row("Live Activities", "macOS cannot show them while one of its own items is hidden. On: those items come back for as long as an activity runs", onoff(H, "live_activities"))));
-    out.push(whenGroup(H, apps || []));
-    out.push(orderGroup(), iconGroup(H, apps || []));
-    if (folderEditor) out.push(group("Folders & layouts", folderEditor));
+      row("Live Activities", "macOS cannot show them while one of its own items is hidden. On: those items come back for as long as an activity runs", onoff(H, "live_activities"))), !!(H.when_battery || H.when_wifi), "Show the battery when it is low, or Wi-Fi when it is gone"));
+    out.push(fold(whenGroup(H, apps || []), !!Object.keys(H.icon_when || {}).length, "Show any hidden icon while something you choose is true"));
+    out.push(fold(orderGroup(), false, "Move icons left or right"));
+    out.push(fold(iconGroup(H, apps || []), !!(Object.keys(H.icon_names || {}).length || Object.keys(H.icon_keys || {}).length), "A short name or a keyboard shortcut for one icon"));
+    if (folderEditor) out.push(fold(group("Folders & layouts", folderEditor), !!((S.layouts?.folders || []).length || Object.keys(S.layouts?.snapshots || {}).length), "Put apps in a folder, or save the menu bar for work and travel"));
     // Per-display bar (#265): AppKit has no per-screen status item, so Top Frame shows the item
     // list of the display hosting the menu bar. Everything here is the global `bar` unless a
     // display is named below.
     const MINIMAL_BAR = ["cpu", "mem", "clock"]; // what "minimal" means; the global bar is the rest
     const dispRows = el("div"), dispHide = el("div");
-    out.push(group("Hiding per display", dispHide, note("The display your pointer is on decides for all of them, because macOS shows the same icons on each.")));
+    out.push(fold(group("Hiding per display", dispHide, note("The display your pointer is on decides for all of them, because macOS shows the same icons on each.")), !!H.show_on.length, "Show every icon on a large display"));
     const displays = group("Bar per display",
       dispRows,
       note("macOS shows one menu bar item across displays, so Top Frame follows the display you are on. A display left off follows the full bar."));
@@ -5011,8 +5053,13 @@
         return row(d.name + (d.active ? " (this one)" : ""), null, box);
       }));
     })();
-    out.push(displays);
-    // The quick actions come first: they are what you open this page for most often.
+    out.push(fold(displays, !!Object.keys(S.bar_displays || {}).length, "Fewer of Top Frame's own readings on one display"));
+    out.push(fold(group("More about hiding",
+      row("Keep other apps visible", "Off: every app that is not in Visible hides, new ones too", showNew),
+      row("Hide only what I pick", "Lets Top Frame use macOS's own switch for each app. One click in the window that opens", wrapEl("pill", access, allow)),
+      row("Clicks on the clock", "While other macOS items are hidden, the clock ignores clicks. On: Top Frame passes them on, so Notification Center opens. Needs Accessibility and Input Monitoring", axSwitch(H, "clock_click"))),
+    H.show_new === false || !!H.clock_click, "New apps, macOS's permission, clicks on the clock"));
+    // The switch and the quick actions come first: they are what you open this page for most often.
     const now = el("div", "pill");
     [["hidden", "Hide now"], ["revealed", "Reveal"], ["all", "Reveal all"]].forEach(([m, label]) => now.append(btn(label, async () => {
       const picked = (H.hidden || []).length + H.always_hidden.length + (S.layouts?.folders || []).flatMap((f) => f.apps).length;
@@ -5020,7 +5067,10 @@
       if (ok(r)) { drawState(r); await pull(); afterSave(); } // the first hide switches hiding on
       flash(!ok(r) ? errText(r) : r.problem ? "Did not work as it should" : m === "hidden" && !picked && H.show_new !== false && H.system_items.length === SYS.length ? "Nothing is picked to hide yet" : "Done");
     })));
-    out.unshift(group(null, row("Right now", null, now), trouble, denied, goneToo));
+    out.unshift(group(null,
+      row("Hide menu bar icons", "Turn it on, then pick the icons below. Quitting Top Frame brings every icon back", hideOn),
+      row("Right now", "Reveal leaves out what is Always hidden", now), trouble, denied, goneToo,
+      note("Experimental: a hidden app can show for a moment when it starts, and a macOS update can break hiding.")));
     return out;
   }
 
@@ -5374,7 +5424,7 @@
       btn("Top Frame 2 preview", () => openUrl("https://top-frame.github.io/top-frame/top-frame-2/")),
     );
     const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · schedule 23:30 reboot · search slack · status\nopen topframe://toggle    open topframe://timer?minutes=25");
-    const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", "Hide icons, watch your network, monitor your Mac. GPL-3.0-or-later · © 2026 OLLAMA123 and Sollama123.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());
+    const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", (portable() ? "Watch your network, monitor your computer." : "Hide icons, watch your network, monitor your Mac.") + " GPL-3.0-or-later · © 2026 OLLAMA123 and Sollama123.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());
     const ex = el("div", "pill"), exMsg = el("div", "msg"), exW = el("div", "set col");
     ex.append(btn("Data usage (CSV)", async () => say(exMsg, await exportUsage(), "Saved to Downloads")), btn("Snapshot (JSON)", async () => say(exMsg, await exportSnapshot(), "Saved to Downloads")));
     exW.append(ex, exMsg);
@@ -5587,8 +5637,10 @@
     const galRow = el("div", "set col"); galRow.append(el("div", "t", "Theme"), gal, wrapEl("pill", moreBtn));
     const pick = el("input"), sw = el("div", "swatches");
     pick.type = "color"; pick.title = "Any colour"; pick.setAttribute("aria-label", "Pick any accent colour");
+    // "Any colour" starts at the accent in use, not at black.
+    const accentHex = () => { const n = el("i"); n.style.color = "var(--accent)"; document.body.append(n); const c = getComputedStyle(n).color.match(/\d+/g) || []; n.remove(); return "#" + c.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join(""); };
     const drawSw = () => {
-      const a = pref("accent", ""); if (a) pick.value = a;
+      const a = pref("accent", ""); pick.value = a || accentHex();
       sw.replaceChildren(...["", ...ACCENTS].map((c) => {
         const b = el("button", c ? "" : "auto"); b.style.setProperty("--c", c || "transparent"); b.title = c ? c : "The theme's own accent"; b.setAttribute("aria-label", c ? "Accent " + c : "Theme accent");
         b.classList.toggle("on", a === c); b.setAttribute("aria-pressed", String(a === c)); b.addEventListener("click", () => { setPref("accent", c); applyTheme(); drawSw(); flash("Saved"); }); return b;
@@ -5743,8 +5795,8 @@
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles", "paused_until", "screenshot_clipboard", "speed_every_h"], plugins: ["plugins_ov", "plugins_tools"], dashboard: ["ui_keep_s", "insights"], dvr: ["dvr_enabled", "timeline_enabled", "dvr_keep_days", "agent_history", "leak_hours"],
-    menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "bar_only_active", "menu_order", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
-    alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi", "data_plan"],
+    menubar: ["bar", "bar_mode", "tray_number", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "bar_only_active", "menu_order", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
+    alerts: ["alerts", "mode_auto", "mode_when", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi", "data_plan"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
   };
   const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp", "animation"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme"] };
@@ -5855,24 +5907,26 @@
     const byIn = el("input"); byIn.type = "time"; byIn.value = hhmm(S.charge_full_by ?? 420);
     byIn._settingPath = settingPath(S, "charge_full_by");
     byIn.addEventListener("change", () => { const [h, m] = byIn.value.split(":").map(Number); if (byIn.value && Number.isFinite(h)) { S.charge_full_by = h * 60 + (m || 0); save(); } });
+    const presetRow = row("Presets", null, smartPill); presetRow.hidden = true;
     const smart = macOnly(group("Smart charging",
       row("Hold, then top up by a time", "Holds the limit above, reaches 100% by the time you set, then goes back to the limit", onoff(S, "charge_smart")),
       row("Full by", "Local, 24-hour. The top-up starts about 45 minutes before this", byIn),
       row("Don't charge a hot pack", "Pauses the top-up above 35 \u00b0C and resumes once the pack cools", onoff(S, "charge_hot_pause")),
-      row("Presets", null, smartPill),
+      presetRow,
       smartMsg,
       note("macOS only accepts limits of 80, 85, 90, 95 or 100, so 80% is the floor: Top Frame can add a top-up or hold at 80-100, never hold below 80%.")));
     const drawSmart = (st) => {
       if (!ok(st)) { say(smartMsg, st); swap(smartPill, "", () => []); return; }
       smartMsg.className = "msg";
-      const presets = st.presets || [];
+      const presets = st.presets || []; presetRow.hidden = !presets.length;
       swap(smartPill, JSON.stringify(presets), () => presets.map(([id, label]) => btn(label, async (b) => {
         b.disabled = true; const q = await call("charge_preset", { preset: id }); b.disabled = false;
         if (!ok(q)) { say(smartMsg, q); return; }
         toast(label); await pull(); redrawSettings(); // the preset changed the settings above and the limit
       })));
       const what = { off: "Off: holding at the limit only", holding: "Holding at the limit", topping: "Topping up to 100%", paused: "Paused: the pack is hot" }[st.state] || "";
-      smartMsg.textContent = [what, st.next ? "next top-up " + st.next : "", st.temp != null ? "pack " + tmp(st.temp) : ""].filter(Boolean).join(" \u00b7 ") + ".";
+      const line = [what, st.next ? "next top-up " + st.next : "", st.temp != null ? "pack " + tmp(st.temp) : ""].filter(Boolean).join(" \u00b7 ");
+      smartMsg.textContent = line && line + ".";
     };
     const smartTimer = setInterval(async () => { if (!smart.isConnected) return clearInterval(smartTimer); drawSmart(await call("charge_status")); }, 2000);
     call("charge_status").then(drawSmart);
@@ -5907,7 +5961,7 @@
       const r = await call("calibration");
       if (!ok(r)) { say(calMsg, r); return; }
       calRows.replaceChildren(...kvEl([
-        ["Last calibrated", r.last ? r.last.date + (r.last.manual ? " (by hand)" : "") : "never"],
+        ["Last calibrated", r.last ? niceDay(r.last.date) + (r.last.manual ? " (by hand)" : "") : "never"],
         ["Reminder", r.days > 0 ? (r.due ? "due now" : "not due") : "off"],
         ["Logged cycles", String(r.entries.length)],
       ]).childNodes);
@@ -5923,7 +5977,7 @@
       const b = d && d.snap && d.snap.battery;
       const c = d && d.snap && d.snap.cycles;
       if (!b) {
-        pctEl.textContent = "—"; state.textContent = "No battery on this Mac."; fill.style.width = "0%";
+        pctEl.textContent = "—"; set(state, "No battery on this Mac."); fill.style.width = "0%";
         [flow, healthRows, saveRows, acRows].forEach((n) => kvs(n, [])); healthNote.textContent = saveNote.textContent = acNote.textContent = "";
         nudge.hidden = true; lastB = lastC = null; drawAdvice();
         return;
@@ -5984,7 +6038,7 @@
         measured ? ["At this rate", `≈${cyc(c.per_30d, 0)} net cycles saved per 30 days`] : null,
       ]);
       saveNote.textContent = c
-        ? "Estimated from this Mac's counters since " + c.since + ". The band is the spread the model supports, and the figure is net: sitting at a high charge costs calendar wear, so a negative saving is a real result, not a bug."
+        ? "Estimated from this Mac's counters since " + niceDay(c.since) + ". The band is the spread the model supports, and the figure is net: sitting at a high charge costs calendar wear, so a negative saving is a real result, not a bug."
         : "No history yet: these need a few hours of samples on this Mac.";
 
       kvs(acRows, [
@@ -5993,7 +6047,7 @@
         c ? ["Daily average on AC", `${c.ac_hours_per_day.toFixed(1)} h`] : null,
         c ? ["Average AC power", `${c.avg_ac_w.toFixed(1)} W`] : null,
         c ? ["Energy on AC", `${c.energy_wh.toFixed(1)} Wh`] : null,
-        c ? ["Tracked", `${Math.round(c.tracked_days)} days, since ${c.since}`] : null,
+        c ? ["Tracked", `${Math.round(c.tracked_days)} days, since ${niceDay(c.since)}`] : null,
         c ? ["Samples", `${Number(c.samples).toLocaleString()} (${c.reset_gaps} counter reset${c.reset_gaps === 1 ? "" : "s"})`] : null,
       ]);
       acNote.textContent = c
@@ -6369,7 +6423,7 @@
     const [defs, auto, hide, dash, hotkeys, appsR] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default"), call("running_apps_light")]);
     DEFAULTS = ok(defs) ? defs : null;
     const apps = ok(hide) && hide.supported && ok(appsR) ? appsR : null;
-    ctxData = { auto, hide, apps, hotkeys: ok(hotkeys) ? hotkeys : [], version: ok(dash) ? dash.version : "", badNote: ok(dash) && dash.settings_bad ? dash.settings_bad : null, helper: ok(dash) ? dash.power_helper : null, platform: ok(dash) ? dash.platform : null };
+    ctxData = { auto, hide, apps, running: ok(appsR) ? appsR : null, hotkeys: ok(hotkeys) ? hotkeys : [], version: ok(dash) ? dash.version : "", badNote: ok(dash) && dash.settings_bad ? dash.settings_bad : null, helper: ok(dash) ? dash.power_helper : null, platform: ok(dash) ? dash.platform : null };
     // Focus theme rule applies here too: the whole window follows the same rule as the dashboard.
     lastDash = ok(dash) ? dash : null;
     applyTheme();
