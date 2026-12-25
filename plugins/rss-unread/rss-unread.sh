@@ -15,7 +15,7 @@ case "$url" in http://* | https://*) ;; *) say 'Feed ?' 'RSS_URL must start with
 [ -x /usr/bin/perl ] || say 'Feed ?' 'perl is missing, so the feed cannot be read'
 
 # The program is a quoted string, not a heredoc: a heredoc needs a temp file the sandbox refuses.
-/usr/bin/curl -q -sS -L --compressed --connect-timeout 3 --max-time 7 --max-filesize 5000000 "$url" 2>/dev/null |
+/usr/bin/curl -q -g -sS -L --compressed --connect-timeout 3 --max-time 7 --max-filesize 5000000 "$url" 2>/dev/null |
   /usr/bin/perl -CO -MTime::Local -MEncode -e '
 use strict; use utf8;
 my $raw = do { local $/; <STDIN> } // "";

@@ -1611,14 +1611,14 @@ fn execute(base: &Path, id: &str, preview: bool) -> Result<Value, String> {
         fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
     });
     // The same folder holds what no recording is: the other plugins with their saved keys, the clipboard
-    // history and the MCP token. The last matching rule wins, so the plugin's own folder is opened again.
+    // history (also a damaged one that was moved aside), the scratchpad and the MCP token. The last matching rule wins, so the plugin's own folder is opened again.
     let read_data = data_dir
         .as_ref()
         .map(|d| {
             let d = quote_path(d);
             format!(
                 "(allow file-read* (subpath \"{d}\"))\
-                (deny file-read-data (subpath \"{d}/plugins\") (literal \"{d}/clipboard.json\") (literal \"{d}/mcp.token\"))\
+                (deny file-read-data (subpath \"{d}/plugins\") (literal \"{d}/clipboard.json\") (literal \"{d}/clipboard.json.bad\") (literal \"{d}/scratchpad.txt\") (literal \"{d}/mcp.token\"))\
                 (allow file-read-data (subpath \"{plugin_profile_path}\"))"
             )
         })
@@ -1923,7 +1923,7 @@ fn tray_parts(app: &AppHandle, id: &str, plugin: &Value) -> tauri::Result<Option
     // A row may open http(s) or the one scheme this plugin declared, and nothing else.
     let scheme = plugin["urlScheme"].as_str();
     let menu = Menu::new(app)?;
-    menu.append(&MenuItem::new(app, &name, false, None::<&str>)?)?;
+    menu.append(&MenuItem::new(app, crate::fmt::menu_text(&name), false, None::<&str>)?)?;
     let mut ordinal = 0usize;
     for (index, line) in lines.iter().enumerate() {
         if line["separator"].as_bool().unwrap_or(false) {
@@ -1936,7 +1936,7 @@ fn tray_parts(app: &AppHandle, id: &str, plugin: &Value) -> tauri::Result<Option
         }
         let href = line["options"]["href"].as_str().and_then(|v| safe_href(v, scheme));
         let item_id = format!("plugin-link:{id}:{index}");
-        let item = MenuItem::with_id(app, &item_id, &title, href.is_some(), None::<&str>)?;
+        let item = MenuItem::with_id(app, &item_id, crate::fmt::menu_text(&title), href.is_some(), None::<&str>)?;
         menu.append(&item)?;
         if let Some(url) = href {
             PLUGIN_LINK_TARGETS.with(|links| {
@@ -2327,7 +2327,7 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
         let script = "#!/bin/sh\n\
 if /bin/cat \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" > \"$TOPFRAME_CACHE/probe\" 2>/dev/null; then printf 'DATA_READ_OK '; else printf 'DATA_READ_BLOCKED '; fi\n\
 if printf forged > \"$TOPFRAME_CONFIG_DIR/battery_history.jsonl\" 2>/dev/null; then printf 'DATA_WRITE_ALLOWED '; else printf 'DATA_WRITE_BLOCKED '; fi\n\
-for f in plugins/other/.env.json clipboard.json mcp.token; do if /bin/cat \"$TOPFRAME_CONFIG_DIR/$f\" >/dev/null 2>&1; then printf 'SECRET_READ '; else printf 'SECRET_BLOCKED '; fi; done\n";
+for f in plugins/other/.env.json clipboard.json clipboard.json.bad scratchpad.txt mcp.token; do if /bin/cat \"$TOPFRAME_CONFIG_DIR/$f\" >/dev/null 2>&1; then printf 'SECRET_READ '; else printf 'SECRET_BLOCKED '; fi; done\n";
         let (root, source) = fixture(9, &[], script);
         let mut manifest: Value = serde_json::from_slice(&fs::read(source.join("plugin.json")).unwrap()).unwrap();
         manifest["permissions"] = json!({"data": true});
@@ -2337,6 +2337,8 @@ for f in plugins/other/.env.json clipboard.json mcp.token; do if /bin/cat \"$TOP
         fs::create_dir_all(base.join("other")).unwrap();
         fs::write(base.join("other/.env.json"), "{}").unwrap();
         fs::write(root.join("clipboard.json"), "[]").unwrap();
+        fs::write(root.join("clipboard.json.bad"), "[").unwrap();
+        fs::write(root.join("scratchpad.txt"), "note").unwrap();
         fs::write(root.join("mcp.token"), "token").unwrap();
         let history = root.join("battery_history.jsonl");
         fs::write(&history, "{\"day\":\"2026-12-17\"}\n").unwrap();
@@ -2348,7 +2350,7 @@ for f in plugins/other/.env.json clipboard.json mcp.token; do if /bin/cat \"$TOP
         assert!(output.contains("DATA_READ_OK"), "the granted data permission did not open the recordings: {output}");
         assert!(output.contains("DATA_WRITE_BLOCKED"), "a plugin rewrote the recordings: {output}");
         assert_eq!(fs::read_to_string(&history).unwrap(), "{\"day\":\"2026-12-17\"}\n", "the recordings changed");
-        assert_eq!(output.matches("SECRET_BLOCKED").count(), 3, "a plugin read what is not a recording: {output}");
+        assert_eq!(output.matches("SECRET_BLOCKED").count(), 5, "a plugin read what is not a recording: {output}");
         let _ = fs::remove_dir_all(root);
     }
 
