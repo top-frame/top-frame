@@ -1033,6 +1033,37 @@ test("Settings names the icons macOS takes away along with a system item, and sa
   await expect(page.getByText("macOS refused to hide icons: not permitted")).toBeVisible();
 });
 
+test("without Full Disk Access Settings says which icons go along and opens the pane that keeps them", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.asked = [];
+    window.__TAURI__.core.invoke = async (name, args) => {
+      if (args?.cmd === "open_privacy_pane") { window.asked.push(args.args.pane); return null; }
+      const r = await invoke(name, args);
+      return args?.cmd === "hide_status" ? { ...r, disk_access: false, gone_too: ["Sketchy", "Tiny Tool"] } : r;
+    };
+  });
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const row = page.locator(".set", { has: page.getByText("Full Disk Access", { exact: true }) }).filter({ hasText: "Optional" }); // General has one too
+  await page.getByRole("button", { name: "Turn on hiding" }).click(); // asks macOS again
+  await expect(row).toContainText("Not granted");
+  // The clock and Control Center are hidden in the sample settings: those take the others along with any permission.
+  await expect(page.getByText("Hidden by macOS as well now: Sketchy, Tiny Tool.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Full Disk Access" })).toHaveCount(0);
+  for (const item of ["Clock", "Control Center"]) await page.locator(".sysrow", { hasText: item }).getByRole("combobox").selectOption("visible");
+  await page.getByRole("button", { name: "Open Full Disk Access" }).click();
+  await row.getByRole("button", { name: "Open System Settings" }).click();
+  await expect.poll(() => page.evaluate(() => window.asked)).toEqual(["disk", "disk"]);
+  // When macOS refuses the other way too, the same button is the way out.
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async (name, args) => (args?.cmd === "hide_mode" ? { supported: true, mode: "hidden", disk_access: false, gone_too: [], problem: "macOS refused to hide icons: no" } : invoke(name, args));
+  });
+  await page.getByRole("button", { name: "Hide now" }).click();
+  await expect(page.locator(".perm-hint", { hasText: "macOS refused to hide icons: no" }).getByRole("button", { name: "Open Full Disk Access" })).toBeVisible();
+});
+
 test("folder and snapshot names use in-app dialogs without browser prompts", async ({ page }) => {
   await page.addInitScript(() => {
     window.prompt = () => { throw new Error("prompt is unavailable in WKWebView"); };

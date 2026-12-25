@@ -16,4 +16,11 @@ let image = NSImage(size: NSSize(width: 20, height: 14), flipped: false) { rect 
 }
 image.isTemplate = false
 item.button?.image = image
+// Another app it starts itself, as a child: macOS files the icon of that one under the switch of this one.
+let child = Process()
+if let program = Bundle.main.object(forInfoDictionaryKey: "Starts") as? String, !program.isEmpty {
+    child.executableURL = URL(fileURLWithPath: program)
+    let later = Double(Bundle.main.object(forInfoDictionaryKey: "Later") as? String ?? "") ?? 0
+    DispatchQueue.main.asyncAfter(deadline: .now() + later) { try? child.run() }
+}
 app.run()

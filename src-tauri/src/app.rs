@@ -5052,7 +5052,9 @@ pub(crate) fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
             // Placement is seen before the frames settle: a short pause keeps the assertion from
             // landing mid-layout.
             tokio::time::sleep(Duration::from_millis(300)).await;
-            if hide::mode() == hide::Mode::All {
+            // Back to Mode::All means back to a meeting's bare bar: if the meeting is over, `sync_mode` hides again.
+            let meeting = active_mode(&a.state::<AppState>()) == Some(modes::Mode::Meeting);
+            if hide::mode() == hide::Mode::All && (mode != hide::Mode::All || meeting) {
                 hide_post_as(&a, mode, gen);
             }
         });
@@ -5154,7 +5156,9 @@ fn watch_apps(app: &AppHandle) {
                     WATCH.with(|w| w.borrow_mut().retry.attempted(now));
                     announce_problem();
                 }
-                return;
+                if !woke && !screens_changed {
+                    return;
+                }
             }
             if !cfg.hide.enabled || !hide::supported() {
                 return;
@@ -5192,6 +5196,9 @@ fn watch_apps(app: &AppHandle) {
             if mode == hide::Mode::All || !hide::is_active() && hide::settling() {
                 return;
             }
+            if mode == hide::Mode::Hidden {
+                announce_access(&st, &rules);
+            }
             let unfinished = hide::unfinished();
             let (fresh, again) = WATCH.with(|w| {
                 let mut w = w.borrow_mut();
@@ -5228,6 +5235,50 @@ fn announce_problem() {
         if !TOLD.swap(true, Relaxed) {
             alerts::notify("Hide icons", &why);
         }
+    }
+}
+
+/// Says when macOS takes other icons away with the picked ones, because Top Frame has no Full Disk Access: the first
+/// time that happens, and when it had access before. macOS ties that to one build of an app without a developer's
+/// signature, so an update can end it. Looked at once per run, and not while the settings take other icons away anyway.
+fn announce_access(st: &AppState, rules: &HideSettings) {
+    static LOOKED: AtomicBool = AtomicBool::new(false);
+    if hide::needs_list(rules, hide::Mode::Hidden, &[]) || LOOKED.swap(true, Relaxed) {
+        return;
+    }
+    let file = st.data_dir.join("full-disk-access");
+    let before = std::fs::read_to_string(&file).unwrap_or_default();
+    let status = hide::status(rules);
+    let now = match status.disk_access {
+        true => "yes",
+        false if before == "yes" || !status.gone_too.is_empty() => "no",
+        false => return,
+    };
+    if before == now || std::fs::write(&file, now).is_err() || status.disk_access {
+        return;
+    }
+    if before == "yes" {
+        alerts::notify(
+            "Top Frame lost Full Disk Access",
+            "Other icons can go with the ones you pick now. An update can cause this: switch Top Frame off and on again in \
+             System Settings › Privacy & Security › Full Disk Access.",
+        );
+    } else {
+        let mut names = status.gone_too;
+        let more = names.split_off(names.len().min(3)).len();
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        let text = format!("macOS also hides {}{more}. Settings › Hide icons says how to keep them.", names.join(", "));
+        alerts::notify("Other icons are hidden too", &text);
+    }
+}
+
+/// Says that settings from before 5.0.4 changed (see `settings::ONLY_PICKS_NOW`), once `saved` made the change last.
+fn announce_only_picks(saved: impl FnOnce() -> bool) {
+    if crate::settings::ONLY_PICKS_NOW.swap(false, Relaxed) && hide::supported() && saved() {
+        alerts::notify(
+            "Only the apps you picked are hidden now",
+            "To hide every app that is not in Visible again, switch off Keep other apps visible in Settings › Hide icons.",
+        );
     }
 }
 
@@ -5280,9 +5331,9 @@ fn hide_show_new(app: &AppHandle) {
         alerts::notify("Hide icons", &e);
         return;
     }
-    let cfg = st.effective_cfg();
-    let rules = hide_rules(&st, &cfg.hide);
-    after_put(app, hide::apply(&rules, hide::mode(), false));
+    if let Err(e) = do_hide(app, hide::mode(), &st.effective_cfg().hide, false) {
+        eprintln!("topframe: hide: {e}");
+    }
 }
 
 /// Reports a failed hide, and after a release (`hide::Applied::Released`) hides again once macOS
@@ -5305,13 +5356,13 @@ fn reapply_soon(app: &AppHandle) {
         let _ = a.run_on_main_thread(move || {
             crate::platform::proc::autorelease(|| {
                 let st = a2.state::<AppState>();
-                if st.hide_gen.load(Relaxed) != gen || hide::is_active() {
+                if st.hide_gen.load(Relaxed) != gen || hide::is_active() && !hide::half_way() {
                     return;
                 }
                 let rules = hide_rules(&st, &st.effective_cfg().hide);
                 let r = match hide::mode() {
                     _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(&rules),
-                    hide::Mode::All => return,
+                    hide::Mode::All if !hide::stuck() => return,
                     mode => hide::apply(&rules, mode, false),
                 };
                 after_put(&a2, r);
@@ -7478,6 +7529,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let (new, reset, _unknown) =
                 crate::settings::parse_per_key(str_arg(&args, "json")?).map_err(|e| format!("not a Top Frame settings file: {e}"))?;
             apply_settings(app, &st, new)?;
+            announce_only_picks(|| true);
             // The page names the backup it kept, so the user can find the old settings again.
             to_json(json!({ "reset": reset, "backup": backup.map(|p| p.display().to_string()) }))
         }
@@ -7493,7 +7545,9 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let path = st.cfg_path.clone();
             let name = str_arg(&args, "name")?.to_owned();
             let restored = blocking(move || Settings::restore_backup(&path, &name)).await?.map_err(|e| format!("restore failed: {e}"))?;
-            to_json(apply_settings(app, &st, restored)?)
+            let applied = apply_settings(app, &st, restored)?;
+            announce_only_picks(|| true);
+            to_json(applied)
         }
         "settings_adjusted" => {
             let fields: Vec<Value> =
@@ -7646,6 +7700,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         // The System Settings panes the Permissions group opens: a fixed list, never a free-form address.
         "open_privacy_pane" => match str_arg(&args, "pane")? {
             "input" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"),
+            "disk" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"),
             "location" => open_with_system(wifi::location::SETTINGS_URL),
             "calendars" => open_with_system(personal::CALENDAR_SETTINGS),
             "reminders" => open_with_system(personal::REMINDERS_SETTINGS),
@@ -8178,12 +8233,7 @@ pub fn run() {
                 if cfg.hide.enabled && hide::supported() {
                     hide_after_placed(&handle, hide::Mode::Hidden);
                     sync_mouse(&handle, &cfg.hide);
-                    if crate::settings::ONLY_PICKS_NOW.load(Relaxed) && cfg.save(&st.cfg_path).is_ok() {
-                        alerts::notify(
-                            "Only the apps you picked are hidden now",
-                            "To hide every app that is not in Visible again, switch off Keep other apps visible in Settings › Hide icons.",
-                        );
-                    }
+                    announce_only_picks(|| cfg.save(&st.cfg_path).is_ok());
                 } else {
                     // What a run that crashed left switched off.
                     hide::deactivate();
@@ -8247,7 +8297,7 @@ pub fn run() {
         RunEvent::Exit => {
             // First, because it takes milliseconds and some steps below wait for a password: the switches of the
             // hidden apps outlive this process. Letting go of the allow-list is polite; macOS drops it with us.
-            hide::deactivate();
+            hide::quit();
             // Dashboard stops that Top Frame would undo are continued now, not left frozen.
             network_tools::resume_all();
             let st = app.state::<AppState>();

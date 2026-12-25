@@ -81,6 +81,8 @@ var line = "\(verdict) \(name):"
 for icon in icons { line += " " + icon.0 + (order.contains(icon.0) ? "+" : "-") }
 line += clockShows ? " time+" : " time-"
 line += "  from left: " + order
+// Where the first one starts, in points: macOS leaves out the leftmost icons when the menu bar is full.
+if let first = places.first { line += " at \(Int(CGFloat(first.x) / scale))" }
 if !wrong.isEmpty { line += "   wanted " + wrong.joined(separator: " ") }
 print(line)
 if let strip = bar.makeImage() {

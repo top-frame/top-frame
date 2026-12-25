@@ -71,14 +71,18 @@ pub struct Status {
     pub counts: Counts,
     /// Why hiding does not work as it should (see `problem`).
     pub problem: Option<String>,
-    /// Apps whose icons macOS takes away too, because these settings need the allow-list.
+    /// Apps whose icons macOS takes away too, because the allow-list is held.
     pub gone_too: Vec<String>,
+    /// Whether Top Frame has Full Disk Access. Without it only the allow-list can hide an app.
+    pub disk_access: bool,
 }
 
 /// The allow-list is needed right now, whether or not macOS holds it.
 static LISTED: AtomicBool = AtomicBool::new(false);
 /// A picked app that runs has no switch yet: macOS lists an app once it has shown an icon.
 static WAITING: AtomicBool = AtomicBool::new(false);
+/// A switch is only half way (`switches::Left::soon`): another call in a moment does the rest.
+static HALF_WAY: AtomicBool = AtomicBool::new(false);
 /// The allow-list was let go only for as long as Top Frame's own icons are made (`lift`): picked apps stay off.
 static LIFTED: AtomicBool = AtomicBool::new(false);
 /// What macOS said when it refused an allow-list, until one works again.
@@ -90,7 +94,10 @@ static UNSWITCHED: Mutex<Option<String>> = Mutex::new(None);
 /// refuses the allow-list to every app without an Apple entitlement; before this was kept, hiding just did
 /// nothing then.
 pub fn problem() -> Option<String> {
-    let refused = lock(&REFUSED).clone().filter(|_| LISTED.load(Relaxed)).map(|why| format!("macOS refused to hide icons: {why}"));
+    let refused = lock(&REFUSED).clone().filter(|_| LISTED.load(Relaxed)).map(|why| {
+        let way_out = if switches::no_access() { ". With Full Disk Access, Top Frame can hide apps another way" } else { "" };
+        format!("macOS refused to hide icons: {}{way_out}", why.trim_end_matches('.'))
+    });
     let what = if stuck() { "Some hidden icons could not be brought back" } else { "Other icons can go with the ones you pick" };
     refused.or_else(|| lock(&UNSWITCHED).clone().map(|why| format!("{what}: {why}")))
 }
@@ -200,8 +207,8 @@ pub fn allowlist(cfg: &HideSettings, own: &str, mode: Mode, known: &[String]) ->
 pub enum Applied {
     /// The allow-list is live (or already was).
     Done,
-    /// The assertion was released so a hidden icon can come back: hide again once macOS has
-    /// placed the icons (`SETTLE`).
+    /// Not all is in place yet: hide again after `SETTLE`. The assertion was released so a hidden icon can come
+    /// back, and macOS has to place the icons first, or it was just told which icon a switch is for.
     Released,
 }
 
@@ -321,12 +328,14 @@ pub fn needs_list(cfg: &HideSettings, mode: Mode, rest: &[String]) -> bool {
     }
 }
 
-/// Splits the `missing` picks, the ones without a switch, that run now: whether some may get one yet (an app that
-/// has not shown an icon so far), and the ones only the allow-list can hide, macOS's own background programs.
-fn without_switch(missing: &[String], running: &[String], regular: impl Fn(&str) -> bool) -> (bool, Vec<String>) {
-    let here = missing.iter().filter(|id| running.contains(id)).cloned();
-    let (apple, other): (Vec<String>, Vec<String>) = here.partition(|id| id.starts_with("com.apple.") && !regular(id));
-    (!other.is_empty(), apple)
+/// Of the picks the switches could not hide, the ones that run now: whether some may get a switch yet (an app that
+/// has not shown an icon so far, or whose icon was just put behind its switch), and the ones only the allow-list can
+/// hide. These share a switch with an app that stays, or are macOS's own background programs, which have none.
+fn without_switch(left: switches::Left, running: &[String], regular: impl Fn(&str) -> bool) -> (bool, Vec<String>) {
+    let here = left.unlisted.into_iter().filter(|id| running.contains(id));
+    let (mut listed, other): (Vec<String>, Vec<String>) = here.partition(|id| id.starts_with("com.apple.") && !regular(id));
+    listed.extend(left.shared.into_iter().filter(|id| running.contains(id)));
+    (!other.is_empty() || left.soon, listed)
 }
 
 /// Switches off the apps in `off`, and on again what an earlier call switched off. Returns the running ones it could
@@ -334,11 +343,21 @@ fn without_switch(missing: &[String], running: &[String], regular: impl Fn(&str)
 fn switch_off(off: &HashSet<String>) -> Vec<String> {
     let done = switches::hold(off);
     *lock(&UNSWITCHED) = done.as_ref().err().cloned();
+    HALF_WAY.store(done.as_ref().is_ok_and(|left| left.soon), Relaxed);
     let (waiting, rest) = match done {
-        Ok(missing) if missing.is_empty() => (false, vec![]),
-        Ok(missing) => without_switch(&missing, &running_ids(), imp::is_regular),
+        Ok(left) if left == switches::Left::default() => (false, vec![]),
+        Ok(left) => without_switch(left, &running_ids(), imp::is_regular),
         Err(e) => {
-            eprintln!("topframe: hide: {e}");
+            // Without Full Disk Access that is how it is, and Settings says so. It only matters for icons that are
+            // still off from when Top Frame had it.
+            if !switches::no_access() {
+                eprintln!("topframe: hide: {e}");
+            } else if switches::holding() {
+                let how = "Top Frame no longer has Full Disk Access. Allow it again, or switch them on in System Settings › Menu Bar";
+                *lock(&UNSWITCHED) = Some(how.into());
+            } else {
+                *lock(&UNSWITCHED) = None;
+            }
             (false, running_ids().into_iter().filter(|id| off.contains(id)).collect())
         }
     };
@@ -346,11 +365,15 @@ fn switch_off(off: &HashSet<String>) -> Vec<String> {
     rest
 }
 
+/// See `HALF_WAY`.
+pub fn half_way() -> bool {
+    HALF_WAY.load(Relaxed)
+}
+
 /// Switches the menu bar to `mode`. `force` re-applies an unchanged list (see `put`). Main thread only.
 pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, String> {
     if mode == Mode::All || !cfg.enabled {
-        deactivate();
-        return Ok(Applied::Done);
+        return Ok(if deactivate() { Applied::Released } else { Applied::Done });
     }
     // Recorded before the calls: if one fails, `unfinished` tells the retry in app.rs. Recording it after used to
     // revert the state silently (#119).
@@ -360,14 +383,19 @@ pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, Str
     let rest = switch_off(&picks(cfg, mode));
     let listed = needs_list(cfg, mode, &rest);
     LISTED.store(listed, Relaxed);
+    if half_way() && !imp::is_active() {
+        // A new list makes the menu bar look at every switch, also at one that is the wrong way round for now.
+        return Ok(Applied::Released);
+    }
     if !listed {
         // Not even a list that allows every known app: it would still hide an app it has not seen yet.
         let_go();
-        return Ok(Applied::Done);
+        return Ok(if half_way() { Applied::Released } else { Applied::Done });
     }
     // macOS 27 does not re-place an icon that a new list allows again (#30), so `put` lets go of the list when one has
     // to come back, and the caller hides again after `SETTLE`. Always Hidden apps stay off meanwhile (#67).
-    put(allowlist(cfg, OWN_ID, mode, &known()), force)
+    let done = put(allowlist(cfg, OWN_ID, mode, &known()), force)?;
+    Ok(if half_way() { Applied::Released } else { done })
 }
 
 /// Meeting mode's menu bar: the clock and Top Frame, plus the apps of its own Visible list (empty by
@@ -497,7 +525,7 @@ pub fn status(cfg: &HideSettings) -> Status {
             (_, true) => "assessment",
         },
         note: if supported {
-            "Experimental: apps go with macOS's own switch (System Settings › Menu Bar), macOS's own items with a private macOS 27 API."
+            "Experimental: uses a private macOS 27 API, and with Full Disk Access the switches in System Settings › Menu Bar for apps."
                 .into()
         } else {
             "Needs macOS 27 or later: older versions have no system hiding mechanism.".into()
@@ -505,6 +533,7 @@ pub fn status(cfg: &HideSettings) -> Status {
         input_monitoring: crate::mouse::input_monitoring(),
         problem: problem(),
         gone_too: if listed { unasked(cfg, switches::gone_with_a_list()) } else { vec![] },
+        disk_access: !switches::no_access(),
     }
 }
 
@@ -610,11 +639,22 @@ pub fn running_ids() -> Vec<String> {
 
 pub use imp::{accessory_names, activate, is_active, running, running_apps, supported};
 
-/// Brings every icon back. Main thread only. Safe to call when nothing is hidden.
-pub fn deactivate() {
+/// Brings every icon back. Main thread only. Safe to call when nothing is hidden. True when that takes another call in
+/// a moment (`SETTLE`).
+pub fn deactivate() -> bool {
     lift();
     LIFTED.store(false, Relaxed);
     switch_off(&HashSet::new());
+    half_way()
+}
+
+/// Brings every icon back before Top Frame ends. Main thread only.
+pub fn quit() {
+    deactivate();
+    if switches::holding() {
+        std::thread::sleep(SETTLE);
+        deactivate();
+    }
 }
 
 /// Lets go of the allow-list only: macOS never places an item of Top Frame's own that is made while one is held.
@@ -1037,12 +1077,18 @@ mod tests {
     #[test]
     fn picks_without_a_switch_wait_or_go_by_the_list() {
         let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let running = ids(&["com.new", SYSTEM_UI_SERVER, "com.apple.Safari"]);
-        let regular = |id: &str| id == "com.apple.Safari";
-        assert_eq!(without_switch(&ids(&["com.new"]), &running, regular), (true, vec![]), "it may show its icon later");
-        assert_eq!(without_switch(&ids(&["com.closed"]), &running, regular), (false, vec![]), "not running: nothing to hide");
-        assert_eq!(without_switch(&ids(&[SYSTEM_UI_SERVER]), &running, regular), (false, ids(&[SYSTEM_UI_SERVER])));
-        assert_eq!(without_switch(&ids(&["com.apple.Safari"]), &running, regular), (true, vec![]), "an ordinary app without an icon");
+        let running = ids(&["com.new", "com.shared", SYSTEM_UI_SERVER, "com.apple.Safari"]);
+        let rest = |unlisted: &[&str], shared: &[&str]| {
+            let left = switches::Left { unlisted: ids(unlisted), shared: ids(shared), soon: false };
+            without_switch(left, &running, |id| id == "com.apple.Safari")
+        };
+        assert_eq!(rest(&["com.new"], &[]), (true, vec![]), "it may show its icon later");
+        assert_eq!(rest(&["com.closed"], &["com.closed.too"]), (false, vec![]), "not running: nothing to hide");
+        assert_eq!(rest(&[SYSTEM_UI_SERVER], &[]), (false, ids(&[SYSTEM_UI_SERVER])));
+        assert_eq!(rest(&["com.apple.Safari"], &[]), (true, vec![]), "an ordinary app without an icon");
+        assert_eq!(rest(&["com.new"], &["com.shared"]), (true, ids(&["com.shared"])), "its switch would take another icon along");
+        let left = switches::Left { soon: true, ..Default::default() };
+        assert_eq!(without_switch(left, &running, |_| false), (true, vec![]), "its switch goes off with the next try");
     }
 
     /// With icons the list is made on another thread, and it is as long when macOS does not draw them.

@@ -46,7 +46,9 @@ jobs:
         with:
           workspaces: src-tauri
       - name: The test programs are fine
-        run: for file in scripts/hide-test/*.swift; do swiftc -typecheck "$file"; done
+        run: |
+          for file in icon look; do swiftc -typecheck "scripts/hide-test/$file.swift"; done
+          swiftc -typecheck -parse-as-library scripts/hide-test/extra.swift
       # The optimised build, because that is the one people get.
       - name: Build
         if: ${{ !inputs.version }}
