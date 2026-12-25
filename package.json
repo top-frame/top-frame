@@ -35,10 +35,12 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "test:ui-smoke": "node scripts/ui_smoke.cjs"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
-    "@tauri-apps/cli": "^2"
+    "@tauri-apps/cli": "^2",
+    "jsdom": "^31.3.0"
   }
 }

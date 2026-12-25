@@ -334,5 +334,55 @@ class AskMyMacTests(PluginCase):
         self.assertTrue(body["messages"][1]["content"].endswith("Question: " + question))
 
 
+SAMPLE = '{"bitcoin":{"usd":44801,"usd_24hr_change":-3.9},"ethereum":{"usd":1473,"usd_24hr_change":-4.8}}'
+
+
+class CryptoPriceTests(PluginCase):
+    # CoinGecko names the 24-hour change usd_24hr_change (with an "r"); a wrong field name made the
+    # percentage vanish and left the long "Change over 24 hours" line as the menu-bar title.
+    def setUp(self):
+        super().setUp()
+
+    def answers_curl(self, text):
+        # `answers` already wraps the body in `import sys; sys.stdout.write(<text>)`.
+        self.answers("curl", text)
+
+    def offline_curl(self):
+        self.command("curl", "import sys\nsys.exit(22)\n")
+        # The plugin asks `date -r <file>` for the cache's age; the shared fake reads seconds, so
+        # drop the "-r <file>" pair before formatting.
+        self.command("date", 'import os, sys, time\nargs = sys.argv[1:]\n'
+                             'if args and args[0] == "-r":\n    args = args[2:]\n'
+                             'print(time.strftime(args[0][1:].replace("%s", str(int(os.environ["FAKE_NOW"]))), time.localtime(int(os.environ["FAKE_NOW"]))))\n')
+
+    def out(self, coin=None, **kw):
+        swap = [("/usr/bin/curl", str(self.bin / "curl"))]
+        env = {"CRYPTO_COIN": coin} if coin else {}
+        return self.run_plugin("crypto-price", swap=swap, **{**env, **kw})
+
+    def test_the_change_reaches_the_menu_bar(self):
+        self.answers_curl(SAMPLE)
+        rows = self.out()
+        self.assertEqual(rows[0], "BTC -3.9%", "the title is short and carries the change")
+        self.assertEqual(rows[2], "Bitcoin: $44,801 · -3.9% | color=red")
+        self.assertEqual(rows[3], "Ether: $1,473 · -4.8% | color=red")
+        self.assertEqual(self.out(coin="ETH")[0], "ETH -4.8%")
+
+    def test_offline_uses_the_cache_and_marks_it(self):
+        # A good answer is cached; a failed request then shows it, marked old, with a short title.
+        self.answers_curl(SAMPLE)
+        self.out()
+        self.offline_curl()
+        rows = self.out()
+        self.assertEqual(rows[0], "BTC -3.9%")
+        self.assertIn("Offline. Prices from", rows[4])
+        # The cache is not truncated to empty by the failed request.
+        self.assertGreater(len((self.cache / "crypto-price.json").read_text()), 0)
+
+    def test_offline_without_a_cache_says_so(self):
+        self.offline_curl()
+        self.assertEqual(self.out()[0], "Crypto ?")
+
+
 if __name__ == "__main__":
     unittest.main()

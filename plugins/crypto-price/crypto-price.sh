@@ -9,7 +9,7 @@ command -v jq >/dev/null 2>&1 || say 'Crypto ?' 'jq is missing. On macOS 14 and 
 
 url='https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true'
 cache="${TOPFRAME_CACHE:-$HOME}/crypto-price.json"
-good() { jq -e '.bitcoin.usd and .ethereum.usd' >/dev/null 2>&1; }
+good() { s=$(cat 2>/dev/null); [ -n "$s" ] && printf '%s' "$s" | jq -e '.bitcoin.usd and .ethereum.usd' >/dev/null 2>&1; }
 
 old=""
 json=$(/usr/bin/curl -q -sS -f -A 'top-frame-plugin' --connect-timeout 3 --max-time 8 "$url" 2>/dev/null) || json=""
@@ -26,8 +26,8 @@ printf '%s' "$json" | jq -r --arg coin "$coin" '
   def move: if . == null then "" else (. * 10 | round / 10) as $m | (if $m >= 0 then "+" else "" end) + "\($m)%" end;
   def money: (if . < 10 then . * 100 | round / 100 else round end | tostring) | split(".")
     | (.[0] | [while(length > 0; .[:-3])] | map(.[-3:]) | reverse | join(",")) + (if .[1] then "." + .[1] else "" end);
-  def row($name): "\($name): $\(.usd | money)" + (if .usd_24h_change == null then "" else " · \(.usd_24h_change | move)" end) + (if (.usd_24h_change // 0) < 0 then " | color=red" else "" end);
-  "\($coin) \((if $coin == "ETH" then .ethereum else .bitcoin end).usd_24h_change | move)", "---",
+  def row($name): "\($name): $\(.usd | money)" + (if .usd_24hr_change == null then "" else " · \(.usd_24hr_change | move)" end) + (if (.usd_24hr_change // 0) < 0 then " | color=red" else "" end);
+  "\($coin) \((if $coin == "ETH" then .ethereum else .bitcoin end).usd_24hr_change | move)", "---",
   (.bitcoin | row("Bitcoin")), (.ethereum | row("Ether"))'
 if [ -n "$old" ]; then printf 'Offline. Prices from %s | color=red\n' "$(/bin/date -r "$cache" '+%d %b, %H:%M')"
 else printf 'Change over 24 hours, as of %s\n' "$(/bin/date '+%H:%M')"; fi
