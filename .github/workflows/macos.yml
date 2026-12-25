@@ -111,7 +111,8 @@ jobs:
         if: ${{ !cancelled() && !inputs.only }}
         run: |
           app="$RUNNER_TEMP/Top Frame.app"; mkdir -p "$app/Contents/MacOS"
-          echo 'int main(void) { return 0; }' | clang -arch arm64 -arch x86_64 -x c -o "$app/Contents/MacOS/barwatch" -
+          echo 'int main(void) { return 0; }' > "$RUNNER_TEMP/empty.c"
+          clang -arch arm64 -arch x86_64 -o "$app/Contents/MacOS/barwatch" "$RUNNER_TEMP/empty.c"
           plutil -create xml1 "$app/Contents/Info.plist"
           plutil -insert CFBundleIdentifier -string io.github.ollama123.barwatch "$app/Contents/Info.plist"
           plutil -insert CFBundleExecutable -string barwatch "$app/Contents/Info.plist"
