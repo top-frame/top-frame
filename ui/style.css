@@ -523,6 +523,7 @@ input.find { width: 100%; margin-top: 10px; }
 .plugin-install input { flex: 1; min-width: 0; }
 .plugin-list { display: grid; gap: 10px; }
 .plugin-card { padding: 13px 14px; border-radius: calc(14px * var(--sq)); background: var(--well); }
+.plugin-card.broken { opacity: 0.72; border: 1px dashed var(--edge); }
 .plugin-title { display: grid; min-width: 0; }
 .plugin-title small, .plugin-meta, .plugin-card p { color: var(--fg2); font-size: 12px; }
 .plugin-output { display: grid; gap: 3px; margin: 8px 0; }
