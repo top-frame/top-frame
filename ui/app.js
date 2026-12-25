@@ -6063,8 +6063,12 @@
     document.documentElement.classList.toggle("portable", ctxData.platform?.native === false);
     const sections = SECTIONS.filter(([id]) => !portable() || !["hide", "lid", "schedule", "plugins", "powerbank"].includes(id));
 
-    const shell = tpl(`<div class="shell"><aside class="side"><div class="brand">${brandLogo}<div><b>Top Frame</b><span data-r="ver"></span></div></div><div data-r="nav" style="display:contents"></div></aside><div class="content" data-r="content"></div></div>`);
+    const shell = tpl(`<div class="shell"><button class="btn skip">Skip to the settings</button><nav class="side" aria-label="Settings sections"><div class="brand">${brandLogo}<div><b>Top Frame</b><span data-r="ver"></span></div></div><div data-r="nav" style="display:contents"></div></nav><div class="content" role="main" data-r="content"></div></div>`);
     const r = refs(shell); set(r.ver, ctxData.version ? "Version " + ctxData.version : "");
+    // The sidebar is some twenty Tab stops: the first one jumps past it, to the heading of the section that is open.
+    $(".skip", shell).addEventListener("click", () => { const h = $("h1", r.content); h.tabIndex = -1; h.focus(); });
+    // The wash shows which section is open; aria-current says it. While a search is on, no section is.
+    const mark = (id) => $$(".nav", shell).forEach((n) => { const on = n.dataset.id === id; n.classList.toggle("on", on); if (on) n.setAttribute("aria-current", "page"); else n.removeAttribute("aria-current"); });
     let cur = "";
     const show = (id) => {
       stopRecording?.(); // WebKit does not focus a clicked button, so leaving the section may bring no blur
@@ -6073,9 +6077,9 @@
       const [, title, , lead] = SECTIONS.find((s) => s[0] === id), old = r.content;
       const groups = BUILDERS[id]();
       // Another section is another page, so the one you leave can fade over it. A setting changed in place redraws its own.
-      if (cur && id !== cur) { r.content = el("div", old.className); old.before(r.content); dissolve(old, () => old.remove()); }
+      if (cur && id !== cur) { r.content = el("div", old.className); r.content.setAttribute("role", "main"); old.removeAttribute("role"); old.before(r.content); dissolve(old, () => old.remove()); }
       cur = id;
-      $$(".nav", shell).forEach((n) => n.classList.toggle("on", n.dataset.id === id));
+      mark(id);
       r.content.classList.remove("q");
       const heading = wrapEl("settings-heading", el("h1", "", title), btn("Reset section", () => resetSection(id, () => show(id)), "mini"));
       if (!SECTION_FIELDS[id]?.length && !sectionPrefKeys[id]) $(".btn", heading)?.remove(); // nothing to reset
@@ -6106,7 +6110,7 @@
     const search = () => {
       const q = find.value.trim().toLowerCase();
       if (!q) { index = null; show(cur); applyAdv(); return; }
-      $$(".nav", shell).forEach((n) => n.classList.toggle("on", false));
+      mark("");
       const parts = [el("h1", "", "Search"), el("p", "lead", "Settings matching “" + find.value.trim() + "”")];
       if (!index) index = sections.map(([id, title]) => [id, title, id === "dvr" ? [recordingGroup()] : LIVE_SECTIONS.has(id) ? null : BUILDERS[id]()]);
       index.forEach(([id, title, built]) => {
@@ -6122,6 +6126,8 @@
         });
         if (groups.length) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; index = null; show(id); applyAdv(); }); parts.push(h, ...groups); }
       });
+      const hits = parts.filter((n) => n.className === "search-sec").length;
+      announce(hits ? `${hits} ${hits === 1 ? "section matches" : "sections match"}` : "Nothing matches");
       if (parts.length === 2) parts.push(el("div", "empty", "Nothing matches. Try “ping”, “battery” or “shortcut”."));
       r.content.classList.add("adv-on", "q");
       r.content.replaceChildren(...parts); r.content.scrollTop = 0;
