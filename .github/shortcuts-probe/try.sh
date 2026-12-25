@@ -1,28 +1,20 @@
 #!/bin/bash
-# Builds the extension, puts it into the published app, and looks whether macOS and Shortcuts take it.
+# Puts the actions into the published app, then adds one in the Shortcuts app and runs it.
 set -x
-here=$(cd "$(dirname "$0")" && pwd); work=$(mktemp -d); cd "$work" || exit 1
-curl -sSfL --retry 3 -o app.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/v5.0.5/Top-Frame-5.0.5-macOS.zip"
-ditto -x -k app.zip published; app="/Applications/Top Frame.app"; ditto published/Barwatch.app "$app"
-ext="$app/Contents/Extensions/Actions.appex"; mkdir -p "$ext/Contents/MacOS" "$ext/Contents/Resources"; cp "$here/Info.plist" "$ext/Contents/"
-sdk=$(xcrun --show-sdk-path); chain=$(dirname "$(dirname "$(dirname "$(xcrun -f swiftc)")")"); xcodebuild -version; arch=$(uname -m)
-grep -rn -A40 'com.apple.product-type.extensionkit-extension' "$(xcode-select -p)/../" --include='*.xcspec' 2>/dev/null | grep -i 'ENTRY\|LDFLAGS\|Identifier' | head
-echo '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutProviding","AppShortcutsProvider","AnyResolverProviding","AppIntentsPackage","DynamicOptionsProvider"]' > protocols.json
-swiftc -O -parse-as-library -application-extension -module-name Actions -target $arch-apple-macos14.0 -sdk "$sdk" -emit-module -emit-module-path Actions.swiftmodule \
-  -emit-const-values-path Actions.swiftconstvalues -Xfrontend -const-gather-protocols-file -Xfrontend protocols.json -wmo \
-  -emit-executable -o "$ext/Contents/MacOS/Actions" "$here/Intents.swift"
-ls -la; echo "$here/Intents.swift" > sources.txt; echo "$work/Actions.swiftconstvalues" > values.txt
-xcrun appintentsmetadataprocessor --help 2>&1 | head -60
-xcrun appintentsmetadataprocessor --output "$ext/Contents/Resources" --toolchain-dir "$chain" --module-name Actions --sdk-root "$sdk" \
-  --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" --platform-family macOS --deployment-target 14.0 \
-  --target-triple $arch-apple-macos14.0 --source-file-list sources.txt --swift-const-vals-list values.txt --binary-file "$ext/Contents/MacOS/Actions" \
-  --bundle-identifier io.github.ollama123.barwatch.actions --compile-time-extraction --force
-find "$ext"; head -c 1500 "$ext"/Contents/Resources/Metadata.appintents/extract.actionsdata; echo
-codesign -f -s - --entitlements "$here/entitlements.plist" "$ext"; codesign -f -s - "$app"; codesign --verify --deep --strict --verbose=2 "$app"
+work=$(mktemp -d); pics=$PWD/pictures; mkdir -p "$pics"
+curl -sSfL --retry 3 -o "$work/app.zip" "https://github.com/$GITHUB_REPOSITORY/releases/download/v5.0.5/Top-Frame-5.0.5-macOS.zip"
+ditto -x -k "$work/app.zip" "$work"; app="/Applications/Top Frame.app"; ditto "$work/Barwatch.app" "$app"; codesign -dv --verbose=2 "$app" 2>&1 | grep -i "flags\|runtime"
+scripts/make-actions.sh "$app" || exit 1
+codesign -dv --verbose=2 "$app" 2>&1 | grep -i "flags\|runtime"; lipo -archs "$app/Contents/Extensions/Actions.appex/Contents/MacOS/Actions"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
-open "$app"; sleep 12
-pluginkit -m -v -i io.github.ollama123.barwatch.actions; pluginkit -m -v -p com.apple.appintents-extension | head
-ls ~/Library/Shortcuts ~/Library/Shortcuts/ToolKit
-for db in ~/Library/Shortcuts/ToolKit/*.sqlite; do echo "$db"; sqlite3 "$db" .tables | head -20; sqlite3 "$db" "select id from Tools where id like '%barwatch%' limit 9"; done
-log show --last 2m --style compact --predicate 'eventMessage CONTAINS "barwatch.actions" OR eventMessage CONTAINS "topframe-trial"' | tail -40 | cut -c1-400
-"$ext/Contents/MacOS/Actions" & sleep 3; kill %1
+open "$app"; sleep 6; "$app/Contents/MacOS/barwatch" status | head -c 200
+osascript -e 'tell application "Top Frame" to quit' 2>/dev/null; pgrep -lf barwatch
+shot() { screencapture -x "$pics/$1.png"; }
+key() { osascript -e "tell application \"System Events\" to $1"; sleep "${2:-1}"; }
+open -a Shortcuts; sleep 14; shot 1-open; key 'key code 53'; key 'key code 53'
+open "shortcuts://create-shortcut"; sleep 6; shot 2-new
+db=$(ls ~/Library/Shortcuts/ToolKit/*.sqlite | head -1); sqlite3 "$db" "select id from Tools where id like '%barwatch%'"
+key 'keystroke "f" using {command down}' 1; key 'keystroke "Get Menu Bar Layout"' 4; shot 3-search
+key 'key code 125'; key 'key code 36' 3; shot 4-added; key 'keystroke "r" using {command down}' 6; shot 5-ran
+osascript -e 'tell application "System Events" to tell process "Shortcuts" to get entire contents of window 1' 2>&1 | tr ',' '\n' | grep -i "static text\|button" | head -80 | cut -c1-200
+log show --last 2m --style compact --predicate 'eventMessage CONTAINS "barwatch.actions" OR process == "Actions" OR (sender == "Sandbox" AND eventMessage CONTAINS "Actions")' | tail -60 | cut -c1-330
