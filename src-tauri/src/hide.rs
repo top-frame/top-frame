@@ -226,7 +226,8 @@ pub fn brings_back(old: &(Vec<i32>, Vec<String>), new: &(Vec<i32>, Vec<String>),
 }
 
 thread_local! {
-    /// When the assertion was last let go: hiding again must wait for the icons to come back.
+    /// When icons were last let back, by the end of an assertion or by a switch that went on. A new assertion must
+    /// wait until they are there: one that is still on its way stays away when that assertion ends.
     static RELEASED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
@@ -341,6 +342,9 @@ fn switch_off(off: &HashSet<String>) -> Vec<String> {
     let done = switches::hold(off);
     *lock(&UNSWITCHED) = done.as_ref().err().cloned();
     HALF_WAY.store(done.as_ref().is_ok_and(|left| left.soon), Relaxed);
+    if done.as_ref().is_ok_and(|left| left.back) {
+        RELEASED_AT.with(|r| r.set(Some(Instant::now())));
+    }
     let (waiting, rest) = match done {
         Ok(left) if left == switches::Left::default() => (false, vec![]),
         Ok(left) => without_switch(left, &running_ids(), imp::is_regular),
@@ -1076,7 +1080,7 @@ mod tests {
         let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let running = ids(&["com.new", "com.shared", SYSTEM_UI_SERVER, "com.apple.Safari"]);
         let rest = |unlisted: &[&str], shared: &[&str]| {
-            let left = switches::Left { unlisted: ids(unlisted), shared: ids(shared), soon: false };
+            let left = switches::Left { unlisted: ids(unlisted), shared: ids(shared), ..Default::default() };
             without_switch(left, &running, |id| id == "com.apple.Safari")
         };
         assert_eq!(rest(&["com.new"], &[]), (true, vec![]), "it may show its icon later");

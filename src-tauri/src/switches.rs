@@ -192,6 +192,8 @@ pub struct Left {
     pub shared: Vec<String>,
     /// An icon was just put behind a switch, which can be flipped in a moment.
     pub soon: bool,
+    /// A switch just went on.
+    pub back: bool,
 }
 
 /// What to do so that, of the switches Top Frame may touch, exactly those are off that take away nothing but picks.
@@ -280,6 +282,7 @@ fn plan(bar: &Bar, off: &HashSet<String>, ledger: &Ledger) -> Plan {
         }
         plan.after.extend(hidden.into_iter().map(|id| Off { place: e.place.clone(), id: id.clone() }));
     }
+    plan.left.back = plan.flips.iter().any(|f| f.on);
     for id in off {
         if stay.contains(id) {
             plan.left.shared.push(id.clone());

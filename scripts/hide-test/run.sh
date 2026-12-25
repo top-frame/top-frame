@@ -150,6 +150,17 @@ change 's["hide"]["system_always_hidden"] = [2]'; topframe reveal; soon always-h
 topframe hide; soon clock-third a- b+ c- time-
 change 's["hide"]["system_items"] = list(range(9))'; soon clock-visible-again a- b+ c+ d+ e+ time+; still clock-visible-stays a- b+ c+ d+ e+
 change 's["hide"]["enabled"] = False'; soon hiding-off a+ b+ c+ d+ e+; stop
+echo "== switches and the allow-list at the same time: a stays hidden or comes back, whatever the list does"
+settings 5 '{"enabled":true,"hidden":["test.icon.a"],"always_hidden":["test.icon.c"],"system_items":[0,1,3,4,5,6,7,8],"auto_rehide_s":0,"click_away":false}'; start; soon mixed a- b+ c- time-
+topframe reveal; soon mixed-reveal a+ b+ c- d+ e+ time+; still mixed-reveal-stays a+ b+ c- d+ e+ time+; topframe hide; soon mixed-hide a- b+ c- time-
+topframe move test.icon.b hidden; soon mixed-pick a- b- c- time-
+change 's["hide"]["system_items"] = list(range(9))'; soon mixed-clock-back a- b- c- d+ e+ time+; still mixed-clock-back-stays a- b- c- d+ e+ time+
+for i in 1 2 3; do # an icon comes back in the very moment the list goes up, and has to be there when the list goes
+  change 's["hide"]["system_items"] = [0,1,3,4,5,6,7,8]; s["hide"]["hidden"] = []'; soon "swap-$i" a+ b+ c- time-
+  change 's["hide"]["system_items"] = list(range(9))'; soon "swap-back-$i" a+ b+ c- d+ e+ time+
+  change 's["hide"]["hidden"] = ["test.icon.a", "test.icon.b"]'; soon "swap-again-$i" a- b- c- d+ e+ time+
+done
+stop; soon mixed-stopped a+ b+ c+ d+ e+ time+
 echo "== the first use, from the menu or the shortcut: it switches hiding on"
 settings 5 '{"enabled":false,"hidden":["test.icon.a"]}'; start; soon not-yet a+ b+ c+ d+ e+
 topframe toggle; soon first-use a- b+ c+ d+ e+; own; topframe toggle; soon toggled a+ b+ c+ d+ e+; topframe quit; soon quit a+ b+ c+ d+ e+
@@ -188,7 +199,7 @@ echo "== a Mac that keeps its list of switches to itself, as each one does witho
 pkill -f IconI.app; export TOPFRAME_NO_DISK_ACCESS=1
 settings 5 '{"enabled":true,"hidden":["test.icon.a"],"auto_rehide_s":3,"click_away":false}'; start
 soon list-pick a- b+ c- d- e- time+; still list-pick-stays a- b+ c- d- e- time+; own
-state=$(ask hide_status); case $state in *'"problem":null'*'"gone_too":['*IconC*IconD*'"disk_access":false'*) echo "PASS names them and how to keep them";; *) result "FAIL status: $state";; esac
+state=$(ask hide_status); case $state in *'"disk_access":false'*'"gone_too":["IconC","IconD"'*'"problem":null'*) echo "PASS names them, and what would keep them";; *) result "FAIL status: $state";; esac
 topframe reveal; soon list-reveal a+ b+ c+ d+ e+; soon list-again a- b+ c- d- e-
 topframe reveal-all; soon list-reveal-all a+ b+ c+ d+ e+; topframe move test.icon.b hidden; soon list-second-pick a- b- time+
 topframe move test.icon.a visible; soon list-first-visible a+ b-; topframe move test.icon.b always-hidden; topframe reveal; soon list-reveal-keeps-always a+ b-
