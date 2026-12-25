@@ -342,6 +342,26 @@ fn date_reserve() -> String {
         .clone()
 }
 
+/// The cores a load is measured against. Intel Macs do not report performance and efficiency cores (0).
+fn load_cores(reported: u32) -> u32 {
+    static ALL: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    match reported {
+        0 => *ALL.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get() as u32)),
+        n => n,
+    }
+}
+
+/// `month_day` of the current day. The formatter behind it is slow to make, and the text changes once a day.
+fn today_text(now: &chrono::DateTime<chrono::Local>) -> String {
+    static TODAY: std::sync::Mutex<Option<(chrono::NaiveDate, String)>> = std::sync::Mutex::new(None);
+    let day = now.date_naive();
+    let mut today = ping::lock(&TODAY);
+    match &*today {
+        Some((d, text)) if *d == day => text.clone(),
+        _ => today.insert((day, month_day(now))).1.clone(),
+    }
+}
+
 /// Bytes moved today, short enough for the menu bar: `850M`, `12.4G`.
 fn short_size(b: u64) -> String {
     let g = b as f64 / 1_073_741_824.0;
@@ -559,7 +579,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             let now = Local::now();
             let day = now.format("%a").to_string().to_uppercase();
             Face {
-                parts: vec![block(cfg, &day, month_day(&now), date_reserve())],
+                parts: vec![block(cfg, &day, today_text(&now), date_reserve())],
                 tip: format!("{} · week {}", now.format("%A, %-d %B %Y"), now.iso_week().week()),
             }
         }
@@ -572,7 +592,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
         }
         "load" => {
             let l = s.load[0] as f32;
-            let cores = (s.pcores + s.ecores).max(1) as f32;
+            let cores = load_cores(s.pcores + s.ecores) as f32;
             Face {
                 parts: styled(style, cols, block(cfg, label, format!("{l:.2}"), "99.99"), &empty, 1.0, l / cores),
                 tip: format!("Load average {:.2} · {:.2} · {:.2} (1, 5, 15 min)", s.load[0], s.load[1], s.load[2]),

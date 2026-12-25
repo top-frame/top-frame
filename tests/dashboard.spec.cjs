@@ -2025,3 +2025,84 @@ for (const hash of ["#mock", "#mock-net", "#mock-tools", "#mock-settings"]) test
   expect(seen.sq).toBe("1.8");
   expect(seen.svg).toBe(0); // icons are drawn with paths: corner-shape does not reach an SVG rect
 });
+
+const savedSettings = (page) => page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get", args: {} }));
+
+test("one shortcut records at a time, and leaving the section ends it", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  // WebKit does not focus a clicked button.
+  await page.evaluate(() => document.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); }, true));
+  const nav = (id) => page.locator(`.nav[data-id="${id}"]`);
+  await nav("keys").click();
+  const recs = page.getByRole("button", { name: / shortcut: / });
+  const recording = page.getByRole("button", { name: /^Recording shortcut/ });
+  await recs.nth(0).click();
+  await expect(recording).toHaveCount(1);
+  await recs.nth(0).click(); // the next one: the first is named "Recording…" now
+  await expect(recording).toHaveCount(1);
+  await nav("general").click();
+  const find = page.getByRole("searchbox", { name: "Search settings" });
+  await find.click(); await page.keyboard.type("ping");
+  await expect(find).toHaveValue("ping");
+});
+
+test("the sidebar ends a settings search", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const find = page.getByRole("searchbox", { name: "Search settings" });
+  await find.fill("sound");
+  await expect(page.getByRole("heading", { name: "Search", exact: true })).toBeVisible();
+  await page.locator('.nav[data-id="ping"]').click();
+  await expect(find).toHaveValue("");
+  await expect(page.locator(".content.adv-on")).toHaveCount(0);
+});
+
+test("closing Settings saves the field that is being typed in", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="menubar"]').click();
+  await page.getByRole("textbox", { name: "Weather location" }).fill("Paris");
+  await page.evaluate(() => window.__flushAndClose());
+  expect((await savedSettings(page)).weather.location).toBe("Paris");
+});
+
+test("an address the app cannot use is refused with a reason", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="alerts"]').click();
+  const hook = page.getByRole("textbox", { name: "Webhook address" });
+  await hook.fill("http://nas.local/hook"); await hook.press("Tab");
+  await expect(page.getByText("Not saved: the address must start with https://")).toBeVisible();
+  await expect(hook).toHaveValue("");
+  await hook.fill("https://nas.local/hook"); await hook.press("Tab");
+  await expect(page.getByText("Not saved")).toHaveCount(0);
+  await expect.poll(async () => (await savedSettings(page)).alerts.webhook_url).toBe("https://nas.local/hook");
+  await page.locator('.nav[data-id="ping"]').click();
+  const dns = page.getByRole("textbox", { name: "Custom resolver" });
+  for (const bad of ["dns.example", "1.2.3", "1::2::3"]) {
+    await dns.fill(bad); await dns.press("Tab");
+    await expect(page.getByText("Not saved: enter an IP address")).toBeVisible();
+    await expect(dns).toHaveValue("");
+  }
+  await dns.fill("2606:4700::1111"); await dns.press("Tab");
+  await expect.poll(async () => (await savedSettings(page)).dns_custom).toBe("2606:4700::1111");
+});
+
+test("another theme replaces the colours of an installed one, but not your own", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="appearance"]').click();
+  const custom = () => page.evaluate(() => localStorage.getItem("bw-customtheme") || "");
+  await page.evaluate(() => window.__applyInstalledTheme({ id: "mine", installed_at: 7, scheme: "dark", vars: { "--bg": "#112233" } }));
+  expect(await custom()).toContain("#112233");
+  const cards = page.locator(".themes .theme-card");
+  await cards.nth(1).click();
+  expect(await custom()).toBe("");
+  await page.evaluate(() => localStorage.setItem("bw-customtheme", '{"--bg":"#445566"}'));
+  await cards.nth(2).click();
+  expect(await custom()).toContain("#445566");
+});
+
+test("Settings shows temperatures in the unit just chosen", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="dashboard"]').click();
+  await page.locator("select", { has: page.locator('option[value="f"]') }).selectOption("f");
+  await page.locator('.nav[data-id="battery"]').click();
+  await expect(page.locator(".content").getByText(/\d °F/).first()).toBeVisible();
+});

@@ -549,6 +549,14 @@ pub const RULE_KEYS: [&str; 18] = [
     "data",
 ];
 
+impl AlertSettings {
+    /// Whether `new` switches the weekly summary on or moves it. The slot already past must then only be noted
+    /// again, or the summary goes out at once instead of at the next chosen time.
+    pub fn weekly_restarts(&self, new: &Self) -> bool {
+        new.weekly_summary && !self.weekly_summary || (self.weekly_day, self.weekly_hour) != (new.weekly_day, new.weekly_hour)
+    }
+}
+
 impl Default for AlertSettings {
     fn default() -> Self {
         Self {
@@ -1716,6 +1724,15 @@ pub fn parse_per_key(text: &str) -> Result<(Settings, Vec<String>, Vec<String>),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weekly_summary_starts_over_when_switched_on_or_moved() {
+        let on = AlertSettings { weekly_summary: true, ..AlertSettings::default() };
+        assert!(AlertSettings::default().weekly_restarts(&on));
+        assert!(on.weekly_restarts(&AlertSettings { weekly_day: 4, ..on.clone() }));
+        assert!(on.weekly_restarts(&AlertSettings { weekly_hour: 18, ..on.clone() }));
+        assert!(!on.weekly_restarts(&AlertSettings { vpn: !on.vpn, ..on.clone() }), "another alert");
+    }
 
     #[test]
     fn new_modules_default_off_and_off_the_bar_is_not_sampled() {

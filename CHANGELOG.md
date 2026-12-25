@@ -25,6 +25,31 @@ icons away too. An app you pick now goes by its own switch, the one under System
 - Meeting mode keeps the clock, as it says. It kept the battery instead.
 - **Battery on macOS 27:** the temperature of the battery is read again, so the wear estimate uses it and charging
   pauses for a hot battery. Exact cycle counts are no longer marked as estimated.
+- **Keep awake:** switching it off holds, also while a trigger such as "on the power adapter" is true. It used to come
+  back at once after a session you had started yourself. Leaving Battery Saver no longer cuts a newer session short.
+- **Lid action:** the action no longer runs when the lid closes just after its arm timer ended.
+- **Battery Saver and Cooldown:** no more false "VPN disconnected" notices, and alerts and rules no longer act on the
+  last ping results from before the mode.
+- **Weekly summary:** changing its day or time, or switching it back on, no longer sends one at once.
+- **Settings:** text you were still typing is saved when the window closes. A webhook address or DNS server that cannot
+  be used is refused with a reason instead of "Saved". Recording a shortcut ends when you leave the page, so it can no
+  longer swallow your typing or clear a shortcut. The sidebar ends a search. Celsius or Fahrenheit applies at once.
+- A built-in theme replaces the colours of a theme you had installed.
+- Active connections show their state, such as LISTEN. Menus show the `&` in names such as AT&T.
+- The health check counts all connection drops of the day, not five at most. "Cycles left" stops at zero, sleep no
+  longer counts as time slowed down by heat, and the load gauge is right on Intel Macs.
+- The JSON and RSS plugins accept addresses with `[ ]` and `{ }`.
+- **Linux (GNOME):** keep awake no longer leaves a `sleep` process behind.
+
+### Security
+
+- A plugin with the "data" permission can no longer read the scratchpad or a damaged clipboard history.
+
+### Performance
+
+- While system history records, the connection to the fan and power sensors stays open instead of being opened again
+  every ten seconds. The date in the menu bar is worked out once a day instead of on every update.
+- Power bank mode no longer freezes the menu bar for up to two seconds when switched from the menu.
 
 ### New
 

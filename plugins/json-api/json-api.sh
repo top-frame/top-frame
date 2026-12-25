@@ -28,7 +28,7 @@ esac
 [ -n "$path" ] || degraded 'Set up JSON value' 'Set JSON_API_PATH in Settings › Plugins, for example data.temperature'
 command -v jq >/dev/null 2>&1 || degraded 'JSON ?' 'jq is missing. On macOS 14 and older run: brew install jq'
 
-resp=$(/usr/bin/curl -q -sS --connect-timeout 3 --max-time 8 -w '\n%{http_code}' "$url" 2>/dev/null) || resp=""
+resp=$(/usr/bin/curl -q -g -sS --connect-timeout 3 --max-time 8 -w '\n%{http_code}' "$url" 2>/dev/null) || resp=""
 code=$(printf '%s' "$resp" | /usr/bin/tail -n 1)
 body=$(printf '%s' "$resp" | /usr/bin/sed '$d')
 case "$code" in ''|*[!0-9]*) code=000 ;; esac

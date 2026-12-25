@@ -395,6 +395,8 @@ pub struct Sampler {
     temps_at: Instant,
     comps_used: Instant,
     gpus_used: Instant,
+    /// When the fan and power sensors were last wanted: opening them again costs several times one reading.
+    sensors_used: Instant,
     /// Last Wi-Fi reading: about 4 ms each, for a name and signal that change slowly.
     wifi: Option<Wifi>,
     hotspot: hotspot::Tracker,
@@ -697,6 +699,7 @@ impl Sampler {
             temps_at: Instant::now(),
             comps_used: Instant::now(),
             gpus_used: Instant::now(),
+            sensors_used: Instant::now(),
             wifi: None,
             hotspot: hotspot::Tracker::default(),
             sensors: SensorReader::default(),
@@ -995,6 +998,7 @@ impl Sampler {
             self.comps = None;
         }
         if want.sensors || want.detail {
+            self.sensors_used = Instant::now();
             // One IOReport sample plus ~20 SMC round trips, for fans, rails and clocks that move
             // slowly: every 5th detail tick, the policy the temperatures above use. The dashboard
             // ticks at 1 s; the menu bar path ticks at `bar_interval_s` already and still reads
@@ -1007,7 +1011,10 @@ impl Sampler {
             }
             s.sensors = self.sensors_cache.clone();
         } else {
-            self.sensors.close();
+            // The recordings ask every ten seconds: stay connected in between.
+            if self.sensors_used.elapsed() > KEEP_UNUSED {
+                self.sensors.close();
+            }
             self.sensors_cache = None;
         }
         s.charger_deficit = self.deficit.observe(
