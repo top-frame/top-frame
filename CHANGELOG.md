@@ -5,6 +5,23 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+### Fixed
+
+- **Alerts:** a second Wi-Fi sign-in page, or a second time your Mac slows down to cool off, is announced once the quiet time between
+  repeats is over, not never. “Charger too weak” no longer counts the time the Mac slept.
+- **Automation rules** with hours that cross midnight count the hours after it to the evening before.
+- **Data usage** counts again after the clock was wrong in the future.
+- **Wi-Fi sign-in pages** that answer with the status made for them (511) are recognised.
+- VPN and Time Machine times are read in the hour that repeats when summer time ends.
+- **App data limits:** a limit you raise after its alert warns again when it is reached.
+- **Settings:** some choices, such as the side of the chevron, made macOS refuse the whole save. Messages like “Battery totals reset” show again,
+  and Reset section in Menu bar also resets the menu order and the items shown only while active.
+- **Displays above each other:** opening an icon picks the one on the display you use, and a click on the upper menu bar no longer opens Notification Center.
+- **Keep every icon on a display** works at once for the display you are using.
+- **Bluetooth batteries** show in languages that write a space before the percent sign, and one failed reading no longer empties the list.
+
 ## 5.1.1
 
 **Settings that are easier to find, and repairs to the dashboard and the plugins.** No new background work.

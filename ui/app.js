@@ -3896,7 +3896,7 @@
     const isChangedPref = control?._prefKey && pref(control._prefKey, control._prefDefault) !== control._prefDefault;
     r.append(t); if (control) { r.append(control); labelRow(control, name.id, subEl && subEl.id); }
     if (isChangedSetting || isChangedPref) {
-      r.classList.add("modified"); t.append(el("span", "modified-mark", "Modified"));
+      r.classList.add("modified"); name.after(el("span", "modified-mark", "Modified")); // beside the title: under the description it made the row taller
       const reset = btn("Reset", () => resetRow(control), "mini"); reset.setAttribute("aria-label", "Reset to its default value"); reset.title = `Reset ${title} to its default`; r.append(reset);
     }
     return r;
@@ -3934,6 +3934,18 @@
   const choose = (opts, o, k, d) => { const c = select(opts, () => (d === undefined ? o[k] : o[k] || d), (v) => (o[k] = v)); c._settingPath = settingPath(o, k); return c; };
   const prefSelect = (opts, k, d) => { const c = select(opts, () => pref(k, d), (v) => setPref(k, v)); c._prefKey = k; c._prefDefault = d; return c; }; // view preferences live in web storage
   const amount = (o, k, min, max, suffix, floor) => { const c = number(() => o[k], (v) => (o[k] = v), min, max, suffix, floor); c._settingPath = settingPath(o, k); return c; };
+  /** A limit that is stored as 0 while it is off: a switch, and the number only while it is on. */
+  function limitRow(title, sub, o, k, max, suffix, fallback, floor = 1) {
+    const w = el("span", "limit"), on = checkbox("sw", o[k] > 0), num = number(() => o[k], (v) => (o[k] = v), 1, max, suffix, floor), i = $("input", num);
+    let last = o[k] || DEFAULTS?.alerts?.[k] || fallback;
+    i.setAttribute("aria-label", title + " limit"); num.hidden = !on.checked;
+    on.addEventListener("change", () => {
+      if (on.checked) { o[k] = last; i.value = last; } else { last = o[k] || last; o[k] = 0; }
+      num.hidden = !on.checked; save();
+    });
+    w.append(num, on); w._settingPath = settingPath(o, k);
+    return row(title, sub, w);
+  }
   /** `setv` returning false refuses the text: the saved value comes back and nothing is saved. */
   function text(get, setv, ph) { const i = el("input"); i.type = "text"; i.value = get(); i.placeholder = ph || ""; i.addEventListener("change", () => { if (setv(i.value) === false) i.value = get(); else save(); }); return i; }
   const group = (title, ...rows) => { const c = el("section", "group"); if (title) c.append(el("h2", "", title)); c.append(...rows); return c; };
@@ -4034,14 +4046,14 @@
     return r;
   }
 
-  /** A group that shows only its title until it is opened. Search results show it in full. */
-  const openFolds = new Set();
-  function fold(g) {
+  /** A group that shows only its title until it is opened. Search results show it in full. `open`: how it starts out. */
+  const openFolds = new Map();
+  function fold(g, open = false) {
     const h = $("h2", g), title = h.textContent, b = tpl(`<button type="button" class="fold-b"><span></span><i aria-hidden="true">›</i></button>`);
-    const set = (on) => { g.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); if (on) openFolds.add(title); else openFolds.delete(title); };
-    $("span", b).textContent = title; h.replaceChildren(b); g.classList.add("fold"); g._unfold = () => set(true);
+    const set = (on) => { g.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); openFolds.set(title, on); };
+    $("span", b).textContent = title; h.replaceChildren(b); g.classList.add("fold"); g._unfold = (on = true) => set(on);
     b.addEventListener("click", () => set(!g.classList.contains("open")));
-    set(openFolds.has(title));
+    set(openFolds.has(title) ? openFolds.get(title) : open);
     return g;
   }
   /** Where a reading sits among the ones to add; one that is not listed goes to the last row. */
@@ -4332,40 +4344,48 @@
       await saveNow();
       say(hookNote, await call("alert_webhook_test"), "Sent. Check the receiving end.");
     });
-    return row("Webhook", "Sends each notice as JSON (title, text, time) to an https:// address, once. Empty = off.", wrapEl("field-col", wrapEl("pill", hookIn, test), hookNote));
+    return row("Alerts only, simple format", "Sends each notice as JSON (title, text, time) to one https:// address. Empty = off.", wrapEl("field-col", wrapEl("pill", hookIn, test), hookNote));
   }
   function alertsGroups() {
-    const A = S.alerts, rule = (title, sub, key, suffix, min, max, floor) => row(title, sub, amount(A, key, min, max, suffix, floor));
+    const A = S.alerts, limit = (title, sub, key, suffix, max, fallback, floor) => limitRow(title, sub, A, key, max, suffix, fallback, floor);
+    const master = onoff(A, "enabled"), off = note("Alerts are off. Automation rules and webhooks further down work on their own.");
+    const kinds = [
+      fold(group("Alerts about this Mac",
+        limit("CPU above", "Sustained, not a spike", "cpu_pct", "%", 100, 90), row("CPU: for at least", "How long it has to stay above that", amount(A, "cpu_secs", 5, 3600, "s")),
+        limit("CPU temperature above", null, "temp_c", "°C", 120, 95, 40),
+        row("Memory pressure critical", "The Mac is short of memory", onoff(A, "mem_critical")),
+        limit("Disk free below", null, "disk_free_pct", "%", 90, 10),
+        row("Thermal throttling", "macOS slows the Mac down to cool it", onoff(A, "thermal")),
+        limit("Fan stopped while hot", "A fan reads 0 rpm while the CPU is at least this hot", "fan_stall_c", "°C", 120, 90, 50),
+        limit("Swap used above", "Memory moved to the disk", "swap_gb", "GB", 512, 8),
+        limit("Remind me to restart after", "Days since the last restart, once a day", "restart_days", "days", 365, 14),
+        row("Take a break", "After this long at the Mac; five minutes away resets it", choose([[0, "Off"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "90 min"], [120, "2 h"]], A, "break_min"))), A.enabled),
+      fold(group("Alerts about the battery", limit("Battery below", "Only while on battery", "battery_low", "%", 90, 20), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), limit("Charged to", "On the charger, for example 80 with a charge limit", "battery_charged", "%", 100, 80), limit("Suggest a stretch on battery", "After this many days at 95% or more on the charger", "battery_high_days", "days", 60, 7),
+        row("Charger too weak", "When the battery drains for five minutes while plugged in", onoff(A, "charger_short")),
+        row("Bluetooth battery low", "A connected accessory is low", onoff(A, "bluetooth_low")), row("Bluetooth battery below", "Warns once per drop", amount(A, "bluetooth_low_pct", 5, 50, "%"))), A.enabled),
+      fold(group("Alerts about the network", row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", "A Wi-Fi network wants you to log in", onoff(A, "captive")),
+        limit("Average ping above", "A slow connection", "ping_ms", "ms", 5000, 200), limit("Packet loss above", "Answers that never arrive", "loss_pct", "%", 100, 20),
+        limit("Data used today above", "Download and upload together, once a day", "data_gb", "GB", 10000, 10),
+        row("Wi-Fi network changed", null, onoff(A, "wifi_change")), row("VPN connected or disconnected", null, onoff(A, "vpn"))), A.enabled),
+    ];
+    off.hidden = A.enabled;
+    master.addEventListener("change", () => { off.hidden = master.checked; kinds.forEach((g) => g._unfold(master.checked)); });
     return [
-      alertHistoryGroup(),
-      group("Notifications", row("Enable alerts", "Shown as notifications", onoff(A, "enabled")), rule("Quiet time between repeats", null, "cooldown_min", "min", 1, 1440),
+      group("Notifications", row("Enable alerts", "A notification when something below happens", master), off,
         row("Quiet hours", "From the first hour to the second. The same hour twice = off", wrapEl("pill", hourSel(A, "quiet_from"), el("span", "mut small", "to"), hourSel(A, "quiet_to", true))),
-        webhookRow(A)),
-      group("Weekly summary", note("One notice a week: network uptime, outages with the longest, and battery health over the last seven days. Off by default."),
+        row("Quiet time between repeats", "Before the same alert may show again", amount(A, "cooldown_min", 1, 1440, "min"))),
+      ...kinds,
+      fold(alertHistoryGroup()),
+      fold(group("Weekly summary", note("One notice a week: network uptime, outages with the longest, and battery health over the last seven days. Needs alerts to be on."),
         row("Send a weekly summary", null, onoff(A, "weekly_summary")),
         row("Day", null, choose([[0, "Monday"], [1, "Tuesday"], [2, "Wednesday"], [3, "Thursday"], [4, "Friday"], [5, "Saturday"], [6, "Sunday"]], A, "weekly_day")),
-        row("Time", "Sent on the first look after this time, even if the Mac was asleep", hourSel(A, "weekly_hour"))),
-      group("System",
-        rule("CPU above", "Sustained, not a spike. 0 = off", "cpu_pct", "%", 0, 100), rule("…for at least", null, "cpu_secs", "s", 5, 3600),
-        row("Memory pressure critical", null, onoff(A, "mem_critical")),
-        rule("Disk free below", "0 = off", "disk_free_pct", "%", 0, 90), rule("CPU temperature above", "0 = off", "temp_c", "°C", 0, 120, 40), rule("Fan stopped while hot", "A fan reads 0 rpm while the CPU is at least this hot. 0 = off", "fan_stall_c", "°C", 0, 120, 50),
-        rule("Remind me to restart after", "Days of uptime, once a day. 0 = off", "restart_days", "days", 0, 365),
-        rule("Swap used above", "0 = off", "swap_gb", "GB", 0, 512),
-        row("Thermal throttling", "macOS slows the Mac down to cool it", onoff(A, "thermal")),
-        row("Take a break", "After this long at the Mac; five minutes away resets it", choose([[0, "Off"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "90 min"], [120, "2 h"]], A, "break_min"))),
-      group("Repeat cooldown per rule", note("Minutes before the same rule may repeat. 0 = use the cooldown above."),
-        ...[["cpu", "High CPU load"], ["mem", "Memory pressure"], ["disk", "Disk almost full"], ["batt_low", "Battery low"], ["batt_full", "Battery full"], ["temp", "Mac running hot"], ["ping", "Slow network"], ["loss", "Packet loss"], ["outage", "Network down"], ["outage_end", "Network back"], ["captive", "Captive portal"], ["swap", "Heavy swapping"], ["charged", "Battery charged"], ["wifi", "Wi-Fi changed"], ["vpn", "VPN changed"], ["thermal", "Thermal throttling"], ["bluetooth_low", "Bluetooth battery"], ["data", "Data limit"]].map(([k, title]) => row(title, null, amount(A.rule_cooldown, k, 0, 1440, "min")))),
-      group("Notices per mode", note("Which kinds of notice still show in each mode. Held notices follow the same rule. Work shows everything."), ...modeAlertRows(A)),
-      group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), rule("Charged to", "On the charger, e.g. 80 with a charge limit. 0 = off", "battery_charged", "%", 0, 100), rule("Suggest a stretch on battery", "After this many days at 95% or more on the charger. 0 = off", "battery_high_days", "days", 0, 60),
-        row("Charger too weak", "When the battery drains for five minutes while plugged in", onoff(A, "charger_short")),
-        row("Bluetooth battery low", "A connected accessory is low", onoff(A, "bluetooth_low")), rule("Bluetooth battery below", "Warns once per drop", "bluetooth_low_pct", "%", 5, 50)),
-      group("Network", rule("Average ping above", "0 = off", "ping_ms", "ms", 0, 5000), rule("Packet loss above", "0 = off", "loss_pct", "%", 0, 100),
-        row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive")),
-        rule("Data used today above", "Download and upload together, once a day. 0 = off", "data_gb", "GB", 0, 10000),
-        row("Wi-Fi network changed", null, onoff(A, "wifi_change")), row("VPN connected or disconnected", null, onoff(A, "vpn"))),
-      group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active" + (ok(ctxData.hide) && ctxData.hide?.supported ? ". Hides the other apps' menu bar icons meanwhile" : ""), onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal"))),
-      rulesGroup(),
-      webhooksGroup(),
+        row("Time", "Sent on the first look after this time, even if the Mac was asleep", hourSel(A, "weekly_hour")))),
+      fold(group("Repeat time per alert", note("Minutes before the same alert may show again. 0 = use the quiet time above."),
+        ...[["cpu", "High CPU load"], ["mem", "Memory pressure"], ["disk", "Disk almost full"], ["batt_low", "Battery low"], ["batt_full", "Battery full"], ["temp", "Mac running hot"], ["ping", "Slow network"], ["loss", "Packet loss"], ["outage", "Network down"], ["outage_end", "Network back"], ["captive", "Captive portal"], ["swap", "Heavy swapping"], ["charged", "Battery charged"], ["wifi", "Wi-Fi changed"], ["vpn", "VPN changed"], ["thermal", "Thermal throttling"], ["bluetooth_low", "Bluetooth battery"], ["data", "Data limit"]].map(([k, title]) => row(title, null, amount(A.rule_cooldown, k, 0, 1440, "min"))))),
+      fold(group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active" + (ok(ctxData.hide) && ctxData.hide?.supported ? ". Hides the other apps' menu bar icons meanwhile" : ""), onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal")))),
+      fold(group("Notices per mode", note("Which kinds of notice still show in each mode. Held notices follow the same rule. Work shows everything."), ...modeAlertRows(A))),
+      fold(rulesGroup()),
+      fold(webhooksGroup(webhookRow(A))),
     ];
   }
 
@@ -4387,11 +4407,16 @@
       return parts.length ? " · only " + parts.join(", ") : "";
     };
 
+    const METRIC = { cpu: ["CPU use", "%"], mem: ["memory use", "%"], temp: ["CPU temperature", " °C"], disk: ["free disk space", "%"], battery: ["battery level", "%"], ping: ["ping", " ms"] };
+    const CMP = { ">": "is above", "<": "is below", ">=": "is at least", "<=": "is at most" };
+    const ACTION = { notify: ["notify me"], command: ["run a command", "Shell command"], charge_limit: ["set the charge limit", "80, 85, 90, 95 or 100"], dns: ["switch DNS", "DNS preset, such as cloudflare"] };
+    const inWords = (r) => `${(METRIC[r.metric] || [r.metric])[0]} ${CMP[r.cmp] || r.cmp} ${r.value}${(METRIC[r.metric] || [])[1] || ""}`;
+
     // One row per rule: name + condition, an on/off switch, and a delete button.
     const ruleRow = (r) => {
-      const label = r.name || (r.metric + " " + r.cmp + " " + r.value);
-      const desc = `${r.metric} ${r.cmp} ${r.value} for ${r.hold_s}s → ${r.action}${condDesc(r)}` +
-        (r.action === "command" && !r.allow_command ? " (blocked: rule opt-in off)" : "");
+      const label = r.name || inWords(r).replace(/^./, (c) => c.toUpperCase());
+      const desc = `When ${inWords(r)}${r.hold_s ? ` for ${r.hold_s} s` : ""}: ${(ACTION[r.action] || [r.action])[0]}${r.arg ? ` (${r.arg})` : ""}${condDesc(r)}` +
+        (r.action === "command" && !r.allow_command ? " · blocked: this rule may not run commands" : "");
       const on = checkbox("sw", r.enabled);
       on.setAttribute("aria-label", "Rule enabled");
       on.addEventListener("change", async () => {
@@ -4409,14 +4434,14 @@
     // The add form: metric / cmp / value / hold / action / arg, plus the per-rule command opt-in.
     const newRule = () => {
       const metric = el("select"), cmp = el("select"), action = el("select");
-      metric.replaceChildren(...["cpu", "mem", "temp", "disk", "battery", "ping"].map((m) => new Option(m, m)));
-      cmp.replaceChildren(...[">", "<", ">=", "<="].map((c) => new Option(c, c)));
-      action.replaceChildren(...["notify", "command", "charge_limit", "dns"].map((a) => new Option(a, a)));
+      metric.replaceChildren(...["cpu", "mem", "temp", "disk", "battery", "ping"].map((m) => new Option(METRIC[m][0] + " (" + METRIC[m][1].trim() + ")", m)));
+      cmp.replaceChildren(...[">", "<", ">=", "<="].map((c) => new Option(CMP[c], c)));
+      action.replaceChildren(...["notify", "command", "charge_limit", "dns"].map((a) => new Option(ACTION[a][0], a)));
       metric.setAttribute("aria-label", "Rule metric"); cmp.setAttribute("aria-label", "Comparison"); action.setAttribute("aria-label", "Rule action");
       const value = el("input"); value.type = "number"; value.value = "90"; value.style.width = "6em"; value.setAttribute("aria-label", "Rule value");
       const hold = el("input"); hold.type = "number"; hold.value = "60"; hold.style.width = "6em"; hold.setAttribute("aria-label", "Seconds the condition must hold");
       const name = el("input"); name.placeholder = "Name (optional)"; name.setAttribute("aria-label", "Rule name");
-      const arg = el("input"); arg.placeholder = "Arg (command, limit 80–100, or DNS preset)"; arg.setAttribute("aria-label", "Rule argument");
+      const arg = el("input"); arg.setAttribute("aria-label", "Rule argument");
       const allow = checkbox("sw", false); allow.setAttribute("aria-label", "Allow this rule to run a command");
       // F36/F41 conditions: any of them may be left unset; the rule then applies always.
       const pickedDays = new Set();
@@ -4447,10 +4472,16 @@
       });
       const allowLabel = el("label", "chk");
       allowLabel.append(allow, document.createTextNode(" Allow command"));
-      return wrapEl("",
-        wrapEl("pill", metric, cmp, value, hold, el("span", "mut small", "seconds"), action, arg, name),
-        wrapEl("pill", daysBox, el("span", "mut small", "from"), from, el("span", "mut small", "to"), to, power, ssid, disp),
-        wrapEl("pill", allowLabel, add));
+      // Only an action that needs more asks for it.
+      const drawArg = () => { const ph = ACTION[action.value][1]; arg.hidden = !ph; arg.placeholder = ph || ""; if (!ph) arg.value = ""; allowLabel.hidden = action.value !== "command"; if (allowLabel.hidden) allow.checked = false; };
+      action.addEventListener("change", () => { arg.value = ""; drawArg(); }); drawArg();
+      const only = el("details", "rule-only"); only.append(el("summary", "", "Only on some days, times or places…"),
+        wrapEl("pill", daysBox), wrapEl("pill", el("span", "mut small", "from"), from, el("span", "mut small", "to"), to), wrapEl("pill", power, ssid, disp));
+      const word = (t) => el("span", "mut small", t), head = el("div", "t", "New rule");
+      return wrapEl("set col rule-new", head,
+        wrapEl("pill", word("When"), metric, cmp, value),
+        wrapEl("pill", word("for"), hold, word("seconds:"), action, arg, allowLabel),
+        only, wrapEl("pill", name, add));
     };
 
     const checkNow = btn("Check now", async (b) => {
@@ -4484,17 +4515,17 @@
     };
 
     drawRules();
-    return group("Rules",
+    return group("Automation rules",
       row("Allow commands", "Lets a rule you allow run a shell command or Shortcut. Blocked rules still notify", onoff(S, "rules_allow_commands")),
       ruleList, row("Templates", "Start from a ready-made rule", wrapEl("pill", tplSel, addTpl)), newRule(),
       row("Test", "Show what would fire against the latest sample — nothing is run", checkNow), rulesMsg,
-      note("Metrics: CPU %, memory %, CPU temperature, free disk %, battery %, or the best target's ping in ms. A rule fires once per sustained stretch. Conditions narrow when it may fire: weekdays, a local time window, on battery or on the charger, the joined Wi-Fi network (an \"at the office\" rule), and an external display. Time and days use this Mac's local clock."));
+      note("A rule fires once each time its condition starts to hold. Ping is the one of your best host. Days and times use this Mac's clock."));
   }
 
   // Outgoing webhooks (F39). The list lives in S.webhooks and is saved with the rest of the settings;
   // the tray drops a row without a valid http(s) URL, so a blank row is only kept in the page until
   // it gets one. No hook, nothing leaves the Mac.
-  function webhooksGroup() {
+  function webhooksGroup(alertsHook) {
     if (!Array.isArray(S.webhooks)) S.webhooks = [];
     const list = el("div"), msg = el("div", "msg");
     const EVENTS = [["alert", "Alert"], ["rule", "Rule"], ["battery_low", "Battery low"], ["mode", "Mode"]];
@@ -4560,7 +4591,7 @@
     draw();
     return group("Webhooks",
       note("Top Frame POSTs JSON to these URLs when an alert, a rule, a low battery or a mode change happens. Signed with HMAC-SHA256 when a secret is set. Nothing is sent until a URL is added."),
-      list, add, msg);
+      list, add, msg, alertsHook);
   }
 
   function pingGroups() {

@@ -1468,18 +1468,21 @@ test("every visible dashboard control has an accessible name", async ({ page }) 
 test("rule conditions show on a rule and a template adds one", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Automation rules" }).click();
   await expect(page.getByText(/only on battery, on Wi-Fi "Office"/)).toBeVisible();
   await page.getByRole("combobox", { name: "Rule template" }).selectOption({ label: "Work hours: memory above 85%" });
   await page.getByRole("button", { name: "Add template" }).click();
   await expect(page.getByText(/only Mon, Tue, Wed, Thu, Fri, 09:00–17:30/)).toBeVisible();
+  await page.getByText("Only on some days, times or places…").click();
   await page.getByRole("textbox", { name: "Rule Wi-Fi network name" }).fill("Office");
   await page.getByRole("button", { name: "Add rule" }).click();
-  await expect(page.getByText(/cpu > 90 for 60s → notify · only on Wi-Fi "Office"/)).toBeVisible();
+  await expect(page.getByText(/When CPU use is above 90% for 60 s: notify me · only on Wi-Fi "Office"/)).toBeVisible();
 });
 
 test("webhooks can be added, tested and removed from Alerts", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Webhooks" }).click();
   const url = page.getByRole("textbox", { name: "Webhook 1 URL" });
   await expect(url).toHaveValue("https://example.com/hook");
   await page.getByRole("button", { name: "Test", exact: true }).click();
@@ -1595,6 +1598,7 @@ test("the per-app network monitor starts with the Network tab, not with the dash
 test("a webhook address may carry what Power Automate needs", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Webhooks" }).click();
   const url = page.getByRole("textbox", { name: "Webhook 1 URL" }), saved = () => page.evaluate(async () => (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).webhooks[0].url);
   const long = "https://prod.example.com/workflows/a(b)/run?sp=%2Ftriggers&sv=1.0&sig=$x;y'z" + "a".repeat(600);
   await url.fill(long); await url.blur();
@@ -1914,6 +1918,7 @@ test("the open Settings window keeps what the menu bar and the CLI changed", asy
   await page.goto("/index.html#mock-settings");
   const rpc = rpcIn(page);
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Alerts about this Mac" }).click();
   await expect(page.getByRole("checkbox", { name: "Memory pressure critical" })).toBeChecked();
   // Elsewhere: monitoring is paused, a threshold moves, a module joins the bar and a countdown goes.
   const other = await rpc("settings_get");
@@ -1929,6 +1934,7 @@ test("Settings shows a change made elsewhere when it comes back to the front", a
   await page.goto("/index.html#mock-settings");
   const rpc = rpcIn(page);
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Alerts about this Mac" }).click();
   const box = page.getByRole("checkbox", { name: "Memory pressure critical" });
   await expect(box).toBeChecked();
   const other = await rpc("settings_get"); other.alerts.mem_critical = false;
@@ -1944,6 +1950,8 @@ test("a new empty row stays while other settings are saved, although the app dro
   await page.goto("/index.html#mock-settings");
   const rpc = rpcIn(page);
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Alerts about this Mac" }).click();
+  await page.getByRole("button", { name: "Webhooks" }).click();
   await page.getByRole("button", { name: "Add webhook" }).click();
   const second = page.getByRole("textbox", { name: "Webhook 2 URL" });
   await expect(second).toHaveValue("");
@@ -1956,9 +1964,53 @@ test("a new empty row stays while other settings are saved, although the app dro
   await expect.poll(async () => (await rpc("settings_get")).webhooks.map((w) => w.url)).toEqual(["https://example.com/hook", "https://example.com/second"]);
 });
 
+test("Settings › Alerts opens the choices with the main switch, and a limit is a switch with a number", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="alerts"]').click();
+  const alerts = async () => (await rpcIn(page)("settings_get")).alerts;
+  const cpu = page.getByRole("checkbox", { name: "CPU above" }), at = page.getByRole("spinbutton", { name: "CPU above limit" });
+  await expect(page.getByText(/^Alerts are off\./)).toBeVisible();
+  await expect(cpu).toBeHidden();
+  await page.getByRole("checkbox", { name: "Enable alerts" }).check();
+  await expect(page.getByText(/^Alerts are off\./)).toBeHidden();
+  await expect(cpu).toBeChecked();
+  // Off is still stored as 0, and switching it on again brings the number back.
+  await at.fill("75"); await at.blur();
+  await expect.poll(async () => (await alerts()).cpu_pct).toBe(75);
+  await cpu.uncheck();
+  await expect(at).toBeHidden();
+  await expect.poll(async () => (await alerts()).cpu_pct).toBe(0);
+  await cpu.check();
+  await expect(at).toHaveValue("75");
+  await expect.poll(async () => (await alerts()).cpu_pct).toBe(75);
+  // One that is off by default starts from a sensible number.
+  await page.getByRole("checkbox", { name: "Average ping above" }).check();
+  await expect.poll(async () => (await alerts()).ping_ms).toBe(200);
+});
+
+test("the rule form asks only for what the action needs", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="alerts"]').click();
+  await page.getByRole("button", { name: "Automation rules" }).click();
+  const action = page.getByRole("combobox", { name: "Rule action" }), arg = page.getByRole("textbox", { name: "Rule argument" }), allow = page.getByRole("checkbox", { name: "Allow this rule to run a command" });
+  await expect(arg).toBeHidden(); await expect(allow).toBeHidden();
+  await action.selectOption("command");
+  await expect(arg).toBeVisible(); await allow.check();
+  await arg.fill("say hello");
+  // Another action does not keep the command or its permission.
+  await action.selectOption("charge_limit");
+  await expect(arg).toHaveValue(""); await expect(allow).toBeHidden();
+  await action.selectOption("command"); await expect(allow).not.toBeChecked();
+  await action.selectOption("charge_limit");
+  await arg.fill("80");
+  await page.getByRole("button", { name: "Add rule" }).click();
+  await expect(page.getByText("When CPU use is above 90% for 60 s: set the charge limit (80)")).toBeVisible();
+});
+
 test("the rule form says what is missing", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Automation rules" }).click();
   await page.getByRole("button", { name: "Add template" }).click();
   await expect(page.getByText("Choose a template first.")).toBeVisible();
   await page.getByRole("spinbutton", { name: "Rule value" }).fill("");
@@ -2247,6 +2299,7 @@ test("a row's Reset keeps the page where it was", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 500 });
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Alerts about the network" }).click();
   const box = page.getByRole("checkbox", { name: "Captive portal", exact: false }).first();
   await box.scrollIntoViewIfNeeded(); await box.click();
   await expect.poll(async () => (await rpcIn(page)("settings_get")).alerts.captive).toBe(false);
@@ -2351,6 +2404,7 @@ test("closing Settings saves the field that is being typed in", async ({ page })
 test("an address the app cannot use is refused with a reason", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.locator('.nav[data-id="alerts"]').click();
+  await page.getByRole("button", { name: "Webhooks" }).click();
   const hook = page.getByRole("textbox", { name: "Webhook address" });
   await hook.fill("http://nas.local/hook"); await hook.press("Tab");
   await expect(page.getByText("Not saved: the address must start with https://")).toBeVisible();
@@ -2449,6 +2503,8 @@ test("the chevron position is saved as a yes or no, not as text", async ({ page 
 test("resetting the menu bar section also resets the menu order and the items shown only while active", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Menu bar", exact: true }).click();
+  await page.getByRole("button", { name: "Show only while active" }).click();
+  await page.getByRole("button", { name: "Right-click menu" }).click();
   const active = page.locator(".group", { hasText: "Show only while active" });
   await active.getByRole("checkbox", { name: "VPN" }).setChecked(true);
   await page.getByRole("button", { name: "Move Stats rows down" }).click();
@@ -2470,6 +2526,7 @@ test("a battery reset that worked is not shown as failed", async ({ page }) => {
 test("a temperature alert below the lowest one the app keeps is raised to it on the page", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Enable alerts" }).setChecked(true);
   const temp = page.getByRole("spinbutton", { name: "CPU temperature above" });
   await temp.fill("30");
   await temp.press("Tab");
