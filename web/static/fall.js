@@ -13,7 +13,7 @@
   const ground = { k: 255, x: 0, y: 0, vx: 0, vy: 0, w: 0, im: 0, ii: 0 };
   const any = (n) => (Math.random() - 0.5) * 2 * n;
   const cap = (v, n) => Math.max(-n, Math.min(n, v));
-  let letters = [], mode = WORDS, still = 0, grab = null, raf = 0, last = 0, near = false, W = 0, H = 0;
+  let letters = [], mode = WORDS, still = 0, age = 0, grab = null, raf = 0, last = 0, near = false, W = 0, H = 0;
 
   /* ---------- layout ---------- */
   function build() {
@@ -60,7 +60,7 @@
     return p < 0.05 ? WORDS : p < 0.30 ? HEAP : BAR;
   }
   function go(next) {
-    mode = next; still = 0; drop();
+    mode = next; still = age = 0; drop();
     for (const l of letters) {
       l.done = false;
       l.wait = next === HEAP ? Math.random() * 1.1 : next === BAR ? 0.18 * l.barX / W + Math.random() * 0.06 : Math.random() * 0.4;
@@ -142,6 +142,9 @@
   }
   function step(h) {
     const solid = [];
+    // Now and then two letters keep each other trembling. A heap that takes too long gets heavier air, more every second.
+    age = grab ? 0 : age + h;
+    const air = 1 - Math.min(0.5, Math.max(0, age - 4) * 40 * h);
     for (const l of letters) {
       if (l.wait > 0 && (l.wait -= h) <= 0) start(l);
       if (l.solid) {
@@ -178,6 +181,7 @@
       c.a.x -= c.nx * fix * c.a.im; c.a.y -= c.ny * fix * c.a.im; c.b.x += c.nx * fix * c.b.im; c.b.y += c.ny * fix * c.b.im;
     }
     for (const l of solid) {
+      l.vx *= air; l.vy *= air; l.w *= air;
       l.vx = cap(l.vx, TOP_SPEED); l.vy = cap(l.vy, TOP_SPEED); l.w = cap(l.w, 16);
       if (Math.abs(l.vx) + Math.abs(l.vy) + Math.abs(l.w) * 12 < 30) { l.vx *= 0.9; l.vy *= 0.9; l.w *= 0.9; } // nearly still: settle
       l.x += l.vx * h; l.y += l.vy * h; l.a += l.w * h;
