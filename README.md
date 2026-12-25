@@ -53,6 +53,8 @@ brew install --cask top-frame/top-frame/top-frame
 
 Prefer a raw download? The [releases page](https://github.com/top-frame/top-frame/releases) has the DMG and a ZIP, with the manual first-open steps under [Install](#install).
 
+If Top Frame earns a place in your menu bar, [a star on GitHub](https://github.com/top-frame/top-frame) helps other Mac users find it.
+
 > Built in Rust with a native AppKit menu bar process and an on-demand Tauri dashboard. **No web view runs at idle** — the menu bar process is Rust and status items only.
 
 ---

@@ -54,9 +54,10 @@ energy profiles and 35 plugins with a store.
 
 | Channel | Posting URL | Rule status | What we know | Account | Who posts |
 | --- | --- | --- | --- | --- | --- |
-| Hacker News, Show HN | https://news.ycombinator.com/submit | Verified 2026-12-16 | "Show HN is for something you've made that other people can play with." The project must be yours, you must be around to discuss it, it must be tryable without signups, and you must not ask for upvotes or comments. | HN account | Owner |
+| Hacker News, Show HN | https://news.ycombinator.com/submit | Verified 2026-12-16, guidelines re-read 2026-12-25 | **The guidelines now say not to put generated text in HN posts, and not to post generated or AI-edited comments. The owner writes the text and every reply in their own words.** "Show HN is for something you've made that other people can play with." The project must be yours, you must be around to discuss it, it must be tryable without signups, and you must not ask for upvotes or comments. | HN account | Owner |
 | Product Hunt | https://www.producthunt.com/launch | Not verified here | Read the current launch rules and maker guidance before scheduling. Scheduling, hunter and gallery rules change. | Product Hunt account | Owner |
 | Reddit | The subreddit's own submit page | Not verified here | Rules vary by subreddit and change. Read the sidebar, wiki and pinned thread first. If the sub requires account age, karma, flair or a monthly thread, meet it or skip the sub. Some subs ban app promotion entirely. | Reddit account that meets the sub's rules | Owner |
+| r/opensource | Skip | Reported 2026-10-24 by [PPC Land](https://ppc.land/r-opensource-bans-ai-built-projects-for-its-98-000-weekly-visitors/) | Bans projects that use AI or are made with it, and asks for a year of maintenance. Top Frame is younger than that and has commits by a coding agent. | None | Nobody |
 | X | https://x.com/compose/post | Platform rules apply | One post from the project account. No automated cross-posting, no tagging media accounts to borrow reach. | Project X account | Owner |
 | Bluesky | https://bsky.app/ | Platform rules apply | Same as X: one post, no tag spam. | Project Bluesky account | Owner |
 | Newsletters | The publication's published tips address | Publication-specific | Only where the publication publishes a tips address and says it accepts pitches. One email, no list, no follow-up unless they reply. | Project email | Owner |
@@ -92,6 +93,7 @@ Post only after 5.0 is the latest release on GitHub. Every post says who is post
 ### Show HN
 
 **Where:** https://news.ycombinator.com/submit
+**Do not paste the text below.** Hacker News does not accept generated text. Use it as a list of facts and write the post yourself.
 **Title:**
 
 ```
