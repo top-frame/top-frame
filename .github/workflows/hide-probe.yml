@@ -1,0 +1,18 @@
+# Temporary, for this branch only. Removed before merging.
+name: Hide probe
+on:
+  push:
+    branches: [claude/charming-wright-n1v872]
+    paths: [.github/workflows/hide-probe.yml, .github/hide-probe/**]
+permissions:
+  contents: read
+concurrency:
+  group: hide-probe-${{ github.sha }}
+jobs:
+  real:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: python3 .github/hide-probe/fresh.py
