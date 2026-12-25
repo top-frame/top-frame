@@ -2289,6 +2289,12 @@ test("Windows and Linux leave out what needs macOS and use Ctrl", async ({ page 
   });
   await page.goto("/index.html#mock");
   await expect(page.locator("#platform-note")).toContainText("on Linux");
+  // The note is read once: it stays away until it has something else to say.
+  await page.getByRole("button", { name: "Got it" }).click();
+  await expect(page.locator("#platform-note")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("#p-ov .card").first()).toBeVisible();
+  await expect(page.locator("#platform-note")).toHaveCount(0);
   await page.keyboard.press("Control+4");
   await expect(page.getByRole("tab", { name: "Tools" })).toHaveAttribute("aria-selected", "true");
   for (const name of ["Starts at login", "Charge limit", "Lid action"]) await expect(page.locator("#p-tools .card").filter({ has: page.locator(".ct", { hasText: name }) })).toBeHidden();
@@ -2303,7 +2309,7 @@ test("Windows and Linux leave out what needs macOS and use Ctrl", async ({ page 
 test("Settings on Windows and Linux leaves out what needs macOS", async ({ page }) => {
   await answers(page, () => {
     localStorage.setItem("bw-adv", "1"); sessionStorage.setItem("bw-section", "hide");
-    const platform = { native: false, os: "windows", icon_hiding: false, call_audio_triggers: false, charge_limit: false, lid_action: false };
+    const platform = { native: false, os: "windows", wifi: false, bluetooth: false, icon_hiding: false, call_audio_triggers: false, charge_limit: false, lid_action: false };
     window.__own = { dash: async (args, next) => ({ ...(await next()), platform }), update_check: () => ({ newer: true, latest: "v9.9.9", url: "https://example.com/v9.9.9" }) };
   });
   await page.goto("/index.html#mock-settings");
@@ -2318,6 +2324,16 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   await page.keyboard.type("dock");
   await expect(page.getByText("Show in the Dock")).toBeHidden();
   await page.getByRole("searchbox", { name: /settings/i }).fill("");
+  // Triggers without a reader on this platform are left out, and nothing calls the computer a Mac.
+  await page.locator(".nav", { hasText: "Keep awake" }).click();
+  await expect(page.getByText("While these apps run")).toBeVisible();
+  await expect(page.getByText("On these Wi-Fi networks")).toHaveCount(0);
+  await expect(page.getByText("While a Bluetooth device is connected")).toHaveCount(0);
+  await expect(page.getByText("Keeps the computer awake while a coding agent")).toBeVisible();
+  await expect(page.locator(".content .set:visible, .content .msg:visible").filter({ hasText: /\b(the|your|this) Mac\b/i })).toHaveCount(0);
+  await page.locator(".nav", { hasText: "Menu bar" }).click();
+  await expect(page.locator(".mods2 .modrow", { hasText: "Copy stats" })).toHaveCount(1); // folded until opened
+  for (const name of ["Lid action", "Power bank mode", "Scheduled power", "Numbers only"]) await expect(page.locator(".mods2 .modrow", { hasText: name })).toHaveCount(0);
   // Updating itself needs the Mac app bundle: the download page is offered instead.
   await page.locator(".nav", { hasText: "About" }).click();
   await page.getByRole("button", { name: "Check for updates" }).click();

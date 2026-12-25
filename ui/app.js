@@ -10,10 +10,14 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const initialState = window.__INITIAL_STATE__ || {};
   try { delete window.__INITIAL_STATE__; } catch (_) { window.__INITIAL_STATE__ = null; }
+  /** Off macOS there is no Mac and no Finder: the same sentence speaks of the computer. */
+  const plainText = (t) => (typeof t === "string" && /Mac\b|Finder/.test(t) && portable()
+    ? t.replace(/\b(the|this|your|a) Mac\b/gi, "$1 computer").replace("Show in Finder", "Show in folder") : t);
+  const plainTree = (root) => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, t = plainText(n.data); if (t !== n.data) n.data = t; } };
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
+    if (text != null) e.textContent = plainText(text);
     return e;
   };
   const wrapEl = (cls, ...kids) => { const d = el("div", cls); d.append(...kids.filter((k) => k != null)); return d; };
@@ -54,11 +58,12 @@
   const failToast = (r) => { if (!done(r)) toast(errText(r), true); };
   /** On Windows and Linux, where `[data-mac]` parts are hidden: their commands are not asked either. */
   const portable = () => document.documentElement.classList.contains("portable");
+  if (initialState.dash?.platform?.native === false) document.documentElement.classList.add("portable");
   const macOnly = (n) => { n.dataset.mac = "1"; return n; };
   /** The backend's message when there is one; otherwise names the action, so "Could not start the timer" beats "Failed". */
   const errText = (v, action) => (v && v.__error) || (action ? `Could not ${action}` : "Failed");
   /** Shows the outcome of an action in a .msg line: `text` when it worked, the error otherwise. */
-  const say = (n, r, text) => { n.className = done(r) ? "msg" : "msg err"; n.textContent = done(r) ? text : errText(r); };
+  const say = (n, r, text) => { n.className = done(r) ? "msg" : "msg err"; n.textContent = plainText(done(r) ? text : errText(r)); };
   // View preferences live in web storage, shared by the dashboard and the settings window.
   const pref = (k, d) => { try { return localStorage.getItem("bw-" + k) || d; } catch (_) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem("bw-" + k, v); } catch (_) { /* private mode */ } };
@@ -350,7 +355,7 @@
   window.__minutesFrom = minutesFrom; // for the UI self-test
   // Self-check of the accepted and rejected forms: a mismatch is logged at load, not found by a user later.
   [["90", 90], ["45m", 45], ["1h", 60], ["1h30m", 90], ["1h 30m", 90], ["25h", null], ["1h 75m", null], ["0", null]].forEach(([s, want]) => { if (minutesFrom(s) !== want) console.error("minutesFrom self-check failed for", s); });
-  const set = (node, t) => { if (node && node.textContent !== t) node.textContent = t; };
+  const set = (node, text) => { const t = plainText(text); if (node && node.textContent !== t) node.textContent = t; };
   /** Writes an inline style / attribute / hidden flag only when it changed: no style invalidation on quiet ticks. */
   const css = (n, p, v) => { if (n["_" + p] !== v) { n["_" + p] = v; n.style[p] = v; } };
   /** A meter (ring arc or bar fill) moved to `frac` (0–1) as CSS value `v`. A visible jump animates; the
@@ -3656,7 +3661,7 @@
     set($("#status-txt"), txt); if (st.title !== st0) st.title = st0;
     set($("#sub"), d.paused ? "Monitoring paused" : `${s.host || "This Mac"}`);
     // A missing CPU temperature is explained on hover, not left as a bare dash.
-    const tempSlot = ov.cpu?.r?.temp?.parentElement; if (tempSlot) tempSlot.title = s.cpu_temp == null ? "Not available on this Mac: macOS reports no CPU temperature" : "";
+    const tempSlot = ov.cpu?.r?.temp?.parentElement; if (tempSlot) tempSlot.title = s.cpu_temp != null ? "" : portable() ? "Not available: this computer reports no CPU temperature" : "Not available on this Mac: macOS reports no CPU temperature";
     // Settings that were reset on load (#B9): say so once, with a Dismiss that clears the notice.
     const bn = $("#badnote");
     if (bn && bn.dataset.txt !== (d.settings_bad || "")) {
@@ -3672,27 +3677,34 @@
   }
   // A portable build says what it cannot do yet, once, at the top of the dashboard. On macOS this
   // never renders: `platform.native` is true and no card is added.
+  let hintsDone = false;
   function platformNote(plat) {
-    if (!!plat && !plat.native && !portable()) {
+    if (!!plat && !plat.native && !hintsDone) {
+      hintsDone = true;
       document.documentElement.classList.add("portable");
+      plainTree(document.body);
       $$("#tabs kbd").forEach((k) => (k.textContent = keyHint(k.textContent)));
       $$("[title*='⌘']").forEach((n) => (n.title = keyHint(n.title)));
     }
     const host = $("#p-ov"); if (!host) return;
     const existing = $("#platform-note");
     if (!plat || plat.native) { existing?.remove(); return; }
-    const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "call and audio triggers": plat.call_audio_triggers, "charge limit": plat.charge_limit, "lid action": plat.lid_action };
+    const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "call and audio triggers": plat.call_audio_triggers, "charge limit": plat.charge_limit, "lid action": plat.lid_action, "Bluetooth devices": plat.bluetooth !== false };
     const missing = [...Object.keys(flags).filter((k) => !flags[k]), "plugins", "per-app network traffic"];
     if (tools.sec) set(tools.sec.bar.firstChild, "This computer");
+    const tray = plat.tray_hosting === false ? "No tray icon: this desktop has no tray host. On GNOME, install the AppIndicator and KStatusNotifierItem Support extension, then log in again." : "";
+    const text = [missing.length ? "Not available yet: " + missing.join(", ") + "." : "", tray].filter(Boolean).join(" ");
+    // Reading it once is enough: it comes back only when it has something else to say.
+    if (pref("platform-note", "") === text) { existing?.remove(); return; }
     const card = existing || (() => {
-      const c = tpl(`<div class="card pnote" id="platform-note"><div class="ch"><div class="ib">${icon("info")}</div><b>Portable build</b></div><div class="sub"></div><div class="msg"></div></div>`);
+      const c = tpl(`<div class="card pnote" id="platform-note"><div class="ch"><div class="ib">${icon("info")}</div><b class="grow">Portable build</b></div><div class="sub"></div><div class="msg"></div></div>`);
+      $(".ch", c).append(btn("Got it", () => { setPref("platform-note", $(".msg", c).textContent); c.remove(); }, "mini"));
       host.prepend(c);
       return c;
     })();
     const where = plat.os === "windows" ? "on Windows" : plat.os === "linux" ? "on Linux" : "on this platform";
     set($(".sub", card), `Top Frame ${where} shares the dashboard, settings, history, alerts and CLI. The parts that need macOS are left out.`);
-    const tray = plat.tray_hosting === false ? "No tray icon: this desktop has no tray host. On GNOME, install the AppIndicator and KStatusNotifierItem Support extension, then log in again." : "";
-    set($(".msg", card), [missing.length ? "Not available yet: " + missing.join(", ") + "." : "", tray].filter(Boolean).join(" "));
+    set($(".msg", card), text);
   }
 
   function renderTools(d) {
@@ -3747,6 +3759,8 @@
   /** Items that can leave the menu bar while idle: id, label, macOS only. */
   const ONLY_ACTIVE = [["focus", "Focus", true], ["timemachine", "Time Machine", true], ["timer", "Timer"], ["awake", "Keep awake"], ["vpn", "VPN"]];
   const MENU_NAMES = [["stats", "Stats rows"], ["sparkline", "Ping graph and loss"], ["copy", "Copy stats"], ["numbers", "Numbers only"], ["hide", "Hide icons"], ["awake", "Keep awake"], ["powerbank", "Power bank mode"], ["lid", "Lid action"], ["schedule", "Scheduled power"], ["timer", "Timer"], ["pause", "Pause monitoring"]];
+  /** Entries of that menu that only a Mac has (`in_menu` in app.rs). */
+  const MAC_MENU = ["numbers", "hide", "powerbank", "lid", "schedule"];
   const SYS = [[2, "Clock"], [8, "Control Center"], [6, "Wi-Fi"], [1, "Bluetooth"], [0, "Battery"], [5, "Sound"], [3, "Displays"], [4, "Keyboard"], [7, "Screen Mirroring"]];
   /** Other names people type for macOS's own icons. */
   const SYS_ALIAS = { 2: "time date notification center", 8: "cc", 6: "wlan wifi network", 1: "bt", 0: "power batt", 5: "volume audio", 3: "screen brightness", 4: "input source language", 7: "airplay" };
@@ -3963,7 +3977,7 @@
   }
   /** `setv` returning false refuses the text: the saved value comes back and nothing is saved. */
   function text(get, setv, ph) { const i = el("input"); i.type = "text"; i.value = get(); i.placeholder = ph || ""; i.addEventListener("change", () => { if (setv(i.value) === false) i.value = get(); else save(); }); return i; }
-  const group = (title, ...rows) => { const c = el("section", "group"); if (title) c.append(el("h2", "", title)); c.append(...rows); return c; };
+  const group = (title, ...rows) => { const c = el("section", "group"); if (title) c.append(el("h2", "", title)); c.append(...rows.filter((x) => x != null)); return c; };
   const note = (t, err) => el("div", "msg" + (err ? " err" : ""), t);
   /** Checkbox chips for a comma list in web storage (shared with the dashboard). `hiddenList`: the list names what is unticked. */
   /** A choice as picture cards (a tiny menu bar that shows the option), like a segmented control you can see. */
@@ -4275,12 +4289,12 @@
       })())),
       fold(group("Right-click menu", (() => { // the same on each of your items, separators too
         const box = el("div", "mods2"), w = el("div", "set col");
-        const order = () => { const o = S.menu_order || []; return [...o, ...MENU_NAMES.map(([id]) => id).filter((id) => !o.includes(id))]; };
+        const order = () => { const o = S.menu_order || []; return [...o, ...MENU_NAMES.map(([id]) => id).filter((id) => !o.includes(id))].filter((id) => !portable() || !MAC_MENU.includes(id)); };
         const draw = () => rebuild(box, () => order().map((id, i, all) => {
           const label = MENU_NAMES.find((m) => m[0] === id)[1], on = !(S.menu_hide || []).includes(id), r = el("div", "modrow" + (on ? "" : " off")), cb = checkbox("", on);
           cb.setAttribute("aria-label", label);
           cb.addEventListener("change", () => { S.menu_hide = (S.menu_hide || []).filter((x) => x !== id); if (!cb.checked) S.menu_hide.push(id); save(); draw(); });
-          const swapWith = (j) => { const o = [...all]; [o[i], o[j]] = [o[j], o[i]]; S.menu_order = o; save(); draw(); };
+          const swapWith = (j) => { const o = [...all]; [o[i], o[j]] = [o[j], o[i]]; S.menu_order = [...o, ...(S.menu_order || []).filter((x) => !o.includes(x))]; save(); draw(); };
           const up = btn("↑", () => swapWith(i - 1), "mini"), dn = btn("↓", () => swapWith(i + 1), "mini");
           up.setAttribute("aria-label", `Move ${label} up`); dn.setAttribute("aria-label", `Move ${label} down`);
           up.disabled = i === 0; dn.disabled = i === all.length - 1;
@@ -5044,11 +5058,11 @@
         row("While the timer runs", null, onoff(A, "timer")),
         adv(num("Battery at or above", "0 = off", "battery_above", 100, "%")),
         adv(num("CPU at or above", "0 = off", "cpu_above", 100, "%")),
-        row("While these apps run", "Process names, comma separated", list(() => A.apps, (v) => (A.apps = v), "Xcode, Zoom")),
-        row("On these Wi-Fi networks", "Names, comma separated. macOS asks for Location Services once; your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
+        row("While these apps run", "Process names, comma separated", list(() => A.apps, (v) => (A.apps = v), portable() ? "blender, steam" : "Xcode, Zoom")),
+        ctxData?.platform?.wifi === false ? null : row("On these Wi-Fi networks", portable() ? "Names, comma separated" : "Names, comma separated. macOS asks for Location Services once; your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
         row("While an external display is connected", null, onoff(A, "external_display")),
         avRow("Full screen app", "Such as a presentation or a film. Screen sharing is not detected", "fullscreen"),
-        row("While a Bluetooth device is connected", "Ends a minute after the last one disconnects", btDevicePicker(A)),
+        ctxData?.platform?.bluetooth === false ? null : row("While a Bluetooth device is connected", "Ends a minute after the last one disconnects", btDevicePicker(A)),
         avRow("During calls", "While the camera or the microphone is in use", "calls"),
         avRow("While audio plays", "Music, videos, calls: anything playing sound", "audio"),
         macOnly(row("While a Time Machine backup runs", "Keeps the Mac awake until the backup finishes", onoff(A, "backup"))),
@@ -5056,7 +5070,7 @@
         scheduleRow(A),
         adv(num("While the network moves faster than", "Held for a minute after it slows. The screen may sleep. 0 = off", "net_kbps", 1000000, "KB/s"))),
       group("AI agents",
-        note("Keeps the Mac awake while a coding agent in a terminal works (Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider…) and lets it sleep once it is done. Working means terminal output (the spinner) or 2% CPU or more from the agent and what it started; the screen may sleep meanwhile."),
+        note("Keeps the Mac awake while a coding agent in a terminal works (Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider…) and lets it sleep once it is done. Working means terminal output (the spinner) or 2% CPU or more from the agent and what it started; the screen may sleep meanwhile." + (ctxData?.platform?.os === "windows" ? " Windows does not report terminal output, so here only the CPU counts." : "")),
         row("While an AI agent works", null, onoff(A, "agents")),
         row("Done after it is quiet for", null, choose([[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]], A, "agent_idle_min", 2)),
         row("When the agents are done", "Only when nothing else keeps the Mac awake", choose([["none", "Notify only"], ...SLEEPS], A, "agent_end_action", "none")),

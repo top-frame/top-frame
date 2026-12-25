@@ -5,10 +5,10 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
-## Unreleased
+## 5.1.2
 
-**The menu bar changes with what you are doing.** Conditions and layouts are off until you add one, and Top Frame reads only
-what your conditions ask for.
+**The menu bar changes with what you are doing, and many repairs.** Conditions and layouts are off until you add one, and Top Frame
+reads only what they ask for. The Windows and Linux previews gain keep-awake triggers.
 
 ### Added
 
@@ -19,6 +19,60 @@ what your conditions ask for.
   choose one. The first rule that fits wins; when none fits, your settings are back. Settings › Hide icons › Folders & layouts.
 - **Use a layout with one click**, without changing your settings, or with `topframe snapshot use Work`. `topframe snapshot use auto` lets
   the rules choose again. Settings and `topframe status` say which layout is in use and why.
+- **Three plugins:** Service status (GitHub, Claude, Cloudflare, npm and more), Website check, and Exchange rates.
+- **Windows and Linux: more keep-awake triggers work:** while an app runs, while an AI agent works and while an external display is connected. On Linux
+  also while a Bluetooth device is connected. Until now they could be switched on and never did anything.
+- **Linux lists the battery level of wireless mice, keyboards and other accessories** that report one to the system.
+- **Windows and Linux: starting Top Frame a second time opens the dashboard.** Before, nothing happened.
+
+### Changed
+
+- **Settings › Alerts starts with one switch.** Turn alerts on and the choices for this Mac, the battery and the network open. Each limit has a
+  switch of its own instead of “0 = off”, and automation rules read as sentences: “When CPU use is above 90% for 60 s: notify me”.
+
+## Unreleased
+- **Plugin settings have names:** “Server” and “Port” with a line on what goes in, instead of `CHECK_HOST`. Saving them runs the plugin at
+  once; before, a new setting could take six hours to show.
+- **GitHub Actions counts every workflow of the newest commit.** One that passed could hide another that failed. It can also follow one branch.
+- **Crypto price** shows up to eight coins of your choice, in your currency. **Certificate expiry** watches up to five servers, on any port.
+- **JSON value** can send an access token, so it works with Home Assistant and other services that need one.
+- **Daylight** works out the sun on your Mac and needs the network once, instead of 96 times a day. **Moon phase** is right to a few minutes; its
+  dates could be off by half a day.
+- **Docker** names containers that are failing, **Stocks** keeps the last prices while offline, a GitHub notification opens what it is about, and
+  Server check takes a pasted web address.
+
+### Fixed
+
+- **App icons show in Settings › Hide icons again** when macOS is slow to draw them: Top Frame then takes the one inside the app
+  instead of showing a letter. Settings no longer waits for the icons, which could take 5 seconds, and they are sharp on Retina displays.
+- **The speed test card shows one result as text**, not as a solid blue block, and a week of hourly tests fits the card. The same goes for
+  the battery, SSD, power and system history charts.
+- **Dragging apps between Visible, Hidden and Always hidden:** the rows start at the left, only a section the app can move to lights up,
+  and long names take two lines. Folders have a box each that lights up too, and apps that are not running show their real name.
+- Clock and Control Center keep their small tile in the icon finder, the TLS certificate field looks like the others, a graph with one
+  sample shows no lone dot, long host and interface names stay in their card, and buttons in Settings line up with their labels.
+- **Alerts:** a second Wi-Fi sign-in page, or a second time your Mac slows down to cool off, is announced once the quiet time between
+  repeats is over, not never. “Charger too weak” no longer counts the time the Mac slept.
+- **Automation rules** with hours that cross midnight count the hours after it to the evening before.
+- **Data usage** counts again after the clock was wrong in the future.
+- **Wi-Fi sign-in pages** that answer with the status made for them (511) are recognised.
+- VPN and Time Machine times are read in the hour that repeats when summer time ends.
+- **App data limits:** a limit you raise after its alert warns again when it is reached.
+- **Settings:** some choices, such as the side of the chevron, made every later save fail. Messages like “Battery totals reset” show again,
+  and Reset section in Menu bar also resets the menu order and the items shown only while active.
+- **Displays above each other:** opening an icon picks the one on the display you use, and a click on the upper menu bar no longer opens Notification Center.
+- **Keep every icon on a display** works at once for the display you are using.
+- **Bluetooth batteries** show in languages that write a space before the percent sign, and one failed reading no longer empties the list.
+- **Windows: a click on the tray icon opened the dashboard below the bottom taskbar, off the screen.** It now opens above the icon.
+- **Linux without a tray (GNOME without the extension): the dashboard did not open at launch**, so the app seemed not to start.
+- **Windows and Linux: the tray menu and Settings offer only what works there.** Lid action, scheduled power, power bank mode and the closed-lid switch are gone.
+- Windows and Linux: the “Portable build” note can be put away with **Got it**, and texts and notices no longer call the computer a Mac.
+
+## Unreleased
+- Plugin rows that need attention are red on the dashboard, as their descriptions said.
+- **Security:** addresses and tokens a plugin uses no longer show up in the list of running processes.
+- **Security:** a plugin that may read your recordings can no longer read your settings, which can hold webhook secrets. A
+  `topframe://awake` link never brings up the password dialog.
 
 ### Good to know
 
@@ -44,24 +98,6 @@ what your conditions ask for.
   their setting, the section about it comes first, and Battery, Lid action and Scheduled power are found by what they do.
 - **The command palette (⌘K) leads to the right Settings section** for the same words, and opens Power bank and Scheduled power too.
 - **The welcome page is a short setup:** pick the readings for your menu bar, switch on Launch at login, and go on from there.
-- **Plugin settings have names:** “Server” and “Port” with a line on what goes in, instead of `CHECK_HOST`. Saving them runs the plugin at
-  once; before, a new setting could take six hours to show.
-- **GitHub Actions counts every workflow of the newest commit.** One that passed could hide another that failed. It can also follow one branch.
-- **Crypto price** shows up to eight coins of your choice, in your currency. **Certificate expiry** watches up to five servers, on any port.
-- **JSON value** can send an access token, so it works with Home Assistant and other services that need one.
-- **Daylight** works out the sun on your Mac and needs the network once, instead of 96 times a day. **Moon phase** is right to a few minutes; its
-  dates could be off by half a day.
-- **Docker** names containers that are failing, **Stocks** keeps the last prices while offline, a GitHub notification opens what it is about, and
-  Server check takes a pasted web address.
-
-### Added
-
-- **Three plugins:** Service status (GitHub, Claude, Cloudflare, npm and more), Website check, and Exchange rates.
-
-### Fixed
-
-- Plugin rows that need attention are red on the dashboard, as their descriptions said.
-- **Security:** addresses and tokens a plugin uses no longer show up in the list of running processes.
 
 ### Fixed
 

@@ -725,13 +725,16 @@ fn sync_awake_menu(st: &AppState) {
     }
 }
 
+/// The menu's keep-awake switch.
+const AWAKE_LABEL: &str = if cfg!(target_os = "macos") { "Keep Mac awake" } else { "Keep awake" };
+
 /// "Keep Mac awake · 25 min left" while a timed session runs.
 fn sync_awake_text(st: &AppState) {
     sync_awake_clock(st);
     let Some(m) = st.menu.get() else { return };
     let text = awake_left(st).map_or_else(
-        || "Keep Mac awake".to_string(),
-        |s| format!("Keep Mac awake · {} left, until {}", span(s), (Local::now() + chrono::TimeDelta::seconds(s as i64)).format("%H:%M")),
+        || AWAKE_LABEL.to_string(),
+        |s| format!("{AWAKE_LABEL} · {} left, until {}", span(s), (Local::now() + chrono::TimeDelta::seconds(s as i64)).format("%H:%M")),
     );
     if menu_changed(&m.awake_text, &text, false) {
         let _ = m.awake.set_text(&text);
@@ -4429,7 +4432,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ],
     )?;
     let numbers = CheckMenuItem::with_id(app, "numbers", "Numbers only (no graphs)", true, cfg.bar_text_only, None::<&str>)?;
-    let awake = CheckMenuItem::with_id(app, "awake", "Keep Mac awake", true, false, None::<&str>)?;
+    let awake = CheckMenuItem::with_id(app, "awake", AWAKE_LABEL, true, false, None::<&str>)?;
     let awake_for = Submenu::with_items(
         app,
         "Keep awake for",
@@ -4574,7 +4577,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
     all.extend([
         ("awake", ck(awake.clone())),
         ("awake", sub(awake_for.clone())),
-        ("awake", ck(awake_lid.clone())),
+        ("awake_lid", ck(awake_lid.clone())),
         ("powerbank", ck(powerbank.clone())),
         ("", sub(mode_menu)),
         ("lid", sub(lid_menu.clone())),
@@ -4586,6 +4589,11 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ("", sep(&s3)),
         ("", mi(quit.clone())),
     ]);
+    // What this platform cannot do is not offered: the entry would do nothing.
+    let caps = crate::platform::capabilities();
+    all.retain(|(group, _)| in_menu(group, &caps));
+    // Its own name up to here; from here on it goes with the other keep-awake entries.
+    all.iter_mut().filter(|(group, _)| *group == "awake_lid").for_each(|(group, _)| *group = "awake");
     let menu = Menu::new(app)?;
     fill_menu(&menu, &all, cfg, false);
     Ok(MenuParts {
@@ -4623,6 +4631,17 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         mode_shown: Mutex::new((None, false)),
         all,
     })
+}
+
+/// Whether the entries of a menu group can work on this platform.
+fn in_menu(group: &str, caps: &crate::platform::Capabilities) -> bool {
+    match group {
+        "lid" => caps.lid_action,
+        "awake_lid" | "powerbank" | "schedule" => caps.privileged_helper,
+        // Graphs are drawn into menu bar items. The tray tooltip has words only.
+        "numbers" => caps.native,
+        _ => true,
+    }
 }
 
 /// Menu group of the "Show <app>" entry: shown with the hide entries, and only while `show_new`.
@@ -8874,8 +8893,11 @@ fn quit_on_signals(app: &AppHandle) {
 }
 
 pub fn run() {
-    // One tray process per user: a second launch just exits.
+    // One tray process per user: a second launch just exits. On Windows and Linux it opens the dashboard first:
+    // the tray icon can be tucked away there, or have no place at all (GNOME without the extension).
     if rpc::another_instance_running() {
+        #[cfg(not(target_os = "macos"))]
+        let _ = rpc::call_blocking("cli", json!({ "action": "open", "arg": "" }));
         return;
     }
     // Two workers are plenty for a handful of ping/DNS tasks and keep the thread count low.

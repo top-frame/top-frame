@@ -501,7 +501,7 @@ fn notifier(title: &str, body: &str, sound: &str) -> std::process::Command {
 }
 
 pub fn notify_named(title: &str, body: &str, sound: &str) {
-    let mut cmd = notifier(title, body, sound);
+    let mut cmd = notifier(&crate::platform::wording(title), &crate::platform::wording(body), sound);
     match crate::platform::proc::no_window(&mut cmd)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

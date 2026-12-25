@@ -77,13 +77,23 @@ fn anchor_arr(r: Rect) -> [f64; 4] {
     [p.x, p.y, s.width, s.height]
 }
 
+/// The dashboard closed a moment ago, by the same click that now asks for it. `closed_at` is 0 until it
+/// closed once: the dashboard that opens at launch without a tray must not be taken for such a click.
+fn just_closed(st: &AppState) -> bool {
+    recent(st.closed_at.load(Relaxed), st.now_ms())
+}
+
+fn recent(closed_at: u64, now: u64) -> bool {
+    closed_at != 0 && now.saturating_sub(closed_at) < 250
+}
+
 fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome: bool, focus: Option<&str>) {
     let st = app.state::<AppState>();
     rpc::check_socket();
     // A dashboard kept ready after closing: wake it instead of starting WebKit again.
     let kept = kind == "popover" && st.pop_hidden.load(Relaxed);
     if kept {
-        if st.now_ms().saturating_sub(st.closed_at.load(Relaxed)) < 250 {
+        if just_closed(&st) {
             return;
         }
         if let Some(pid) = *lock(&st.pop_pid) {
@@ -105,7 +115,7 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
         }
     }
     // A click on the status item while the dashboard is open first blurs (closes) it; do not reopen.
-    if kind == "popover" && st.now_ms().saturating_sub(st.closed_at.load(Relaxed)) < 250 {
+    if kind == "popover" && just_closed(&st) {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };
@@ -318,7 +328,33 @@ fn valid_focus(f: &str) -> bool {
     (1..=12).contains(&f.len()) && f.bytes().all(|b| b.is_ascii_lowercase())
 }
 
+/// Windows and Linux: top edge of the dashboard, inside the part of the monitor the taskbar leaves free.
+/// Under the tray icon when it fits there, else above it: the Windows taskbar is at the bottom.
+#[cfg(any(not(target_os = "macos"), test))]
+fn popover_y(icon_y: f64, icon_h: f64, win_h: f64, area_y: f64, area_h: f64, gap: f64) -> f64 {
+    let (top, bottom) = (area_y + gap, area_y + area_h - win_h - gap);
+    let under = icon_y + icon_h + gap;
+    let y = if under <= bottom { under } else { icon_y - win_h - gap };
+    y.min(bottom).max(top)
+}
+
+/// Puts the dashboard next to the tray icon that was clicked, kept clear of the taskbar.
+#[cfg(not(target_os = "macos"))]
+fn place(w: &tauri::WebviewWindow, a: [f64; 4]) {
+    let mon = w.monitor_from_point(a[0] + a[2] / 2.0, a[1]).ok().flatten().or_else(|| w.current_monitor().ok().flatten());
+    let Some(mon) = mon else { return };
+    // The icon's monitor can have another scale than the one the window was made on: it is resized on the way.
+    let (now, scale) = (w.scale_factor().unwrap_or(1.0), mon.scale_factor());
+    let (pw, ph) = w.outer_size().map_or((POP_W * scale, POP_H * scale), |s| (s.width as f64 / now * scale, s.height as f64 / now * scale));
+    let area = mon.work_area();
+    let (ax, ay) = (f64::from(area.position.x), f64::from(area.position.y));
+    let (aw, ah) = (f64::from(area.size.width), f64::from(area.size.height));
+    let gap = 8.0 * scale;
+    let _ = w.set_position(PhysicalPosition::new(popover_x(a[0], a[2], pw, ax, aw, gap), popover_y(a[1], a[3], ph, ay, ah, gap)));
+}
+
 /// Puts the dashboard under its status item, kept on the monitor.
+#[cfg(target_os = "macos")]
 fn place(w: &tauri::WebviewWindow, a: [f64; 4]) {
     let scale = w.scale_factor().unwrap_or(1.0);
     // The status item's monitor, not the window's: with two displays they differ.
@@ -658,6 +694,13 @@ mod tests {
     }
 
     #[test]
+    fn a_dashboard_that_never_closed_did_not_just_close() {
+        assert!(!recent(0, 40), "at launch");
+        assert!(recent(5_000, 5_100));
+        assert!(!recent(5_000, 5_250));
+    }
+
+    #[test]
     fn popover_stays_on_screen() {
         // centred under a mid-screen item
         assert_eq!(popover_x(1000.0, 100.0, 400.0, 0.0, 3000.0, 10.0), 850.0);
@@ -667,6 +710,20 @@ mod tests {
         assert_eq!(popover_x(0.0, 40.0, 400.0, 0.0, 3000.0, 10.0), 10.0);
         // monitor narrower than the window: never panics
         assert_eq!(popover_x(100.0, 10.0, 400.0, 0.0, 300.0, 10.0), 10.0);
+    }
+
+    #[test]
+    fn popover_opens_above_a_taskbar_at_the_bottom() {
+        // 1920x1080 with a 48 px taskbar at the bottom: the icon is in it, the dashboard ends above it.
+        assert_eq!(popover_y(1040.0, 32.0, 720.0, 0.0, 1032.0, 8.0), 304.0);
+        // A panel at the top (the area starts under it): the dashboard hangs from it.
+        assert_eq!(popover_y(4.0, 24.0, 720.0, 32.0, 1048.0, 8.0), 40.0);
+        // A taskbar on the side: next to the icon, never past the bottom edge.
+        assert_eq!(popover_y(900.0, 32.0, 720.0, 0.0, 1080.0, 8.0), 172.0);
+        // A second monitor above the first.
+        assert_eq!(popover_y(-40.0, 32.0, 720.0, -1080.0, 1032.0, 8.0), -776.0);
+        // Too tall for the screen: the top edge stays in view.
+        assert_eq!(popover_y(740.0, 32.0, 900.0, 0.0, 728.0, 8.0), 8.0);
     }
 }
 
