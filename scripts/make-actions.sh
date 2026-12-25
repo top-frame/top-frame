@@ -14,10 +14,11 @@ extension="$app/Contents/Extensions/Actions.appex"; rm -rf "$extension"; mkdir -
 # The compiler writes down what it finds in the types that follow these protocols; the next tool makes the list of
 # actions from it, which macOS reads without starting the extension.
 echo '["AppIntent","AppEntity","AppEnum","EntityQuery","DynamicOptionsProvider","AppIntentsPackage","AppShortcutsProvider"]' > "$work/protocols.json"
+# macOS ends an extension that does not start in _NSExtensionMain ("Unrecognized extension type"). Xcode sets that, too.
 for arch in $(lipo -archs "$app/Contents/MacOS/barwatch"); do
   "$swiftc" -O -wmo -parse-as-library -application-extension -module-name Actions -target "$arch-apple-macos$oldest" -sdk "$sdk" \
     -emit-const-values-path "$work/$arch.swiftconstvalues" -Xfrontend -const-gather-protocols-file -Xfrontend "$work/protocols.json" \
-    -emit-executable -o "$work/$arch" "$source/Actions.swift"
+    -framework Foundation -Xlinker -e -Xlinker _NSExtensionMain -emit-executable -o "$work/$arch" "$source/Actions.swift"
   last=$arch
 done
 lipo -create $(lipo -archs "$app/Contents/MacOS/barwatch" | tr ' ' '\n' | sed "s|^|$work/|" | grep -v '/$') -output "$extension/Contents/MacOS/Actions"
@@ -34,7 +35,10 @@ plutil -replace CFBundleShortVersionString -string "$version" "$extension/Conten
 plutil -replace CFBundleVersion -string "$version" "$extension/Contents/Info.plist"
 # macOS starts only sandboxed extensions. The one thing this one may do outside is ask the running app over its socket.
 # No comments in that file: the kernel refuses to start a program whose entitlements have one.
-codesign --force --sign - --entitlements "$source/Actions.entitlements" "$extension"
+# macOS ties the folder of a sandboxed program to its signature. Without a certificate that would be another one in every
+# version, so it is told to go by the name.
+id="$(plutil -extract CFBundleIdentifier raw -o - "$source/Info.plist")"
+codesign --force --sign - --entitlements "$source/Actions.entitlements" -r="designated => identifier \"$id\"" "$extension"
 codesign --force --sign - --preserve-metadata=entitlements,flags "$app"
 codesign --verify --deep --strict "$app"
 echo "Shortcuts actions $version: $(du -sh "$extension" | cut -f1)"

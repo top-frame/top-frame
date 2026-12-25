@@ -1,4 +1,4 @@
-# Temporary, for this branch only: can macOS run Top Frame's actions for the Shortcuts app? Removed before merging.
+# Temporary, for this branch only: runs Top Frame's actions in the real Shortcuts app. Removed before merging.
 name: Shortcuts probe
 on:
   push:
@@ -10,13 +10,17 @@ concurrency:
   group: shortcuts-probe-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  direct:
-    strategy:
-      fail-fast: false
-      matrix: { os: [macos-26-intel] }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  shortcuts:
+    runs-on: xcode-27
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - run: bash .github/shortcuts-probe/compare.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, cache-on-failure: true }
+      - run: cargo build --release --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+      - run: bash .github/shortcuts-probe/try.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: shortcuts, path: pictures, retention-days: 3 }
