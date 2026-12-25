@@ -1288,7 +1288,7 @@
           applyView(); if (lastDash) { if (prefKey === "tiles") updateTiles(lastDash); updateOverview(lastDash); }
           sync();
         })));
-        return wrapEl("div", null, el("div", "t", label), chips);
+        return wrapEl("", el("div", "t", label), chips);
       };
       const tilesRow = rowOf("Numbers (Simple view)", "tiles", TILE_DEFAULT, TILES, false);
       const cardsRow = rowOf("Cards (Detailed view)", "cards", CARDS_OFF, CARDS, true);
@@ -1733,20 +1733,25 @@
       return out;
     });
   }
-  const cdCache = { at: 0, rows: null };
+  const cdCache = { at: 0, rows: null, busy: false };
   /** countdown_list once every 30 s: the list only changes in the settings window. */
   async function loadCountdowns() {
-    if (Date.now() - cdCache.at < 30000) return;
+    if (cdCache.busy || Date.now() - cdCache.at < 30000) return;
+    cdCache.busy = true;
     cdCache.at = Date.now();
-    const r = await call("countdown_list");
-    if (ok(r) && Array.isArray(r)) { cdCache.rows = r; drawCountdownCard(); }
+    try {
+      const r = await call("countdown_list");
+      if (ok(r) && Array.isArray(r)) { cdCache.rows = r; drawCountdownCard(); }
+      else cdCache.at = 0;
+    } finally { cdCache.busy = false; }
   }
   function drawCountdownCard() {
     loadCountdowns();
     const rows = cdCache.rows || [];
     hide(ov.countdown, !rows.length);
     if (!rows.length) return;
-    const up = rows.find((r) => r.days >= 0);
+    // Show the nearest upcoming countdown regardless of array order (matches the menu bar).
+    const up = rows.filter((r) => r.days >= 0).reduce((best, r) => (!best || r.days < best.days ? r : best), null);
     set(ov.countdown.cv, up ? (up.days === 0 ? "today" : up.days + "d") : "");
     swap(ov.countdown.body, JSON.stringify(rows), () => [listEl(rows.map((r) => [`${r.label} — ${r.date}`, r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"}` : r.days === 0 ? "today" : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]))]);
   }
@@ -1803,7 +1808,11 @@
     if (!b) { // no btbatt module: keep the old list from snap.bluetooth, when present
       const list = d.snap.bluetooth || [];
       hide(ov.bt, !list.length);
-      if (list.length) { const rows = list.map((x) => [x.name, x.percent + "%"]); swap(ov.bt.body, rows.join(), () => [listEl(rows)]); }
+      if (list.length) {
+        const rows = list.map((x) => [x.name, x.percent + "%"]);
+        set(ov.bt.cv, String(rows.length));
+        swap(ov.bt.body, JSON.stringify(rows), () => [listEl(rows)]);
+      }
       return;
     }
     freshBt();
@@ -1816,7 +1825,8 @@
     swap(ov.bt.body, JSON.stringify(b), () => [listEl(rows)]);
   }
   const audioSet = (r) => {
-    if (done(r)) { audioRt.at = 0; audioRt.mine = Date.now() + 3000; freshAudio(); } else { audioRt.msg = errText(r); drawAudioCard(lastDash); }
+    if (done(r)) { audioRt.msg = ""; audioRt.at = 0; audioRt.mine = Date.now() + 3000; freshAudio(); }
+    else { audioRt.msg = errText(r); if (lastDash) drawAudioCard(lastDash); }
   };
   function drawAudioCard(d) {
     // A fresh snapshot may show an output again after a temporary "unavailable" cache entry; prefer
@@ -2913,15 +2923,17 @@
     power.append(pRow, lpRow);
 
     const tr = card("Traceroute", "globe"), trIn = el("input"), trOut = el("div", "list"), trMsg = el("div", "msg"), trRow = el("div", "pill");
-    trIn.type = "text"; trIn.placeholder = "example.com"; trIn.value = "1.1.1.1";
+    trIn.type = "text"; trIn.placeholder = "example.com"; trIn.value = "1.1.1.1"; trIn.setAttribute("aria-label", "Traceroute host");
     const trCancel = btn("Cancel", () => call("traceroute_cancel").then(failToast), "danger"); trCancel.hidden = true;
     const trGo = btn("Trace", async (b) => {
       b.disabled = true; trCancel.hidden = false; trMsg.className = "msg"; trMsg.textContent = "Tracing (up to 45 s)…"; trOut.replaceChildren();
       // Hops are read while the run goes on (the backend keeps them as each line arrives).
-      const poll = setInterval(async () => { const h = await call("traceroute_hops"); if (ok(h) && Array.isArray(h)) trOut.replaceChildren(...h.map((x) => liRow(`${x.n}  ${x.ip || "*"}`, x.ms == null ? "" : ms(x.ms)))); }, 400);
-      const r = await call("traceroute", { host: trIn.value }); clearInterval(poll); b.disabled = false; trCancel.hidden = true;
+      // Guard against an in-flight poll landing after the final result and overwriting it.
+      let finished = false;
+      const poll = setInterval(async () => { const h = await call("traceroute_hops"); if (!finished && ok(h) && Array.isArray(h)) trOut.replaceChildren(...h.map((x) => liRow(`${x.n}  ${x.ip || "*"}`, x.ms == null ? "" : ms(x.ms)))); }, 400);
+      const r = await call("traceroute", { host: trIn.value }); finished = true; clearInterval(poll); b.disabled = false; trCancel.hidden = true;
       say(trMsg, r, "");
-      if (ok(r)) trOut.replaceChildren(...r.map((h) => liRow(`${h.n}  ${h.ip || "*"}`, h.ms == null ? "" : ms(h.ms))));
+      if (ok(r) && Array.isArray(r)) trOut.replaceChildren(...r.map((h) => liRow(`${h.n}  ${h.ip || "*"}`, h.ms == null ? "" : ms(h.ms))));
     });
     trIn.addEventListener("keydown", (e) => { if (e.key === "Enter") trGo.click(); });
     trRow.append(trIn, trCancel, trGo);
@@ -3411,7 +3423,7 @@
       if (!force && Date.now() - at < 30000) return;
       at = Date.now();
       const r = await call("system_insights");
-      if (!ok(r)) { say(msg, r); return; }
+      if (!ok(r)) { at = 0; say(msg, r); return; }
       msg.className = "msg"; msg.textContent = "";
       data = r; draw();
     };
@@ -3547,7 +3559,7 @@
     const bn = $("#badnote");
     if (bn && bn.dataset.txt !== (d.settings_bad || "")) {
       const bad = d.settings_bad || ""; bn.dataset.txt = bad; bn.hidden = !bad; bn.replaceChildren();
-      if (bad) bn.append(el("span", "grow", bad), btn("Dismiss", async () => { await call("settings_clear_bad"); bn.hidden = true; }));
+      if (bad) bn.append(el("span", "grow", bad), btn("Dismiss", async () => { const r = await call("settings_clear_bad"); if (done(r)) bn.hidden = true; else toast(errText(r), true); }));
     }
     const pb = $("#b-pause"); const want = d.paused ? "play" : "pause"; if (pb.dataset.s !== want) { pb.dataset.s = want; pb.innerHTML = icon(want) + (d.paused ? "Resume" : "Pause"); }
     if (tab === "tools") renderTools(d); // the Tools tab refreshes when it is opened (selectTab renders again)
@@ -3914,6 +3926,7 @@
   function menuBarGroups() {
     const order = () => [...S.bar, ...MODS.map((m) => m[0]).filter((m) => !S.bar.includes(m))];
     const wrap = el("div", "mods2");
+    let drawPri = () => {}, refreshFit = () => {};
     const redraw = () => {
       rebuild(wrap, () => order().map((id) => {
         const on = S.bar.includes(id), name = modName(id), r = el("div", "modrow" + (on ? "" : " off")), extra = isExtra(id);
@@ -3946,6 +3959,8 @@
         }
         r.append(cb, el("span", "grow", name), iconIn || el("span"), sel, wrapEl("updown", up, dn)); up.disabled = dn.disabled = !on; return r;
       }));
+      drawPri();
+      refreshFit();
     };
     redraw();
     const sel = choose([["items", "Separate items"], ["single", "One combined item"]], S, "bar_mode", "items");
@@ -3964,6 +3979,7 @@
     // F12: the countdown list editor. Rows with a blank label or a bad date are dropped by the backend.
     const cdEditor = () => {
       const list = el("div", "mods2");
+      let focusLast = false;
       const draw = () => {
         S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : [];
         const rows = S.countdowns.map((c, i) => {
@@ -3975,7 +3991,13 @@
           r.append(btn("Remove", () => { S.countdowns.splice(i, 1); save(); draw(); }, "mini"), label, date);
           return r;
         });
-        list.replaceChildren(...rows, wrapEl("pill", btn("Add countdown", () => { S.countdowns = [...S.countdowns, { label: "", date: "" }]; draw(); })));
+        const addBtn = btn("Add countdown", () => {
+          if (S.countdowns.length >= 20) { flash("Up to 20 countdowns are supported."); return; }
+          S.countdowns = [...S.countdowns, { label: "", date: "" }]; focusLast = true; draw();
+        });
+        addBtn.disabled = S.countdowns.length >= 20;
+        list.replaceChildren(...rows, wrapEl("pill", addBtn));
+        if (focusLast && rows.length) { focusLast = false; rows[rows.length - 1].querySelector("input")?.focus(); }
       };
       draw();
       return list;
@@ -3983,7 +4005,7 @@
     // F14: priority order (highest first = created first = rightmost = trimmed last by macOS).
     const priWrap = el("div", "mods2");
     const priOrder = () => { const base = S.bar.filter((id) => !isExtra(id)), pr = (S.bar_priority || []).filter((id) => base.includes(id)); return [...pr, ...base.filter((id) => !pr.includes(id))]; };
-    const drawPri = () => {
+    drawPri = () => {
       const list = priOrder();
       rebuild(priWrap, () => (list.length ? list.map((id, i) => {
         const r = el("div", "modrow"), name = modName(id);
@@ -3994,6 +4016,34 @@
       }) : [el("div", "sub", "No fixed modules in the bar yet.")]));
     };
     drawPri();
+    // #B13: live bar_fit estimate and the modules macOS left off the bar right now.
+    const fitLine = el("div", "sub"); fitLine.hidden = true;
+    let fitTimer = 0;
+    refreshFit = () => {
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(async () => {
+        if (!fitLine.isConnected) return;
+        const f = await call("bar_fit");
+        if (!fitLine.isConnected) return;
+        if (!ok(f) || !f) { fitLine.hidden = true; return; }
+        const off = Array.isArray(f.unplaced) ? f.unplaced : [];
+        if (off.length) {
+          fitLine.className = "msg err";
+          fitLine.textContent = `Left off the bar right now by macOS: ${off.map(modName).join(", ")}.`;
+          fitLine.hidden = false;
+        } else if (f.screen_width > 0 && Array.isArray(f.items)) {
+          fitLine.className = "sub";
+          const est = `Estimated width: ~${Math.round(f.total_width || 0)} of ${Math.round(f.usable_width || 0)} px usable (assumes ~35% reserved for app menus and system icons, so this warns early).`;
+          fitLine.textContent = f.estimated_dropped > 0
+            ? `${est} About ${f.estimated_dropped} item${f.estimated_dropped === 1 ? "" : "s"} may be trimmed.`
+            : `${est} All ${f.items.length} item${f.items.length === 1 ? "" : "s"} should fit.`;
+          fitLine.hidden = false;
+        } else {
+          fitLine.hidden = true;
+        }
+      }, 150);
+    };
+    refreshFit();
     return [
       group("Look",
         row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); })),
@@ -4011,8 +4061,9 @@
       group("Countdowns", cdEditor(), note("The bar shows the nearest one as 12d, or today on the day. Past countdowns drop off the bar.")),
       group("When the bar runs out of room",
         row("Keep my priority modules", "When the bar is full, the lowest-ranked modules are hidden first", onoff(S, "bar_overflow")),
+        fitLine,
         priWrap,
-        note("macOS decides what fits; Top Frame cannot count the room. Ranked highest = created rightmost, which is the end macOS trims last. A chevron listing the trimmed modules is not built yet.")),
+        note("macOS decides what fits; the width estimate above assumes app menus and system items take 35% of the screen. Ranked highest = created rightmost, which is the end macOS trims last.")),
       group("Weather & Time Machine",
         row("Weather location", "A city, or lat,lon (52.52,13.41). Empty makes no request", (() => {
           // Mirrors weather::valid_location: empty, or valid lat,lon, or a name of letters, digits
@@ -4194,7 +4245,7 @@
       });
       const del = btn("Delete", async (b) => {
         b.disabled = true; const q = await call("rules_delete", { id: r.id }); b.disabled = false;
-        if (ok(q) && q.removed !== false) { toast("Rule deleted"); void drawRules(); } else say(rulesMsg, ok(q) ? { __error: "That rule no longer exists." } : q);
+        if (ok(q) && q.removed !== false) { rulesMsg.className = "msg"; rulesMsg.textContent = ""; toast("Rule deleted"); void drawRules(); } else say(rulesMsg, ok(q) ? { __error: "That rule no longer exists." } : q);
       });
       return row(label, desc, wrapEl("pill", on, del));
     };
@@ -4236,12 +4287,14 @@
           external_display: disp.value === "ext" ? true : disp.value === "builtin" ? false : null,
         } });
         b.disabled = false;
-        if (ok(q)) { toast("Rule added"); void drawRules(); } else say(rulesMsg, q);
+        if (ok(q)) { rulesMsg.className = "msg"; rulesMsg.textContent = ""; toast("Rule added"); void drawRules(); } else say(rulesMsg, q);
       });
-      return wrapEl("div",
+      const allowLabel = el("label", "chk");
+      allowLabel.append(allow, document.createTextNode(" Allow command"));
+      return wrapEl("",
         wrapEl("pill", metric, cmp, value, hold, el("span", "mut small", "seconds"), action, arg, name),
         wrapEl("pill", daysBox, el("span", "mut small", "from"), from, el("span", "mut small", "to"), to, power, ssid, disp),
-        wrapEl("pill", wrapEl("label", allow, document.createTextNode("Allow command")), add));
+        wrapEl("pill", allowLabel, add));
     };
 
     const checkNow = btn("Check now", async (b) => {
@@ -4262,7 +4315,7 @@
       b.disabled = true;
       const q = await call("rules_add", { rule: { ...t, id: "", name: t.name, enabled: true, allow_command: false } });
       b.disabled = false;
-      if (ok(q)) { toast("Template added"); tplSel.value = ""; void drawRules(); } else say(rulesMsg, q);
+      if (ok(q)) { rulesMsg.className = "msg"; rulesMsg.textContent = ""; toast("Template added"); tplSel.value = ""; void drawRules(); } else say(rulesMsg, q);
     });
 
     const drawRules = async () => {
@@ -4331,7 +4384,7 @@
           out.textContent = q.ok ? "Test delivered — HTTP " + (q.status || 200) : "Test failed: " + (q.error || "no response");
         });
         const remove = btn("Remove", () => { S.webhooks.splice(i, 1); draw(); save(); });
-        return wrapEl("div",
+        return wrapEl("",
           row("Webhook " + n + " URL", "Where to POST events", url),
           row("Webhook " + n + " enabled", null, on),
           row("Webhook " + n + " signing secret", "Signs every request with HMAC-SHA256", secret),
@@ -4366,7 +4419,9 @@
       const r = await call("settings_get");
       if (!ok(r)) return say(hostsNote, r);
       const kept = (r.ping_hosts || []).map((h) => h.toLowerCase().replace(/\/+$/, ""));
-      const dropped = typed.filter((t) => !kept.some((k) => k === t || k.startsWith(t)));
+      const norm = (s) => s.replace(/^https?:\/\//, "").split("/")[0];
+      const matches = (t, k) => k === t || norm(k) === norm(t);
+      const dropped = typed.slice(0, 4).filter((t) => !kept.some((k) => matches(t, k)));
       const parts = [];
       if (dropped.length) parts.push(`Not kept: ${dropped.join(", ")}.`);
       if (typed.length > 4) parts.push("Only the first four are kept.");
@@ -4977,7 +5032,7 @@
     const out = [];
     if (ctxData.badNote) {
       // #B9: the same notice the dashboard shows, at the top of General. Saving settings clears it.
-      const b = el("div", "msg err"), db = btn("Dismiss", async () => { await call("settings_clear_bad"); b.remove(); });
+      const b = el("div", "msg err"), db = btn("Dismiss", async () => { const r = await call("settings_clear_bad"); if (done(r)) { ctxData.badNote = null; b.remove(); } else toast(errText(r), true); });
       b.append(el("span", "grow", ctxData.badNote), db);
       out.push(b);
     }
@@ -5555,7 +5610,9 @@
       energyRows.replaceChildren(...(r.top && r.top.length
         ? r.top.map((e) => liRow(e.name, `${e.share_pct.toFixed(0)}% · ${e.pct.toFixed(1)}% of battery`))
         : [el("div", "sub", "Nothing used measurable CPU yet.")]));
-      energyNote.textContent = "Estimated from each app's CPU share, while the dashboard is open or the Mac is on battery. GPU and disk work is not counted, so a game or video encoder can rank too low."
+      energyNote.textContent = (r.estimate_note
+        ? r.estimate_note[0].toUpperCase() + r.estimate_note.slice(1) + ". Taken while the dashboard is open or the Mac is on battery, so a game or video encoder can rank too low."
+        : "Estimated from each app's CPU share, while the dashboard is open or the Mac is on battery. GPU and disk work is not counted, so a game or video encoder can rank too low.")
         + (r.gpu_pct != null && r.gpu_pct >= 40 ? ` GPU was at ${Math.round(r.gpu_pct)}% — GPU work is not attributed to apps, so a GPU-heavy app may sit lower than it deserves.` : "");
     };
     const energyTimer = setInterval(async () => {
@@ -5569,11 +5626,12 @@
   // System history and Plugins used to be dashboard tabs; they live here now.
   function recordingGroup() {
     const used = el("div", "sub", "Reading disk use…");
+    const keepDays = Math.min(30, Math.max(1, Number(S.dvr_keep_days) || 2));
     call("dvr_usage").then((n) => { used.textContent = ok(n) ? `Recordings are using ${size(n)} on disk.` : ""; });
     const sw = (key) => { const c = onoff(S, key); c.addEventListener("change", noHistory); return c; };
     return group("Recording",
       row("Record local system history", "Stores a sample every 10 seconds on this Mac", sw("dvr_enabled")),
-      row("Timeline replay", "Look back at any moment of the last two days on the dashboard", sw("timeline_enabled")),
+      row("Timeline replay", `Look back at any moment of the last ${keepDays} day${keepDays === 1 ? "" : "s"} on the dashboard`, sw("timeline_enabled")),
       row("Keep recordings for", "Days, today included. Older recordings are deleted once a day", amount(S, "dvr_keep_days", 1, 30, "days")), used,
       row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")),
       row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h")));
@@ -5698,7 +5756,7 @@
       if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); return; }
       installed.add(entry.id);
       // The manager below keeps its own copy of the list: rebuild it so a new install shows at once.
-      if (window.TopFramePlugins) { tools.plugin.loaded = false; loadPlugins(); }
+      if (window.TopFramePlugins && tools.plugin) { tools.plugin.loaded = false; loadPlugins(); }
       msg.className = "msg"; msg.textContent = `${r.name || nameOf(entry)} ${r.enabled ? "installed again. It is still on." : "installed, switched off. Turn it on below."}`;
       drawList();
       if (openEntry && openEntry.id === entry.id) drawDetail(entry);

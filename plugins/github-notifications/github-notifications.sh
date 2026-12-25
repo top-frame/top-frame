@@ -25,9 +25,10 @@ case "$code" in
 esac
 printf '%s' "$resp" | sed '$d' | jq -r '
   def flat: tostring | gsub("[[:cntrl:]]"; " ") | gsub(" [|] "; " · ");
-  (if length == 0 then "GitHub 0", "---", "Nothing unread"
-   else "GitHub \(length)\(if length == 50 then "+" else "" end)", "---",
-     (.[:10][] | "\(.subject.title | flat | if length > 80 then .[:79] + "…" else . end) · \(.repository.name | flat)") end)' 2>/dev/null ||
+  if type != "array" then error("expected array")
+  elif length == 0 then "GitHub 0", "---", "Nothing unread"
+  else "GitHub \(length)\(if length == 50 then "+" else "" end)", "---",
+    (.[:10][] | "\(.subject.title | flat | if length > 80 then .[:79] + "…" else . end) · \(.repository.name | flat)") end' 2>/dev/null ||
   say 'GitHub ?' 'GitHub sent an answer this plugin does not understand'
 printf 'Open notifications | href=https://github.com/notifications\n'
 exit 0

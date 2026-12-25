@@ -52,6 +52,7 @@
     };
     const install = button("Install", async () => {
       const source = path.value.trim();
+      if (!source) { message.className = "msg err"; message.textContent = "Enter an app code, folder path or plugin JSON first"; path.focus(); return; }
       if (/^[a-z][a-z0-9+.-]{1,31}$/i.test(source)) {
         const p = await call("plugin_code_preview", { code: source });
         if (!callOk(p)) { message.className = "msg err"; message.textContent = err(p); return; }
@@ -69,8 +70,10 @@
     pasteArea.setAttribute("aria-label", "Plugin JSON to paste");
     pasteArea.placeholder = '{"id":"kiosk","name":"Kiosk","entry":"kiosk.sh","refreshSeconds":60,"timeoutSeconds":5,"render":"menu-bar","script":"#!/bin/sh\nkiosk state --json\n"}';
     const pasteInstall = button("Install pasted plugin", async () => {
+      const source = pasteArea.value.trim();
+      if (!source) { message.className = "msg err"; message.textContent = "Paste plugin JSON first"; pasteArea.focus(); return; }
       message.className = "msg"; message.textContent = "Installing…";
-      const r = await call("plugin_install", { source: pasteArea.value.trim() });
+      const r = await call("plugin_install", { source });
       if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
       pasteArea.value = ""; pasteBox.hidden = true; message.className = "msg";
       message.textContent = installedText(r); await load();
@@ -120,8 +123,8 @@
         const row = el("article", "gallery-item"), copy = el("div", "gallery-copy");
         copy.append(el("strong", "", entry.name), el("p", "", entry.description || ""), el("small", "", `License: ${entry.license} · SHA-256 verified`));
         // Installed entries show their state; an update is offered only when the installed script's hash differs from the pinned one.
-        const action = !entry.installed ? button("Install disabled", async () => { const r = await call("plugin_install", { source: "gallery:" + entry.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = installedText(r); load(); } })
-          : entry.updateAvailable ? button("Update", async () => { const r = await call("plugin_update", { source: "gallery:" + entry.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = `${entry.name} updated. Its settings and history were kept.`; load(); } })
+        const action = !entry.installed ? button("Install disabled", async () => { const r = await call("plugin_install", { source: "gallery:" + entry.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = installedText(r); load(); loadGallery(); } })
+          : entry.updateAvailable ? button("Update", async () => { const r = await call("plugin_update", { source: "gallery:" + entry.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = `${entry.name} updated. Its settings and history were kept.`; load(); loadGallery(); } })
           : el("span", "muted", "Installed");
         row.append(copy, action);
         plugins.append(row);
@@ -215,7 +218,7 @@
           const c = el("span", "plugin-env-clear"); c.append(clear, document.createTextNode("Clear"));
           label.append(input, c); fields.append(label); values[key] = input; values[key].clear = clear;
         });
-        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || (input.value !== (input.dataset.saved || ""))).map(([key,input]) => [key, input.clear.checked || input.value === "" ? null : input.value])); /* a readable field that was emptied is cleared */ const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); load(); } })); item.append(details);
+        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || (input.value !== (input.dataset.saved || ""))).map(([key,input]) => [key, input.clear.checked || input.value === "" ? null : input.value])); /* a readable field that was emptied is cleared */ if (!Object.keys(env).length) { message.className = "msg"; message.textContent = "No environment changes to save"; return; } const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); load(); } })); item.append(details);
       }
       const actions = el("div", "plugin-actions");
       // Preview runs a disabled plugin once, in the same sandbox, and shows the result here only.
@@ -226,7 +229,7 @@
         if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
         message.textContent = "";
         previewBox.hidden = false;
-        previewBox.replaceChildren(el("p", "muted", r.timedOut ? `Stopped after ${plugin.timeoutSeconds}s. The plugin was not paused and nothing was scheduled.` : `Preview finished in ${r.durationMs} ms. Nothing was scheduled and the menu bar is unchanged.`), el("pre", "", r.output || "(no output)"), el("pre", "plugin-error", r.stderr || "(no stderr)"));
+        previewBox.replaceChildren(el("p", "muted", r.timedOut ? `Stopped after ${plugin.timeoutSeconds}s. The plugin was not paused and nothing was scheduled.` : `Preview finished in ${r.durationMs} ms. Nothing was scheduled and the menu bar is unchanged.`), el("pre", "", r.output || "(no output)"), el("pre", r.stderr ? "plugin-error" : "muted", r.stderr || "(no stderr)"));
       }), button("Copy as JSON", async () => {
         const r = await call("plugin_export", { id: plugin.id });
         if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }

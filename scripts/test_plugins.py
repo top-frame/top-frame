@@ -310,6 +310,38 @@ class WebTests(PluginCase):
         self.assertEqual(query[0], "21.5", "brackets and braces in the URL are not a curl pattern")
         self.assertEqual(value("a.none"), ["JSON ?", "---", "Path: a.none", f"No value at that path in http://{self.host}/v.json"])
 
+    def test_crypto_price_handles_empty_offline_reply(self):
+        hit = self.root / "curl-hit"
+        self.command("curl", f"import pathlib, sys; pathlib.Path({str(hit)!r}).write_text('1'); sys.exit(35)\n")
+        rows = self.run_plugin("crypto-price", swap=[("/usr/bin/curl", str(self.bin / "curl"))])
+        self.assertTrue(hit.exists())
+        self.assertEqual(rows[:2], ["Crypto ?", "---"])
+        self.assertIn("did not answer", rows[2])
+
+    def test_stocks_watch_reports_offline_when_empty(self):
+        hit = self.root / "curl-hit"
+        self.command("curl", f"import pathlib, sys; pathlib.Path({str(hit)!r}).write_text('1'); sys.exit(28)\n")
+        rows = self.run_plugin("stocks-watch", swap=[("/usr/bin/curl", str(self.bin / "curl"))])
+        self.assertTrue(hit.exists())
+        self.assertEqual(rows[:2], ["Stocks offline", "---"])
+
+    def test_docker_ps_handles_truncated_json(self):
+        import socket
+        sock_path = self.root / "docker.sock"
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(sock_path))
+        srv.listen(1)
+        self.addCleanup(srv.close)
+        self.command("curl", "print('[{broken', end='')\n")
+        rows = self.run_plugin("docker-ps", DOCKER_SOCKET=str(sock_path), swap=[("/usr/bin/curl", str(self.bin / "curl"))])
+        self.assertEqual(rows[:2], ["Docker ?", "---"])
+
+    def test_github_notifications_rejects_non_array_json(self):
+        self.command("curl", "print('{\"message\":\"unexpected\"}\\n200', end='')\n")
+        rows = self.run_plugin("github-notifications", GITHUB_TOKEN="tok", swap=[("/usr/bin/curl", str(self.bin / "curl"))])
+        self.assertEqual(rows[:2], ["GitHub ?", "---"])
+        self.assertIn("does not understand", rows[2])
+
 
 @unittest.skipUnless(shutil.which("node"), "needs Node.js")
 class AskMyMacTests(PluginCase):
