@@ -5986,7 +5986,7 @@ fn hidden_icons(app: &AppHandle) -> Vec<itemmenu::Hidden> {
     }
     let rules = hide_rules(&st, &cfg);
     let named = |id: &str, name: String| cfg.icon_names.get(id).cloned().unwrap_or(name);
-    let apps = hide::running_apps(false).into_iter().filter(|a| a.id != hide::SYSTEM_UI_SERVER && !hide::is_shown(&rules, &a.id, None));
+    let apps = hide::running_apps().into_iter().filter(|a| a.id != hide::SYSTEM_UI_SERVER && !hide::is_shown(&rules, &a.id, None));
     let mut list: Vec<itemmenu::Hidden> = apps
         .map(|a| itemmenu::Hidden {
             png: itemmenu::picture(&a.id),
@@ -7009,7 +7009,7 @@ async fn icon_named(app: &AppHandle, st: &AppState, name: &str) -> Result<String
     if let Some((_, n)) = SYSTEM_NAMES.iter().find(|(s, _)| *s == w) {
         return Ok(format!("sys:{n}"));
     }
-    let apps = on_main(app, || hide::running_apps(false)).await.unwrap_or_default();
+    let apps = on_main(app, hide::running_apps).await.unwrap_or_default();
     let found = apps.iter().find(|a| a.id.to_lowercase() == w || a.name.to_lowercase() == w).map(|a| a.id.clone());
     found
         .or_else(|| (w.contains('.') || w.starts_with("sys:")).then(|| name.trim().to_string()))
@@ -7338,7 +7338,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                     };
                 }
             }
-            let apps = on_main(app, || hide::running_apps(false)).await.unwrap_or_default();
+            let apps = on_main(app, hide::running_apps).await.unwrap_or_default();
             let w = who.to_lowercase();
             let bundle = apps
                 .iter()
@@ -8512,12 +8512,29 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             crate::extras::open_app(id)?;
             to_json("Opening app")
         }
-        "running_apps_light" => to_json(on_main(app, || hide::running_apps(false)).await.ok_or("timed out listing running apps")?),
+        "running_apps_light" => to_json(on_main(app, hide::running_apps).await.ok_or("timed out listing running apps")?),
         "bluetooth_names" => to_json(json!({ "names": bt_connected_names() })),
-        "running_apps" => {
-            let apps = blocking(|| hide::running_apps(true)).await?;
+        // Name and icon of apps, running or not. Asked for once their list is on screen, because macOS can
+        // take seconds to draw an icon; `app_icon` then falls back to the one inside the app.
+        "app_icons" => {
+            let ids = args.get("ids").and_then(Value::as_array).ok_or("missing ids")?;
+            let ids: Vec<String> = ids
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|id| crate::settings::valid_bundle_id(id))
+                .take(200)
+                .map(str::to_owned)
+                .collect();
+            let icons = blocking(move || {
+                let icon = |id: String| {
+                    let (name, png) = crate::extras::app_icon(&id, 64)?;
+                    Some((id, json!({ "name": name, "icon": format!("data:image/png;base64,{}", hide::base64(&png)) })))
+                };
+                ids.into_iter().filter_map(icon).collect::<serde_json::Map<_, _>>()
+            })
+            .await?;
             st.trim_in.store(2, Relaxed); // the icons are big, short-lived allocations
-            to_json(apps)
+            to_json(icons)
         }
         // Restarts the system's own menu bar items so a new icon spacing shows at once.
         "menubar_restart" => {

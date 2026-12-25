@@ -708,7 +708,7 @@
       attr(line, "d", l); attr(area, "d", a);
       attr(marks, "d", m);
       if (last >= 0) { css(dot, "left", (100 * (W - (n - 1 - last) * (W / (HIST - 1)))) / W + "%"); css(dot, "top", (100 * yn(vals[last])) / H + "%"); }
-      hide(dot, last < 0);
+      hide(dot, last < 0 || n < 2); // one sample draws no line yet, and a dot on its own says nothing
     };
     return w;
   }
@@ -2166,7 +2166,7 @@
     const load = "Load average 1 / 5 / 15 min: " + s.load.map((v) => v.toFixed(2)).join(" / ");
     set(cr.load, s.load[0].toFixed(2)); if (cr.load.parentElement.title !== load) cr.load.parentElement.title = load;
     set(cr.temp, s.cpu_temp != null ? tmp(s.cpu_temp) : "—"); set(cr.up, s.uptime ? uptime(s.uptime) : "—");
-    set(cr.cores, s.cores.length ? `${s.cores.length} cores` : "");
+    set(cr.cores, s.cores.length ? `${s.cores.length} core${s.cores.length === 1 ? "" : "s"}` : "");
     if (!s.cores.length) return;
     const groups = s.ecores && s.pcores && s.ecores + s.pcores === s.cores.length ? [[coreNames(s)[1], s.cores.slice(0, s.ecores), "e"], [coreNames(s)[0], s.cores.slice(s.ecores), "p"]] : [["Cores", s.cores, "e"]];
     if (cr.coreswrap.children.length !== groups.length || +cr.coreswrap.dataset.n !== s.cores.length) {
@@ -2604,7 +2604,7 @@
       set(ahMsg, !r.enabled ? "No history yet. Per-app bandwidth history is off; turn it on in Settings › Network, then open the Network tab to start recording." : empty ? "Nothing recorded in this period yet — it records while this tab is open." : "");
       set(ah.cv, r.enabled ? `${size(r.received)} ↓ · ${size(r.sent)} ↑` : "Off");
       ahKv.replaceChildren(...(empty ? [] : [kvEl([["Download", size(r.received)], ["Upload", size(r.sent)], ["Period", ahHours === 168 ? "7 days" : `${ahHours} hour${ahHours === 1 ? "" : "s"}`]])]));
-      ahBars.hidden = !buckets.length;
+      ahBars.hidden = buckets.length < 2;
       ahBars.style.gridTemplateColumns = `repeat(${Math.max(1, buckets.length)}, 1fr)`;
       const max = Math.max(1, ...buckets.map((x) => x.received + x.sent));
       ahBars.replaceChildren(...buckets.map((x) => {
@@ -2648,6 +2648,7 @@
     set(u.cv, size(s.today_down + s.today_up) + " today");
     if (key === u.key) return; u.key = key;
     const max = Math.max(1, ...week.map(([, dn, up]) => dn + up));
+    u.bars.hidden = week.length < 2; // one day is the row below, not a chart
     u.bars.replaceChildren(...week.map(([day, dn, up]) => {
       const col = el("div", "ub"), bar = el("i"), lbl = day === "today" ? "Today" : new Date(day + "T12:00").toLocaleDateString(undefined, { weekday: "short" });
       bar.style.height = Math.max(3, (100 * (dn + up)) / max) + "%"; col.title = `${lbl}: ↓ ${size(dn)} ↑ ${size(up)}`;
@@ -2715,7 +2716,7 @@
     const hosts = p.targets.map((t) => t.host).join();
     if (hosts !== netHosts) { netHosts = hosts; netCards.clear(); }
     p.targets.forEach((t, i) => out.push(hostCard(t, i)));
-    if (!p.targets.length) out.push(keyed("empty", "", () => { const n = tpl('<div class="empty"><b>No hosts are set</b>Add up to four under Hosts in Settings › Network to see their ping, loss and latency here.</div>'); n.append(btn("Open Hosts in Settings", () => call("open_settings", { section: "ping" }), "mini")); return n; }));
+    if (!p.targets.length) out.push(keyed("empty", "", () => { const n = tpl('<div class="empty"><b>No hosts are set</b>Add up to four under Hosts in Settings › Network to see their ping, loss and latency here.</div>'); n.append(wrapEl("pill", btn("Open Hosts in Settings", () => call("open_settings", { section: "ping" }), "mini"))); return n; }));
     if (p.dns.length) {
       const c = keyed("dns", "", () => bodyCard("DNS latency", "globe")); c.hidden = false;
       swap(c.body, JSON.stringify(p.dns), () => [dnsLatencyList(p.dns)]);
@@ -2952,30 +2953,24 @@
     const drawSpeed = () => {
       const all = histGet(), h = speedAll ? all : all.slice(0, 5);
       speedHist.replaceChildren(...(all.length ? [el("div", "sub", "Recent results")] : []), ...h.map((x) => liRow(new Date(x.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), `↓ ${x.d.toFixed(0)} · ↑ ${num(x.u) ? x.u.toFixed(0) : "—"} Mbit/s${x.g ? " · " + x.g : ""}`)),
-        ...(all.length > 5 ? [btn(speedAll ? "Show fewer" : `Show all ${all.length}`, () => { speedAll = !speedAll; drawSpeed(); }, "link")] : []),
-        ...(all.length || logged ? [btn("Clear history", clearSpeed, "link")] : []));
+        ...(all.length > 5 ? [btn(speedAll ? "Show fewer" : `Show all ${all.length}`, () => { speedAll = !speedAll; drawSpeed(); }, "link")] : []));
+      clear.hidden = !all.length && !logged;
     };
+    const clear = btn("Clear history", clearSpeed, "mini");
     onSpeedStorage = drawSpeed;
     drawSpeed();
     // The last 7 days of results (manual and scheduled), one bar each, tallest = fastest download.
-    const week = el("div"), weekMsg = el("div", "sub");
-    week.style.cssText = "display:flex;align-items:flex-end;gap:3px;height:64px;margin-top:8px";
+    const week = el("div", "history-chart"), weekMsg = el("div", "sub"), weekRow = el("div", "speed-week"); weekRow.append(weekMsg, clear);
     const drawWeek = async () => {
       const r = await call("speed_log");
       const rows = ok(r) && Array.isArray(r) ? r.filter((x) => x && num(x.t) && num(x.down)) : [];
       logged = rows.length; drawSpeed();
-      const top = Math.max(1, ...rows.map((x) => x.down));
-      hide(week, !rows.length);
-      week.replaceChildren(...rows.map((x) => {
-        const b = el("div");
-        b.title = `${new Date(x.t * 1000).toLocaleString()}: ↓ ${x.down.toFixed(0)} Mbit/s`;
-        b.style.cssText = `flex:1;min-width:4px;border-radius:calc(2px * var(--sq));background:var(--accent);height:${Math.max(2, (x.down / top) * 100)}%`;
-        return b;
-      }));
-      weekMsg.textContent = rows.length ? `Last 7 days: ${rows.length} result${rows.length === 1 ? "" : "s"}.` : "Last 7 days: no results yet. Run a test, or schedule one in Settings.";
+      barChart(week, rows, (x) => x.down, (x) => `${new Date(x.t * 1000).toLocaleString()}: ↓ ${x.down.toFixed(0)} Mbit/s`);
+      const low = Math.min(...rows.map((x) => x.down)).toFixed(0), high = Math.max(...rows.map((x) => x.down)).toFixed(0);
+      weekMsg.textContent = rows.length ? `Last 7 days: ${rows.length} result${rows.length === 1 ? "" : "s"}, ↓ ${low === high ? high : `${low}–${high}`} Mbit/s` : "Last 7 days: no results yet. Run a test, or schedule one in Settings.";
     };
     hide(week, true);
-    speed.append(sRow, sOut, sRes, speedHist, week, weekMsg);
+    speed.append(sRow, sOut, sRes, speedHist, week, weekRow);
 
     // Charge limit (AlDente): macOS's own limit, so it holds while the Mac sleeps or Top Frame is closed.
     const chg = card("Charge limit", "batt", ""), cRow = el("div", "pill"), cMsg = el("div", "msg");
@@ -3196,7 +3191,7 @@
       const rows = folder ? folder.apps.map((id) => byId.get(id) || { id, name: id.split(".").pop() }) :
         all.filter((a) => (q ? keysOf(a).some((key) => key?.toLowerCase().includes(q)) : a.sys == null || uses[a.id] || secOf(a) !== "visible"))
           .sort((a, b) => rank(a) - rank(b) || (uses[b.id] || 0) - (uses[a.id] || 0)).slice(0, q ? 40 : 10);
-      swap(hList, JSON.stringify(rows.map((a) => [a.id, a.name, !!a.icon, secOf(a), scopes.get(a.id), names[a.id], can])), () => [...rows.map((a) => {
+      swap(hList, JSON.stringify(rows.map((a) => [a.id, a.name, secOf(a), scopes.get(a.id), names[a.id], can])), () => [...rows.map((a) => {
         const sec = secOf(a), r = el("button", "li approw");
         const inFolder = scopes.get(a.id), title = el("span", "grow", a.name);
         if (names[a.id]) title.append(el("small", "", " " + names[a.id]));
@@ -3225,11 +3220,12 @@
       // Re-read every few seconds: apps launched or quit since the last look must show up.
       if (appsCache && Date.now() - appsAt < 5000) return;
       appsAt = Date.now();
-      const [a, s, h] = await Promise.all([call("running_apps"), call("settings_get"), call("hide_status")]);
+      const [a, s, h] = await Promise.all([call("running_apps_light"), call("settings_get"), call("hide_status")]);
       hideSupported = ok(h) && !!h.supported;
       if (ok(a)) appsCache = a.filter((x) => x.id !== "com.apple.systemuiserver");
       if (ok(s)) { hideCfg = s.hide; appFolders = s.layouts?.folders || []; }
       drawApps();
+      if (appsCache) loadIcons(appsCache.map((x) => x.id));
     };
     tools.hide.append(tools.hideInfo, hRow, hFind, hList);
 
@@ -3322,15 +3318,20 @@
     batteryCard.append(el("div", "sub", "Health capacity and cycle trend"), el("div", "history-chart")); diskCard.append(el("div", "sub", "SMART wear and written data"), el("div", "history-chart")); powerCard.append(el("div", "sub", "System watts by sample"), el("div", "history-chart")); p.append(batteryCard, diskCard, powerCard);
     tools.dvr = { c, track, range, summary, drawDvrPoint, batteryCard, diskCard, powerCard, exportBtn };
   }
+  /** One bar per row, the tallest = the largest. A single row has nothing to be compared with, so it gets no chart. */
+  function barChart(chart, rows, value, title) {
+    // At most 120 bars, spread over the whole history: a day of power readings is thousands of rows.
+    const n = Math.min(120, rows.length), shown = Array.from({ length: n }, (_, i) => rows[n < 2 ? 0 : Math.round(i * (rows.length - 1) / (n - 1))]);
+    const max = Math.max(1, ...shown.map(value));
+    chart.hidden = n < 2;
+    chart.replaceChildren(...shown.map((x) => { const b = el("i", "history-mark"); b.style.setProperty("--v", Math.max(4, 100 * value(x) / max) + "%"); b.title = title(x); return b; }));
+  }
   function historyChart(c, rows, field, unit) {
     const chart = $(".history-chart", c); if (!chart) return;
-    const values = (rows || []).filter((x) => Number.isFinite(x[field]));
-    if (!values.length) { chart.replaceChildren(el("div", "sub", "No history available")); return; }
-    // At most 120 bars, spread over the whole history: a day of power readings is thousands of rows.
-    const n = Math.min(120, values.length), shown = Array.from({ length: n }, (_, i) => values[n < 2 ? 0 : Math.round(i * (values.length - 1) / (n - 1))]);
-    const max = Math.max(1, ...shown.map((x) => x[field])), num = (v) => String(+v.toFixed(1));
-    chart.replaceChildren(...shown.map((x) => { const b = el("i", "history-mark"); b.style.setProperty("--v", Math.max(4, 100 * x[field] / max) + "%"); b.title = `${x.date || new Date(x.ts * 1000).toLocaleTimeString()} · ${num(x[field])}${unit}`; return b; }));
+    const values = (rows || []).filter((x) => Number.isFinite(x[field])), num = (v) => String(+v.toFixed(1));
+    barChart(chart, values, (x) => x[field], (x) => `${x.date || new Date(x.ts * 1000).toLocaleTimeString()} · ${num(x[field])}${unit}`);
     c.querySelectorAll(".history-detail").forEach((n) => n.remove());
+    if (!values.length) { chart.after(el("div", "sub history-detail", "No history yet")); return; }
     const last = at(values, -1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date || "Latest"} · ${num(last[field])}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
     chart.after(detail);
   }
@@ -3352,6 +3353,7 @@
     tools.dvr.range.max = Math.max(0, dvrRows.length - 1); tools.dvr.range.value = dvrIndex;
     const n = Math.min(96, dvrRows.length), marks = Array.from({ length: n }, (_, j) => { const i = n < 2 ? 0 : Math.round(j * (dvrRows.length - 1) / (n - 1)), x = dvrRows[i], b = el("button", "dvr-mark"); b.type = "button"; b.title = `${new Date(x.ts * 1000).toLocaleTimeString()} · CPU ${Math.round(x.cpu)}%${x.marks?.length ? " · " + x.marks.join(", ") : ""}`; b.setAttribute("aria-label", b.title); b.style.setProperty("--v", Math.max(5, Math.min(100, x.cpu || 0)) + "%"); b.classList.toggle("marked", !!x.marks?.length); b.addEventListener("click", () => { dvrIndex = i; tools.dvr.range.value = i; tools.dvr.drawDvrPoint(); }); return b; });
     tools.dvr.track.replaceChildren(...marks);
+    tools.dvr.track.hidden = tools.dvr.range.hidden = dvrRows.length < 2; // nothing to look back through yet
     tools.dvr.exportBtn.disabled = !dvrRows.length;
     if (dvrRows.length) tools.dvr.drawDvrPoint(); else noHistory();
     historyChart(tools.dvr.batteryCard, ok(battery) ? battery : [], "health", "%"); historyChart(tools.dvr.diskCard, ok(disk) ? disk : [], "wear_used_pct", "%"); nvmeDetail(tools.dvr.diskCard, ok(disk) ? disk : []); historyChart(tools.dvr.powerCard, dvrRows, "system_watts", " W"); historyLoaded = true;
@@ -3596,7 +3598,20 @@
     H.visible = H.visible.filter((x) => x !== id); H.always_hidden = H.always_hidden.filter((x) => x !== id); H.hidden = (H.hidden || []).filter((x) => x !== id);
     ({ visible: H.visible, hidden: H.hidden, always: H.always_hidden })[to].push(id);
   }
-  const appIcon = (a) => { const i = el("img", "appico"); i.alt = ""; if (a.icon) i.src = a.icon; else i.classList.add("none"); return i; };
+  // Icons come on their own, after the lists they belong to: macOS can take seconds to draw them, and a
+  // window that waited for that stayed empty. Until then (and for an app without one) a list shows no picture.
+  const appInfo = new Map(); // bundle id → { name, icon }, empty for an app that is not installed
+  const NO_ICON = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAACADs="; // an image without a source gets a frame drawn around it
+  const setIcon = (i) => { const src = appInfo.get(i.dataset.app)?.icon; i.src = src || NO_ICON; i.classList.toggle("none", !src); };
+  const appIcon = (a) => { const i = el("img", "appico"); i.alt = ""; i.dataset.app = a.id; setIcon(i); return i; };
+  /** Fetches the icons not asked for yet and puts them where they are missing. Answers whether there were any. */
+  const loadIcons = async (ids) => {
+    const want = ids.filter((id) => !appInfo.has(id)); if (!want.length) return false;
+    const r = await call("app_icons", { ids: want }); if (!ok(r)) return false;
+    want.forEach((id) => appInfo.set(id, r[id] || {}));
+    $$("img.appico.none").forEach(setIcon);
+    return true;
+  };
 
   // ------------------------------------------------------------ lid action (shared by the dashboard and settings)
   /** The first lid-closed switch-on installs a root helper: explain it before macOS asks for a password. Shown only until it is installed (#522). */
@@ -4753,7 +4768,7 @@
     const { hide, apps } = ctxData, H = S.hide;
     let redrawLanes = () => {};
     // Folders are drawn only in the macOS menu bar; elsewhere the editor would save folders nothing shows.
-    const folderEditor = ctxData.platform?.native === false ? null : window.TopFrameLayouts?.editor(S, apps || [], save, () => redrawLanes());
+    const folderEditor = ctxData.platform?.native === false ? null : window.TopFrameLayouts?.editor(S, apps || [], save, () => redrawLanes(), (id) => appInfo.get(id)?.name || id.split(".").pop());
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     // What macOS makes of the settings: whether it refuses to hide, and which icons it takes away on top.
@@ -4809,10 +4824,11 @@
       note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts.")));
     if (apps) {
       // Layout editor: drag app chips between the three sections (or use the arrow on a chip, or ← → on a focused chip).
+      let from = null; // the section a dragged app comes from
       const LANES = [["visible", "Visible", "Always there when you need them", "eye"], ["hidden", "Hidden", "Out of the way, back with a hover or a click", "eyeoff"], ["always", "Always hidden", "Only when you reveal everything", "eyeoff"]];
       const lanes = el("div", "lanes");
       // Sorted apps that are not running stay in the editor (dimmed), so a quit app can still be moved or forgotten.
-      const laneApps = () => { const on = new Set(apps.map((a) => a.id)); return [...apps, ...[...new Set([...H.visible, ...(H.hidden || []), ...H.always_hidden])].filter((id) => !on.has(id)).map((id) => ({ id, name: id.split(".").pop(), off: true }))]; };
+      const laneApps = () => { const on = new Set(apps.map((a) => a.id)); return [...apps, ...[...new Set([...H.visible, ...(H.hidden || []), ...H.always_hidden])].filter((id) => !on.has(id)).map((id) => ({ id, name: appInfo.get(id)?.name || id.split(".").pop(), off: true }))]; };
       const forget = (id) => { H.visible = H.visible.filter((x) => x !== id); H.always_hidden = H.always_hidden.filter((x) => x !== id); H.hidden = (H.hidden || []).filter((x) => x !== id); save(); draw(); };
       // With many menu bar apps the lanes get long: a filter narrows every lane at once.
       const find = el("input", "lane-find"); find.type = "search"; find.placeholder = "Filter apps"; find.setAttribute("aria-label", "Filter apps");
@@ -4842,22 +4858,37 @@
           const chip = el("div", a.off ? "achip off" : "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = (a.off ? `${a.id} (not running)` : a.name) + " · drag, or ← → to move";
           chip.setAttribute("aria-label", `${a.name}, ${title}`); chip.dataset.focus = a.id; // follows the app to its new lane
           const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini amove"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title); next.dataset.focus = a.id + " ›";
-          const tile = el("span", "atile"), ic = appIcon(a); tile.append(ic); if (ic.classList.contains("none")) tile.append(el("em", "", (a.name || "?").trim().charAt(0).toUpperCase()));
-          chip.append(tile, el("span", "grow", a.name), next);
+          const tile = el("span", "atile"); // the letter shows only while there is no icon
+          if (a.id === "com.apple.systemuiserver") tile.append(tpl(`<span class="sysico">${icon("sliders")}</span>`)); else tile.append(appIcon(a), el("em", "", (a.name || "?").trim().charAt(0).toUpperCase()));
+          chip.append(tile, el("span", "aname", a.name), next);
           if (a.off) { const x = btn("×", () => forget(a.id), "mini aforget"); x.title = "Forget " + a.id; x.setAttribute("aria-label", x.title); chip.append(x); }
-          chip.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", a.id); e.dataTransfer.effectAllowed = "move"; chip.classList.add("drag"); });
-          chip.addEventListener("dragend", () => chip.classList.remove("drag"));
+          chip.addEventListener("dragstart", (e) => {
+            const r = tile.getBoundingClientRect();
+            e.dataTransfer.setData("text/plain", a.id); e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setDragImage(tile, Math.min(r.width, Math.max(0, e.clientX - r.left)), Math.min(r.height, Math.max(0, e.clientY - r.top)));
+            from = id;
+            setTimeout(() => { if (from) { chip.classList.add("drag"); lanes.classList.add("dragging"); } }); // after the browser took its picture of the tile
+          });
+          chip.addEventListener("dragend", () => { from = null; chip.classList.remove("drag"); lanes.classList.remove("dragging"); if (late) { late = false; draw(); } });
           chip.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); move(a.id, LANES[(li + (e.key === "ArrowRight" ? 1 : 2)) % 3][0]); } });
           box.append(chip);
         });
-        if (!box.children.length) box.append(el("span", "lane-empty", q ? "No match" : "Drag apps here"));
-        lane.addEventListener("dragover", (e) => { e.preventDefault(); lane.classList.add("over"); });
+        if (!box.children.length) { box.classList.add("none"); box.append(el("span", "lane-empty", q ? "No match" : "Drag apps here")); }
+        // Only an app that can move here lights the section up: not a file or text, and not one that is already in it.
+        lane.addEventListener("dragover", (e) => { if (!from || from === id) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; lane.classList.add("over"); });
         lane.addEventListener("dragleave", (e) => { if (!lane.contains(e.relatedTarget)) lane.classList.remove("over"); });
-        lane.addEventListener("drop", (e) => { e.preventDefault(); lane.classList.remove("over"); const app = e.dataTransfer.getData("text/plain"); if (app && SECTION_OF(H, app) !== id) move(app, id); });
+        lane.addEventListener("drop", (e) => { e.preventDefault(); from = null; lane.classList.remove("over"); lanes.classList.remove("dragging"); const app = e.dataTransfer.getData("text/plain"); if (app && SECTION_OF(H, app) !== id) move(app, id); });
         return lane;
       })); };
       redrawLanes = draw;
       draw();
+      // An app that is not running has its name only now. A drag in progress is not redrawn under the pointer.
+      let late = false;
+      loadIcons([...new Set([...laneApps().map((a) => a.id), ...(S.layouts?.folders || []).flatMap((f) => f.apps)])]).then((news) => {
+        if (!news) return;
+        if (from) late = true; else draw();
+        folderEditor?.refresh?.();
+      });
       const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
       out.push(group("Layout", r1));
     }
@@ -6262,8 +6293,7 @@
     S.insights = S.insights || { enabled: false, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 };
     base = clone(S);
     addEventListener("focus", pull);
-    // running_apps is the slow one (~60 ms): ask for it alongside the rest instead of after them.
-    const [defs, auto, hide, dash, hotkeys, appsR] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default"), call("running_apps")]);
+    const [defs, auto, hide, dash, hotkeys, appsR] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default"), call("running_apps_light")]);
     DEFAULTS = ok(defs) ? defs : null;
     const apps = ok(hide) && hide.supported && ok(appsR) ? appsR : null;
     ctxData = { auto, hide, apps, hotkeys: ok(hotkeys) ? hotkeys : [], version: ok(dash) ? dash.version : "", badNote: ok(dash) && dash.settings_bad ? dash.settings_bad : null, helper: ok(dash) ? dash.power_helper : null, platform: ok(dash) ? dash.platform : null };

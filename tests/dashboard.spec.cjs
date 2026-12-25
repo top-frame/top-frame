@@ -2488,3 +2488,120 @@ test("Increase Contrast strengthens a theme, a custom theme too, and gives every
   await field.focus();
   await expect(field).not.toHaveCSS("box-shadow", edge); // the focus ring still wins
 });
+
+/** Answers some commands with test data; a value is what the backend would send, a function is called for it. */
+const answer = (page, data) => page.addInitScript((replies) => {
+  let t; Object.defineProperty(window, "__TAURI__", { configurable: true, get: () => t, set: (v) => {
+    const inner = v.core.invoke;
+    v.core.invoke = async (name, a) => (a?.cmd in replies ? (replies[a.cmd] === "never" ? new Promise(() => {}) : replies[a.cmd]) : inner(name, a));
+    t = v;
+  } });
+}, data);
+const speedRow = (hoursAgo, down) => ({ t: Math.floor(Date.now() / 1000) - hoursAgo * 3600, down, up: 40 });
+
+test("one speed test result is a line of text, not a solid block", async ({ page }) => {
+  await answer(page, { speed_log: [speedRow(1, 512)] });
+  await page.goto("/index.html#mock-net");
+  const card = page.locator(".card", { has: page.getByRole("button", { name: "Run speed test" }) });
+  await expect(card.getByText("Last 7 days: 1 result, ↓ 512 Mbit/s")).toBeVisible();
+  await expect(card.locator(".history-chart")).toBeHidden();
+  await expect(card.getByRole("button", { name: "Clear history" })).toBeVisible();
+});
+
+test("a week of speed tests draws bars that fit the card, few or many", async ({ page }) => {
+  for (const n of [2, 168]) {
+    await answer(page, { speed_log: Array.from({ length: n }, (_, i) => speedRow(n - i, 300 + i)) });
+    await page.goto("/index.html#mock-net"); await page.reload();
+    const card = page.locator(".card", { has: page.getByRole("button", { name: "Run speed test" }) }), bars = card.locator(".history-mark");
+    await expect(card.getByText(`Last 7 days: ${n} results, ↓ 300–${299 + n} Mbit/s`)).toBeVisible();
+    await expect(bars).toHaveCount(Math.min(n, 120));
+    const [box, last, first] = [await card.boundingBox(), await bars.last().boundingBox(), await bars.first().boundingBox()];
+    expect(last.x + last.width).toBeLessThanOrEqual(box.x + box.width - 15);
+    expect(first.width).toBeLessThanOrEqual(26);
+  }
+});
+
+test("a history with one sample draws no lone bar or dot", async ({ page }) => {
+  await answer(page, { dvr: [{ ts: 1793520000, cpu: 20, mem: 1e9, read: 0, write: 0, down: 0, up: 0, battery: 80, temp: 50, system_watts: 18 }], battery_history: [{ date: "2026-01-01", health: 96, cycles: 420 }] });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "System history" }).click();
+  await expect(page.getByText("2026-01-01 · 96% · 420 cycles")).toBeVisible();
+  await expect(page.locator(".dvr-track")).toBeHidden();
+  await expect(page.locator(".card", { hasText: "Battery health" }).last().locator(".history-chart")).toBeHidden();
+});
+
+test("Settings opens while macOS is still drawing the app icons", async ({ page }) => {
+  await answer(page, { app_icons: "never" });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await expect(page.locator(".achip", { hasText: "Safari" }).locator("em")).toBeVisible(); // its letter meanwhile
+});
+
+test("app icons and the names of apps that are not running arrive on their own", async ({ page }) => {
+  const icon = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAACADs=";
+  await answer(page, { app_icons: { "com.apple.Safari": { name: "Safari", icon }, "com.getdropbox.dropbox": { name: "Dropbox Desktop", icon } } });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const safari = page.locator(".achip", { hasText: "Safari" });
+  await expect(safari.locator("img")).toBeVisible();
+  await expect(safari.locator("em")).toBeHidden();
+  await expect(page.locator(".achip.off .aname")).toHaveText("Dropbox Desktop"); // not "dropbox", the end of its id
+  await page.goto("/index.html#mock-tools"); await page.reload();
+  await expect(page.locator(".approw", { hasText: "Safari" }).locator("img:not(.none)")).toBeVisible();
+});
+
+test("dragging an app lights up only a section it can move to", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const lanes = page.locator(".lanes").first().locator(".lane"), chip = lanes.nth(0).locator(".achip", { hasText: "Tailscale" });
+  await chip.scrollIntoViewIfNeeded();
+  await chip.hover(); await page.mouse.down();
+  const own = await lanes.nth(0).locator(".lane-box").boundingBox(), to = await lanes.nth(1).locator(".lane-box").boundingBox();
+  await page.mouse.move(own.x + own.width - 20, own.y + 30, { steps: 5 });
+  await expect(page.locator(".lane.over")).toHaveCount(0);
+  await page.mouse.move(to.x + 200, to.y + 40, { steps: 5 });
+  await expect(lanes.nth(1)).toHaveClass(/\bover\b/);
+  await page.mouse.up();
+  await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
+  await expect(page.locator(".lane.over, .lanes.dragging, .achip.drag")).toHaveCount(0);
+});
+
+test("the apps of a section fill its rows from the left", async ({ page }) => {
+  const apps = Array.from({ length: 9 }, (_, i) => ({ id: `com.example.a${i}`, name: `Example Application ${i}` }));
+  await answer(page, { running_apps_light: apps });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const boxes = await page.locator(".lanes").first().locator(".lane").first().locator(".achip").evaluateAll((l) => l.map((n) => { const r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; }));
+  const secondRow = boxes.filter(([, y]) => y > boxes[0][1]);
+  expect(secondRow.length).toBeGreaterThan(0);
+  expect(secondRow[0][0]).toBe(boxes[0][0]);
+});
+
+test("a system item in the icon finder keeps its small square tile", async ({ page }) => {
+  await page.goto("/index.html#mock-tools");
+  const tile = page.locator(".approw .sysico").first();
+  await expect(tile).toBeVisible();
+  const box = await tile.boundingBox();
+  expect(Math.round(box.width)).toBe(28);
+});
+
+test("a dragged app lights up another folder and moves into it, and × takes it out again", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 2600 });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "New folder" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Work");
+  await page.keyboard.press("Enter");
+  const boxes = page.locator(".lane-f"), chip = boxes.nth(0).locator(".achip", { hasText: "Tailscale" });
+  await expect(boxes).toHaveCount(2);
+  await boxes.nth(1).scrollIntoViewIfNeeded();
+  await chip.hover(); await page.mouse.down();
+  const to = await boxes.nth(1).boundingBox();
+  await page.mouse.move(to.x + 300, to.y + 20, { steps: 6 });
+  await page.mouse.move(to.x + 304, to.y + 20, { steps: 3 }); // the first move into a box only enters it
+  await expect(boxes.nth(1)).toHaveClass(/\bover\b/);
+  await page.mouse.up();
+  await expect(boxes.nth(1).getByText("Tailscale")).toBeVisible();
+  await page.getByRole("button", { name: "Remove Tailscale" }).click();
+  await expect(boxes.nth(0).getByText("Tailscale")).toBeVisible();
+});
