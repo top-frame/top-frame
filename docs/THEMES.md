@@ -14,7 +14,7 @@ Three themes — **System**, **Graphite** and **High Contrast** — have no pale
 | `--ok`, `--warn`, `--bad` | a state: fine, worth a look, a problem |
 | `--gray` | the second line of a graph |
 
-Everything else (boxes, buttons, hairlines, the empty part of a meter, the soft wash on what is selected) is mixed from those at the top of `ui/style.css`. `scripts/test_theme_contrast.py` checks that text keeps a contrast of 4.5:1 on every surface in every theme.
+Everything else (boxes, buttons, hairlines, the empty part of a meter, the soft wash on what is selected) is mixed from those at the top of `ui/style.css`. `scripts/test_theme_contrast.py` checks that text keeps a contrast of 4.5:1 on every surface in every theme. When macOS has **Increase contrast** on, every theme also gets stronger secondary text and an edge of at least 3:1 around cards, buttons, fields and switches; a theme does not have to set anything for it.
 
 ## Christmas themes
 

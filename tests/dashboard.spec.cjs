@@ -2239,3 +2239,47 @@ test("Settings shows temperatures in the unit just chosen", async ({ page }) => 
   await page.locator('.nav[data-id="battery"]').click();
   await expect(page.locator(".content").getByText(/\d °F/).first()).toBeVisible();
 });
+
+test("Settings has landmarks, says which section is open and announces a search", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const nav = page.getByRole("navigation", { name: "Settings sections" }), current = page.locator(".nav[aria-current=page]");
+  await expect(current).toHaveText("General");
+  await nav.getByRole("button", { name: "Appearance", exact: true }).click();
+  await expect(current).toHaveText("Appearance");
+  await expect(page.getByRole("main")).toHaveCount(1); // the page that fades out is no second one
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText("Appearance");
+  const find = page.getByRole("searchbox", { name: "Search settings" });
+  await find.fill("battery");
+  await expect(page.locator("#sr-live")).toHaveText(/^\d+ sections? match(es)?$/);
+  await expect(current).toHaveCount(0);
+  await find.fill("no such setting");
+  await expect(page.locator("#sr-live")).toHaveText("Nothing matches");
+});
+
+test("the first Tab stop in Settings jumps past the sidebar", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const skip = page.getByRole("button", { name: "Skip to the settings" });
+  await expect(skip).toHaveCSS("width", "1px"); // out of sight until the keyboard is on it
+  await skip.focus();
+  expect((await skip.boundingBox()).width).toBeGreaterThan(80);
+  await skip.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "General" })).toBeFocused();
+  expect(await page.evaluate(() => document.querySelector(".shell button, .shell input, .shell select").className)).toContain("skip");
+});
+
+test("Increase Contrast strengthens a theme, a custom theme too, and gives every control an edge", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("bw-theme", "nord"); localStorage.setItem("bw-customtheme", JSON.stringify({ "--fg2": "rgb(90, 90, 90)" })); });
+  await page.goto("/index.html#mock-settings");
+  const lead = page.locator(".content .lead"), off = page.locator(".content .sw:not(:checked)").first(), menu = page.locator(".content select").first(), field = page.getByRole("searchbox", { name: "Search settings" });
+  await expect(lead).toHaveCSS("color", "rgb(90, 90, 90)");
+  await expect(off).toHaveCSS("box-shadow", "none");
+  await expect(menu).toHaveCSS("outline-style", "none");
+  await page.emulateMedia({ contrast: "more" });
+  await expect(lead).not.toHaveCSS("color", "rgb(90, 90, 90)");
+  await expect(off).not.toHaveCSS("box-shadow", "none");
+  await expect(menu).toHaveCSS("outline-style", "solid");
+  await expect(field).not.toHaveCSS("box-shadow", "none");
+  const edge = await field.evaluate((n) => getComputedStyle(n).boxShadow);
+  await field.focus();
+  await expect(field).not.toHaveCSS("box-shadow", edge); // the focus ring still wins
+});
