@@ -541,8 +541,44 @@ pub fn compose(parts: &[Part]) -> Img {
     FONTS.with(|f| compose_with(parts, f))
 }
 
-fn compose_with(parts: &[Part], f: &Fonts) -> Img {
-    let widths: Vec<f64> = parts.iter().map(|p| part_width(p, f)).collect();
+/// Whether a part has colours of its own, so its picture cannot be a template macOS tints.
+fn coloured(p: &Part) -> bool {
+    matches!(p, Part::Status { .. } | Part::Icon { symbol: false, .. })
+}
+
+/// Whether `parts` put a coloured part next to ink, so the picture depends on how dark the menu bar is.
+pub fn mixed(parts: &[Part]) -> bool {
+    parts.iter().any(coloured)
+}
+
+/// `compose` for a menu bar that is dark or not. Next to a coloured part macOS cannot tint the ink, and black text
+/// is unreadable on a dark bar: there it turns white. A template stays as it is.
+pub fn compose_on(parts: &[Part], dark: bool) -> Img {
+    let mut img = compose(parts);
+    if img.template || !dark {
+        return img;
+    }
+    let (w, spans) = FONTS.with(|f| layout(parts, f));
+    for (p, (x, width)) in parts.iter().zip(spans) {
+        // Two pixels of room for a glyph that leans out; the gaps are wider than that.
+        let (from, to) = ((x - 2.0).max(0.0) as usize, ((x + width + 2.0).ceil() as usize).min(w));
+        let row = |y: usize| (y * w + from) * 4..(y * w + to) * 4;
+        // An icon that is text can be an emoji or a plain sign such as "★". A plain one is all black.
+        let plain = |i: &Img| (0..H as usize).all(|y| i.rgba[row(y)].as_chunks::<4>().0.iter().all(|px| px[..3] == [0; 3]));
+        if coloured(p) && !plain(&img) {
+            continue;
+        }
+        for y in 0..H as usize {
+            for px in img.rgba[row(y)].as_chunks_mut::<4>().0 {
+                *px = [px[3]; 4]; // white, with the alpha multiplied in as AppKit stores it
+            }
+        }
+    }
+    img
+}
+
+/// The width of the picture, and the left edge and width of every part.
+fn layout(parts: &[Part], f: &Fonts) -> (usize, Vec<(f64, f64)>) {
     let gaps = |i: usize| {
         if i == 0 {
             0.0
@@ -552,15 +588,24 @@ fn compose_with(parts: &[Part], f: &Fonts) -> Img {
             GAP
         }
     };
-    let total: f64 = widths.iter().sum::<f64>() + (0..parts.len()).map(gaps).sum::<f64>();
-    let w = total.ceil().max(2.0) as usize;
-    let colour = parts.iter().any(|p| matches!(p, Part::Status { .. }) || matches!(p, Part::Icon { symbol: false, .. }));
-    render(w, colour, |_| {
-        let mut x = 0.0;
-        for (i, p) in parts.iter().enumerate() {
-            x += gaps(i);
-            draw_part(p, x, f);
-            x += widths[i];
+    let mut x = 0.0;
+    let spans = parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let (left, width) = (x + gaps(i), part_width(p, f));
+            x = left + width;
+            (left, width)
+        })
+        .collect();
+    (x.ceil().max(2.0) as usize, spans)
+}
+
+fn compose_with(parts: &[Part], f: &Fonts) -> Img {
+    let (w, spans) = layout(parts, f);
+    render(w, mixed(parts), |_| {
+        for (p, (x, _)) in parts.iter().zip(&spans) {
+            draw_part(p, *x, f);
         }
     })
 }
@@ -727,6 +772,32 @@ mod tests {
         assert!(mid(&bad) > mid(&good) + 60, "{} vs {}", mid(&bad), mid(&good));
         assert!(alpha_sum(&compose(&[Part::Pie(0.9)])) > alpha_sum(&compose(&[Part::Pie(0.1)])));
         assert!(alpha_sum(&compose(&[Part::Rule(100)])) > alpha_sum(&compose(&[Part::Rule(10)])));
+    }
+
+    #[test]
+    fn ink_next_to_a_coloured_part_follows_the_menu_bar() {
+        let dot = Part::Status { lat: 3, loss: 2 };
+        let parts = [mini("42%"), Part::Separator, dot.clone(), Part::Separator, mini("97%")];
+        let (light, dark) = (compose_on(&parts, false), compose_on(&parts, true));
+        assert!(!light.template && !dark.template);
+        assert_eq!((light.w, alpha_sum(&light)), (dark.w, alpha_sum(&dark)), "the same picture, only the ink differs");
+        let (w, spans) = FONTS.with(|f| layout(&parts, f));
+        // The brightest channel per part: what is ink, and what keeps its colour.
+        let part = |img: &Img, i: usize| -> Vec<[u8; 4]> {
+            let (from, to) = (spans[i].0 as usize, (spans[i].0 + spans[i].1) as usize);
+            (0..H as usize).flat_map(|y| img.rgba[(y * w + from) * 4..(y * w + to) * 4].as_chunks::<4>().0.to_vec()).collect()
+        };
+        for i in [0, 1, 3, 4] {
+            assert!(part(&light, i).iter().all(|p| p[..3] == [0; 3]), "black ink on a light bar");
+            assert!(part(&dark, i).iter().all(|p| p[..3] == [p[3]; 3]), "white ink on a dark bar");
+            assert!(part(&dark, i).iter().any(|p| p[3] > 0));
+        }
+        assert_eq!(part(&light, 2), part(&dark, 2), "the dot keeps its colours");
+        // A template is left to macOS, an emoji keeps its colours, and a plain sign is ink.
+        assert!(compose_on(&[mini("42%")], true).template);
+        let icon = |t: &str| [Part::Icon { text: t.into(), symbol: false }];
+        assert_eq!(compose_on(&icon("🔥"), true).rgba, compose(&icon("🔥")).rgba);
+        assert_ne!(compose_on(&icon("★"), true).rgba, compose(&icon("★")).rgba);
     }
 
     #[test]

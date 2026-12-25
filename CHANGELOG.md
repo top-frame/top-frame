@@ -5,6 +5,12 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.0.5
+
+- **Readable on a dark menu bar:** a coloured part, such as the ping status dot or an emoji icon, made the text and charts
+  next to it black. That happened with **One combined item**, and it hid them on a dark menu bar. They are white there
+  now, and follow the menu bar when it changes between light and dark.
+
 ## 5.0.4
 
 **Hiding one icon no longer empties the menu bar.** Two things took the other icons away. Settings from before 2.1 could

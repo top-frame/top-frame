@@ -81,7 +81,7 @@ pub enum Part {
 #[cfg(target_os = "macos")]
 mod draw;
 #[cfg(target_os = "macos")]
-pub use draw::{compose, icon_png, to_nsimage};
+pub use draw::{compose, compose_on, icon_png, mixed, to_nsimage};
 
 /// Windows and Linux have no AppKit drawing yet: the tray gets no picture, only its text, so an
 /// empty image stands in for the rendered widget.

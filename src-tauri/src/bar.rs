@@ -1022,6 +1022,8 @@ struct Item {
     /// What the picture was drawn from: unchanged parts skip the AppKit drawing entirely.
     parts: Vec<Part>,
     picture: u64,
+    /// The picture has white ink for a dark menu bar. Only one with a coloured part does; macOS tints the others.
+    dark: bool,
     tip: String,
     tip_at: Instant,
 }
@@ -1170,7 +1172,15 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
         if hidden {
             let _ = tray.set_visible(false);
         }
-        bar.items.push(Item { module: module.clone(), tray, parts: f.parts, picture: key, tip: f.tip, tip_at: Instant::now() });
+        bar.items.push(Item {
+            module: module.clone(),
+            tray,
+            parts: f.parts,
+            picture: key,
+            dark: false,
+            tip: f.tip,
+            tip_at: Instant::now(),
+        });
     }
     bar.items.reverse();
     Ok(())
@@ -1205,8 +1215,9 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
             it.picture = 0;
             continue;
         }
-        if f.parts != it.parts {
-            let img = widget::compose(&f.parts);
+        let dark = widget::mixed(&f.parts) && on_dark(&it.tray);
+        if f.parts != it.parts || dark != it.dark {
+            let img = widget::compose_on(&f.parts, dark);
             let key = hash(&img.rgba);
             if key != it.picture {
                 let t0 = Instant::now();
@@ -1215,7 +1226,7 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
                 ICON_N.fetch_add(1, Relaxed);
                 it.picture = key;
             }
-            it.parts = f.parts;
+            (it.parts, it.dark) = (f.parts, dark);
         }
         TIP_TICKS.fetch_add(1, Relaxed);
         if tip_due(&it.tip, &f.tip, it.tip_at.elapsed()) {
@@ -1234,6 +1245,24 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
             let _: () = objc2::msg_send![class, commit];
         }
     }
+}
+
+/// Whether the menu bar is dark where this item sits. macOS decides by the wallpaper, not only by Dark Mode, and
+/// the item's button knows. Main thread.
+#[cfg(target_os = "macos")]
+fn on_dark(tray: &TrayIcon) -> bool {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua};
+    tray.with_inner_tray_icon(|t| {
+        let button = t.ns_status_item()?.button(MainThreadMarker::new()?)?;
+        // SAFETY: AppKit defines both constants as immutable appearance names.
+        let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+        let best = button.effectiveAppearance().bestMatchFromAppearancesWithNames(&objc2_foundation::NSArray::from_slice(&[aqua, dark]))?;
+        Some(&*best == dark)
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(false)
 }
 
 /// Puts a new picture on a status item. Main thread. The image goes straight onto the
@@ -1276,7 +1305,15 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>
         builder = builder.icon(icon.clone());
     }
     let tray = builder.build(app)?;
-    bar.items.push(Item { module: MAIN.to_string(), tray, parts: Vec::new(), picture: 0, tip: "Top Frame".into(), tip_at: Instant::now() });
+    bar.items.push(Item {
+        module: MAIN.to_string(),
+        tray,
+        parts: Vec::new(),
+        picture: 0,
+        dark: false,
+        tip: "Top Frame".into(),
+        tip_at: Instant::now(),
+    });
     Ok(())
 }
 
