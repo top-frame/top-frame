@@ -127,4 +127,4 @@ If you need icon hiding that works on an older macOS today, or fan control, a de
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later. Longer reads: [a free Bartender alternative](@/bartender-alternative.md) and [a free iStat Menus and Stats alternative](@/istat-menus-alternative.md).
 
-More alternatives with their own pages: [Ice](@/ice-alternative.md), [Stats](@/stats-alternative.md), [icons hidden by the MacBook notch](@/menu-bar-icons-hidden-behind-notch.md), [AlDente](@/aldente-alternative.md) and [Amphetamine, KeepingYouAwake and caffeinate](@/amphetamine-alternative.md). For a short, sourced description of the app to quote, see the [press kit](@/press.md).
+More alternatives with their own pages: [Ice](@/ice-alternative.md), [Hidden Bar](@/hidden-bar-alternative.md), [Stats](@/stats-alternative.md), [icons hidden by the MacBook notch](@/menu-bar-icons-hidden-behind-notch.md), [AlDente](@/aldente-alternative.md) and [Amphetamine, KeepingYouAwake and caffeinate](@/amphetamine-alternative.md). For a short, sourced description of the app to quote, see the [press kit](@/press.md).

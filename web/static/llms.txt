@@ -37,6 +37,7 @@ Hiding menu bar icons is experimental and uses a private macOS API, so results c
 - [Top Frame 2 concepts](https://top-frame.github.io/top-frame/top-frame-2/): playable concepts for the next generation, expected in early 2027; ideas, not shipping software
 - [Menu bar icons hidden by the notch](https://top-frame.github.io/top-frame/menu-bar-icons-hidden-behind-notch/): why icons disappear behind the MacBook notch, Command-drag, Scale to fit, icon spacing, and Top Frame on macOS 27
 - [Free Ice alternative for Mac menu bar](https://top-frame.github.io/top-frame/ice-alternative/): Ice (macOS 14+, best on 14 and 15) compared with Top Frame (hides icons on macOS 27): license, versions, limits
+- [Free Hidden Bar alternative for macOS 27](https://top-frame.github.io/top-frame/hidden-bar-alternative/): Hidden Bar (macOS 13+, use the GitHub or Homebrew build on macOS 27) compared with Top Frame: license, versions, limits
 - [Free Stats alternative for Mac menu bar](https://top-frame.github.io/top-frame/stats-alternative/): Stats (MIT, macOS 12+) compared with Top Frame: monitoring, ping and DNS, keep-awake, charge limit
 - [Free AlDente alternative for a Mac charge limit](https://top-frame.github.io/top-frame/aldente-alternative/): Apple's built-in charge limit (macOS 26.4+, Apple silicon) and Top Frame compared with AlDente's free and Pro versions
 - [Free Amphetamine alternative: Caffeine and KeepingYouAwake](https://top-frame.github.io/top-frame/amphetamine-alternative/): Amphetamine, KeepingYouAwake, caffeinate and Top Frame compared for keeping a Mac awake
