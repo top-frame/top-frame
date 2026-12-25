@@ -19,6 +19,12 @@ features of its own.**
 - **Linux: the readings you pick for the menu bar stand beside the tray icon**, on desktops that show a label there (GNOME with the
   AppIndicator extension, for example). Before, they showed up nowhere.
 
+### Changed
+
+- **The dashboard opens faster.** It starts loading while the pointer rests on its menu bar icon, so the click only has to show it. If no
+  click comes within 8 seconds it frees its memory again. Settings › Dashboard › “Keep the dashboard ready after closing” set to Off turns
+  this off too, and so do the modes that save power.
+
 ### Fixed
 
 - **Disks have readable names on Windows and Linux.** Linux shows System, Backup or films instead of `/dev/nvme0n1p2`, leaves out the boot

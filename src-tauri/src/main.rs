@@ -296,9 +296,10 @@ fn main() {
         Some("--ui") => {
             let kind = args.get(2).map_or("popover", String::as_str);
             let flag = |name: &str| args.iter().position(|a| a == name).and_then(|j| args.get(j + 1)).map(String::as_str);
+            let has = |name: &str| args.iter().any(|a| a == name);
             let anchor = flag("--anchor").and_then(ui::parse_anchor);
             let keep = flag("--keep").and_then(|s| s.parse().ok()).unwrap_or(0);
-            ui::run_child(kind, anchor, args.iter().any(|a| a == "--welcome"), flag("--focus"), keep);
+            ui::run_child(kind, anchor, has("--welcome"), flag("--focus"), keep, has("--warm"));
         }
         Some("--lidpage") => ui::run_lidpage(
             args.get(2).map_or("", String::as_str),

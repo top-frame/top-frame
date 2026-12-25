@@ -4052,7 +4052,7 @@
         row("Network speeds", null, prefSelect([["bytes", "Bytes (MB/s)"], ["bits", "Bits (Mbit/s)"]], "units", "bytes"))),
       group("Motion", (() => { const w = el("div", "set col"); w.append(el("div", "t", "Animation"), optionCards([["off", "Instant", "m-off"], ["snappy", "Snappy", "m-snappy"], ["expressive", "Expressive", "m-expr"]], () => pref("animation", "snappy"), (v) => { setPref("animation", v); applyMotion(); flash("Saved"); })); return w; })()),
       adv(group("Memory",
-        row("Keep the dashboard ready after closing", "Opens instantly within this time, then frees its memory", select([[0, "Off"], [5, "5 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"]], () => S.ui_keep_s ?? 5, (v) => (S.ui_keep_s = v))))),
+        row("Keep the dashboard ready after closing", "Opens instantly within this time, then frees its memory. Off also stops it from loading while the pointer rests on its icon", select([[0, "Off"], [5, "5 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"]], () => S.ui_keep_s ?? 5, (v) => (S.ui_keep_s = v))))),
       (() => {
         const I = S.insights, box = el("div");
         const drawI = () => {

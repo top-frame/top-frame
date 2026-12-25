@@ -1119,12 +1119,25 @@ fn hash(bytes: &[u8]) -> u64 {
     h.finish()
 }
 
+/// Whether a left click on this status item opens the dashboard; the others act on their own.
+fn opens_dashboard(module: &str) -> bool {
+    !matches!(module, "awake" | CHEVRON) && !is_extra(module)
+}
+
 fn click_handler(module: String) -> impl Fn(&TrayIcon<Wry>, TrayIconEvent) + Send + Sync + 'static {
     move |tray, ev| {
         let app = tray.app_handle();
         // The list may have changed since: read again while the pointer comes for it.
         if crate::itemmenu::has(&module) && matches!(ev, TrayIconEvent::Enter { .. }) {
             app::refresh_item_menu(app, &module);
+        }
+        if opens_dashboard(&module) {
+            match ev {
+                TrayIconEvent::Enter { .. } => ui::pointer_on(app),
+                TrayIconEvent::Leave { .. } => ui::pointer_off(),
+                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Down, .. } => ui::pointer_down(app),
+                _ => {}
+            }
         }
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, position, .. } = ev {
             if module == "media" {
@@ -2314,5 +2327,15 @@ mod tests {
         assert_eq!(v["unplaced"], serde_json::json!(["mem"]));
         assert!(items.iter().any(|i| i["module"] == "mem" && i["unplaced"] == true), "{v}");
         assert!(items.iter().all(|i| i["width_px"].as_f64().is_some_and(|w| w > 0.0 || !cfg!(target_os = "macos"))), "{v}");
+    }
+
+    #[test]
+    fn only_items_that_open_the_dashboard_start_it_early() {
+        for m in ["cpu", "mem", "batt", MAIN] {
+            assert!(opens_dashboard(m), "{m}");
+        }
+        for m in [CHEVRON, "awake", "media", "notifications", "lock", "app:com.example.a", "sc:Focus", "sep:1"] {
+            assert!(!opens_dashboard(m), "{m} acts on its own");
+        }
     }
 }

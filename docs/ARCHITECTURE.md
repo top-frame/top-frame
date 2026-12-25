@@ -18,6 +18,8 @@ Top Frame is one binary that runs in three modes.
 
 A WKWebView costs tens of megabytes and, once created, leaves framework state behind that never goes back to the OS. Measured with the web view inside the tray process: 21 MB idle, 37 MB after the first dashboard open and it stayed there, and two WebKit helper processes lingered. So the tray process never creates a web view. `ui::open` starts `topframe --ui popover` (the `topframe` executable) (or `settings`); that process builds one Tauri window, talks to the tray process over the socket, and exits when the window closes (a blur closes the popover). The tray process learns about it from a waiter thread, switches the sampler to detail mode while a UI process exists and trims the heap afterwards.
 
+Starting that process takes most of the time an open needs. So on macOS it starts once the pointer has rested on a status item for 70 ms, or at the press of the button (`ui::pointer_on`, `--warm`): the page loads and draws out of sight, without taking the keyboard, reports `ui_ready` and rests. The click then wakes it with `SIGUSR1`, the same way as a dashboard kept after closing. A click that comes earlier waits in `ui_req` until `ui_ready` collects it. Without a click the process ends after 8 seconds. Nothing starts early when `ui_keep_s` is 0 (also in the power-saving modes) or in power bank mode.
+
 ## Sampling
 
 One thread (`bw-sampler`) wakes every `bar_interval_s` seconds (1 s while a UI process or the timer is running) and builds an `Arc<Snapshot>`:

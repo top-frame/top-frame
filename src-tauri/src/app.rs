@@ -124,6 +124,8 @@ pub struct AppState {
     pub pop_pid: Mutex<Option<u32>>,
     /// The dashboard process is alive but hidden, ready to be shown again.
     pub pop_hidden: AtomicBool,
+    /// A hidden dashboard has drawn its page and listens for the click. False while it still starts.
+    pub pop_ready: AtomicBool,
     /// What a hidden dashboard should show when it comes back: (anchor, module to focus).
     pub ui_req: Mutex<Option<ui::Reopen>>,
     pub set_pid: Mutex<Option<u32>>,
@@ -2350,7 +2352,7 @@ pub fn awake_toggle(app: &AppHandle) {
 }
 
 /// Whether power bank mode is on.
-fn powerbank_on(st: &AppState) -> bool {
+pub(crate) fn powerbank_on(st: &AppState) -> bool {
     st.powerbank.load(Relaxed)
 }
 
@@ -3382,7 +3384,8 @@ fn spawn_sampler(app: AppHandle) {
                 let cost = monitor_cost(&st, mode);
                 let cfg = mode_cfg(&st, base_cfg);
                 let pending_mode = lock(&st.modes).pending().is_some();
-                let ui = st.ui_open.load(Relaxed) > 0;
+                // A dashboard starting ahead of the click counts until it is ready, so its first page has every card.
+                let ui = st.ui_open.load(Relaxed) > 0 || st.pop_hidden.load(Relaxed) && !st.pop_ready.load(Relaxed);
                 // Display asleep or screen locked: nothing draws, the bar's own readings stop and the loop
                 // slows down. Alerts, triggers and recording go on. A lock is looked for every 10 s, an
                 // unlock on every tick.
@@ -8685,6 +8688,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             if shown && was_hidden {
                 st.ui_open.fetch_add(1, Relaxed);
             } else if !shown && !was_hidden {
+                st.pop_ready.store(true, Relaxed);
                 st.ui_open.fetch_sub(1, Relaxed);
                 st.closed_at.store(st.now_ms(), Relaxed);
                 *lock(&st.procs) = None;
@@ -8694,6 +8698,12 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             Ok(Value::Null)
         }
         "ui_take" => to_json(lock(&st.ui_req).take()),
+        // A dashboard started ahead of the click is ready: whatever was clicked meanwhile is its answer.
+        "ui_ready" => {
+            let mut req = lock(&st.ui_req);
+            st.pop_ready.store(true, Relaxed);
+            to_json(req.take())
+        }
         // Saved daily totals (today's running numbers are in the snapshot).
         "usage_history" => {
             let u = history::Usage::load(&st.data_dir.join("usage.json"));
@@ -8970,6 +8980,7 @@ pub fn run() {
                 trim_in: AtomicU32::new(3),
                 pop_pid: Mutex::new(None),
                 pop_hidden: AtomicBool::new(false),
+                pop_ready: AtomicBool::new(false),
                 ui_req: Mutex::new(None),
                 set_pid: Mutex::new(None),
                 sampler: OnceLock::new(),
