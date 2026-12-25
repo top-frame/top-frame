@@ -5,6 +5,26 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+**The menu bar changes with what you are doing.** Conditions and layouts are off until you add one, and Top Frame reads only
+what your conditions ask for.
+
+### Added
+
+- **Any hidden icon can come back on conditions you pick:** on battery or on the charger, below a battery level, on a Wi-Fi network or
+  on any other, with a VPN or an external display, while the camera or microphone is in use, while an app runs, or on set days and
+  hours. Before, only Battery and Wi-Fi had such rules. Settings › Hide icons › Your own conditions. Needs macOS 27, as hiding does.
+- **Layouts that switch by themselves.** Save the menu bar for work, for travel or for a presentation, and let the same conditions
+  choose one. The first rule that fits wins; when none fits, your settings are back. Settings › Hide icons › Folders & layouts.
+- **Use a layout with one click**, without changing your settings, or with `topframe snapshot use Work`. `topframe snapshot use auto` lets
+  the rules choose again. Settings and `topframe status` say which layout is in use and why.
+
+### Good to know
+
+- An icon or a layout goes away a few seconds after its condition ends, so a short drop of Wi-Fi changes nothing.
+- macOS tells the name of a Wi-Fi network only with Location Services. Top Frame asks once, when a condition first names one.
+
 ## 5.1.1
 
 **Settings that are easier to find, and repairs to the dashboard and the plugins.** No new background work.

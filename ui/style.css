@@ -446,6 +446,17 @@ body.settings-body { background: var(--panel); }
 .modrow .updown { display: contents; } /* only a box with large text, where the arrows wrap as a pair */
 .mods { display: flex; flex-wrap: wrap; gap: 6px; }
 .set .modrow input.iconin { width: 64px; }
+.when-rows { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.when-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; max-width: 100%; font-size: 13px; }
+.when-row input[type=number] { width: 70px; }
+.when-row input[type=text] { width: 170px; min-width: 0; }
+.when-rows select { max-width: 100%; }
+.layout-rule { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: calc(12px * var(--sq)); border: 1px solid var(--edge); }
+.layout-rule > .pill { margin-top: 0; }
+.layout-rule > .pill select { flex: 0 1 auto; }
+.layout-rule > .pill > .grow { flex: 1; min-width: 0; }
+.layout-rule > .pill > .btn:last-child { margin-left: auto; }
+.layout-now .btn { margin-left: 4px; }
 .set .modrow input.shortname { width: 120px; flex: none; padding: 3px 8px; font-size: 12px; }
 .modrow .iconin { width: 60px; flex: none; padding: 3px 6px; font-size: 12px; }
 .mods label { display: inline-flex; gap: 6px; align-items: center; padding: 5px 12px; border-radius: 99px; background: var(--well); cursor: pointer; font-size: 12px; }

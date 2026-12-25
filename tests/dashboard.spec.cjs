@@ -1301,6 +1301,71 @@ test("folder and snapshot names use in-app dialogs without browser prompts", asy
   await expect(layout.getByText("Tailscale")).toBeVisible();
 });
 
+const settingsNow = (page) => page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }));
+
+test("a hidden icon can come back on conditions of its own", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const group = page.locator(".layout-rule");
+  await page.getByRole("combobox", { name: "Icon that comes back" }).selectOption({ label: "Control Center" });
+  await expect(group).toContainText("Pick at least one condition");
+  const add = page.getByRole("combobox", { name: "Add a condition for Control Center" });
+  await add.selectOption({ label: "Wi-Fi network" });
+  await page.getByRole("combobox", { name: "Wi-Fi for Control Center" }).selectOption({ label: "On any other Wi-Fi than" });
+  await page.getByRole("textbox", { name: "Wi-Fi network name for Control Center" }).fill("Home");
+  await page.getByRole("textbox", { name: "Wi-Fi network name for Control Center" }).press("Enter");
+  await add.selectOption({ label: "VPN" });
+  await page.getByRole("combobox", { name: "VPN for Control Center" }).selectOption({ label: "VPN off" });
+  await expect(group).toContainText("Comes back while: on another Wi-Fi than Home · VPN off");
+  await expect.poll(async () => (await settingsNow(page)).hide.icon_when["sys:8"]).toMatchObject({ wifi: "other", ssid: "Home", vpn: false });
+  // Taking a condition away puts the choice back in the list.
+  await page.getByRole("button", { name: "Remove condition: VPN, Control Center" }).click();
+  await expect(group).toContainText("Comes back while: on another Wi-Fi than Home");
+  await expect(add.locator("option", { hasText: "VPN" })).toHaveCount(1);
+  // Wi-Fi is in Visible, so a condition on it does nothing, and Settings says so.
+  await page.getByRole("combobox", { name: "Icon that comes back" }).selectOption({ label: "Wi-Fi" });
+  await page.getByRole("combobox", { name: "Add a condition for Wi-Fi" }).selectOption({ label: "Power" });
+  await expect(group.last()).toContainText("In Visible, so it never hides");
+  await page.getByRole("button", { name: "Remove the conditions of Control Center" }).click();
+  await expect.poll(async () => Object.keys((await settingsNow(page)).hide.icon_when)).toEqual(["sys:6"]);
+});
+
+test("a layout can be used by hand or switch by itself", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await expect(page.getByRole("button", { name: "Add a rule" })).toBeDisabled();
+  for (const name of ["Desk", "Travel"]) {
+    await page.getByRole("button", { name: "Save current layout" }).click();
+    await page.getByRole("textbox", { name: "Snapshot name" }).fill(name);
+    await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  }
+  // By hand: no setting changes, and the page says what is in use until it is automatic again.
+  await page.getByRole("button", { name: "Use Travel" }).click();
+  await expect(page.locator(".layout-now")).toContainText("In use now: Travel, picked by you.");
+  await page.getByRole("button", { name: "Choose automatically" }).click();
+  await expect(page.locator(".layout-now")).toContainText("In use now: your settings.");
+  // By itself: two rules, with days and hours, in the order the user wants.
+  await page.getByRole("button", { name: "Add a rule" }).click();
+  await page.getByRole("combobox", { name: "Add a condition for rule 1" }).selectOption({ label: "Days and hours" });
+  await page.getByRole("textbox", { name: "To for rule 1" }).or(page.getByLabel("To for rule 1")).first().fill("18:30");
+  await page.getByRole("button", { name: "Add a rule" }).click();
+  await page.getByRole("combobox", { name: "Layout of rule 2" }).selectOption("Travel");
+  await page.getByRole("combobox", { name: "Add a condition for rule 2" }).selectOption({ label: "Battery level" });
+  await page.getByRole("spinbutton", { name: "Battery below, percent for rule 2" }).fill("400");
+  await page.getByRole("spinbutton", { name: "Battery below, percent for rule 2" }).press("Tab");
+  await page.getByRole("button", { name: "Move rule 2 up" }).click();
+  const auto = async () => (await settingsNow(page)).layouts.auto;
+  await expect.poll(auto).toMatchObject([
+    { layout: "Travel", when: { battery_below: 100 } },
+    { layout: "Desk", when: { days: [1, 2, 3, 4, 5], from_min: 540, to_min: 1110 } },
+  ]);
+  // Deleting a layout takes its rule along, and undo brings both back.
+  await page.locator(".pill", { hasText: "Travel" }).getByRole("button", { name: "Delete", exact: true }).first().click();
+  await expect.poll(auto).toHaveLength(1);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(auto).toHaveLength(2);
+});
+
 test("destructive actions use in-app confirmations without browser dialogs", async ({ page }) => {
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(10000);

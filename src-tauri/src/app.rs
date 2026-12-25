@@ -11,7 +11,7 @@ use crate::{
     ping::lock,
     plugins, profiles, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
-    stats, switches, system, timeline, timemachine, tools, ui, vpn, weather, webhook, wifi,
+    stats, switches, system, timeline, timemachine, tools, ui, vpn, weather, webhook, when, wifi,
 };
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
@@ -162,6 +162,8 @@ pub struct AppState {
     /// it every tick.
     derived_cfg: Mutex<Option<DerivedCfg>>,
     external_layout: AtomicBool,
+    /// The layout and icons the conditions ask for (`when`), and the layout picked by hand.
+    when: Mutex<when::Rt>,
     /// The display hosting the menu bar (#265), by name. Empty = no per-display rule. Written on
     /// the main thread by `watch_display`; the sampler reads it to pick the bar's item list.
     display: Mutex<String>,
@@ -225,7 +227,7 @@ struct Pomo {
 /// address again and make a stale entry look like a hit.
 struct DerivedCfg {
     base: Arc<Settings>,
-    layout: bool,
+    layout: String,
     /// The menu-bar display the answer was derived for (#265); part of the memo key.
     display: String,
     mode: Option<modes::Mode>,
@@ -3075,9 +3077,9 @@ fn active_mode(st: &AppState) -> Option<modes::Mode> {
 
 /// The settings with the selected display layout, the folder-only apps and the active mode
 /// applied. Every difference is a deep clone of `Settings`, so `mode_cfg` caches the answer.
-fn derive_cfg(base: &Arc<Settings>, layout: bool, display: &str, mode: Option<modes::Mode>) -> Arc<Settings> {
+fn derive_cfg(base: &Arc<Settings>, layout: &str, display: &str, mode: Option<modes::Mode>) -> Arc<Settings> {
     let mut cfg = Arc::clone(base);
-    if let Some(snapshot) = cfg.layouts.selected(layout).cloned() {
+    if let Some(snapshot) = cfg.layouts.snapshots.get(layout).cloned() {
         snapshot.apply(Arc::make_mut(&mut cfg));
     }
     // Per-display items (#265) win over a layout snapshot: the display you are on is the specific
@@ -3100,12 +3102,12 @@ fn derive_cfg(base: &Arc<Settings>, layout: bool, display: &str, mode: Option<mo
     cfg
 }
 
-/// `derive_cfg` memoised on the three inputs it reads: the base settings, the selected external
-/// layout and the active mode. The sampler calls this on every tick (and `effective_cfg` on
+/// `derive_cfg` memoised on the inputs it reads: the base settings, the layout in use, the display
+/// and the active mode. The sampler calls this on every tick (and `effective_cfg` on
 /// every hide, hotkey and popover command), so without the cache each answer cost a full deep
 /// clone of `Settings` even when nothing about it could have changed since last tick.
 fn mode_cfg(st: &AppState, cfg: Arc<Settings>) -> Arc<Settings> {
-    let (layout, mode) = (st.external_layout.load(Relaxed), active_mode(st));
+    let (layout, mode) = (layout_in_use(st, &cfg).0, active_mode(st));
     // Only a per-display rule needs the active display; otherwise reading it every tick is waste.
     let display = if cfg.bar_displays.is_empty() { String::new() } else { lock(&st.display).clone() };
     if let Some(hit) = lock(&st.derived_cfg)
@@ -3114,9 +3116,16 @@ fn mode_cfg(st: &AppState, cfg: Arc<Settings>) -> Arc<Settings> {
     {
         return Arc::clone(&hit.cfg);
     }
-    let out = derive_cfg(&cfg, layout, &display, mode);
+    let out = derive_cfg(&cfg, &layout, &display, mode);
     *lock(&st.derived_cfg) = Some(DerivedCfg { base: cfg, layout, display, mode, cfg: Arc::clone(&out) });
     out
+}
+
+/// The layout snapshot in use (empty: the saved settings) and who picked it, see `Layouts::pick`.
+fn layout_in_use(st: &AppState, cfg: &Settings) -> (String, &'static str) {
+    let rt = lock(&st.when);
+    let (name, by) = cfg.layouts.pick(rt.by_hand.as_deref(), rt.auto(), st.external_layout.load(Relaxed));
+    (name.to_string(), by)
 }
 
 fn monitor_cost(st: &AppState, mode: Option<modes::Mode>) -> modes::Cost {
@@ -3457,6 +3466,7 @@ fn spawn_sampler(app: AppHandle) {
                         }
                         (t, d, b, w)
                     };
+                    let when = when::needs(&cfg.layouts, &cfg.hide, hide::supported());
                     let want = stats::Want {
                         charts: [chart("cpu"), chart("mem"), chart("gpu"), chart("net"), false],
                         quiet,
@@ -3478,6 +3488,7 @@ fn spawn_sampler(app: AppHandle) {
                             || battery_day_due
                             || cfg.charge_smart
                             || rule_batt
+                            || when.battery
                             || cfg.hide.enabled && !cfg.hide.when_battery.is_empty()
                             || has("hotspot"),
                         // The "running hot" alert too: without it the alert never saw a temperature.
@@ -3492,6 +3503,7 @@ fn spawn_sampler(app: AppHandle) {
                             || rule_temps,
                         // The Wi-Fi module itself, the network trigger (which needs the name) or its alert.
                         wifi: rule_wifi
+                            || when.wifi
                             || !quiet
                                 && (has("wifi")
                                     || has("hotspot")
@@ -3504,6 +3516,7 @@ fn spawn_sampler(app: AppHandle) {
                         // is open, the VPN module is in the bar or the VPN alert is on: a tunnel that
                         // was not read looks like one that is down.
                         ifaces: !quiet
+                            || when.vpn
                             || ui
                             || cfg.bar.iter().any(|b| b == "vpn")
                             || cfg.alerts.enabled && cfg.alerts.vpn
@@ -3612,7 +3625,7 @@ fn spawn_sampler(app: AppHandle) {
                     let muted = muted_at(st.mute_until.load(Relaxed), history::unix_now());
                     let alert_allowed = notifiable(&cfg, mode, alert_hour) && !muted;
                     // Camera and microphone: two property reads, only while something shows or uses them.
-                    let privacy = if !powerbank && (cfg.mode_auto.meeting || !quiet && (has("privacy") || aw.calls)) {
+                    let privacy = if !powerbank && (cfg.mode_auto.meeting || when.call || !quiet && (has("privacy") || aw.calls)) {
                         (system::camera_in_use(), system::mic_in_use())
                     } else {
                         (false, false)
@@ -3920,6 +3933,7 @@ fn spawn_sampler(app: AppHandle) {
                         lock(&st.wifi_roam).observe(w.ssid.as_deref(), w.bssid.as_deref(), now);
                     }
                     personal_tick(&a, &st, &cfg);
+                    when_tick(&a, &cfg, &snap, when, privacy.0 || privacy.1);
                     moments_tick(&a, &cfg.hide, &snap);
                     if !dark {
                         // Only the chevron's tooltip shows this count, and it lists every running app.
@@ -5294,6 +5308,43 @@ fn moments_tick(app: &AppHandle, cfg: &HideSettings, snap: &stats::Snapshot) {
     }
 }
 
+/// Layouts that switch by themselves and icons with a condition of their own (`when`). Runs with every tick;
+/// `needs` is what the sampler was asked to read for them.
+fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: when::Needs, call: bool) {
+    /// Looking through every running app is not for each tick.
+    static RUNNING: Mutex<(Option<Instant>, Vec<String>)> = Mutex::new((None, Vec::new()));
+    let st = app.state::<AppState>();
+    let mut running = lock(&RUNNING);
+    if !needs.apps {
+        *running = (None, Vec::new());
+    } else if running.0.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+        *running = (Some(Instant::now()), hide::running_ids());
+    }
+    let facts = when::Facts {
+        battery: snap.battery.as_ref(),
+        ssid: snap.wifi.as_ref().and_then(|w| w.ssid.as_deref()),
+        vpn: snap.vpn.is_some(),
+        external_display: needs.display && lid::external_displays() > 0,
+        call,
+        running: &running.1,
+        now: history::unix_now(),
+    };
+    let before = layout_in_use(&st, cfg);
+    let icons = {
+        let mut rt = lock(&st.when);
+        rt.observe_layout(&cfg.layouts.auto, &facts, Instant::now());
+        rt.observe_icons(&cfg.hide, hide::supported(), &facts, Instant::now())
+    };
+    let icons_changed = moments::matter(icons);
+    let after = layout_in_use(&st, cfg);
+    if after.0 != before.0 {
+        debug(&format!("menu bar layout: {:?} (by {:?})", after.0, after.1));
+        rebuild_bar(app); // also hides again, with the lists of the new layout
+    } else if icons_changed {
+        rehide(app);
+    }
+}
+
 /// Looks which display the pointer is on while one of them keeps every icon (`hide.show_on`): reveals there, and
 /// hides again on the others. Three times a second, because nobody waits for icons; ends with the setting.
 fn follow_displays(app: &AppHandle) {
@@ -6400,7 +6451,8 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
             })
         });
     }
-    if old.awake.wifi.is_empty() && !new.awake.wifi.is_empty() {
+    let names_wifi = |s: &Settings| !s.awake.wifi.is_empty() || when::names_wifi(&s.layouts, &s.hide);
+    if !names_wifi(&old) && names_wifi(&new) {
         let a = app.clone();
         thread::spawn(move || {
             if wifi::location::status() == "ask" {
@@ -6869,12 +6921,38 @@ fn folder_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, Str
     to_json(folder)
 }
 
+/// The layout in use, for `topframe snapshot status`, `topframe status` and Settings. `by` says who picked it:
+/// `hand`, `rule`, `display`, or nobody (the saved settings).
+fn layout_view(st: &AppState) -> Value {
+    let cfg = lock(&st.cfg).clone();
+    let (name, by) = layout_in_use(st, &cfg);
+    json!({ "name": name, "by": by })
+}
+
+/// Switches to a layout by hand, or back to the automatic choice (`None`). No setting changes.
+fn use_layout(app: &AppHandle, st: &AppState, name: Option<&str>) -> Result<Value, String> {
+    let cfg = lock(&st.cfg).clone();
+    if name.is_some_and(|n| !cfg.layouts.snapshots.contains_key(n)) {
+        return Err("snapshot not found".into());
+    }
+    let before = layout_in_use(st, &cfg).0;
+    lock(&st.when).by_hand = name.map(str::to_owned);
+    if layout_in_use(st, &cfg).0 != before {
+        rebuild_bar(app);
+    }
+    to_json(layout_view(st))
+}
+
 fn snapshot_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, String> {
     let cfg = lock(&st.cfg).clone();
     if matches!(arg, "" | "list") {
         return to_json(&cfg.layouts.snapshots);
     }
-    let (op, name) = arg.split_once(' ').ok_or("use: topframe snapshot list|save NAME|restore NAME|delete NAME")?;
+    if matches!(arg, "auto" | "use auto" | "status") {
+        return if arg == "status" { to_json(layout_view(st)) } else { use_layout(app, st, None) };
+    }
+    let (op, name) =
+        arg.split_once(' ').ok_or("use: topframe snapshot list|save NAME|restore NAME|delete NAME|use NAME|use auto|status")?;
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 32 || name.chars().any(char::is_control) {
         return Err("snapshot name must be 1–32 characters".into());
@@ -6884,6 +6962,7 @@ fn snapshot_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, S
         "save" => {
             next.layouts.snapshots.insert(name.into(), layouts::Snapshot::capture(&cfg));
         }
+        "use" => return use_layout(app, st, Some(name)),
         "restore" => {
             let layout = cfg.layouts.snapshots.get(name).ok_or("snapshot not found")?;
             layout.apply(&mut next);
@@ -7221,6 +7300,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "platform": crate::platform::capabilities(),
                 "hide": hide::mode(),
                 "hide_supported": hide::supported(),
+                "layout": layout_view(&st),
                 "paused": paused,
                 "awake": awake_on(&st),
                 "awake_left": awake_left(&st),
@@ -7614,6 +7694,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json("asked")
         }
         "folder" => folder_action(app, &st, str_arg(&args, "action")?),
+        "layout_now" => to_json(layout_view(&st)),
+        "layout_use" => use_layout(app, &st, args["name"].as_str()),
         "snapshot" => snapshot_action(app, &st, str_arg(&args, "action")?),
         "mcp_token" => {
             if !lock(&st.cfg).mcp_writes {
@@ -8878,6 +8960,7 @@ pub fn run() {
                 profiles: Mutex::default(),
                 derived_cfg: Mutex::new(None),
                 external_layout: AtomicBool::new(lid::external_displays() > 0),
+                when: Mutex::default(),
                 // Read here, on the setup thread (main): AppKit will not name a screen elsewhere.
                 display: Mutex::new(bar::active_display()),
                 metered: AtomicBool::new(false),

@@ -39,8 +39,22 @@ All of these remove the icon for good. You cannot look at it for a moment and ha
 | Double-click the chevron, or press <kbd>⌃⌥⌘,</kbd> | Shows everything, also **Always hidden** |
 | Middle click, or rest the pointer in the menu bar | Shows **Hidden**. Needs the Input Monitoring permission |
 | Press <kbd>⌥⌘K</kbd>, type a few letters, press Return | Opens that icon's menu, hidden or not. Needs the Accessibility permission; without it, the icon comes back for a few seconds |
-| Wait until it matters | Battery can come back when it runs low, Wi-Fi when it drops |
+| Wait until it matters | Battery can come back when it runs low, Wi-Fi when it drops, any other icon on conditions you pick |
 | `topframe reveal` | From the Terminal or a script |
+
+### Let an icon come back on your conditions
+
+Settings › Hide icons › **Your own conditions**: choose an icon, then say when it should show. All conditions of an icon have to be true, and it hides again a few seconds after they end.
+
+- The VPN app, while you are on any other Wi-Fi than the one at home.
+- The microphone's app, while the camera or microphone is in use.
+- The battery, below 30% and not on the charger.
+
+You can use the power source, the battery level, a Wi-Fi network, a VPN, an external display, the camera or microphone, a running app, and days and hours. The name of a Wi-Fi network needs Location Services; macOS asks once.
+
+### Switch the whole layout
+
+Under **Folders & layouts**, save the menu bar as it is now under a name, such as Work or Travel. Then press **Use**, or add a rule under **Switch by itself** with the same conditions. The first rule that fits wins. When none fits, your own settings are back. From a script: `topframe snapshot use Work`, and `topframe snapshot use auto` to let the rules choose again.
 
 ## Limits you should know
 

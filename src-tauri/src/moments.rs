@@ -27,9 +27,11 @@ pub struct Moment {
     /// Icons shown on their own until the next hide: apps, and items of macOS by number.
     pub apps: Vec<String>,
     pub system: Vec<i32>,
+    /// Icons whose own condition holds (`hide.icon_when`), by icon id.
+    pub icons: Vec<String>,
 }
 
-static NOW: Mutex<Moment> = Mutex::new(Moment { battery: false, wifi: false, apps: vec![], system: vec![] });
+static NOW: Mutex<Moment> = Mutex::new(Moment { battery: false, wifi: false, apps: vec![], system: vec![], icons: vec![] });
 /// The pointer is on a display where every icon stays (`hide.show_on`).
 static SHOWN_HERE: AtomicBool = AtomicBool::new(false);
 
@@ -53,6 +55,14 @@ pub fn show_alone(apps: Vec<String>, system: Vec<i32>) -> bool {
 pub fn alone() -> bool {
     let now = lock(&NOW);
     !now.apps.is_empty() || !now.system.is_empty()
+}
+
+/// Notes the icons whose own condition holds. True when that changes something.
+pub fn matter(icons: Vec<String>) -> bool {
+    let mut now = lock(&NOW);
+    let changed = now.icons != icons;
+    now.icons = icons;
+    changed
 }
 
 pub fn shown_here() -> bool {
@@ -110,7 +120,13 @@ pub fn look(cfg: &HideSettings, battery: Option<&Battery>, wifi: impl FnOnce() -
 
 /// The rules with the icons that matter right now moved to Visible.
 pub fn apply(mut rules: HideSettings, now: &Moment) -> HideSettings {
-    let mut system = now.system.clone();
+    let (mut system, mut apps) = (now.system.clone(), now.apps.clone());
+    for id in &now.icons {
+        match id.strip_prefix("sys:") {
+            Some(n) => system.extend(n.parse::<i32>().ok()),
+            None => apps.push(id.clone()),
+        }
+    }
     system.extend([(now.battery, BATTERY), (now.wifi, WIFI)].iter().filter(|(on, _)| *on).map(|(_, i)| *i));
     for i in system {
         rules.system_always_hidden.retain(|s| *s != i);
@@ -118,7 +134,7 @@ pub fn apply(mut rules: HideSettings, now: &Moment) -> HideSettings {
             rules.system_items.push(i);
         }
     }
-    for id in &now.apps {
+    for id in &apps {
         rules.hidden.retain(|h| h != id);
         rules.always_hidden.retain(|h| h != id);
         if !rules.visible.contains(id) {
@@ -174,11 +190,21 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(apply(rules.clone(), &Moment::default()), rules);
-        let now = Moment { battery: true, wifi: true, apps: vec!["com.b".into()], system: vec![8] };
+        let now = Moment { battery: true, wifi: true, apps: vec!["com.b".into()], system: vec![8], icons: vec![] };
         let shown = apply(rules, &now);
         assert_eq!(shown.system_items, vec![2, 8, BATTERY, WIFI]);
         assert_eq!(shown.system_always_hidden, Vec::<i32>::new());
         assert_eq!((shown.visible, shown.hidden, shown.always_hidden), (vec!["com.b".into()], vec!["com.a".into()], vec!["com.c".into()]));
+    }
+
+    #[test]
+    fn an_icon_with_its_own_condition_counts_as_visible() {
+        let rules =
+            HideSettings { hidden: vec!["com.a".into()], system_items: vec![2], system_always_hidden: vec![0], ..Default::default() };
+        let now = Moment { icons: vec!["com.a".into(), "sys:0".into()], ..Moment::default() };
+        let shown = apply(rules, &now);
+        assert_eq!((shown.visible, shown.hidden), (vec!["com.a".to_string()], vec![]));
+        assert_eq!((shown.system_items, shown.system_always_hidden), (vec![2, 0], vec![]));
     }
 
     #[test]

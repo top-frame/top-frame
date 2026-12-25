@@ -434,6 +434,8 @@ pub struct HideSettings {
     pub icon_names: BTreeMap<String, String>,
     /// A global shortcut that opens an icon's menu, by the same ids.
     pub icon_keys: BTreeMap<String, String>,
+    /// When a hidden icon comes back by itself, by the same ids.
+    pub icon_when: BTreeMap<String, crate::when::When>,
 }
 
 impl Default for HideSettings {
@@ -468,6 +470,7 @@ impl Default for HideSettings {
             empty_double: false,
             icon_names: BTreeMap::new(),
             icon_keys: BTreeMap::new(),
+            icon_when: BTreeMap::new(),
         }
     }
 }
@@ -1521,6 +1524,7 @@ impl Settings {
         h.icon_names
             .retain(|id, name| valid_icon_id(id) && (1..=40).contains(&name.trim().chars().count()) && !name.chars().any(char::is_control));
         h.icon_keys.retain(|id, keys| valid_icon_id(id) && !keys.is_empty() && keys.len() <= 64 && keys.is_ascii());
+        crate::when::sanitize_icons(&mut h.icon_when);
         h.system_items.retain(|i| (0..=8).contains(i));
         h.system_items.sort_unstable();
         h.system_items.dedup();
