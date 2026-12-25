@@ -20,6 +20,8 @@ A WKWebView costs tens of megabytes and, once created, leaves framework state be
 
 Starting that process takes most of the time an open needs. So on macOS it starts once the pointer has rested on a status item for 70 ms, or at the press of the button (`ui::pointer_on`, `--warm`): the page loads and draws out of sight, without taking the keyboard, reports `ui_ready` and rests. The click then wakes it with `SIGUSR1`, the same way as a dashboard kept after closing. A click that comes earlier waits in `ui_req` until `ui_ready` collects it. Without a click the process ends after 8 seconds. Nothing starts early when `ui_keep_s` is 0 (also in the power-saving modes) or in power bank mode.
 
+The settings window starts the same way while the pointer rests on the dashboard's Settings button (`settings_soon`, macOS and Linux). It asks `settings_wait` for the click, which answers with the section to open on, or with nothing after 8 seconds, and then the process ends.
+
 ## Sampling
 
 One thread (`bw-sampler`) wakes every `bar_interval_s` seconds (1 s while a UI process or the timer is running) and builds an `Arc<Snapshot>`:

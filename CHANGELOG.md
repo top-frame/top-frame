@@ -30,6 +30,9 @@ features of its own.**
   numbers or cards of the style you use.
 - **The Tools tab has a row at the top that jumps to its parts.** Mode says what each mode does, and the cards about AI agents
   show once an agent has run.
+- **Settings opens faster from the dashboard.** It starts loading while the pointer rests on the Settings button, so the click only has to
+  show it (from about 260 to 13 thousandths of a second in a Linux test). If no click comes within 8 seconds it frees its memory again.
+- Every window shows 30 thousandths of a second earlier: it waited for a frame that a hidden window never draws.
 
 ### Fixed
 
