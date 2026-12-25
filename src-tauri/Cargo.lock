@@ -3808,6 +3808,7 @@ dependencies = [
  "chrono-tz",
  "core-foundation",
  "getrandom 0.4.4",
+ "glib",
  "io-kit-sys",
  "libc",
  "objc2",

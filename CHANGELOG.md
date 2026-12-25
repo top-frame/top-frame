@@ -13,6 +13,9 @@ features of its own.**
   networks. Linux also shows the link speed and has the on/off switch. Alerts, rules and the keep-awake trigger for a network by name
   work with it. Windows asks for Location only if you press Scan; the card does without.
 
+- **Linux: the readings you pick for the menu bar stand beside the tray icon**, on desktops that show a label there (GNOME with the
+  AppIndicator extension, for example). Before, they showed up nowhere.
+
 ### Fixed
 
 - **Disks have readable names on Windows and Linux.** Linux shows System, Backup or films instead of `/dev/nvme0n1p2`, leaves out the boot

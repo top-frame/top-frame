@@ -2238,6 +2238,9 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   // Readings that only a Mac has are not offered as modules or cards.
   await expect(page.getByRole("button", { name: "Add Weather" })).toHaveCount(1);
   for (const name of ["Time Machine", "Reminders due", "Focus status", "Audio output", "Bluetooth batteries", "Camera and mic"]) await expect(page.getByRole("button", { name: "Add " + name })).toHaveCount(0);
+  await expect(page.getByText("when you point at the tray icon")).toBeVisible();
+  for (const text of ["Numbers only", "One item per module", "Separator strength"]) await expect(page.locator(".set", { hasText: text }).filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByLabel("CPU style")).toBeHidden();
   await page.locator(".nav", { hasText: "Dashboard" }).click();
   await expect(page.getByLabel("Countdowns")).toHaveCount(1);
   for (const name of ["Time Machine", "Calendar & Focus", "Audio output"]) await expect(page.getByLabel(name)).toHaveCount(0);

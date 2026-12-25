@@ -3754,6 +3754,10 @@
   const STYLE_OPTS = { cpu: ALL, mem: ALL, gpu: ALL, ping: [...ALL, "status"], net: ["auto", "text", "bars", "line"], batt: ["auto", "text", "ring", "pie"], disk: ONE, temp: ONE, power: ONE, fan: ONE, timer: ONE, load: ONE, vpn: ["auto", "text"] };
   /** Items that can leave the menu bar while idle: id, label, macOS only. */
   const ONLY_ACTIVE = [["focus", "Focus", true], ["timemachine", "Time Machine", true], ["timer", "Timer"], ["awake", "Keep awake"], ["vpn", "VPN"]];
+  /** Where Windows and Linux show what is picked for the menu bar: they have one tray icon. */
+  const trayNote = () => ctxData.platform?.os === "windows"
+    ? "Windows shows these readings when you point at the tray icon."
+    : "These readings stand beside the tray icon on desktops that show a label there, such as GNOME with the AppIndicator extension.";
   const MENU_NAMES = [["stats", "Stats rows"], ["sparkline", "Ping graph and loss"], ["copy", "Copy stats"], ["numbers", "Numbers only"], ["hide", "Hide icons"], ["awake", "Keep awake"], ["powerbank", "Power bank mode"], ["lid", "Lid action"], ["schedule", "Scheduled power"], ["timer", "Timer"], ["pause", "Pause monitoring"]];
   /** Entries of that menu that only a Mac has (`in_menu` in app.rs). */
   const MAC_MENU = ["numbers", "hide", "powerbank", "lid", "schedule"];
@@ -4083,7 +4087,7 @@
         const rm = btn("Remove", () => { S.bar = S.bar.filter((m) => m !== id); save(); redraw(); }, "mini"); rm.setAttribute("aria-label", "Remove " + name + " from the menu bar");
         const opts = STYLE_OPTS[id], styles = STYLES.filter(([v]) => opts && opts.includes(v));
         const sel = extra || !opts ? el("span") : select(styles, () => (styles.some(([v]) => v === S.widgets[id]) ? S.widgets[id] : "auto"), (v) => { if (v === "auto") delete S.widgets[id]; else S.widgets[id] = v; });
-        if (sel.tagName === "SELECT") sel.setAttribute("aria-label", name + " style");
+        if (sel.tagName === "SELECT") { sel.setAttribute("aria-label", name + " style"); macOnly(sel); } // the picture is drawn on macOS only
         if (S.bar_text_only && opts) sel.disabled = true;
         const up = btn("↑", () => { const i = S.bar.indexOf(id); if (i > 0) { [S.bar[i - 1], S.bar[i]] = [S.bar[i], S.bar[i - 1]]; save(); redraw(); } }, "mini"); up.setAttribute("aria-label", "Move " + name + " up");
         const dn = btn("↓", () => { const i = S.bar.indexOf(id); if (i >= 0 && i < S.bar.length - 1) { [S.bar[i + 1], S.bar[i]] = [S.bar[i], S.bar[i + 1]]; save(); redraw(); } }, "mini"); dn.setAttribute("aria-label", "Move " + name + " down");
@@ -4092,6 +4096,7 @@
         if (!extra) {
           iconIn = el("input", "iconin" + ((S.bar_icons || {})[id] ? "" : " adv")); iconIn.type = "text"; iconIn.value = (S.bar_icons || {})[id] || ""; iconIn.placeholder = "Icon"; iconIn.title = "SF Symbol name (like bolt.fill) or one emoji";
           iconIn.setAttribute("aria-label", name + " icon");
+          macOnly(iconIn);
           iconIn.addEventListener("change", () => {
             S.bar_icons = S.bar_icons || {};
             const v = iconIn.value.trim();
@@ -4207,16 +4212,17 @@
     };
     refreshFit();
     return [
-      group("In your menu bar", modsRow, fitWarn, addMods, adv(note("Type an SF Symbols name (like bolt.fill) or one emoji in an Icon box to replace that reading's look. Leave it empty for the normal face."))),
+      group("In your menu bar", modsRow, fitWarn, addMods, macOnly(adv(note("Type an SF Symbols name (like bolt.fill) or one emoji in an Icon box to replace that reading's look. Leave it empty for the normal face.")))),
       group("Look",
-        row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); })),
+        portable() ? note(trayNote()) : null,
+        macOnly(row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); }))),
         row("Show labels", "A small CPU / MEM label above each value", onoff(S, "bar_labels")),
         row("12-hour clock", "For the Clock module", onoff(S, "clock_12h")),
         adv(row("Loss beside the ping", "Packet loss after the latency, shown only when it is above zero", onoff(S, "ping_loss_in_bar"))),
-        adv(row("Power gauge full scale", "The wattage that fills the power gauge", amount(S, "power_full_w", 50, 1000, " W"))),
-        adv(row("Temperature gauge full scale", "The temperature that fills the gauge", amount(S, "temp_full_c", 50, 150, " °C"))),
-        adv(row("Separator strength", "How dark the separators are", amount(S, "sep_opacity", 10, 100, "%"))),
-        row("Layout", "One item per module, or everything in one item", sel),
+        macOnly(adv(row("Power gauge full scale", "The wattage that fills the power gauge", amount(S, "power_full_w", 50, 1000, " W")))),
+        macOnly(adv(row("Temperature gauge full scale", "The temperature that fills the gauge", amount(S, "temp_full_c", 50, 150, " °C")))),
+        macOnly(adv(row("Separator strength", "How dark the separators are", amount(S, "sep_opacity", 10, 100, "%")))),
+        macOnly(row("Layout", "One item per module, or everything in one item", sel)),
         macOnly(spacingRow()),
         row("Update every", "Longer intervals use less energy", choose(SPEEDS, S, "bar_interval_s")),
         adv(row("On battery, update every", "Saves battery while unplugged", choose([[0, "Same as above"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], S, "battery_interval_s", 0)))),

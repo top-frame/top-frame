@@ -43,6 +43,10 @@ windows-sys = { version = "0.101", features = ["Win32_Devices_Display", "Win32_F
 # The Wi-Fi network's name: the one call for it that needs no Location permission is WinRT's. Tauri brings this crate.
 windows = { version = "0.62", features = ["Networking_Connectivity"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The name the desktop shows for the tray icon, which is the program's otherwise. Tauri brings this crate.
+glib = "0.22"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
 io-kit-sys = "0.5"

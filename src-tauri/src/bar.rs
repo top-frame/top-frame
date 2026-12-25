@@ -1099,7 +1099,7 @@ impl Bar {
     }
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(any(test, target_os = "macos", target_os = "linux"))]
 fn hash(bytes: &[u8]) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
@@ -1443,7 +1443,23 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>
     Ok(())
 }
 
-/// Windows and Linux: refreshes the tooltip with the bar's text, throttled like macOS's tips.
+/// The readings as one line of text, for the label Linux desktops can show beside a tray icon.
+#[cfg(any(target_os = "linux", test))]
+fn label_text(parts: &[Part]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for part in parts {
+        match part {
+            Part::Mini { label, value, .. } => out.push(format!("{label} {value}")),
+            Part::Value { text, .. } => out.push(text.clone()),
+            Part::Rows { up, down } => out.push(format!("↓{down} ↑{up}")),
+            _ => {}
+        }
+    }
+    out.join("  ")
+}
+
+/// Windows and Linux: refreshes the tooltip with the bar's text, throttled like macOS's tips. A Linux tray
+/// has no tooltip; there the text stands beside the icon.
 #[cfg(not(target_os = "macos"))]
 pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx, paused: bool) -> bool {
     bar.updated = true;
@@ -1455,6 +1471,16 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
         let _ = it.tray.set_tooltip(Some(tip.as_str()));
         it.tip = f.tip;
         it.tip_at = Instant::now();
+    }
+    #[cfg(target_os = "linux")]
+    if f.parts != it.parts {
+        let text = label_text(&f.parts);
+        let key = hash(text.as_bytes());
+        if key != it.picture {
+            let _ = it.tray.set_title(Some(text.as_str()));
+            it.picture = key;
+        }
+        it.parts = f.parts;
     }
     false
 }
@@ -2051,6 +2077,21 @@ mod tests {
         // German puts the day first: the layout follows the locale, not the English one.
         assert_eq!(ns_month_day(sep30.timestamp() as f64, Some("de_DE")).as_deref(), Some("30. Sept."));
         assert!(date_reserve().chars().count() >= "Sep 30".len());
+    }
+
+    #[test]
+    fn the_label_of_a_linux_tray_reads_like_the_bar() {
+        let value = |text: &str| Part::Value { text: text.into(), reserve: "".into() };
+        let parts = [
+            Part::Mini { label: "CPU".into(), value: "12%".into(), reserve: "100%".into() },
+            Part::Capsule(0.12),
+            Part::Separator,
+            Part::Rows { up: "3K".into(), down: "1.2M".into() },
+            Part::Separator,
+            value("14 ms"),
+        ];
+        assert_eq!(label_text(&parts), "CPU 12%  ↓1.2M ↑3K  14 ms");
+        assert_eq!(label_text(&[Part::Glyph { style: "dots".into(), open: false }]), "");
     }
 
     #[test]
