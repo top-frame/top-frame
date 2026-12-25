@@ -85,7 +85,8 @@ shows both.
   [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md).
 - **Keep awake.** On Windows the sleep block is held by a copy of the app started with
   `--keep-awake`, which ends when the app stops it. On Linux it is `systemd-inhibit` around `sleep`. Linux
-  keeps the display on only when `gnome-session-inhibit` is on the PATH (GNOME); there the session is
+  keeps the display on only when `gnome-session-inhibit` is on the PATH and a GNOME session manager is
+  running (GNOME, and desktops that provide the same service); there the session is
   held by that one process instead, which blocks idle blanking but not a manual suspend. On other
   desktops the display may still sleep, and the status does not show the display block yet.
 - **Tray host (Linux).** The tray icon needs a StatusNotifier host on the session bus. KDE has one;

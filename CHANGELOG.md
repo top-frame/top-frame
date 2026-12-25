@@ -5,10 +5,21 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
-## Unreleased
+## 5.1.1
+
+**Settings that are easier to find, and repairs to the dashboard and the plugins.** No new background work.
+
+### Added
+
+- Settings › Menu bar names the modules macOS left off a full bar, and estimates whether yours fit.
+- **Increase Contrast works in every theme:** stronger secondary text, and an edge around cards, buttons, fields and switches.
+- **Settings with VoiceOver and the keyboard:** it says which section is open and how many match a search, and the first Tab stop
+  jumps past the sidebar.
 
 ### Changed
 
+- **Settings › Menu bar is much shorter.** It starts with what is in your menu bar, everything else is one click to add, and the options
+  for countdowns, weather, Bluetooth and the right-click menu stay folded until you open them. The Icon boxes are under Show advanced settings.
 - **Settings search understands everyday words.** “Start at login”, “bigger text”, “stop charging at 80”, “prevent sleep” or “wifi” now find
   their setting, the section about it comes first, and Battery, Lid action and Scheduled power are found by what they do.
 - **The command palette (⌘K) leads to the right Settings section** for the same words, and opens Power bank and Scheduled power too.
@@ -32,10 +43,6 @@ features of its own.**
 - Plugin rows that need attention are red on the dashboard, as their descriptions said.
 - **Security:** addresses and tokens a plugin uses no longer show up in the list of running processes.
 
-## 5.1.1
-
-**Repairs to the dashboard and the plugins.** No new background work.
-
 ### Fixed
 
 - **The dashboard opens again on macOS 12.0 to 12.2**, where Settings stayed empty. On macOS 12 and 13.0 cards, buttons and meters
@@ -50,15 +57,6 @@ features of its own.**
 - The ranked list of menu bar modules follows as soon as you add or remove one.
 - Error messages in Rules and the sound card go away once the next try works, and a dismissed notice in Settings stays away.
 - **Linux:** keep awake no longer ends at once when GNOME's tool is installed but GNOME is not running.
-- **Security:** a plugin that may read your recordings can no longer read your settings, which can hold webhook secrets. A
-  `topframe://awake` link never brings up the password dialog.
-
-### Added
-
-- Settings › Menu bar names the modules macOS left off a full bar, and estimates whether yours fit.
-- **Increase Contrast works in every theme:** stronger secondary text, and an edge around cards, buttons, fields and switches.
-- **Settings with VoiceOver and the keyboard:** it says which section is open and how many match a search, and the first Tab stop
-  jumps past the sidebar.
 
 ## 5.1.0
 

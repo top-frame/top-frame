@@ -82,6 +82,7 @@ test("clicking a store card opens a detail page with preview and README", async 
 test("weather location refuses values the tray would silently clear", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Menu bar" }).click();
+  await page.getByRole("button", { name: "Weather & Time Machine" }).click();
   const loc = page.getByRole("textbox", { name: "Weather location" });
   for (const bad of ["New York!", "Berlin/Mitte", "Rome (IT)", "Oslo; Bergen"]) {
     await loc.fill(bad);
@@ -564,6 +565,7 @@ test("the right-click menu can be put in order", async ({ page }) => {
   await page.getByRole("button", { name: "Menu bar", exact: true }).click();
   const saved = () => page.evaluate(async () => (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).menu_order);
   const group = page.locator("section.group", { has: page.getByRole("heading", { name: "Right-click menu" }) });
+  await group.getByRole("button", { name: "Right-click menu" }).click();
   await group.getByRole("button", { name: "Move Timer up" }).click();
   await expect.poll(async () => (await saved()).slice(-3)).toEqual(["timer", "schedule", "pause"]);
   await group.getByRole("button", { name: "Default order" }).click();
@@ -2220,9 +2222,34 @@ test("moving a menu bar module with the keyboard keeps the focus on it", async (
   await expect.poll(order).toEqual(["mem", "ping", "cpu"]);
 });
 
+test("Settings › Menu bar lists what is in the bar, adds with one click and keeps the rest folded", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="menubar"]').click();
+  const bar = async () => (await rpcIn(page)("settings_get")).bar;
+  const names = page.locator("section.group", { has: page.getByRole("heading", { name: "In your menu bar" }) }).locator(".modrow .grow");
+  await expect(names).toHaveText(["CPU", "Memory", "Ping"]);
+  await expect(page.getByRole("textbox", { name: "CPU icon", exact: true })).toBeHidden();
+  const fold = page.getByRole("button", { name: "Weather & Time Machine" }), place = page.getByRole("textbox", { name: "Weather location" });
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await expect(place).toBeHidden();
+  // Adding the weather opens the options it needs.
+  await page.getByRole("button", { name: /^Add Weather/ }).click();
+  await expect(names).toHaveText(["CPU", "Memory", "Ping", /^Weather/]);
+  await expect(place).toBeVisible();
+  await page.getByRole("button", { name: "Remove Memory from the menu bar" }).click();
+  await expect.poll(bar).toEqual(["cpu", "ping", "weather"]);
+  await expect(page.getByRole("button", { name: "Add Memory" })).toBeVisible();
+  await fold.click();
+  await expect(place).toBeHidden();
+  // Search shows folded settings in full.
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("weather location");
+  await expect(place).toBeVisible();
+});
+
 test("a menu bar icon takes long symbol names and one emoji, and nothing else", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Menu bar" }).click();
+  await page.getByRole("checkbox", { name: "Show advanced settings" }).check();
   const box = page.getByRole("textbox", { name: "CPU icon", exact: true }), saved = async () => (await rpcIn(page)("settings_get")).bar_icons.cpu;
   for (const good of ["externaldrive.badge.timemachine", "\u{1F469}\u200D\u{1F4BB}", "\u{1F1E9}\u{1F1EA}"]) { await box.fill(good); await box.blur(); await expect.poll(saved).toBe(good); }
   for (const bad of ["two words", "\u{1F600}\u{1F600}", "a/b"]) { await box.fill(bad); await box.blur(); await expect(box).toHaveValue("\u{1F1E9}\u{1F1EA}"); }
@@ -2327,6 +2354,7 @@ test("the sidebar ends a settings search", async ({ page }) => {
 test("closing Settings saves the field that is being typed in", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.locator('.nav[data-id="menubar"]').click();
+  await page.getByRole("button", { name: "Weather & Time Machine" }).click();
   await page.getByRole("textbox", { name: "Weather location" }).fill("Paris");
   await page.evaluate(() => window.__flushAndClose());
   expect((await savedSettings(page)).weather.location).toBe("Paris");
