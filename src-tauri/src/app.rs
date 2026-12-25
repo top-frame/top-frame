@@ -5284,7 +5284,7 @@ fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: whe
         battery: snap.battery.as_ref(),
         ssid: snap.wifi.as_ref().and_then(|w| w.ssid.as_deref()),
         vpn: snap.vpn.is_some(),
-        external_display: lid::external_displays() > 0,
+        external_display: needs.display && lid::external_displays() > 0,
         call,
         running: &running.1,
         now: history::unix_now(),

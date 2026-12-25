@@ -64,6 +64,7 @@ pub struct Needs {
     pub vpn: bool,
     pub call: bool,
     pub apps: bool,
+    pub display: bool,
 }
 
 /// What is true right now. A reading that is missing makes the conditions on it false, never true.
@@ -181,6 +182,7 @@ pub fn needs(layouts: &Layouts, hide: &HideSettings, may_hide: bool) -> Needs {
         n.vpn |= w.vpn.is_some();
         n.call |= w.call;
         n.apps |= !w.app.is_empty();
+        n.display |= w.external_display.is_some();
     }
     n
 }
@@ -394,6 +396,8 @@ mod tests {
         assert_eq!(needs(&none, &off, true), Needs::default());
         let vpn = Layouts { auto: vec![on_vpn("Work")], ..Layouts::default() };
         assert_eq!(needs(&vpn, &off, true), Needs { vpn: true, ..Needs::default() });
+        let desk = LayoutRule { when: When { external_display: Some(false), ..When::default() }, ..LayoutRule::default() };
+        assert_eq!(needs(&Layouts { auto: vec![desk], ..Layouts::default() }, &off, true), Needs { display: true, ..Needs::default() });
         let mut cfg = hides(BTreeMap::from([("sys:0".to_string(), When { battery_below: 30, app: "com.a".into(), ..wifi("on", "Home") })]));
         assert_eq!(needs(&none, &cfg, true), Needs { battery: true, wifi: true, apps: true, ..Needs::default() });
         assert!(names_wifi(&none, &cfg) && !names_wifi(&vpn, &off));

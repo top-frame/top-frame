@@ -58,8 +58,10 @@
       display: () => [select([["1", "External display connected"], ["", "No external display"]], when.external_display ? "1" : "", named("External display"), (v) => { when.external_display = !!v; change(); })],
       call: () => [make("span", "Camera or microphone in use")],
       app: () => {
-        const known = when.app && !apps.some((a) => a.id === when.app) ? [...apps, { id: when.app, name: when.app }] : apps;
-        return [make("span", "While this app runs"), select([["", "Choose an app…"], ...known.map((a) => [a.id, a.name])], when.app || "", named("App"), (v) => { when.app = v; if (v) open.delete("app"); else open.add("app"); change(); })];
+        // macOS's own extras always run, so they are no condition.
+        const list = apps.filter((a) => a.id !== "com.apple.systemuiserver");
+        const known = when.app && !list.some((a) => a.id === when.app) ? [...list, { id: when.app, name: when.app }] : list;
+        return [make("span", "While this app runs"), select([["", "Choose an open app…"], ...known.map((a) => [a.id, a.name])], when.app || "", named("App"), (v) => { when.app = v; if (v) open.delete("app"); else open.add("app"); change(); })];
       },
       time: () => {
         const days = make("div", "", "mods");
