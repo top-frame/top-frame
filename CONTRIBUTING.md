@@ -92,6 +92,8 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, and
 - `for f in ui/*.js; do node --check "$f" || break; done` (every UI script).
 - `npm run test:ui` runs the dashboard and website tests in a browser (`npx playwright install` once), and
   `python3 -m unittest discover -s scripts -p 'test_*.py'` tests the scripts and the bundled plugins.
+  Where Playwright's own browser downloads are not available, point the suite at any Chromium binary
+  with `TOPFRAME_TEST_EXECUTABLE=/path/to/chromium`.
 
 ## Making a change
 

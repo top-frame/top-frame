@@ -20,6 +20,10 @@ jobs:
           node-version: 22
       - name: UI syntax
         run: for file in ui/*.js; do node --check "$file" || exit; done
+      - name: Site script syntax
+        run: for file in web/static/*.js web/static/5/*.js; do node --check "$file" || exit; done
+      - name: Lint the bundled plugins (Linux jq, where `-e` on empty input differs from macOS)
+        run: for dir in plugins/*/; do scripts/plugin-lint.sh "$dir" || exit 1; done
       - name: Pages and release metadata tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Lint Homebrew cask and workflows

@@ -220,7 +220,7 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 .coreswrap.many .coregroup { flex-basis: 100% !important; } /* the script sets `flex` on each group */
 .many .cores { height: auto; }
 .many .cores i { height: 28px; }
-.coregroup small { font-size: 11px; color: var(--fg2); white-space: nowrap; }
+.coregroup small { font-size: 11px; color: var(--fg2); } /* wraps onto two lines when the window or the zoom leaves it no room */
 .bar { height: 7px; border-radius: 99px; background: var(--track); overflow: hidden; }
 .bar > i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--accent); }
 .stack { display: flex; height: 9px; border-radius: 99px; overflow: hidden; background: var(--track); gap: 2px; }
@@ -569,7 +569,8 @@ input.find { width: 100%; margin-top: 10px; }
 .alist { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
 .arow { display: flex; align-items: center; gap: 9px; font-size: 13px; }
 .arow i { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--c); }
-.arow span { flex: 1; color: var(--fg2); }
+/* The label yields before the value is pushed out of the card at 125% in the narrowest window. */
+.arow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg2); }
 .arow b { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 
 /* Command palette (⌘K): a sheet that drops from the header, over a dimmed dashboard. */

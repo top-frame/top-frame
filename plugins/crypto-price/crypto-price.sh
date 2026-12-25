@@ -9,7 +9,9 @@ command -v jq >/dev/null 2>&1 || say 'Crypto ?' 'jq is missing. On macOS 14 and 
 
 url='https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true'
 cache="${TOPFRAME_CACHE:-$HOME}/crypto-price.json"
-good() { jq -e '.bitcoin.usd and .ethereum.usd' >/dev/null 2>&1; }
+# `-s` so an empty reply is [] and fails the check on every jq: jq 1.6 returns success for `-e` with no input,
+# which once printed "Change over 24 hours" as a menu bar title with no rows under it.
+good() { jq -se 'length > 0 and .[0].bitcoin.usd and .[0].ethereum.usd' >/dev/null 2>&1; }
 
 old=""
 json=$(/usr/bin/curl -q -sS -f -A 'top-frame-plugin' --connect-timeout 3 --max-time 8 "$url" 2>/dev/null) || json=""

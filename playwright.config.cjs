@@ -7,6 +7,12 @@ module.exports = defineConfig({
   testDir: "tests",
   use: {
     baseURL: origin,
+    launchOptions: {
+      // A pre-built Chromium binary (e.g. TOPFRAME_TEST_EXECUTABLE=/tmp/chromium) so the suite
+      // runs where Playwright's own browser downloads are not available.
+      executablePath: process.env.TOPFRAME_TEST_EXECUTABLE || undefined,
+      args: process.env.TOPFRAME_TEST_EXECUTABLE ? ["--no-sandbox"] : undefined,
+    },
   },
   // WebKit is the engine WKWebView uses in the app, so the same specs run under both.
   projects: [
