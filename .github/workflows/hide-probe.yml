@@ -11,11 +11,9 @@ concurrency:
 jobs:
   real:
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - name: Probe
-        run: >-
-          python3 .github/hide-probe/rules.py stats claude ollama-app dropbox raycast alfred hammerspoon jetbrains-toolbox
-          syncthing-app flux-app tunnelblick orbstack slack discord cleanshot hiddenbar caffeine
+        run: python3 .github/hide-probe/rights.py
