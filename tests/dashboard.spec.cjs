@@ -1055,6 +1055,13 @@ test("without Full Disk Access Settings says which icons go along and opens the 
   await page.getByRole("button", { name: "Open Full Disk Access" }).click();
   await row.getByRole("button", { name: "Open System Settings" }).click();
   await expect.poll(() => page.evaluate(() => window.asked)).toEqual(["disk", "disk"]);
+  // When macOS refuses the other way too, the same button is the way out.
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async (name, args) => (args?.cmd === "hide_mode" ? { supported: true, mode: "hidden", disk_access: false, gone_too: [], problem: "macOS refused to hide icons: no" } : invoke(name, args));
+  });
+  await page.getByRole("button", { name: "Hide now" }).click();
+  await expect(page.locator(".perm-hint", { hasText: "macOS refused to hide icons: no" }).getByRole("button", { name: "Open Full Disk Access" })).toBeVisible();
 });
 
 test("folder and snapshot names use in-app dialogs without browser prompts", async ({ page }) => {

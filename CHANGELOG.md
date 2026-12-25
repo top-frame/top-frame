@@ -61,6 +61,7 @@ own switch, the one under System Settings › Menu Bar, and nothing else goes wi
 - **Without Full Disk Access**, macOS still takes away Focus, AirDrop and apps that run from outside the Applications
   folder while anything is hidden. Settings names those apps. Moving them to the Applications folder helps as well.
 - macOS can forget the Full Disk Access when Top Frame updates. A notice tells you; switch it off and on again then.
+- The beta of macOS 27.4 reportedly refuses the way that works without Full Disk Access. Settings says so if it does.
 - Hiding one of **macOS's own items**, or switching **Keep other apps visible** off, takes other icons along in any case.
   The same goes for an app that shares its switch with another one: macOS does that when one app starts the other
   directly, as a terminal or a coding agent does.

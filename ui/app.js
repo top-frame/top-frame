@@ -4410,11 +4410,11 @@
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     // What macOS makes of the settings: whether it refuses to hide, and which icons it takes away on top.
-    const trouble = el("div"), goneToo = el("div", "also"), disk = el("span", "chip");
+    const trouble = el("div", "also"), goneToo = el("div", "also"), disk = el("span", "chip");
     const openDisk = () => call("open_privacy_pane", { pane: "disk" }).then(failToast);
     const drawState = (status) => {
       Object.assign(hide, status);
-      trouble.replaceChildren(...(hide.problem ? [note(hide.problem, true)] : []));
+      trouble.replaceChildren(...(!hide.problem ? [] : hide.disk_access !== false ? [note(hide.problem, true)] : [wrapEl("perm-hint", note(hide.problem, true), btn("Open Full Disk Access", openDisk, "primary"))]));
       disk.className = "chip" + (hide.disk_access ? "" : " warn"); disk.textContent = hide.disk_access ? "Granted" : "Not granted";
       const names = (hide.gone_too || []).join(", "), also = `Hidden by macOS as well now: ${names}.`;
       // Hiding a system item or everything that is not in Visible takes the others along with any permission.

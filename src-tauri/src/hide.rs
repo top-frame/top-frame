@@ -94,7 +94,10 @@ static UNSWITCHED: Mutex<Option<String>> = Mutex::new(None);
 /// refuses the allow-list to every app without an Apple entitlement; before this was kept, hiding just did
 /// nothing then.
 pub fn problem() -> Option<String> {
-    let refused = lock(&REFUSED).clone().filter(|_| LISTED.load(Relaxed)).map(|why| format!("macOS refused to hide icons: {why}"));
+    let refused = lock(&REFUSED).clone().filter(|_| LISTED.load(Relaxed)).map(|why| {
+        let way_out = if switches::no_access() { ". With Full Disk Access, Top Frame can hide apps another way" } else { "" };
+        format!("macOS refused to hide icons: {}{way_out}", why.trim_end_matches('.'))
+    });
     let what = if stuck() { "Some hidden icons could not be brought back" } else { "Other icons can go with the ones you pick" };
     refused.or_else(|| lock(&UNSWITCHED).clone().map(|why| format!("{what}: {why}")))
 }
