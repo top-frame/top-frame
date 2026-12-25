@@ -15,6 +15,12 @@ static CGImageRef grab(Grab f, NSString *tmp) {
 }
 int main(int c, char **v) { @autoreleasepool {
     setvbuf(stdout, NULL, _IOLBF, 0);
+    if (c == 2) { // film windows: who owns a window at the level of the menu bar's icons
+        for (int all = 0; all < 2; all++) { NSArray *l = CFBridgingRelease(CGWindowListCopyWindowInfo(all ? kCGWindowListOptionAll : kCGWindowListOptionOnScreenOnly, 0)); printf("       %s\n", all ? "all windows:" : "on screen:");
+            for (NSDictionary *w in l) if ([w[@"kCGWindowLayer"] intValue] == 25 || [w[@"kCGWindowLayer"] intValue] == 24) { NSDictionary *b = w[@"kCGWindowBounds"];
+                NSRunningApplication *a = [NSRunningApplication runningApplicationWithProcessIdentifier:[w[@"kCGWindowOwnerPID"] intValue]];
+                printf("         %d %s (%s) %s x=%s y=%s %sx%s\n", [w[@"kCGWindowLayer"] intValue], [w[@"kCGWindowOwnerName"] description].UTF8String, (a.bundleIdentifier ?: @"-").UTF8String, [w[@"kCGWindowName"] description].UTF8String, [b[@"X"] description].UTF8String, [b[@"Y"] description].UTF8String, [b[@"Width"] description].UTF8String, [b[@"Height"] description].UTF8String); } }
+        return 0; }
     NSString *folder = @(v[1]), *name = @(v[2]); double secs = atof(v[3]);
     Grab f = dlsym(RTLD_DEFAULT, "CGDisplayCreateImageForRect");
     NSMutableArray *icons = [NSMutableArray new];

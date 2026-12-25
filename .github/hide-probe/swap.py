@@ -84,9 +84,9 @@ def assess(*steps): say("\n".join("    " + l for l in sh(["./assess", *steps]).s
 def own_icons():
     many = ["cpu", "mem", "net", "ping", "privacy", "timer"]
     phase("1. Top Frame in /Applications with several items; the clock is hidden while it runs")
-    settings(many); start(); time.sleep(8); state("tf-start"); filed()
+    settings(many); start(); time.sleep(8); state("tf-start"); filed(); say("     who owns windows there:"); say(sh(["./film", "windows"])[:5000])
     with film("tf-hide-clock", 5): time.sleep(.5); say(change(enabled=True, system_items=[0, 1, 3, 4, 5, 6, 7, 8]) or "")
-    state("tf-clock-hidden"); time.sleep(3); state("tf-clock-hidden-later")
+    state("tf-clock-hidden"); time.sleep(3); state("tf-clock-hidden-later"); say(sh(["./film", "windows"])[:5000])
     with film("tf-new-item", 6): time.sleep(.3); say(change(bar=["cpu", "mem", "disk", "net", "ping", "privacy", "timer"]) or "")
     state("tf-new-item-after")
     with film("tf-timer", 4): say("     timer:", cli("timer", "5")[:200])
