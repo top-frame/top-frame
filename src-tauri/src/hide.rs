@@ -526,7 +526,7 @@ pub fn status(cfg: &HideSettings) -> Status {
             (_, true) => "assessment",
         },
         note: if supported {
-            "Experimental: apps go with macOS's own switch (System Settings › Menu Bar), macOS's own items with a private macOS 27 API."
+            "Experimental: uses a private macOS 27 API, and with Full Disk Access the switches in System Settings › Menu Bar for apps."
                 .into()
         } else {
             "Needs macOS 27 or later: older versions have no system hiding mechanism.".into()

@@ -5240,10 +5240,10 @@ fn announce_problem() {
 
 /// Says when macOS takes other icons away with the picked ones, because Top Frame has no Full Disk Access: the first
 /// time that happens, and when it had access before. macOS ties that to one build of an app without a developer's
-/// signature, so an update can end it. Looked at once per run.
+/// signature, so an update can end it. Looked at once per run, and not while the settings take other icons away anyway.
 fn announce_access(st: &AppState, rules: &HideSettings) {
     static LOOKED: AtomicBool = AtomicBool::new(false);
-    if LOOKED.swap(true, Relaxed) {
+    if hide::needs_list(rules, hide::Mode::Hidden, &[]) || LOOKED.swap(true, Relaxed) {
         return;
     }
     let file = st.data_dir.join("full-disk-access");
