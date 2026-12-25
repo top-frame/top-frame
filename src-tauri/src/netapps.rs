@@ -53,17 +53,22 @@ impl QuotaMonitor {
             self.save();
         }
         let mut alerts = Vec::new();
+        let used = |app: &String| totals.get(app).map_or(0, |(down, up)| down.saturating_add(*up));
+        // A quota raised above what the app has used so far counts again.
+        let fired = self.fired.len();
+        self.fired.retain(|app| quotas.get(app).is_none_or(|limit| used(app) >= *limit));
+        let rearmed = self.fired.len() != fired;
         for (app, limit) in quotas {
             if *limit == 0 || self.fired.contains(app) {
                 continue;
             }
-            let used = totals.get(app).map_or(0, |(down, up)| down.saturating_add(*up));
+            let used = used(app);
             if used >= *limit {
                 self.fired.insert(app.clone());
                 alerts.push(QuotaAlert { app: app.clone(), used, limit: *limit });
             }
         }
-        if !alerts.is_empty() {
+        if rearmed || !alerts.is_empty() {
             self.save();
         }
         alerts
@@ -322,6 +327,17 @@ tcp4 127.0.0.1:5000<->127.0.0.1:3000,10,10,
             q.evaluate_totals("2026-12-10", &std::collections::BTreeMap::from([("Cloud Backup".into(), (100, 0))]), &limits).len(),
             1
         );
+    }
+
+    #[test]
+    fn a_raised_quota_alerts_again_when_it_is_reached() {
+        let mut q = QuotaMonitor::default();
+        let limit = |n: u64| HashMap::from([("Cloud Backup".to_string(), n)]);
+        let used = |n: u64| std::collections::BTreeMap::from([("Cloud Backup".to_string(), (n, 0))]);
+        assert_eq!(q.evaluate_totals("2026-12-09", &used(100), &limit(100)).len(), 1);
+        assert!(q.evaluate_totals("2026-12-09", &used(120), &limit(500)).is_empty());
+        assert_eq!(q.evaluate_totals("2026-12-09", &used(500), &limit(500)).len(), 1);
+        assert!(q.evaluate_totals("2026-12-09", &used(510), &limit(500)).is_empty(), "once");
     }
 
     #[test]

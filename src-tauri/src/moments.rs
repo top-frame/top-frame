@@ -59,6 +59,12 @@ pub fn shown_here() -> bool {
     SHOWN_HERE.load(Relaxed)
 }
 
+/// Whether the pointer's display has to be looked at: it is another one than last time, or the setting names other
+/// displays now. Before, a change for the display in use did nothing until the pointer had been on another one.
+pub fn look_again(last: &Option<(u32, Vec<String>)>, at: Option<u32>, show_on: &[String]) -> bool {
+    at.is_some_and(|at| last.as_ref().is_none_or(|(id, list)| *id != at || list != show_on))
+}
+
 /// Notes the display the pointer is on. True when that changes what is shown.
 pub fn on_display(name: &str, show_on: &[String]) -> bool {
     let shown = !name.is_empty() && show_on.iter().any(|d| d == name);
@@ -134,6 +140,16 @@ mod tests {
 
     fn battery(percent: f32, plugged: bool, charging: bool) -> Option<Battery> {
         Some(Battery { percent, plugged, charging, ..Battery::default() })
+    }
+
+    #[test]
+    fn a_changed_setting_counts_for_the_display_in_use() {
+        let (one, two) = (vec!["Studio Display".to_string()], vec!["Studio Display".to_string(), "Built-in".to_string()]);
+        assert!(look_again(&None, Some(1), &one));
+        assert!(!look_again(&Some((1, one.clone())), Some(1), &one), "nothing changed");
+        assert!(look_again(&Some((1, one.clone())), Some(2), &one), "the pointer moved");
+        assert!(look_again(&Some((1, one.clone())), Some(1), &two), "the display in use was ticked");
+        assert!(!look_again(&Some((1, one)), None, &two), "no display under the pointer");
     }
 
     #[test]

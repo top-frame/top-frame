@@ -50,7 +50,7 @@ impl Report {
 fn battery_pct(v: &serde_json::Value) -> Option<u32> {
     let n = match v {
         serde_json::Value::Number(n) => n.as_u64()?,
-        serde_json::Value::String(s) => s.trim().trim_end_matches('%').parse().ok()?,
+        serde_json::Value::String(s) => s.trim().trim_end_matches('%').trim_end().parse().ok()?,
         _ => return None,
     };
     (n <= 100).then_some(n as u32)
@@ -183,5 +183,6 @@ mod tests {
         assert!(!off.on && off.devices.is_empty());
         assert_eq!(battery_pct(&serde_json::json!("101%")), None, "out of range is no reading");
         assert_eq!(battery_pct(&serde_json::json!(55)), Some(55));
+        assert_eq!(battery_pct(&serde_json::json!("86\u{a0}%")), Some(86), "some languages put a space before the sign");
     }
 }

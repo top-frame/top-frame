@@ -5269,8 +5269,8 @@ fn follow_displays(app: &AppHandle) {
             let cfg = st.effective_cfg().hide.clone();
             let stop = cfg.show_on.is_empty() || !cfg.enabled;
             let at = if stop { None } else { mouse::pointer_display() };
-            if stop || !st.dark.load(Relaxed) && at.is_some() && at != last {
-                last = at;
+            if stop || !st.dark.load(Relaxed) && moments::look_again(&last, at, &cfg.show_on) {
+                last = at.map(|id| (id, cfg.show_on.clone()));
                 let name = match at {
                     Some(id) => on_main(&app, move || bar::display_name(id)).await.unwrap_or_default(),
                     None => String::new(),
@@ -5963,18 +5963,13 @@ fn hidden_icons(app: &AppHandle) -> Vec<itemmenu::Hidden> {
 }
 
 /// A click on the clock that macOS ignored, because an allow-list is held: opens Notification Center in its place.
-fn pass_clock_click(app: &AppHandle, x: f64, y: f64) {
+fn pass_clock_click(app: &AppHandle, x: f64, y: f64, display: [f64; 4]) {
     if !hide::is_active() || !axbar::trusted() {
         return;
     }
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        let hit = blocking(move || {
-            axbar::icons().is_ok_and(|all| {
-                let here = |i: &axbar::Icon| x >= i.frame[0] && x < i.frame[0] + i.frame[2] && y < i.frame[1] + i.frame[3] + 4.0;
-                all.iter().any(|i| axbar::system_number(&i.item) == Some(CLOCK_ITEM) && here(i))
-            })
-        });
+        let hit = blocking(move || axbar::icons().is_ok_and(|all| axbar::hits(&all, CLOCK_ITEM, (x, y), display)));
         // Also while a notification is on the screen. With the panel open no list is held, and this is not reached.
         if hit.await.unwrap_or(false) {
             open_notifications(&a);
@@ -6093,7 +6088,7 @@ fn on_mouse(app: &AppHandle, ev: mouse::Event) {
         mouse::Event::MiddleClick if cfg.middle_click => hide_toggle(app),
         mouse::Event::BarClick(x, y, frame) => {
             if cfg.clock_click {
-                pass_clock_click(app, x, y);
+                pass_clock_click(app, x, y, frame);
             }
             if cfg.empty_click || cfg.empty_double {
                 toggle_on_empty_bar(app, x, y, frame, cfg.empty_click, cfg.empty_double);
