@@ -21,6 +21,17 @@ const LONGEST: Duration = Duration::from_secs(8 * 3600);
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const REST: u64 = 30 * 60;
 
+/// Seconds the log is read on after nobody asked for it. Icons that show for a moment let go of the list and take it
+/// again: starting over each time would search the last half hour, while reading on costs nothing that can be measured.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const LINGER: u64 = 10 * 60;
+
+/// Whether the log is read now: `needed`, or `may` be again soon because it was at `last`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn keep_reading(needed: bool, may: bool, reads: bool, last: u64, now: u64) -> bool {
+    needed || may && reads && now.saturating_sub(last) < LINGER
+}
+
 /// The activities that run, by short id, with the time each started (Unix seconds).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Default, Debug)]
@@ -76,6 +87,8 @@ mod imp {
     static CHILD: Mutex<Option<Child>> = Mutex::new(None);
     /// Raised by every start and stop: a reader of an earlier one ends.
     static TURN: AtomicU64 = AtomicU64::new(0);
+    /// When the log was last needed (Unix seconds).
+    static NEEDED: AtomicU64 = AtomicU64::new(0);
     /// No new start before this (Unix seconds).
     static NOT_BEFORE: AtomicU64 = AtomicU64::new(0);
 
@@ -100,11 +113,17 @@ mod imp {
         let _ = Command::new("/usr/bin/pkill").args(["-P", "1", "-f", "topframe-live"]).status();
     }
 
-    /// Starts or stops reading the log. `changed` is called when an activity starts or the last one ends. Reading
-    /// macOS's log needs an administrator's account; without one nothing is known, and nothing else changes.
-    pub fn watch(on: bool, changed: impl Fn() + Send + 'static) {
+    /// Starts or stops reading the log: it is `needed`, or it `may` be needed again at any moment. `changed` is called
+    /// when an activity starts or the last one ends. Reading macOS's log needs an administrator's account; without one
+    /// nothing is known, and nothing else changes.
+    pub fn watch(needed: bool, may: bool, changed: impl Fn() + Send + 'static) {
         let mut child = lock(&CHILD);
-        if on == child.is_some() || on && crate::history::unix_now() < NOT_BEFORE.load(Relaxed) {
+        let now = crate::history::unix_now();
+        if needed {
+            NEEDED.store(now, Relaxed);
+        }
+        let on = keep_reading(needed, may, child.is_some(), NEEDED.load(Relaxed), now);
+        if on == child.is_some() || on && now < NOT_BEFORE.load(Relaxed) {
             return;
         }
         let turn = TURN.fetch_add(1, Relaxed) + 1;
@@ -167,7 +186,7 @@ pub fn running() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn watch(_: bool, _: impl Fn() + Send + 'static) {}
+pub fn watch(_: bool, _: bool, _: impl Fn() + Send + 'static) {}
 
 #[cfg(test)]
 mod tests {
@@ -187,6 +206,15 @@ mod tests {
         assert!(!r.any(400), "a new MenuBarAgent names again what runs");
         r.read("Create client element for Live Activity: 1", 91, 400);
         assert!(!r.any(400));
+    }
+
+    #[test]
+    fn showing_the_icons_for_a_moment_does_not_start_the_log_over() {
+        assert!(keep_reading(true, true, false, 0, 1000), "needed");
+        assert!(keep_reading(false, true, true, 1000, 1000 + LINGER - 1), "shown for a moment");
+        assert!(!keep_reading(false, true, true, 1000, 1000 + LINGER), "not needed for long");
+        assert!(!keep_reading(false, true, false, 1000, 1001), "never started for nothing");
+        assert!(!keep_reading(false, false, true, 1000, 1001), "switched off, or Top Frame quits");
     }
 
     #[test]

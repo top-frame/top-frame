@@ -5244,7 +5244,8 @@ fn moments_tick(app: &AppHandle, cfg: &HideSettings, snap: &stats::Snapshot) {
     };
     let mut changed = moments::look(cfg, snap.battery.as_ref(), wifi, &snap.ifaces);
     let a = app.clone();
-    liveact::watch(cfg.enabled && cfg.live_activities && hide::wants_list(), move || a.state::<AppState>().wake());
+    let may = cfg.enabled && cfg.live_activities;
+    liveact::watch(may && hide::wants_list(), may, move || a.state::<AppState>().wake());
     let live = cfg.live_activities && liveact::running();
     changed |= hide::LIVE.swap(live, Relaxed) != live;
     if changed {
@@ -8951,7 +8952,7 @@ pub fn run() {
             // First, because it takes milliseconds and some steps below wait for a password: the switches of the
             // hidden apps outlive this process. Letting go of the allow-list is polite; macOS drops it with us.
             hide::quit();
-            liveact::watch(false, || {});
+            liveact::watch(false, false, || {});
             // Dashboard stops that Top Frame would undo are continued now, not left frozen.
             network_tools::resume_all();
             let st = app.state::<AppState>();
