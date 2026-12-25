@@ -1,0 +1,41 @@
+# Temporary, for this branch only: tries the new features on a real menu bar and measures what they cost. Removed before merging.
+name: Feature probe
+on:
+  push:
+    branches: [claude/blissful-cerf-8ou4ci]
+    paths: [.github/workflows/feature-probe.yml, .github/feature-probe/**]
+permissions:
+  contents: read
+concurrency:
+  group: feature-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: What reading the log costs
+        run: swiftc -O -o noise .github/feature-probe/noise.swift && python3 .github/feature-probe/logcost.py
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - name: Build
+        run: |
+          swiftc -O -o menuicon .github/feature-probe/menuicon.swift &
+          cargo build --release --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked; wait
+          for v in 5.0.6 5.0.5; do curl -sSfL --retry 3 -o app.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/v$v/Top-Frame-$v-macOS.zip" && break; done
+          ditto -x -k app.zip published
+      - name: Probe
+        run: python3 .github/feature-probe/probe.py src-tauri/target/release/barwatch published/Barwatch.app/Contents/MacOS/barwatch pictures
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: probe, path: pictures, retention-days: 3 }
+  shortcuts:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: bash .github/feature-probe/intents/try.sh
