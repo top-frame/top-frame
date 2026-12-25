@@ -149,7 +149,7 @@ html[data-theme="graphite"] { --accent: #8e8e93; }
 /* High Contrast: solid surfaces, black or white text, hard edges. */
 html[data-theme="contrast"] { --fg: #000; --fg2: #1c1c1e; --fg3: #48484a; --bg: #fff; --panel: #fff; --bar: #fff; --box: #fff; --sidebar: #fff; --well: #e5e5ea; --well2: #d1d1d6; --edge: #000; --track: #c7c7cc; --accent: #0040dd; --ok: #007d1b; --warn: #c93400; --bad: #d70015; }
 @media (prefers-color-scheme: dark) { html[data-theme="contrast"] { --fg: #fff; --fg2: #f2f2f7; --fg3: #aeaeb2; --bg: #000; --panel: #000; --bar: #000; --box: #000; --sidebar: #000; --well: #1c1c1e; --well2: #3a3a3c; --edge: #fff; --track: #48484a; --accent: #409cff; --ok: #31de4b; --warn: #ffb340; --bad: #ff4245; } }
-html[data-theme="contrast"] :is(.card, .tile, .group, .hero-card, .store-card, .side, .btn, .status, .pinb, .qbtn, .vseg) { box-shadow: inset 0 0 0 1.5px var(--edge); }
+html[data-theme="contrast"] :is(.card, .tile, .group, .store-card, .side, .btn, .status, .pinb, .qbtn, .vseg) { box-shadow: inset 0 0 0 1.5px var(--edge); }
 
 /* Increase Contrast, in every theme: a theme's own secondary text outranks the rule in style.css, so the
    stronger one is made here from the theme's text colour. !important, because a custom or installed theme

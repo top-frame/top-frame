@@ -671,6 +671,59 @@ test("settings search does not build live sections per keystroke", async ({ page
   await expect(page.getByRole("button", { name: "Plugins ›" })).toBeVisible();
 });
 
+test("settings search understands everyday words and puts the section about them first", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const find = page.getByRole("searchbox", { name: "Search settings" }), first = page.locator(".search-sec").first();
+  for (const [query, section] of [["start at login", "General"], ["bigger text", "Appearance"], ["Dark mode", "Appearance"], ["charge limit", "Battery"], ["stop charging at 80", "Battery"],
+    ["prevent sleep", "Keep awake"], ["caffeine", "Keep awake"], ["wifi", "Network"], ["disk space", "Alerts"], ["hotkey", "Shortcuts"], ["hide icons", "Hide icons"], ["shut down", "Lid action"]]) {
+    await find.fill(query);
+    await expect(page.getByText(`Settings matching “${query}”`)).toBeVisible();
+    await expect(first, query).toHaveText(section + " ›");
+  }
+  // The rows are the settings themselves, and the middle of a word still finds something.
+  await find.fill("start at login");
+  await expect(page.locator(".content .set:visible")).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: "Launch at login" })).toBeVisible();
+  await find.fill("ebhoo");
+  await expect(first).toHaveText("Alerts ›");
+  await find.fill("zzzz");
+  await expect(page.locator(".empty b")).toBeVisible();
+  await page.getByRole("button", { name: "Prevent sleep" }).click();
+  await expect(find).toHaveValue("Prevent sleep");
+  await first.click();
+  await expect(page.getByRole("heading", { name: "Keep awake", exact: true })).toBeVisible();
+  await expect(find).toHaveValue("");
+});
+
+test("the command palette leads to the Settings section for an everyday word, and actions stay first", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await page.locator("#b-cmd").click();
+  const q = page.getByRole("combobox"), first = page.locator(".cmdk-i .grow").first();
+  for (const [query, label] of [["charge limit", "Settings › Battery"], ["notifications", "Settings › Alerts"], ["prevent sleep", "Settings › Keep awake"], ["font size", "Settings › Appearance"],
+    ["dark mode", "Toggle Dark Mode"], ["hide icons", "Hide menu bar icons"], ["timer", "Timer: 5 minutes"]]) {
+    await q.fill(query);
+    await expect(first, query).toHaveText(label);
+  }
+});
+
+test("the welcome page sets the readings and launch at login, and leads on to a section", async ({ page }) => {
+  await page.goto("/index.html#mock-welcome");
+  await expect(page.getByRole("heading", { name: "Welcome to Top Frame" })).toBeVisible();
+  await expect(page.locator(".nav.on")).toHaveCount(0);
+  const bar = async () => (await page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }))).bar;
+  const picks = page.getByRole("group", { name: "Show in the menu bar" });
+  await expect(picks.getByRole("checkbox", { name: "CPU" })).toBeChecked();
+  await picks.getByRole("checkbox", { name: "Battery" }).check();
+  await picks.getByRole("checkbox", { name: "Ping" }).uncheck();
+  await expect.poll(bar).toEqual(["cpu", "mem", "batt"]);
+  // The switch says what the app answered, also on the General page afterwards.
+  await page.getByRole("checkbox", { name: "Launch at login" }).check();
+  await page.getByRole("button", { name: "Open Keep awake" }).click();
+  await expect(page.getByRole("heading", { name: "Keep awake", exact: true })).toBeVisible();
+  await page.locator('.nav[data-id="general"]').click();
+  await expect(page.getByRole("checkbox", { name: "Launch at login" })).toBeChecked();
+});
+
 test("network history updates missed replies in a single reusable SVG path", async ({ page }) => {
   await page.route("**/mock.js", async (route) => {
     const response = await route.fetch();
