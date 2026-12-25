@@ -2954,7 +2954,7 @@
     const p = $("#p-tools");
     // Cards are cheap to add and hard to find. Five labelled clusters beat a 16-card column.
     const sec = (title, one) => { const s = el("section", "tsec" + (one ? " one" : "")); s.append(el("h2", "", title)); p.append(s); return s; };
-    tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents"), plugins: sec("Plugins") };
+    tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), plugins: sec("Plugins") };
     const speed = card("Speed test", "gauge"), sRow = el("div", "pill"), sRes = el("div", "speed-res");
     const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and reports throughput and latency under load. About 30–60 s; fast lines use 1 GB or more.");
     const lat = (v) => (v == null ? "—" : ms(v));
@@ -3300,28 +3300,47 @@
     const insightSec = tools.insightSec = sec("System insights", true); insightSec.hidden = true;
     tools.insights = buildInsightsCard(); tools.insights.hidden = true;
     insightSec.append(tools.insights);
+    tools.sec.agents = sec("AI agents"); // last: most people never fill it, and it hides while it is empty
+    // The tab is several screens long: a row that stays at the top jumps to its parts.
+    const jump = el("nav", "tjump"); jump.setAttribute("aria-label", "Parts of the Tools tab"); p.prepend(jump);
+    const parts = [["Focus", tools.sec.focus], ["Power", tools.sec.power], [portable() ? "Computer" : "Mac", tools.sec.bar], ["Plugins", tools.sec.plugins], ["Notes", notesSec], ["Insights", insightSec], ["Agents", tools.sec.agents]].map(([label, s]) => {
+      const h = s.firstChild, b = btn(label, () => { s.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true }); }, "mini");
+      h.tabIndex = -1; jump.append(b); return [b, s];
+    });
+    const shown = (c) => !c.hidden && !(portable() && c.dataset.mac);
+    /** A part with nothing in it has no heading and no button. Plugins hides its own part. */
+    tools.drawJump = () => parts.forEach(([b, s]) => { const any = $$(":scope > .card", s).some(shown); if (s !== tools.sec.plugins) hide(s, !any); hide(b, s.hidden || !any); });
     buildToolsPlugins();
     $("#p-net").append(speed, tr, nt);
   }
 
   function buildMode() {
-    const p = $("#p-tools"), c = card("Runtime mode", "sliders");
-    const sel = el("select"), msg = el("div", "sub", "Normal monitoring");
+    const p = $("#p-tools"), c = card("Mode", "sliders");
+    const sel = el("select"), msg = el("div", "sub");
+    // What each mode does, in a line (docs/MODES.md has the whole table).
+    const DOES = { "": "A mode changes the menu bar, the alerts and how often Top Frame measures, all at once. Normal puts everything back.",
+      gaming: "Measures less, keeps the display on and lets only battery and temperature alerts through.",
+      work: "Clock, timer, ping, CPU, memory and battery in the menu bar. Alerts as usual.",
+      meeting: "Mutes alerts, keeps the display on and measures less.",
+      "battery-saver": "Measures as little as possible and pauses keep awake.",
+      cooldown: "Measures as little as possible, pauses keep awake and lets only battery and temperature alerts through." };
     [["", "Normal"], ["gaming", "Gaming"], ["work", "Work"], ["meeting", "Meeting"], ["battery-saver", "Battery Saver"], ["cooldown", "Cooldown"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; sel.append(o); });
     sel.setAttribute("aria-label", "Runtime mode");
     sel.addEventListener("change", async () => { sel.disabled = true; const r = await call("mode", sel.value ? { name: sel.value } : { name: "off" }); sel.disabled = false; if (!ok(r)) { toast(errText(r), true); return; } drawMode(r); });
     const undo = btn("Undo automatic switch", async () => { const r = await call("mode", { name: "undo" }); if (ok(r)) drawMode(r); else toast(errText(r), true); }); undo.hidden = true;
-    const drawMode = (r) => { if (!ok(r)) return; undo.hidden = !r.automatic; const active = r.requested || ""; sel.value = active.replaceAll("_", "-"); msg.textContent = active ? `${r.effective || active} · ${r.cost || "normal"} monitoring${r.pending ? " · change pending" : ""}` : "Normal monitoring"; };
+    const drawMode = (r) => { if (!ok(r)) return; undo.hidden = !r.automatic; const active = (r.requested || "").replace(/_/g, "-"); sel.value = active; msg.textContent = (DOES[active] || "") + (r.pending ? " Switching in a moment." : ""); };
+    msg.textContent = DOES[""];
     c.append(wrapEl("pill", sel, undo), msg);
     (tools.sec?.mode || p).append(c); tools.mode = { sel, msg, draw: drawMode };
   }
   async function loadMode() { if (!tools.mode) return; const r = await call("mode"); if (ok(r)) tools.mode.draw(r); }
 
   function buildAgentAudit() {
-    const p = $("#p-tools"), agents = card("Agent sessions", "cpu"), audit = card("Local MCP activity", "activity");
+    const p = $("#p-tools"), agents = card("Agent sessions", "cpu"), audit = card("Tool calls by agents", "activity");
     const agentList = el("div", "list"), auditList = el("div", "list");
-    agents.append(el("div", "sub", "Recent sessions, resource peaks and thermal flags"), agentList); audit.append(el("div", "sub", "Recent local tool calls"), auditList); (tools.sec?.agents || p).append(agents, audit);
-    tools.agentCards = { agentList, auditList };
+    agents.append(el("div", "sub", "When coding agents ran, with their CPU and GPU peaks"), agentList); audit.append(el("div", "sub", "What agents asked Top Frame over its local MCP server"), auditList); (tools.sec?.agents || p).append(agents, audit);
+    agents.hidden = audit.hidden = true; // each shows once it has something to tell
+    tools.agentCards = { agentList, auditList, agents, audit };
   }
   async function loadAgentAudit() {
     if (!tools.agentCards) return;
@@ -3330,6 +3349,7 @@
     tools.agentCards.agentList.replaceChildren(...(rows.length ? rows.map((s) => { const duration = s.duration_secs == null ? "active" : dur(s.duration_secs); const peaks = `CPU ${pct(s.peak_cpu_pct)} · GPU ${pct(s.peak_system_gpu_pct)}`; const flags = s.thermal_throttling_observed ? " · thermal throttling" : ""; return liRow(`${s.name}${s.working ? " · working" : ""}${flags}`, `${duration} · ${peaks}`); }) : [liRow(ok(sessions) ? "No recent agent sessions" : errText(sessions), "")]));
     const calls = ok(log) && Array.isArray(log) ? log.slice(-12).reverse() : [];
     tools.agentCards.auditList.replaceChildren(...(calls.length ? calls.map((x) => liRow(new Date(x.ts * 1000).toLocaleTimeString() + " · " + x.tool, x.success ? "OK" : "Failed")) : [liRow(ok(log) ? "No tool calls recorded" : errText(log), "")]));
+    hide(tools.agentCards.agents, ok(sessions) && !rows.length); hide(tools.agentCards.audit, ok(log) && !calls.length); tools.drawJump?.();
   }
 
   let dvrRows = [], dvrIndex = 0, historyLoaded = false;
@@ -3746,7 +3766,7 @@
   }
 
   function renderTools(d) {
-    syncPluginSurfaces();
+    syncPluginSurfaces(); tools.drawJump?.();
     if (tools.awakeInfo) {
       const [n, total] = d.awake_stats || [0, 0];
       tools.awakeStop.hidden = !d.awake;

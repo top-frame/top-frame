@@ -191,6 +191,30 @@ test("the Tools switch shows plugin rows with Run now", async ({ page }) => {
   await expect(sec.getByText("Ran kiosk: ok")).toBeVisible();
 });
 
+for (const width of [440, 1000]) test(`the Tools tab jumps to its parts from a row that stays at the top, ${width} px wide`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 700 });
+  await page.goto("/index.html#mock-tools");
+  const row = page.getByRole("navigation", { name: "Parts of the Tools tab" }), heading = page.getByRole("heading", { name: "Notes & clipboard" });
+  await expect(row.getByRole("button", { name: "Plugins" })).toBeHidden(); // its part is off
+  await row.getByRole("button", { name: "Notes" }).click();
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole("textbox", { name: /scratchpad/i })).toBeInViewport();
+  // The row is flush with the top of the tab, nothing shows above it, and the heading is not under it.
+  const [pane, nav, h] = await Promise.all([page.locator("#p-tools"), row, heading].map((l) => l.boundingBox()));
+  expect(Math.abs(nav.y - pane.y)).toBeLessThan(1);
+  expect(h.y).toBeGreaterThanOrEqual(nav.y + nav.height - 1);
+});
+
+test("the Tools tab leaves out agents until one has run, and says what a mode does", async ({ page }) => {
+  await answers(page, () => { window.__own = { agent_sessions: () => ({ active: [], recent: [] }), mcp_audit: () => [] }; });
+  await page.goto("/index.html#mock-tools");
+  await expect(page.getByRole("heading", { name: "Focus", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI agents" })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Parts of the Tools tab" }).getByRole("button", { name: "Agents" })).toBeHidden();
+  await page.getByRole("combobox", { name: "Runtime mode" }).selectOption("battery-saver");
+  await expect(page.getByText("Measures as little as possible and pauses keep awake.")).toBeVisible();
+});
+
 test("the Settings switch for plugins on the Overview turns the card on", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Plugins" }).click();

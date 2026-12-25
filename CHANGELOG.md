@@ -26,6 +26,8 @@ features of its own.**
   It starts each reading from a sensible number.
 - **Settings › Appearance starts with light or dark, colour and text size,** and the themes follow. Settings › Dashboard lists only the
   numbers or cards of the style you use.
+- **The Tools tab has a row at the top that jumps to its parts.** Mode says what each mode does, and the cards about AI agents
+  show once an agent has run.
 
 ### Fixed
 
