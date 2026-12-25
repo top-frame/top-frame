@@ -39,15 +39,17 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Reveal by clicking empty menu bar space, middle click | ✅ both (empty-space click is opt-in; clicks that open a menu or hit an icon are ignored) |
 | Auto-hide after a delay or on click elsewhere | ✅ |
 | Animation styles (instant, smooth, fade) | ❌ macOS' own animation |
-| Panel or row with hidden icons, type to find | 🟡 type-to-find list of menu bar apps (Tools tab); picking one reveals its icon |
-| Search the menu bar (⌥⌘K) | 🟡 ⌥⌘K opens that finder |
-| Keep Live Activities | ❌ |
-| Shortcuts actions, `dimble://` links | ✅ CLI and `topframe://` links incl. `layout` get / set and `move` (use them from Shortcuts with "Open URLs" or "Run Shell Script") |
-| Per-display behavior | 🟡 readings per display in 5.0, hidden icons not yet |
-| Built-in replacements (media, AirDrop, camera pill, focus…) | 🟡 AirDrop, Lock screen, Shortcut buttons, keep-awake and timer, Now Playing (Music, Spotify), a ● CAM / MIC privacy indicator (text, not a notch pill); the current Focus in 5.0 (needs Full Disk Access) |
+| Panel or row with hidden icons, type to find | 🟡 the chevron can list them in a menu (5.1), and the finder opens an icon's real menu; no floating panel |
+| Search the menu bar (⌥⌘K) | ✅ ⌥⌘K, a few letters, Return: the icon's real menu opens, hidden or not (5.1, needs Accessibility). Short names, most used first, a shortcut per icon |
+| Order the real icons | 🟡 from Settings or `topframe move A after B` (5.1, needs Accessibility); not put back by itself when macOS shifts one |
+| Icons that come back when they matter | ✅ Battery and Wi-Fi rules (5.1) |
+| Keep Live Activities | ✅ 5.1: macOS shows them next to the clock while they run, with its own items (needs an administrator account) |
+| Shortcuts actions, `dimble://` links | ✅ CLI and `topframe://` links for every one of them: layout get / set, move (also next to another icon), separators, show or open an icon, search (use them from Shortcuts with "Open URLs" or "Run Shell Script"); no own actions in the Shortcuts app |
+| Per-display behavior | ✅ readings per display in 5.0; a display can show every icon in 5.1 |
+| Built-in replacements (media, AirDrop, camera pill, focus…) | ✅ Siri, Quick Note, media keys, Notification Center, your Shortcuts by folder and a user switcher (5.1), AirDrop, Lock screen, Shortcut buttons, keep-awake and timer, Now Playing (Music, Spotify), a ● CAM / MIC privacy indicator (text, not a notch pill); the current Focus in 5.0 (needs Full Disk Access) |
 | Separators, app launchers | ✅ |
-| Menu bar icon styles | ✅ nine chevron styles |
-| Tighter icon spacing | 🟡 one-click Tight / Compact / Roomy / default, with a "Restart menu bar" button to apply it to the system's icons |
+| Menu bar icon styles | ✅ twelve chevron styles |
+| Tighter icon spacing | ✅ a slider from 1 to 28 px (5.1), or one-click Tight / Compact / Roomy / default, with a "Restart menu bar" button to apply it to the system's icons |
 | Update checks | ✅ every 6 hours, installs by itself (can be switched off), plus a one-line installer |
 
 ## PingBar

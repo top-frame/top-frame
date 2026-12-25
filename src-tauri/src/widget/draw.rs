@@ -363,6 +363,24 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
             let flip = |px: f64| if *open { 18.0 * S - px } else { px };
             let pt = |px: f64, py: f64| NSPoint::new(x + flip(px * S), py * S);
             match style.as_str() {
+                // One flat, wide chevron.
+                "wide" => {
+                    let c = NSBezierPath::bezierPath();
+                    c.moveToPoint(pt(12.0, 15.0));
+                    c.lineToPoint(pt(6.0, 9.0));
+                    c.lineToPoint(pt(12.0, 3.0));
+                    stroke(&c, 3.4, 1.0);
+                }
+                // A dot that opens into a ring.
+                "dot" | "smalldot" => {
+                    let r = if style == "dot" { 3.4 } else { 2.1 };
+                    if *open {
+                        let at = NSPoint::new(x + (9.0 - r) * S, mid - r * S);
+                        stroke(&NSBezierPath::bezierPathWithOvalInRect(NSRect::new(at, NSSize::new(2.0 * r * S, 2.0 * r * S))), 2.0, 1.0);
+                    } else {
+                        disc(x + 9.0 * S, mid, r * S, 1.0);
+                    }
+                }
                 "arrow" => {
                     let line = polyline(&[(x + flip(3.0 * S), mid), (x + flip(15.0 * S), mid)]);
                     stroke(&line, 2.6, 1.0);

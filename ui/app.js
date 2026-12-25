@@ -3087,9 +3087,9 @@
     const hRow = el("div", "pill");
     const hideMode = async (mode) => { const r = await call("hide_mode", { mode }); if (!ok(r)) toast(errText(r), true); };
     hRow.append(btn("Hide", () => hideMode("hidden")), btn("Reveal", () => hideMode("revealed")), btn("Reveal all", () => hideMode("all")));
-    // Find a menu bar app (⌥⌘K): type, then Return or a click. A visible app is launched or brought forward; a hidden one reveals its whole section (Always hidden: everything), since there is no per-app reveal yet.
+    // Find a menu bar icon (⌥⌘K): type, then Return or a click opens its real menu, hidden or not. What you open often comes first.
     const hFind = el("input"), hList = el("div", "list applist");
-    hFind.type = "search"; hFind.placeholder = "Find a menu bar app  ⌥⌘K"; hFind.className = "find";
+    hFind.type = "search"; hFind.placeholder = "Find a menu bar icon  ⌥⌘K"; hFind.className = "find";
     let appsCache = null, appsAt = 0, hideCfg = null, appFolders = [];
     let hSel = -1; // the result the arrow keys point at; -1 = none, so Return takes the first
     const hRows = () => $$(".approw", hList);
@@ -3100,20 +3100,31 @@
       const folder = q.startsWith("folder:") ? appFolders.find((f) => f.name.toLowerCase() === q.slice(7)) : null;
       const scopes = new Map(appFolders.flatMap((f) => f.apps.map((id) => [id, f.name])));
       const byId = new Map(appsCache.map((a) => [a.id, a]));
+      const names = hideCfg?.icon_names || {}, uses = iconUses(), can = canOpenIcons();
+      const system = can ? SYS.map(([n, name]) => ({ id: "sys:" + n, name, sys: n, alias: SYS_ALIAS[n] })) : [];
+      const all = [...appsCache, ...system], keysOf = (a) => [a.id.startsWith("sys:") ? "" : a.id, a.name, a.alias, names[a.id], scopes.get(a.id)];
+      const secOf = (a) => (!hideCfg ? "hidden" : a.sys == null ? SECTION_OF(hideCfg, a.id) : hideCfg.system_items.includes(a.sys) ? "visible" : (hideCfg.system_always_hidden || []).includes(a.sys) ? "always" : "hidden");
+      // Your own short name first, then a name that starts with the text, then what you open most.
+      const rank = (a) => (q && names[a.id]?.toLowerCase() === q ? 0 : q && a.name.toLowerCase().startsWith(q) ? 1 : 2);
       const rows = folder ? folder.apps.map((id) => byId.get(id) || { id, name: id.split(".").pop() }) :
-        appsCache.filter((a) => !q || [a.id, a.name, scopes.get(a.id)].some((key) => key?.toLowerCase().includes(q))).slice(0, q ? 40 : 8);
-      const secOf = (a) => (hideCfg ? SECTION_OF(hideCfg, a.id) : "hidden");
-      swap(hList, JSON.stringify(rows.map((a) => [a.id, a.name, !!a.icon, secOf(a), scopes.get(a.id)])), () => [...rows.map((a) => {
+        all.filter((a) => (q ? keysOf(a).some((key) => key?.toLowerCase().includes(q)) : a.sys == null || uses[a.id] || secOf(a) !== "visible"))
+          .sort((a, b) => rank(a) - rank(b) || (uses[b.id] || 0) - (uses[a.id] || 0)).slice(0, q ? 40 : 10);
+      swap(hList, JSON.stringify(rows.map((a) => [a.id, a.name, !!a.icon, secOf(a), scopes.get(a.id), names[a.id], can])), () => [...rows.map((a) => {
         const sec = secOf(a), r = el("button", "li approw");
-        const inFolder = scopes.get(a.id);
-        r.append(appIcon(a), el("span", "grow", a.name), el("span", "tag " + sec, inFolder || SECTION_NAME[sec]));
-        if (!inFolder && sec !== "visible") r.title = sec === "always" ? "Reveals everything, Always hidden included" : "Reveals the Hidden section";
-        r.addEventListener("click", async () => {
-          const x = inFolder || sec === "visible" ? await call("launch_app", { id: a.id }) : await call("hide_mode", { mode: sec === "always" ? "all" : "revealed" });
-          if (ok(x)) closeWindow(); else toast(errText(x), true);
-        });
+        const inFolder = scopes.get(a.id), title = el("span", "grow", a.name);
+        if (names[a.id]) title.append(el("small", "", " " + names[a.id]));
+        r.append(a.sys == null ? appIcon(a) : tpl(`<span class="sysico">${icon(SYS_ICON[a.sys])}</span>`), title, el("span", "tag " + sec, inFolder || SECTION_NAME[sec]));
+        r.title = can ? "Opens its menu. Right-click for the app" : "Opens the app";
+        const open = async (own) => {
+          const x = await call(...(own ? ["icon_open", { id: a.id }] : ["launch_app", { id: a.id }]));
+          if (!ok(x)) { toast(errText(x), true); return; }
+          countIconUse(a.id);
+          if (own && x !== "Opened") toast(x); else closeWindow();
+        };
+        r.addEventListener("click", () => open(can));
+        if (a.sys == null) r.addEventListener("contextmenu", (e) => { e.preventDefault(); open(false); });
         return r;
-      }), ...(rows.length ? [] : [el("div", "sub", "No running app matches.")])]);
+      }), ...(rows.length ? [] : [el("div", "sub", "No icon matches.")])]);
       hSel = Math.min(hSel, hRows().length - 1); hRows().forEach((r, k) => r.classList.toggle("hi", k === hSel));
     };
     hFind.addEventListener("input", () => { hSel = -1; drawApps(); });
@@ -3127,7 +3138,8 @@
       // Re-read every few seconds: apps launched or quit since the last look must show up.
       if (appsCache && Date.now() - appsAt < 5000) return;
       appsAt = Date.now();
-      const [a, s] = await Promise.all([call("running_apps"), call("settings_get")]);
+      const [a, s, h] = await Promise.all([call("running_apps"), call("settings_get"), call("hide_status")]);
+      hideSupported = ok(h) && !!h.supported;
       if (ok(a)) appsCache = a.filter((x) => x.id !== "com.apple.systemuiserver");
       if (ok(s)) { hideCfg = s.hide; appFolders = s.layouts?.folders || []; }
       drawApps();
@@ -3622,7 +3634,7 @@
   // ------------------------------------------------------------ settings
   const MODS = [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"], ["net", "Network speed"], ["batt", "Battery"], ["ping", "Ping"], ["temp", "CPU temperature"], ["wifi", "Wi-Fi signal"], ["clock", "Clock"], ["timer", "Timer"], ["awake", "Keep awake (click toggles)"], ["power", "Power draw (W)"], ["fan", "Fan speed"], ["date", "Date"], ["today", "Data used today"], ["load", "Load average"], ["privacy", "Camera and mic in use"], ["vpn", "VPN status and exit location"], ["meeting", "Next meeting (needs Calendars access)"], ["reminders", "Reminders due (needs Reminders access)"], ["focus", "Focus status (needs Full Disk Access)"], ["btbatt", "Bluetooth batteries"], ["audio", "Audio output"], ["weather", "Weather (set a location below)"], ["timemachine", "Time Machine"], ["countdown", "Countdown"], ["hotspot", "Phone hotspot (data, speed, time)"]];
   const appNames = {};
-  const EXTRA_NAMES = { airdrop: "AirDrop", lock: "Lock screen" };
+  const EXTRA_NAMES = { airdrop: "AirDrop", lock: "Lock screen", media: "Playback", shortcuts: "Shortcuts menu", users: "Accounts", siri: "Siri", quicknote: "Quick Note", notifications: "Notification Center" };
   const isExtra = (id) => id in EXTRA_NAMES || /^(app|sc|sep):/.test(id);
   const modName = (id) => (MODS.find((m) => m[0] === id) || [])[1] || EXTRA_NAMES[id]
     || (id.startsWith("app:") ? "Open " + (appNames[id.slice(4)] || id.slice(4)) : id.startsWith("sc:") ? "Shortcut: " + id.slice(3) : id.startsWith("sep:") ? "Separator" : id);
@@ -3630,8 +3642,23 @@
   // What each module can draw; modules missing here have one fixed look.
   const ONE = ["auto", "text", "gauge", "ring", "pie"], ALL = [...ONE, "bars", "line"];
   const STYLE_OPTS = { cpu: ALL, mem: ALL, gpu: ALL, ping: [...ALL, "status"], net: ["auto", "text", "bars", "line"], batt: ["auto", "text", "ring", "pie"], disk: ONE, temp: ONE, power: ONE, fan: ONE, timer: ONE, load: ONE, vpn: ["auto", "text"] };
+  /** Items that can leave the menu bar while idle: id, label, macOS only. */
+  const ONLY_ACTIVE = [["focus", "Focus", true], ["timemachine", "Time Machine", true], ["timer", "Timer"], ["awake", "Keep awake"], ["vpn", "VPN"]];
   const MENU_NAMES = [["stats", "Stats rows"], ["sparkline", "Ping graph and loss"], ["copy", "Copy stats"], ["numbers", "Numbers only"], ["hide", "Hide icons"], ["awake", "Keep awake"], ["powerbank", "Power bank mode"], ["lid", "Lid action"], ["schedule", "Scheduled power"], ["timer", "Timer"], ["pause", "Pause monitoring"]];
   const SYS = [[2, "Clock"], [8, "Control Center"], [6, "Wi-Fi"], [1, "Bluetooth"], [0, "Battery"], [5, "Sound"], [3, "Displays"], [4, "Keyboard"], [7, "Screen Mirroring"]];
+  /** Other names people type for macOS's own icons. */
+  const SYS_ALIAS = { 2: "time date notification center", 8: "cc", 6: "wlan wifi network", 1: "bt", 0: "power batt", 5: "volume audio", 3: "screen brightness", 4: "input source language", 7: "airplay" };
+  /** Clicks on real icons need the menu bar of macOS 27. */
+  let hideSupported = false;
+  const canOpenIcons = () => hideSupported;
+  /** How often each icon was opened from the finder, on this Mac only. */
+  const iconUses = () => { try { const u = JSON.parse(pref("icon-uses", "{}")); return u && typeof u === "object" ? u : {}; } catch { return {}; } };
+  function countIconUse(id) {
+    const u = iconUses(); u[id] = (Number(u[id]) || 0) + 1;
+    // Halved now and then, so an icon you used a lot last year does not stay on top.
+    const top = Math.max(...Object.values(u)); if (top > 50) for (const k in u) { u[k] = Math.floor(u[k] / 2); if (!u[k]) delete u[k]; }
+    setPref("icon-uses", JSON.stringify(u));
+  }
   const SYS_ICON = { 2: "clock", 8: "sliders", 6: "wifi", 1: "bt", 0: "batt", 5: "music", 3: "sun", 4: "keyboard", 7: "laptop" };
   const SPEEDS = [[1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"]];
   // [id, title, icon, tile colour, lead]
@@ -3882,32 +3909,37 @@
   // the setting and restarts the system's menu bar items, so the change shows straight away.
   const GAPS = [[4, "Tight"], [8, "Compact"], [12, "Roomy"], [null, "macOS default"]];
   function spacingRow() {
+    const range = el("input"); range.type = "range"; range.min = 1; range.max = 28; range.setAttribute("aria-label", "Icon spacing in pixels");
     const prev = tpl(`<div class="mbprev" aria-hidden="true">${["activity", "bt", "wifi", "batt"].map(icon).join("")}<b>9:41</b></div>`);
     const seg = el("div", "vseg"); seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", "Icon spacing");
     let cur = null;
     // macOS draws its default at about 16 pt; the preview shows that.
-    const show = (v) => { cur = v; prev.style.setProperty("--g", v ?? 16); $$("button", seg).forEach((b) => { const on = b.value === String(v); b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }); };
+    const show = (v) => { cur = v; range.value = v ?? 16; range.setAttribute("aria-valuetext", v == null ? "macOS default" : v + " pixels"); prev.style.setProperty("--g", v ?? 16); $$("button", seg).forEach((b) => { const on = b.value === String(v); b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }); };
     const draw = () => {
       const opts = GAPS.some(([v]) => v === cur) ? GAPS : [...GAPS.slice(0, -1), [cur, cur + " px"], GAPS.at(-1)].sort((a, b) => (a[0] ?? 99) - (b[0] ?? 99));
       seg.replaceChildren(...opts.map(([v, label]) => {
         const b = el("button", "", label); b.value = String(v); b.setAttribute("role", "radio");
-        b.addEventListener("click", async () => {
-          if (v === cur || seg.classList.contains("busy")) return;
-          const was = cur; show(v); seg.classList.add("busy");
-          const r = await call("icon_spacing_set", { px: v });
-          const r2 = ok(r) ? await call("menubar_restart") : r;
-          seg.classList.remove("busy");
-          if (ok(r2)) flash(v == null ? "Back to macOS's spacing" : `Icons ${v} px apart`); else { show(was); flash(errText(r2)); }
-        });
+        b.addEventListener("click", () => apply(v));
         return b;
       }));
       show(cur);
     };
+    const apply = async (v) => {
+      if (v === cur || seg.classList.contains("busy")) return;
+      const was = cur; show(v); seg.classList.add("busy"); range.disabled = true;
+      const r = await call("icon_spacing_set", { px: v });
+      const r2 = ok(r) ? await call("menubar_restart") : r;
+      seg.classList.remove("busy"); range.disabled = false;
+      if (ok(r2)) { flash(v == null ? "Back to macOS's spacing" : `Icons ${v} px apart`); draw(); } else { show(was); flash(errText(r2)); }
+    };
+    // The preview follows the slider; the menu bar changes once it is let go.
+    range.addEventListener("input", () => prev.style.setProperty("--g", range.value));
+    range.addEventListener("change", () => apply(Number(range.value)));
     draw();
     call("icon_spacing_get").then((v) => { if (ok(v)) { cur = v; draw(); } });
     const r = el("div", "set col");
     const t = el("div", "t", "Icon spacing"); t.append(el("small", "", "Room between all menu bar icons. Other apps follow when they restart."));
-    r.append(t, wrapEl("spc", seg, prev));
+    r.append(t, wrapEl("spc", seg, prev), range);
     return r;
   }
 
@@ -3960,6 +3992,10 @@
       row("Shortcut button", "Runs a Shortcut from the Shortcuts app", wrapEl("pill", scIn, btn("Add", () => { const n = scIn.value.trim(); if (n) { add("sc:" + n); scIn.value = ""; } }))),
       row("Separator", "A thin divider; ⌘-drag it anywhere", btn("Add", () => { let n = 1; while (S.bar.includes("sep:" + n)) n++; add("sep:" + n); })),
       row("AirDrop · Lock screen", null, wrapEl("pill", btn("Add AirDrop", () => add("airdrop")), btn("Add Lock", () => add("lock")))),
+      row("Playback", "Previous, play or pause, and next. With Accessibility allowed it works with every player, else with Music and Spotify", btn("Add", () => add("media"))),
+      row("Shortcuts menu", "All your Shortcuts by folder, one click to run", btn("Add", () => add("shortcuts"))),
+      row("Accounts", "Switches to another account on this Mac, or locks the screen", btn("Add", () => add("users"))),
+      row("Siri · Quick Note · Notification Center", null, wrapEl("pill", btn("Add Siri", () => add("siri")), btn("Add Quick Note", () => add("quicknote")), btn("Add Notification Center", () => add("notifications")))),
     ];
     // F12: the countdown list editor. Rows with a blank label or a bad date are dropped by the backend.
     const cdEditor = () => {
@@ -4051,12 +4087,30 @@
         macOnly(row("Power log", "Shows sleep and wake reasons. Each reading takes about 15 seconds of CPU, at most every 5 minutes", onoff(S.battery, "power_log"))),
         row("End of life at", "% battery health that counts as worn out for the aging forecast (50\u201395)", amount(S.battery, "eol_pct", 50, 95, "%")),
         row("Charge graph window", "Minutes of battery history shown on the charge-rate graph (60\u20131440)", amount(S.battery, "graph_minutes", 60, 1440, "min"))),
-      group("Right-click menu", (() => {
+      group("Show only while active", (() => {
         const box = el("div", "mods"), w = el("div", "set col");
-        MENU_NAMES.forEach(([id, label]) => box.append(checkLabel(label, !(S.menu_hide || []).includes(id), (on) => { S.menu_hide = (S.menu_hide || []).filter((x) => x !== id); if (!on) S.menu_hide.push(id); save(); })));
-        w.append(el("div", "t", "Items the menu shows"), box); return w;
+        ONLY_ACTIVE.forEach(([id, label, mac]) => { const c = checkLabel(label, (S.bar_only_active || []).includes(id), (on) => { S.bar_only_active = (S.bar_only_active || []).filter((x) => x !== id); if (on) S.bar_only_active.push(id); save(); }); box.append(mac ? macOnly(c) : c); });
+        const t = el("div", "t", "These leave the menu bar while nothing is going on"); t.append(el("small", "", "For the ones you ticked above"));
+        w.append(t, box); return w;
       })()),
-      macOnly(adv(group("Extras", ...extrasRows, note("App launchers, Shortcut buttons, separators, AirDrop and Lock. Each gets its own item; untick one above to remove it.")))),
+      group("Right-click menu", (() => { // the same on each of your items, separators too
+        const box = el("div", "mods2"), w = el("div", "set col");
+        const order = () => { const o = S.menu_order || []; return [...o, ...MENU_NAMES.map(([id]) => id).filter((id) => !o.includes(id))]; };
+        const draw = () => rebuild(box, () => order().map((id, i, all) => {
+          const label = MENU_NAMES.find((m) => m[0] === id)[1], on = !(S.menu_hide || []).includes(id), r = el("div", "modrow" + (on ? "" : " off")), cb = checkbox("", on);
+          cb.setAttribute("aria-label", label);
+          cb.addEventListener("change", () => { S.menu_hide = (S.menu_hide || []).filter((x) => x !== id); if (!cb.checked) S.menu_hide.push(id); save(); draw(); });
+          const swapWith = (j) => { const o = [...all]; [o[i], o[j]] = [o[j], o[i]]; S.menu_order = o; save(); draw(); };
+          const up = btn("↑", () => swapWith(i - 1), "mini"), dn = btn("↓", () => swapWith(i + 1), "mini");
+          up.setAttribute("aria-label", `Move ${label} up`); dn.setAttribute("aria-label", `Move ${label} down`);
+          up.disabled = i === 0; dn.disabled = i === all.length - 1;
+          r.append(cb, el("span", "grow", label), wrapEl("updown", up, dn)); return r;
+        }));
+        draw();
+        const reset = btn("Default order", () => { S.menu_order = []; save(); draw(); }, "mini");
+        w.append(el("div", "t", "Tick what the menu shows, and set the order"), box, reset); return w;
+      })()),
+      macOnly(adv(group("Extras", ...extrasRows, note("Each gets its own item in the menu bar. Untick one above to remove it.")))),
       macOnly(group("Troubleshooting", row("Items not showing?", "Allow Top Frame in System Settings › Menu Bar (macOS 26 and later), or show fewer modules.", btn("Open Menu Bar settings", () => call("open_menubar_settings").then(failToast))))),
     ];
   }
@@ -4416,6 +4470,98 @@
   }
   const accessBtn = (label, then, cls) => btn(label, () => { askAccess(then); }, cls);
 
+  /** A switch for something that clicks for you: macOS is asked for Accessibility when it goes on. */
+  function axSwitch(o, k) {
+    const c = onoff(o, k);
+    c.addEventListener("change", () => { if (o[k]) call("accessibility", { ask: true }); });
+    return c;
+  }
+
+  /** The real icons in the order they have on the menu bar, with buttons that move them. */
+  function orderGroup() {
+    const box = el("div", "mods2");
+    const read = async () => {
+      const r = await call("icon_list");
+      if (!ok(r)) {
+        const a = await call("accessibility");
+        box.replaceChildren(wrapEl("perm-hint", note(errText(r)), ...(ok(a) && !a.allowed ? [btn("Allow Accessibility", async () => { const x = await call("accessibility", { ask: true }); if (ok(x) && x.allowed) read(); else flash("Switch on Top Frame in the window that opened, then come back"); }, "primary")] : [])));
+        return;
+      }
+      const icons = r.icons.filter((i) => i.id !== "sys:2"); // the clock always stays at the right end
+      rebuild(box, () => icons.map((it, i) => {
+        const line = el("div", "modrow"), name = it.name || it.id, sys = /^sys:(\d)$/.exec(it.id);
+        const go = async (other, after) => {
+          $$("button", box).forEach((b) => (b.disabled = true));
+          const x = await call("icon_move", { id: it.id, next_to: other.id, after });
+          flash(ok(x) ? x : errText(x)); read();
+        };
+        const left = btn("←", () => go(icons[i - 1], false), "mini"), right = btn("→", () => go(icons[i + 1], true), "mini");
+        left.setAttribute("aria-label", `Move ${name} left`); right.setAttribute("aria-label", `Move ${name} right`);
+        left.disabled = i === 0; right.disabled = i === icons.length - 1;
+        line.append(sys ? tpl(`<span class="sysico">${icon(SYS_ICON[sys[1]])}</span>`) : appIcon((ctxData.apps || []).find((a) => a.id === it.id) || it), el("span", "grow", name), wrapEl("updown", left, right));
+        return line;
+      }));
+      if (!icons.length) box.replaceChildren(el("div", "sub", "No icons found."));
+    };
+    const w = el("div", "set col"), t = el("div", "t", "Left to right, as on the menu bar");
+    t.append(el("small", "", "macOS lets an icon move only by dragging it with ⌘ held. Top Frame does that for you, so the pointer is busy for a second. Reveal hidden icons first to move them too."));
+    w.append(t, box, btn("Show my icons", read, "mini"));
+    return group("Order", w);
+  }
+
+  /** Records a key combination on a button. `done` gets it, or "" for none. */
+  function recordKeys(b, draw, done) {
+    const stop = () => { document.removeEventListener("keydown", onKey, true); stopRecording = null; b.classList.remove("rec"); draw(); };
+    const onKey = (e) => {
+      if (e.key === "Tab") { stop(); return; }
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === "Escape") { stop(); return; }
+      if (e.key === "Backspace" || e.key === "Delete") { done(""); stop(); return; }
+      if (!bindable(e.code)) return;
+      const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Cmd"].filter(Boolean);
+      if (!mods.length) { b.textContent = "Add ⌘, ⌥ or ⌃"; return; }
+      done([...mods, e.code].join("+")); stop();
+    };
+    b.addEventListener("click", () => { if (b.classList.contains("rec")) { stop(); return; } stopRecording?.(); stopRecording = stop; b.focus(); b.classList.add("rec"); b.textContent = "Type the keys, Esc to cancel"; document.addEventListener("keydown", onKey, true); });
+    b.addEventListener("blur", () => { if (b.classList.contains("rec")) stop(); });
+  }
+
+  /** Short names for the finder, and a shortcut of its own for an icon. */
+  function iconGroup(H, apps) {
+    H.icon_names ||= {}; H.icon_keys ||= {};
+    const box = el("div", "mods2"), pick = el("select"), added = new Set();
+    pick.setAttribute("aria-label", "Icon to name");
+    const known = [...SYS.map(([n, name]) => ({ id: "sys:" + n, name })), ...apps];
+    const nameOf = (id) => known.find((a) => a.id === id)?.name || id;
+    const used = (keys, id) => [...ctxData.hotkeys.filter((h) => hotkeyNow(h) === keys).map((h) => h.what), ...Object.keys(H.icon_keys).filter((k) => k !== id && H.icon_keys[k] === keys).map(nameOf)][0];
+    const draw = () => {
+      const ids = [...new Set([...Object.keys(H.icon_names), ...Object.keys(H.icon_keys), ...added])];
+      rebuild(box, () => ids.map((id) => {
+        const line = el("div", "modrow"), short = el("input", "shortname"), key = el("button", "keyrec"), name = nameOf(id);
+        short.type = "text"; short.maxLength = 40; short.placeholder = "Short name"; short.value = H.icon_names[id] || ""; short.setAttribute("aria-label", `Short name for ${name}`);
+        short.addEventListener("change", () => { const v = short.value.trim(); if (v) H.icon_names[id] = v; else delete H.icon_names[id]; added.add(id); save(); });
+        const label = () => { key.textContent = accelText(H.icon_keys[id] || ""); key.setAttribute("aria-label", `Shortcut that opens ${name}: ${key.textContent}`); };
+        recordKeys(key, label, (keys) => {
+          added.add(id);
+          const other = keys && used(keys, id);
+          if (other) { flash(`${accelText(keys)} is already used by ${other}`); return; }
+          if (keys) { H.icon_keys[id] = keys; call("accessibility", { ask: true }); } else delete H.icon_keys[id];
+          save();
+        });
+        label();
+        const gone = btn("×", () => { delete H.icon_names[id]; delete H.icon_keys[id]; added.delete(id); save(); draw(); }, "mini"); gone.setAttribute("aria-label", `Remove the name and shortcut of ${name}`);
+        line.append(el("span", "grow", name), short, key, gone); return line;
+      }));
+      pick.replaceChildren(el("option", "", "Add an icon…"), ...known.filter((a) => !ids.includes(a.id)).map((a) => { const o = el("option", "", a.name); o.value = a.id; return o; }));
+    };
+    pick.addEventListener("change", () => { if (pick.value) { added.add(pick.value); draw(); } });
+    draw();
+    const w = el("div", "set col"), t = el("div", "t", "Names and shortcuts");
+    t.append(el("small", "", "The finder (⌥⌘K) knows an icon by its short name too. A shortcut opens the icon's menu, hidden or not"));
+    w.append(t, box, pick);
+    return group("Single icons", w);
+  }
+
   function hideGroups() {
     const { hide, apps } = ctxData, H = S.hide;
     let redrawLanes = () => {};
@@ -4453,6 +4599,7 @@
       row("Keep other apps visible", "Off: every app that is not in Visible hides", showNew),
       row("Hide only what I pick", "Lets Top Frame use macOS's own switch for each app. One click in the window that opens", wrapEl("pill", access, allow)),
       row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
+      row("Clicks on the clock", "While other macOS items are hidden, the clock ignores clicks. On: Top Frame passes them on, so Notification Center opens. Needs Accessibility and Input Monitoring", axSwitch(H, "clock_click")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
     // Hover, click-away and middle click need a global mouse monitor, which macOS only delivers with
     // Input Monitoring; without it they silently do nothing, so say so (#114).
@@ -4466,9 +4613,12 @@
       adv(row("Middle click reveals everything", "Always hidden apps too", onoff(H, "middle_click_all"))),
       adv(row("Click empty menu bar space", "Reveals or hides. Clicks that open a menu or hit an icon are ignored", onoff(H, "empty_click"))),
       adv(row("Right click empty menu bar space", "Reveals or hides too, the same as a left click there", onoff(H, "empty_right_click"))),
+      adv(row("Double-click empty menu bar space", "Reveals everything, Always hidden apps too", onoff(H, "empty_double"))),
       adv(row("Hover width", "How much of the menu bar's right side reveals on hover", choose([...new Set([25, 45, 65, H.hover_width])].sort((a, b) => a - b).map((v) => [v, v + "%"]), H, "hover_width"))),
-      row("Chevron in the menu bar", "Click reveals or hides, double-click reveals everything", onoff(H, "chevron")),
-      adv(row("Chevron style", null, choose([["chevron", "Chevrons"], ["arrow", "Arrow"], ["dots", "Dots"], ["eye", "Eye"], ["line", "Line"], ["circle", "Circle"], ["grid", "Grid"], ["panel", "Panel"], ["twodots", "Two dots"]], H, "chevron_style"))),
+      row("Chevron in the menu bar", "Click reveals or hides, double-click reveals everything, ⌥-click only what is Always hidden", onoff(H, "chevron")),
+      adv(row("Chevron style", null, choose([["chevron", "Chevrons"], ["wide", "Wide chevron"], ["arrow", "Arrow"], ["dots", "Dots"], ["twodots", "Two dots"], ["dot", "Dot"], ["smalldot", "Small dot"], ["eye", "Eye"], ["line", "Line"], ["circle", "Circle"], ["grid", "Grid"], ["panel", "Panel"]], H, "chevron_style"))),
+      row("Chevron click", "The list opens an icon's menu without moving the rest of the bar", choose([["bar", "Brings the icons back"], ["list", "Lists them in a menu"]], H, "reveal_as", "bar")),
+      adv(row("Chevron position", "Among Top Frame's own items", choose([[false, "Left end"], [true, "Right end"]], H, "chevron_right"))),
       note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts.")));
     if (apps) {
       // Layout editor: drag app chips between the three sections (or use the arrow on a chip, or ← → on a focused chip).
@@ -4537,18 +4687,28 @@
       r.classList.add("sysrow"); r.prepend(tpl(`<span class="sysico">${icon(SYS_ICON[id])}</span>`));
       return r;
     })));
+    H.when_battery ||= ""; H.when_wifi ||= ""; H.show_on ||= []; H.live_activities ??= true;
+    out.push(group("When it matters", note("A hidden icon comes back by itself while it has something to say, and hides again after."),
+      row("Battery", null, choose([["", "Stays hidden"], ["battery", "On battery power"], ["below20", "Below 20 %"], ["below30", "Below 30 %"], ["below40", "Below 40 %"], ["charging", "While charging"], ["charging_or_low", "Charging, or below 20 %"]], H, "when_battery")),
+      row("Wi-Fi", null, choose([["", "Stays hidden"], ["off_network", "When the network is gone"], ["off_network_or_hotspot", "Network gone, or on a phone's hotspot"]], H, "when_wifi")),
+      row("Live Activities", "macOS cannot show them while one of its own items is hidden. On: those items come back for as long as an activity runs", onoff(H, "live_activities"))));
+    out.push(orderGroup(), iconGroup(H, apps || []));
     if (folderEditor) out.push(group("Folders & layouts", folderEditor));
     // Per-display bar (#265): AppKit has no per-screen status item, so Top Frame shows the item
     // list of the display hosting the menu bar. Everything here is the global `bar` unless a
     // display is named below.
     const MINIMAL_BAR = ["cpu", "mem", "clock"]; // what "minimal" means; the global bar is the rest
-    const dispRows = el("div");
+    const dispRows = el("div"), dispHide = el("div");
+    out.push(group("Hiding per display", dispHide, note("The display your pointer is on decides for all of them, because macOS shows the same icons on each.")));
     const displays = group("Bar per display",
       dispRows,
       note("macOS shows one menu bar item across displays, so Top Frame follows the display you are on. A display left off follows the full bar."));
     (async () => {
       const r = await call("displays");
-      if (!ok(r)) { say(dispRows, r); return; }
+      if (!ok(r)) { say(dispRows, r); say(dispHide, r); return; }
+      dispHide.replaceChildren(...r.map((d) => row(d.name + (d.active ? " (this one)" : ""), null, select([["", "Hides icons"], ["show", "Shows every icon"]], () => (H.show_on.includes(d.name) ? "show" : ""), (to) => {
+        H.show_on = H.show_on.filter((x) => x !== d.name); if (to) H.show_on.push(d.name);
+      }))));
       dispRows.replaceChildren(...r.map((d) => {
         const box = el("input"); box.type = "checkbox"; box.checked = !!d.custom; box.setAttribute("aria-label", `Minimal bar on ${d.name}`);
         box.addEventListener("change", () => {

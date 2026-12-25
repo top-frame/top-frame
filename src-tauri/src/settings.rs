@@ -42,7 +42,10 @@ pub const MODULES: [&str; 28] = [
 /// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
 pub const STYLES: [&str; 8] = ["auto", "bars", "line", "gauge", "ring", "pie", "text", "status"];
-pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line", "circle", "grid", "panel", "twodots"];
+pub const CHEVRON_STYLES: [&str; 12] =
+    ["chevron", "wide", "arrow", "dots", "twodots", "dot", "smalldot", "eye", "line", "circle", "grid", "panel"];
+/// Items that can hide themselves while they have nothing to say (`bar_only_active`).
+pub const ONLY_ACTIVE: [&str; 5] = ["focus", "timemachine", "timer", "awake", "vpn"];
 /// Version of the settings file layout this build writes. A file without `schema` is version 0.
 /// New migrations go in `Settings::migrate`, and each one is covered by a test that starts from a
 /// fixture of the release it came from.
@@ -52,11 +55,13 @@ pub static ONLY_PICKS_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::At
 /// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
 static ADJUSTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
-pub const HOTKEYS: [(&str, &str, &str); 9] = [
+pub const HOTKEYS: [(&str, &str, &str); 11] = [
     ("toggle", "Alt+Cmd+Comma", "Reveal or hide menu bar icons"),
     ("reveal_all", "Ctrl+Alt+Cmd+Comma", "Reveal every icon"),
+    ("reveal_always", "", "Reveal only what is Always hidden"),
     ("dashboard", "Alt+Cmd+Period", "Open the dashboard"),
-    ("find", "Alt+Cmd+KeyK", "Find a menu bar app"),
+    ("find", "Alt+Cmd+KeyK", "Find a menu bar icon"),
+    ("notifications", "", "Open Notification Center"),
     ("awake", "Alt+Cmd+KeyA", "Keep awake on or off"),
     ("pause", "Alt+Cmd+KeyP", "Pause or resume monitoring"),
     ("timer", "", "Start or stop a 25 minute focus timer"),
@@ -409,6 +414,26 @@ pub struct HideSettings {
     pub empty_right_click: bool,
     /// Apps that stay visible during a Meeting, on top of the bare bar (clock and Top Frame).
     pub meeting_visible: Vec<String>,
+    /// When a hidden battery icon comes back by itself (`moments::BATTERY_RULES`); empty never.
+    pub when_battery: String,
+    /// The same for Wi-Fi (`moments::WIFI_RULES`).
+    pub when_wifi: String,
+    /// Names of the displays where every icon stays while the pointer is on them.
+    pub show_on: Vec<String>,
+    /// Lets the allow-list go while a Live Activity runs, because macOS hides it otherwise.
+    pub live_activities: bool,
+    /// Passes a click on the clock on to macOS, which ignores it while other items of its own are hidden.
+    pub clock_click: bool,
+    /// What a click on the chevron does: `bar` brings the hidden icons back, `list` shows them in a menu.
+    pub reveal_as: String,
+    /// The chevron sits at the right end of Top Frame's items instead of the left one.
+    pub chevron_right: bool,
+    /// Two clicks on empty menu bar space reveal Always Hidden as well.
+    pub empty_double: bool,
+    /// Your own short names for icons, for the finder: a bundle id, or `sys:` and macOS's number of the item.
+    pub icon_names: BTreeMap<String, String>,
+    /// A global shortcut that opens an icon's menu, by the same ids.
+    pub icon_keys: BTreeMap<String, String>,
 }
 
 impl Default for HideSettings {
@@ -433,6 +458,16 @@ impl Default for HideSettings {
             hover_width: 45,
             empty_right_click: false,
             meeting_visible: vec![],
+            when_battery: String::new(),
+            when_wifi: String::new(),
+            show_on: vec![],
+            live_activities: true,
+            clock_click: false,
+            reveal_as: "bar".into(),
+            chevron_right: false,
+            empty_double: false,
+            icon_names: BTreeMap::new(),
+            icon_keys: BTreeMap::new(),
         }
     }
 }
@@ -798,6 +833,10 @@ pub struct Settings {
     pub hotkeys: BTreeMap<String, String>,
     /// `MENU_ITEMS` left out of the tray menu.
     pub menu_hide: Vec<String>,
+    /// The order of the right-click menu's entries, by `MENU_ITEMS` id; empty for Top Frame's own.
+    pub menu_order: Vec<String>,
+    /// Menu bar items (`ONLY_ACTIVE`) that show only while they are active: a Focus is on, a backup runs, ….
+    pub bar_only_active: Vec<String>,
     /// Updates include beta releases (GitHub pre-releases).
     pub update_beta: bool,
     /// Packet loss at or above this percent turns the PingBar ring amber, `loss_bad_pct` red.
@@ -957,6 +996,8 @@ impl Default for Settings {
             hide: HideSettings::default(),
             hotkeys: BTreeMap::new(),
             menu_hide: vec![],
+            menu_order: vec![],
+            bar_only_active: vec![],
             update_beta: false,
             loss_warn_pct: 3,
             loss_bad_pct: 10,
@@ -1133,10 +1174,18 @@ pub fn valid_page_url(u: &str) -> bool {
 /// `sep:<n>`, `app:<bundle id>`, `sc:<Shortcut name>`).
 pub fn valid_module(m: &str) -> bool {
     MODULES.contains(&m)
-        || matches!(m, "airdrop" | "lock")
+        || crate::bar::SIMPLE_EXTRAS.contains(&m)
         || m.strip_prefix("sep:").is_some_and(|n| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
         || m.strip_prefix("app:").is_some_and(valid_bundle_id)
         || m.strip_prefix("sc:").is_some_and(|n| (1..=64).contains(&n.chars().count()) && !n.chars().any(char::is_control))
+}
+
+/// An icon on the menu bar: an app's bundle id, or `sys:N` for one of macOS's own.
+pub(crate) fn valid_icon_id(id: &str) -> bool {
+    match id.strip_prefix("sys:") {
+        Some(n) => n.len() == 1 && ("0"..="8").contains(&n),
+        None => valid_bundle_id(id),
+    }
 }
 
 pub(crate) fn valid_bundle_id(s: &str) -> bool {
@@ -1349,6 +1398,10 @@ impl Settings {
         self.hotkeys.retain(|k, v| HOTKEYS.iter().any(|h| h.0 == k) && valid_hotkey(v));
         self.menu_hide.retain(|m| MENU_ITEMS.contains(&m.as_str()));
         dedupe(&mut self.menu_hide);
+        self.menu_order.retain(|m| MENU_ITEMS.contains(&m.as_str()));
+        dedupe(&mut self.menu_order);
+        self.bar_only_active.retain(|m| ONLY_ACTIVE.contains(&m.as_str()));
+        dedupe(&mut self.bar_only_active);
         self.loss_warn_pct = self.loss_warn_pct.clamp(1, 100);
         self.loss_bad_pct = self.loss_bad_pct.clamp(self.loss_warn_pct, 100);
         self.sep_opacity = self.sep_opacity.clamp(10, 100);
@@ -1454,6 +1507,20 @@ impl Settings {
         dedupe(&mut h.meeting_visible);
         h.meeting_visible.truncate(200);
         one_of(&mut h.chevron_style, &CHEVRON_STYLES, "chevron");
+        one_of(&mut h.reveal_as, &["bar", "list"], "bar");
+        for (rule, known) in
+            [(&mut h.when_battery, &crate::moments::BATTERY_RULES[..]), (&mut h.when_wifi, &crate::moments::WIFI_RULES[..])]
+        {
+            if !known.contains(&rule.as_str()) {
+                rule.clear();
+            }
+        }
+        h.show_on.retain(|d| !d.is_empty() && d.chars().count() <= 128 && !d.chars().any(char::is_control));
+        dedupe(&mut h.show_on);
+        h.show_on.truncate(16);
+        h.icon_names
+            .retain(|id, name| valid_icon_id(id) && (1..=40).contains(&name.trim().chars().count()) && !name.chars().any(char::is_control));
+        h.icon_keys.retain(|id, keys| valid_icon_id(id) && !keys.is_empty() && keys.len() <= 64 && keys.is_ascii());
         h.system_items.retain(|i| (0..=8).contains(i));
         h.system_items.sort_unstable();
         h.system_items.dedup();
@@ -2165,7 +2232,7 @@ mod tests {
         assert_eq!(s.hotkeys.len(), 1);
         assert_eq!((s.awake.schedule_days.clone(), s.awake.schedule_to), (vec![0, 2], 1440));
         assert_eq!((s.alerts.break_min, s.alerts.quiet_from), (10, 23));
-        assert!(valid_module("date") && valid_module("privacy") && STYLES.contains(&"status") && CHEVRON_STYLES.len() == 9);
+        assert!(valid_module("date") && valid_module("privacy") && STYLES.contains(&"status") && CHEVRON_STYLES.len() == 12);
     }
 
     #[test]

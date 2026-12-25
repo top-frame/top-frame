@@ -379,6 +379,7 @@ body.settings-body { background: var(--panel); }
 .modrow .updown { display: contents; } /* only a box with large text, where the arrows wrap as a pair */
 .mods { display: flex; flex-wrap: wrap; gap: 6px; }
 .set .modrow input.iconin { width: 64px; }
+.set .modrow input.shortname { width: 120px; flex: none; padding: 3px 8px; font-size: 12px; }
 .modrow .iconin { width: 60px; flex: none; padding: 3px 6px; font-size: 12px; }
 .mods label { display: inline-flex; gap: 6px; align-items: center; padding: 5px 12px; border-radius: 99px; background: var(--well); cursor: pointer; font-size: 12px; }
 .cli { margin: 0 0 12px; padding: 11px 13px; border-radius: calc(12px * var(--sq)); background: var(--well); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }

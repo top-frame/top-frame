@@ -99,8 +99,12 @@ pub struct Ctx {
 /// Dimble-style extras: launchers, buttons and separators with their own item even in the
 /// single-item layout, and never part of the combined picture.
 pub fn is_extra(m: &str) -> bool {
-    matches!(m, "airdrop" | "lock") || m.starts_with("app:") || m.starts_with("sc:") || m.starts_with("sep:")
+    SIMPLE_EXTRAS.contains(&m) || m.starts_with("app:") || m.starts_with("sc:") || m.starts_with("sep:")
 }
+
+/// Items of Top Frame's own that do something instead of showing a number.
+pub const SIMPLE_EXTRAS: [&str; 8] =
+    ["airdrop", "lock", "siri", "quicknote", "media", "notifications", crate::itemmenu::SHORTCUTS, crate::itemmenu::USERS];
 
 /// Runs an extra's click; false for anything else.
 fn click_extra(module: &str) -> bool {
@@ -115,6 +119,10 @@ fn click_extra(module: &str) -> bool {
             extras::airdrop();
         } else if module == "lock" {
             extras::lock_screen();
+        } else if module == "siri" {
+            extras::siri();
+        } else if module == "quicknote" {
+            extras::quick_note();
         } else {
             return is_extra(module);
         }
@@ -818,6 +826,12 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
         },
         "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "".into() }], tip: "Open AirDrop".into() },
         "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "".into() }], tip: "Lock the screen".into() },
+        "siri" => symbols(&["siri"], "Open Siri"),
+        "quicknote" => symbols(&["note.text.badge.plus"], "New Quick Note"),
+        "media" => symbols(&["backward.fill", "playpause.fill", "forward.fill"], "Previous, play or pause, next"),
+        "notifications" => symbols(&["bell"], "Open Notification Center"),
+        crate::itemmenu::SHORTCUTS => symbols(&["square.stack.3d.up"], "Your Shortcuts"),
+        crate::itemmenu::USERS => symbols(&["person.crop.circle"], "Switch to another account, or lock the screen"),
         m if m.starts_with("sep:") => Face { parts: vec![Part::Rule(cfg.sep_opacity.clamp(10, 100) as u8)], tip: String::new() },
         m if m.starts_with("sc:") => {
             let name: String = m[3..].chars().take(16).collect();
@@ -839,7 +853,22 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
     }
 }
 
+/// Whether an item that can hide itself (`settings::ONLY_ACTIVE`) has nothing to say right now.
+fn idle(module: &str, s: &Snapshot, ctx: &Ctx) -> bool {
+    match module {
+        "focus" => ctx.personal.focus.state != crate::personal::FocusState::Active,
+        "timemachine" => !ctx.tm.as_ref().is_some_and(|r| r.running),
+        "timer" => ctx.timer.is_none(),
+        "awake" => ctx.awake.is_none(),
+        "vpn" => s.vpn.is_none(),
+        _ => false,
+    }
+}
+
 pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
+    if idle(module, s, ctx) && cfg.bar_only_active.iter().any(|m| m == module) {
+        return Face { parts: vec![], tip: String::new() };
+    }
     let mut face = base_face(module, cfg, s, v, ctx);
     // F13: a custom icon replaces the module's drawn face, keeping its tooltip.
     if let Some(icon) = cfg.bar_icons.get(module).filter(|i| crate::settings::valid_icon(i)) {
@@ -939,18 +968,18 @@ pub fn item_modules(cfg: &Settings) -> Vec<String> {
         before.iter().cloned().chain([MAIN.to_string()]).chain(after.iter().filter(|m| is_extra(m)).cloned()).collect()
     };
     if cfg.hide.enabled && cfg.hide.chevron && hide::supported() {
-        modules.insert(0, CHEVRON.to_string());
+        modules.insert(if cfg.hide.chevron_right { modules.len() } else { 0 }, CHEVRON.to_string());
     }
     if cfg.bar_overflow {
         // F14: macOS keeps the right end of the bar and drops the left one. Probed here: 46 status
         // items, and the ~20 created first keep a real frame while the newest (leftmost) get height
         // 0 (see `by_priority`). `rebuild` creates the list last-to-first, so the highest priority
         // must sit at the END of this list to be created first and land rightmost.
-        let chevron_first = modules.first().is_some_and(|m| m.as_str() == CHEVRON);
-        let rest = if chevron_first { modules[1..].to_vec() } else { std::mem::take(&mut modules) };
-        let mut ordered = by_priority(&rest, &cfg.bar_priority);
-        if chevron_first {
-            ordered.insert(0, CHEVRON.to_string());
+        let chevron = modules.iter().any(|m| m == CHEVRON);
+        modules.retain(|m| m != CHEVRON);
+        let mut ordered = by_priority(&modules, &cfg.bar_priority);
+        if chevron {
+            ordered.insert(if cfg.hide.chevron_right { ordered.len() } else { 0 }, CHEVRON.to_string());
         }
         modules = ordered;
     }
@@ -999,6 +1028,28 @@ pub fn active_display() -> String {
 
 #[cfg(not(target_os = "macos"))]
 pub fn active_display() -> String {
+    String::new()
+}
+
+/// The name AppKit gives the display with this CoreGraphics number. Main thread only; empty elsewhere.
+#[cfg(target_os = "macos")]
+pub fn display_name(id: u32) -> String {
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return String::new() };
+    let key = objc2_foundation::NSString::from_str("NSScreenNumber");
+    let screens = objc2_app_kit::NSScreen::screens(mtm);
+    let found = screens.iter().find(|s| {
+        // SAFETY: documented AppKit: the device description holds the display's number under this key.
+        unsafe {
+            let info: objc2::rc::Retained<objc2::runtime::AnyObject> = objc2::msg_send![&**s, deviceDescription];
+            let number: Option<objc2::rc::Retained<objc2_foundation::NSNumber>> = objc2::msg_send![&*info, objectForKey: &*key];
+            number.is_some_and(|n| n.unsignedIntValue() == id)
+        }
+    });
+    found.map(|s| s.localizedName().to_string()).unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn display_name(_: u32) -> String {
     String::new()
 }
 
@@ -1059,8 +1110,27 @@ fn hash(bytes: &[u8]) -> u64 {
 fn click_handler(module: String) -> impl Fn(&TrayIcon<Wry>, TrayIconEvent) + Send + Sync + 'static {
     move |tray, ev| {
         let app = tray.app_handle();
-        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = ev {
-            if click_extra(&module) {
+        // The list may have changed since: read again while the pointer comes for it.
+        if crate::itemmenu::has(&module) && matches!(ev, TrayIconEvent::Enter { .. }) {
+            app::refresh_item_menu(app, &module);
+        }
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, position, .. } = ev {
+            if module == "media" {
+                let (x, w) = match (rect.position, rect.size) {
+                    (tauri::Position::Physical(p), tauri::Size::Physical(s)) => (f64::from(p.x), f64::from(s.width)),
+                    (tauri::Position::Logical(p), tauri::Size::Logical(s)) => (p.x, s.width),
+                    _ => (0.0, 0.0),
+                };
+                let button = media_button(if w > 0.0 { (position.x - x) / w } else { 0.5 });
+                #[cfg(target_os = "macos")]
+                crate::extras::media(button);
+                #[cfg(not(target_os = "macos"))]
+                let _ = button;
+            } else if module == "notifications" {
+                app::open_notifications(app);
+            } else if click_extra(&module) {
+            } else if module == CHEVRON && option_held() {
+                app::hide_toggle_always(app);
             } else if module == CHEVRON {
                 // tray-icon reports no double clicks on macOS: the second click of one reveals all.
                 let mut last = ping::lock(&CHEVRON_CLICK);
@@ -1085,14 +1155,26 @@ fn click_handler(module: String) -> impl Fn(&TrayIcon<Wry>, TrayIconEvent) + Sen
 static CHEVRON_CLICK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
 
 /// The system's double-click time (System Settings › Accessibility › Pointer Control).
-fn double_click_time() -> Duration {
+pub(crate) fn double_click_time() -> Duration {
     #[cfg(target_os = "macos")]
     return Duration::from_secs_f64(objc2_app_kit::NSEvent::doubleClickInterval().clamp(0.15, 5.0));
     #[cfg(not(target_os = "macos"))]
     Duration::from_millis(500)
 }
 
-fn double_click(last: Option<Instant>, now: Instant, within: Duration) -> bool {
+/// Whether ⌥ is held down.
+fn option_held() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: a documented NSEvent class method that returns the modifier flags as an integer.
+        let flags: usize = unsafe { objc2::msg_send![objc2::class!(NSEvent), modifierFlags] };
+        flags & (1 << 19) != 0
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+pub(crate) fn double_click(last: Option<Instant>, now: Instant, within: Duration) -> bool {
     last.is_some_and(|t| now.saturating_duration_since(t) <= within)
 }
 
@@ -1126,6 +1208,22 @@ fn fill(template: &str, values: &[(&str, String)]) -> String {
     text
 }
 
+/// A face made of SF Symbols only.
+fn symbols(names: &[&str], tip: &str) -> Face {
+    Face { parts: names.iter().map(|n| Part::Icon { text: (*n).into(), symbol: true }).collect(), tip: tip.into() }
+}
+
+/// Which of the three media buttons is at this share of the item's width.
+fn media_button(share: f64) -> &'static str {
+    if share < 0.36 {
+        "previous"
+    } else if share < 0.64 {
+        "playpause"
+    } else {
+        "next"
+    }
+}
+
 fn face_for(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
     if module == MAIN {
         combined(cfg, s, v, ctx)
@@ -1136,8 +1234,8 @@ fn face_for(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
 
 /// Removes every status item and creates them again for `cfg`. Main thread.
 ///
-/// macOS puts the newest item leftmost, so items are created last to first. The first
-/// (leftmost) item hosts the native right-click menu.
+/// macOS puts the newest item leftmost, so items are created last to first. Each one opens the same native menu on a
+/// right click, except those with a menu of their own.
 #[cfg(target_os = "macos")]
 pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>) -> tauri::Result<()> {
     for it in bar.items.drain(..) {
@@ -1150,7 +1248,8 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
         ping::View::default(),
         Ctx { clock: clock(cfg), hide_open: hide::mode() != hide::Mode::Hidden, ..Ctx::default() },
     );
-    for (i, module) in modules.iter().enumerate().rev() {
+    crate::itemmenu::chevron_lists(cfg.hide.reveal_as == "list");
+    for module in modules.iter().rev() {
         let mut f = face_for(module, cfg, &snap, &view, &ctx);
         // An empty face (an idle camera light) is a hidden item.
         let hidden = f.parts.is_empty() && !module.starts_with("app:");
@@ -1181,7 +1280,10 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
             }
         };
         builder = builder.tooltip(&f.tip);
-        if i == 0 {
+        if crate::itemmenu::has(module) {
+            builder = builder.menu(&crate::itemmenu::menu(app, module)?).show_menu_on_left_click(true);
+            app::refresh_item_menu(app, module);
+        } else {
             builder = builder.menu(menu);
         }
         let tray = builder.build(app)?;
@@ -1355,6 +1457,13 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
         it.tip_at = Instant::now();
     }
     false
+}
+
+/// Gives an item with a menu of its own (`itemmenu`) the list as it is now. Main thread.
+pub fn renew_menu(app: &AppHandle, bar: &Bar, module: &str) {
+    if let (Some(it), Ok(menu)) = (bar.items.iter().find(|it| it.module == module), crate::itemmenu::menu(app, module)) {
+        let _ = it.tray.set_menu(Some(menu));
+    }
 }
 
 /// Screen rectangle of the leftmost status item macOS placed, to anchor the dashboard when it is
@@ -2043,6 +2152,33 @@ mod tests {
         assert!(matches!(face("cpu", &cfg, &snap(), &view(None), &Ctx::default()).parts[1], Part::Bars { cols: 12, .. }));
         cfg.bar_history.insert("cpu".into(), 24);
         assert!(matches!(face("cpu", &cfg, &snap(), &view(None), &Ctx::default()).parts[1], Part::Bars { cols: 24, .. }));
+    }
+
+    #[test]
+    fn an_idle_item_leaves_the_bar_only_when_you_want_it_to() {
+        let (snap, view, ctx) = (Snapshot::default(), ping::View::default(), Ctx::default());
+        let mut cfg = Settings::default();
+        for m in crate::settings::ONLY_ACTIVE {
+            assert!(!face(m, &cfg, &snap, &view, &ctx).parts.is_empty(), "{m} shows by default");
+        }
+        cfg.bar_only_active = crate::settings::ONLY_ACTIVE.map(String::from).to_vec();
+        for m in crate::settings::ONLY_ACTIVE {
+            assert!(face(m, &cfg, &snap, &view, &ctx).parts.is_empty(), "{m} has nothing to say");
+        }
+        let busy = Ctx { timer: Some((60, 120)), awake: Some(None), ..Ctx::default() };
+        assert!(!face("timer", &cfg, &snap, &view, &busy).parts.is_empty());
+        assert!(!face("awake", &cfg, &snap, &view, &busy).parts.is_empty());
+        assert!(!face("cpu", &cfg, &snap, &view, &ctx).parts.is_empty(), "the others stay");
+    }
+
+    #[test]
+    fn the_media_item_has_three_buttons() {
+        assert_eq!([0.1, 0.5, 0.9].map(media_button), ["previous", "playpause", "next"]);
+        for m in SIMPLE_EXTRAS {
+            assert!(is_extra(m) && crate::settings::valid_module(m));
+            let f = face(m, &Settings::default(), &Snapshot::default(), &ping::View::default(), &Ctx::default());
+            assert!(!f.parts.is_empty() && !f.tip.is_empty(), "{m}");
+        }
     }
 
     #[test]

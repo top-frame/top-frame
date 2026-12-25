@@ -27,11 +27,20 @@ Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Ap
 - `topframe hide`: hide the icons. Example: `$ topframe hide`. The menu bar section is hidden.
 - `topframe reveal` (alias `topframe show`): reveal the Hidden section. Example: `$ topframe reveal`.
 - `topframe reveal-all` (alias `topframe show-all`): reveal everything, including Always Hidden. Example: `$ topframe reveal-all`.
+- `topframe reveal-always`: reveal only what is Always Hidden, or hide it again. Example: `$ topframe reveal-always`.
+- `topframe show-icon <icon>`: bring one hidden icon back for a few seconds. Example: `$ topframe show-icon Tailscale`.
+- `topframe open-icon <icon>`: open an icon's own menu, hidden or not. Example: `$ topframe open-icon wifi`. Needs Accessibility for Top Frame; without it, the icon only comes back for a few seconds. `topframe://` links cannot do this, so that no web page can click for you.
+- `topframe notification-center`: open Notification Center, also while the clock is hidden. Example: `$ topframe notification-center`. Needs Accessibility.
+- `topframe icons`: print the icons on the menu bar from left to right, as JSON. Example: `$ topframe icons`. Needs Accessibility.
+- `topframe move <icon> before|after <icon>`: put a real icon next to another one, as a ⌘-drag does. Example: `$ topframe move Tailscale after Wi-Fi`. The pointer is busy for a second. Needs Accessibility.
 - `topframe move <app> visible|hidden|always-hidden|forget`: put a menu bar app's icon in that section. Example: `$ topframe move Tailscale hidden`. Reply: the app's reply to the move.
 - `topframe layout`: print the Hide sections as JSON. Example: `$ topframe layout`. Expected output: a JSON object with `visible`, `hidden` and `always_hidden` lists. `topframe layout set JSON|FILE` sets them.
-- `topframe separator add|remove` (alias `topframe add-separator` and `topframe remove-separator`): add or remove a menu bar separator. Example: `$ topframe separator add`.
+- `topframe separator add|remove [after|before <item>]` (alias `topframe add-separator` and `topframe remove-separator`): add or remove a menu bar separator, at the end or next to one of your items. Example: `$ topframe separator add after cpu`.
+- `topframe reveal-on hover|click [on|off]`: whether hovering the menu bar, or a click on its empty space, brings hidden icons back. Without `on` or `off` it switches. Example: `$ topframe reveal-on hover off`.
 - `topframe folder [list|cycle|open NAME]`: inspect or open a menu bar folder. Example: `$ topframe folder list`.
 - `topframe snapshot [list|save NAME|restore NAME|delete NAME]`: manage menu bar layout snapshots. Example: `$ topframe snapshot save before-meeting`.
+
+An `<icon>` is an app's name, its bundle id, a short name you gave it, or one of macOS's own: `battery`, `bluetooth` (or `bt`), `clock`, `displays`, `keyboard`, `sound`, `wifi`, `screen mirroring`, `control center`.
 
 ## Windows and the dashboard
 
@@ -83,4 +92,4 @@ Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Ap
 - `topframe help` (or `topframe --help`): print the command list. Example: `$ topframe help`. Expected output: the usage text.
 - `topframe version` (or `topframe --version`): print the version. Example: `$ topframe version`. Expected output: `topframe` followed by the version number.
 
-Links with the same actions also work from a browser or script: `topframe://toggle`, `topframe://reveal-all`, `topframe://timer?minutes=25`, `topframe://move?icon=Tailscale&to=hidden`.
+Links with the same actions also work from a browser or script: `topframe://toggle`, `topframe://reveal-all`, `topframe://timer?minutes=25`, `topframe://move?icon=Tailscale&to=hidden`, `topframe://move?icon=Tailscale&after=Bluetooth`, `topframe://show-icon?icon=Tailscale`, `topframe://add-separator?after=cpu`, `topframe://search?q=wifi`.

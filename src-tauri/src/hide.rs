@@ -107,6 +107,8 @@ static NOT_ALONE: Mutex<Vec<String>> = Mutex::new(vec![]);
 static LIFTED: AtomicBool = AtomicBool::new(false);
 /// What macOS said when it refused an allow-list, until one works again.
 static REFUSED: Mutex<Option<String>> = Mutex::new(None);
+/// An allow-list is needed, whether or not one may be held right now.
+static WANTED: AtomicBool = AtomicBool::new(false);
 /// Why the switches could not be used the last time.
 static UNSWITCHED: Mutex<Option<String>> = Mutex::new(None);
 
@@ -147,6 +149,14 @@ pub fn asks() -> bool {
 /// See `MISPLACED`.
 pub fn misplaced() -> bool {
     MISPLACED.load(Relaxed) && mode() != Mode::All
+}
+
+/// A Live Activity runs and has to stay on the bar, so no allow-list is held (see `liveact`).
+pub static LIVE: AtomicBool = AtomicBool::new(false);
+
+/// Whether an allow-list is needed for the current rules, held or not.
+pub fn wants_list() -> bool {
+    WANTED.load(Relaxed) && mode() != Mode::All
 }
 
 /// Whether an allow-list takes Top Frame's own icons away, CPU and RAM and all: macOS knows a program outside the
@@ -229,7 +239,7 @@ pub fn parse_major(version: &str) -> u32 {
 
 /// Every system item: a reveal brings them all back. Seen on macOS 27.0.1: 0 battery, 1 Bluetooth, 2 clock,
 /// 3 displays, 4 keyboard, 5 sound, 6 Wi-Fi, 7 screen mirroring, 8 Control Center; higher numbers do nothing.
-const ALL_SYSTEM_ITEMS: [i32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+pub const ALL_SYSTEM_ITEMS: [i32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 const CLOCK: i32 = 2;
 
 /// (allowed system items, allowed bundle ids) for `mode`. Our own bundle id is always included.
@@ -429,12 +439,14 @@ pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, Str
     Ok(if half_way() { Applied::Released } else { done })
 }
 
-/// Notes whether an allow-list is needed, and returns whether it may be held (see `own_goes`).
+/// Notes whether an allow-list is needed, and returns whether it may be held (see `own_goes` and `LIVE`).
 fn may_list(needed: bool) -> bool {
     let misplaced = needed && own_goes();
     MISPLACED.store(misplaced, Relaxed);
-    LISTED.store(needed && !misplaced, Relaxed);
-    needed && !misplaced
+    WANTED.store(needed && !misplaced, Relaxed);
+    let held = needed && !misplaced && !LIVE.load(Relaxed);
+    LISTED.store(held, Relaxed);
+    held
 }
 
 /// Meeting mode's menu bar: the clock and Top Frame, plus the apps of its own Visible list (empty by
@@ -533,6 +545,30 @@ pub fn retry_delay(attempts: u32) -> Duration {
 /// monotonic clock, which stops while the Mac sleeps.
 pub fn slept(mono: Duration, wall: Duration) -> bool {
     wall > mono + Duration::from_secs(10)
+}
+
+/// What people call an item of macOS.
+pub fn system_name(item: i32) -> &'static str {
+    match item {
+        0 => "Battery",
+        1 => "Bluetooth",
+        2 => "Clock",
+        3 => "Displays",
+        4 => "Keyboard",
+        5 => "Sound",
+        6 => "Wi-Fi",
+        7 => "Screen Mirroring",
+        _ => "Control Center",
+    }
+}
+
+/// Whether the rules keep an icon on the bar: an app, or with `system` an item of macOS.
+pub fn is_shown(cfg: &HideSettings, app: &str, system: Option<i32>) -> bool {
+    let has = |list: &[String]| list.iter().any(|a| a == app);
+    match system {
+        Some(n) => cfg.system_items.contains(&n),
+        None => has(&cfg.visible) || cfg.show_new != Some(false) && !has(&cfg.hidden) && !has(&cfg.always_hidden),
+    }
 }
 
 /// What the bar holds back right now: `counts` over the running apps. Only running apps are counted,
@@ -696,6 +732,8 @@ pub fn running_ids() -> Vec<String> {
     ids_of(&running())
 }
 
+#[cfg(target_os = "macos")]
+pub use imp::bundle_of;
 pub use imp::{accessory_names, activate, is_active, running, running_apps, supported};
 
 /// Brings every icon back. Main thread only. Safe to call when nothing is hidden. True when that takes another call in
@@ -983,6 +1021,17 @@ mod imp {
         })
     }
 
+    /// Bundle id and name of the app with this process id.
+    pub fn bundle_of(pid: i32) -> Option<(String, String)> {
+        crate::platform::proc::autorelease(|| {
+            // SAFETY: a documented class method that takes a pid_t and returns an autoreleased object or nil.
+            let app: Option<objc2::rc::Retained<objc2_app_kit::NSRunningApplication>> =
+                unsafe { msg_send![objc2::class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid] };
+            let app = app?;
+            Some((app.bundleIdentifier()?.to_string(), app.localizedName().map(|n| n.to_string()).unwrap_or_default()))
+        })
+    }
+
     /// The name of a running app.
     pub fn name_of(id: &str) -> Option<String> {
         crate::platform::proc::autorelease(|| {
@@ -1083,6 +1132,15 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_icon_is_shown_unless_the_rules_hide_it() {
+        let mut h = HideSettings { hidden: vec!["com.a".into()], system_items: vec![6], ..HideSettings::default() };
+        assert!(is_shown(&h, "com.b", None) && !is_shown(&h, "com.a", None));
+        assert!(is_shown(&h, "", Some(6)) && !is_shown(&h, "", Some(2)));
+        h.show_new = Some(false);
+        assert!(!is_shown(&h, "com.b", None));
+    }
 
     #[test]
     fn only_unsorted_apps_are_named_when_new_apps_hide() {
