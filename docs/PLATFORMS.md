@@ -15,7 +15,7 @@ your machine" until you have run it.
 | --- | --- | --- | --- |
 | Builds, lints and passes its tests (CI) | yes | yes | yes |
 | Installers | dmg | NSIS `setup.exe`, `msi` | `deb`, `AppImage` |
-| Tray item | menu bar, one item per module | one tray icon, tooltip shows the bar | one tray icon, tooltip shows the bar (needs a tray host) |
+| Tray item | menu bar, one item per module | one tray icon, tooltip shows the bar; a click opens the dashboard next to it | one tray icon (needs a tray host); a click opens its menu, with the readings and "Open Dashboard" |
 | Dashboard, settings, history, alerts, CLI, MCP | yes | yes | yes |
 | CPU, memory, disk, network totals and rates | yes | yes (sysinfo) | yes (sysinfo) |
 | Default gateway, interface addresses, VPN tunnel | yes | yes (`route print`, sysinfo addresses). A VPN shows when traffic leaves by an adapter whose name starts with `wg`, `tun`, `tap` or `ppp` | yes (`/proc/net/route`, sysinfo addresses), VPN as on Windows |
@@ -24,6 +24,9 @@ your machine" until you have run it.
 | Copy buttons | yes | yes (`clip`) | yes, with `wl-copy`, `xclip` or `xsel` installed |
 | Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd; with "keep the display on" and GNOME, `gnome-session-inhibit` instead, which also stops the screensaver) |
 | Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
+| Keep-awake triggers: a running app, an AI agent at work | yes | yes; an agent counts as working by its processor use only, because Windows does not say when a console got output | yes (`/proc`, and the time of the last terminal output) |
+| Keep-awake trigger: external display | yes | yes (`QueryDisplayConfig`) | yes (`/sys/class/drm`) |
+| Bluetooth devices: keep-awake trigger and battery levels | yes | no; the trigger is not offered | yes: names from `bluetoothctl`, levels from `/sys/class/power_supply` for the devices that report one there |
 | Idle time (breaks reset after idle) | yes | yes (`GetLastInputInfo`) | yes where logind reports `IdleHint` (GNOME, KDE and most desktops); otherwise 0, so breaks need a manual reset |
 | Per-app network, Wi-Fi details | yes | no | no |
 | Temperatures and fans | yes | no (no hwmon-style reader yet) | yes, from `/sys/class/hwmon`; the card stays empty when the kernel exposes none |
@@ -39,8 +42,9 @@ your machine" until you have run it.
 
 ## What the Windows and Linux builds do not have yet
 
-- **No menu bar.** Windows and Linux get one tray icon. Its tooltip carries the same text the macOS
-  bar shows, and a click opens the dashboard. Per-module tray items, folders and icon hiding are
+- **No menu bar.** Windows and Linux get one tray icon. On Windows its tooltip carries the same text the macOS
+  bar shows, and a click opens the dashboard. On Linux the tray protocol reports no clicks to Top Frame: a click
+  opens the menu. Starting Top Frame again opens the dashboard on both. Per-module tray items, folders and icon hiding are
   macOS features.
 - **Sensors, Wi-Fi details, per-app network.** Power rails and clock speeds have no reader off macOS.
   Linux reads fans and temperatures from `/sys/class/hwmon`; Windows has no sensor reader yet. The
@@ -77,6 +81,10 @@ icon hiding, macOS 26.4 on a laptop for the charge limit, a lid for the lid acti
 shows both.
 
 ## How the Windows and Linux pieces work
+
+- **Where the dashboard opens.** Windows: above the tray icon when the taskbar is at the bottom, below it when it is
+  at the top, and always inside the area the taskbar leaves free. Linux: where the window manager puts it, because
+  the tray does not say where the icon is.
 
 - **IPC.** macOS uses a Unix socket in its per-user temp folder (mode 0600); Linux uses a UID-scoped
   socket filename because `/tmp` is shared. Windows listens on `127.0.0.1` on a random port and

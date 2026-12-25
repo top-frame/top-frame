@@ -7,6 +7,24 @@ features of its own.**
 
 ## Unreleased
 
+**Windows and Linux previews.** Nothing here changes the Mac app.
+
+### Added
+
+- **More keep-awake triggers work:** while an app runs, while an AI agent works and while an external display is connected. On Linux
+  also while a Bluetooth device is connected. Until now they could be switched on and never did anything.
+- **Linux lists the battery level of wireless mice, keyboards and other accessories** that report one to the system.
+- **Starting Top Frame a second time opens the dashboard.** Before, nothing happened.
+
+### Fixed
+
+- **Windows: a click on the tray icon opened the dashboard below the bottom taskbar, off the screen.** It now opens above the icon.
+- **Linux without a tray (GNOME without the extension): the dashboard did not open at launch**, so the app seemed not to start.
+- **The tray menu and Settings offer only what works there.** Lid action, scheduled power, power bank mode and the closed-lid switch are gone.
+- The “Portable build” note can be put away with **Got it**, and texts and notices no longer call the computer a Mac.
+
+## Unreleased
+
 ### Changed
 
 - **Settings › Menu bar is much shorter.** It starts with what is in your menu bar, everything else is one click to add, and the options

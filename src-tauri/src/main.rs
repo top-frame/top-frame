@@ -6,10 +6,6 @@
 // process.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(target_os = "macos")]
-mod agents;
-#[cfg(not(target_os = "macos"))]
-#[path = "platform/stubs/agents.rs"]
 mod agents;
 mod alerts;
 mod app;

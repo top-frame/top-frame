@@ -1,22 +1,36 @@
-//! Process table without spawning anything (libproc), for the keep-awake app trigger and the
-//! AI agent trigger.
+//! Process table without spawning anything (libproc on macOS, `/proc` on Linux, a Toolhelp snapshot on
+//! Windows), for the keep-awake app trigger and the AI agent trigger.
 //!
 //! An agent (Claude Code, OpenCode, Kilo Code, Codex...) counts as working while its terminal
 //! gets output (every one of them animates a spinner while it works and sits still at its
 //! prompt) or while it and everything it started use at least `BUSY_CPU` of a core (tool runs,
 //! builds, an agent without a terminal). It is done once it stayed quiet for the idle time.
+//! Windows does not say when a console last got output, so there only the processor time counts.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    ffi::{c_char, CStr},
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
+
+#[cfg(not(any(target_os = "macos", windows)))]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+#[cfg(not(any(target_os = "macos", windows)))]
+use linux as os;
+#[cfg(target_os = "macos")]
+use macos as os;
+#[cfg(windows)]
+use windows as os;
+
+pub use os::scan;
+use os::{cpu_ns, path_of, script_of, tty_written, TTY_FRESH};
 
 /// Share of one core (percent) above which an agent and its children count as working. An
 /// idle Claude Code session with its MCP servers measured 0.9%.
 const BUSY_CPU: f64 = 2.0;
-/// Terminal output this recent counts as working (scans run every 5 s).
-const TTY_FRESH: Duration = Duration::from_secs(8);
 /// `NODEV`: the process has no controlling terminal.
 const NO_TTY: u32 = u32::MAX;
 
@@ -24,82 +38,22 @@ const NO_TTY: u32 = u32::MAX;
 pub struct Proc {
     pub pid: i32,
     pub ppid: i32,
-    /// Executable name, up to 32 characters (`pbi_name`, else `pbi_comm`).
+    /// Executable name: up to 32 characters on macOS, without `.exe` on Windows.
     pub name: String,
     /// Controlling terminal, `NO_TTY` for none.
     pub tdev: u32,
 }
 
-extern "C" {
-    fn devname(dev: libc::dev_t, kind: libc::mode_t) -> *const c_char;
-    fn mach_timebase_info(info: *mut [u32; 2]) -> i32;
-}
-
-fn cstr(b: &[c_char]) -> String {
-    // SAFETY: both arrays are NUL-padded fixed buffers; `from_bytes_until_nul` stays inside.
-    let bytes = unsafe { std::slice::from_raw_parts(b.as_ptr().cast::<u8>(), b.len()) };
-    CStr::from_bytes_until_nul(bytes).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
-/// Every process visible to this user: one `proc_listallpids` plus one `proc_pidinfo` each
-/// (about a millisecond for 700 processes), instead of one `pgrep` child per app name.
-pub fn scan() -> Vec<Proc> {
-    let mut pids = vec![0i32; 4096];
-    // SAFETY: the buffer holds `len` pids and the size passed is its size in bytes.
-    let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), (pids.len() * 4) as i32) };
-    if n <= 0 {
-        return vec![];
-    }
-    pids.truncate(n as usize);
-    pids.into_iter()
-        .filter(|&p| p > 0)
-        .filter_map(|pid| {
-            // SAFETY: zeroed POD out-struct of exactly the size passed.
-            let mut bi: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-            let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
-            let r = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&mut bi as *mut libc::proc_bsdinfo).cast(), size) };
-            if r != size {
-                return None;
-            }
-            let name = Some(cstr(&bi.pbi_name)).filter(|s| !s.is_empty()).unwrap_or_else(|| cstr(&bi.pbi_comm));
-            Some(Proc { pid, ppid: bi.pbi_ppid as i32, name, tdev: bi.e_tdev })
-        })
-        .collect()
-}
-
 /// Whether any process has one of these names (any case), like `pgrep -ix`.
 pub fn any_named(table: &[Proc], names: &[String]) -> bool {
-    table.iter().any(|p| names.iter().any(|n| n.eq_ignore_ascii_case(&p.name)))
+    // Windows people write the file name (`chrome.exe`); the table has the name without it.
+    let wanted = |n: &String| n.strip_suffix(".exe").filter(|_| cfg!(windows)).unwrap_or(n).to_owned();
+    names.iter().map(wanted).any(|n| table.iter().any(|p| n.eq_ignore_ascii_case(&p.name)))
 }
 
 /// Script interpreters an agent may run under (npm-installed CLIs run as `node`).
 fn interpreter(name: &str) -> bool {
     matches!(name, "node" | "bun" | "deno") || name.starts_with("python") || name == "ruby"
-}
-
-/// The script a `node`/`python` process runs: `argv[1]`, from `KERN_PROCARGS2`.
-fn script_of(pid: i32) -> Option<String> {
-    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
-    // The size first. Given a buffer smaller than the arguments plus the environment, the kernel
-    // fills it with the END of that area, so a process with a large environment would have its
-    // script looked for among its variables.
-    let mut len = 0usize;
-    // SAFETY: valid MIB; a null buffer only asks for the size.
-    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } != 0 {
-        return None;
-    }
-    let mut buf = vec![0u8; len.clamp(4, 1 << 20)];
-    len = buf.len();
-    // SAFETY: valid MIB and a buffer of `len` bytes.
-    let r = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) };
-    if r != 0 || len < 4 {
-        return None;
-    }
-    // argc, then the executable path, NUL padding, then argv[0], argv[1], ..., then the
-    // environment: only the argc arguments count (a bare REPL has no script, not `PWD=...`).
-    let argc = i32::from_ne_bytes(buf[..4].try_into().ok()?).max(0) as usize;
-    let parts = buf[4..len].split(|&b| b == 0).filter(|s| !s.is_empty()).skip(1);
-    parts.take(argc).skip(1).map(|a| String::from_utf8_lossy(a).into_owned()).find(|a| !a.starts_with('-'))
 }
 
 /// Agent name `proc` runs as, if it is one: the executable name, or for an interpreter the
@@ -109,7 +63,7 @@ fn agent_name(p: &Proc, names: &[String]) -> Option<String> {
         return Some(n.clone());
     }
     if version_name(&p.name) {
-        let path = crate::netapps::path_of(p.pid)?;
+        let path = path_of(p.pid)?;
         let app = versioned_app(&path)?;
         return names.iter().find(|n| **n == app).cloned();
     }
@@ -175,20 +129,6 @@ pub fn label(name: &str) -> String {
     .to_string()
 }
 
-fn timebase() -> (u64, u64) {
-    static TB: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
-    *TB.get_or_init(|| {
-        let mut tb = [0u32; 2];
-        // SAFETY: fills two u32s (numer, denom).
-        unsafe { mach_timebase_info(&mut tb) };
-        if tb[1] == 0 {
-            (1, 1)
-        } else {
-            (u64::from(tb[0]), u64::from(tb[1]))
-        }
-    })
-}
-
 /// A process and every process it started, the root first.
 fn tree_of(pid: i32, kids: &HashMap<i32, Vec<i32>>) -> Vec<i32> {
     let (mut tree, mut stack) = (vec![], vec![pid]);
@@ -201,34 +141,6 @@ fn tree_of(pid: i32, kids: &HashMap<i32, Vec<i32>>) -> Vec<i32> {
         }
     }
     tree
-}
-
-/// CPU time of a process plus that of its children it already reaped, in nanoseconds.
-fn cpu_ns(pid: i32) -> Option<u64> {
-    // SAFETY: zeroed POD out-struct of the V2 flavour's size.
-    let mut ri: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
-    let r = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, (&mut ri as *mut libc::rusage_info_v2).cast()) };
-    if r != 0 {
-        return None;
-    }
-    // On Apple silicon these are Mach ticks, not nanoseconds.
-    let (n, d) = timebase();
-    Some((ri.ri_user_time + ri.ri_system_time + ri.ri_child_user_time + ri.ri_child_system_time) * n / d)
-}
-
-/// When a terminal last got output: writing to a tty updates its modification time.
-fn tty_written(tdev: u32) -> Option<SystemTime> {
-    if tdev == NO_TTY || tdev == 0 {
-        return None;
-    }
-    // SAFETY: devname returns a static buffer or NULL.
-    let name = unsafe { devname(tdev as libc::dev_t, libc::S_IFCHR) };
-    if name.is_null() {
-        return None;
-    }
-    // SAFETY: non-null, NUL-terminated.
-    let name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
-    std::fs::metadata(format!("/dev/{name}")).and_then(|m| m.modified()).ok()
 }
 
 struct Root {

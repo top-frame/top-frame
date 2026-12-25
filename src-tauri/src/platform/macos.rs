@@ -21,5 +21,6 @@ pub fn base() -> Capabilities {
         privileged_helper: true,
         bar_layout_control: true,
         call_audio_triggers: true,
+        bluetooth: true,
     }
 }
