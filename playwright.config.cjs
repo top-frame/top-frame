@@ -12,7 +12,11 @@ module.exports = defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { browserName: "chromium", channel: process.env.TOPFRAME_TEST_BROWSER || undefined },
+      use: {
+        browserName: "chromium",
+        channel: process.env.TOPFRAME_TEST_BROWSER || undefined,
+        executablePath: process.env.TOPFRAME_TEST_EXECUTABLE || undefined,
+      },
     },
     { name: "webkit", use: { browserName: "webkit" } },
   ],
