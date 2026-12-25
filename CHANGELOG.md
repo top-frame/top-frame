@@ -5,6 +5,14 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+### Changed
+
+- **Settings opens faster from the dashboard.** It starts loading while the pointer rests on the Settings button, so the click only has to
+  show it (from about 260 to 13 thousandths of a second in a Linux test). If no click comes within 8 seconds it frees its memory again.
+- Every window shows 30 thousandths of a second earlier: it waited for a frame that a hidden window never draws.
+
 ## 5.1.3
 
 **The dashboard opens faster, modes follow your own rules, and Windows and Linux gain Wi-Fi.** Rules for modes are off until you add one.

@@ -859,7 +859,12 @@
       bar.addEventListener("pointerup", (e) => done(e, false));
       bar.addEventListener("pointercancel", (e) => done(e, true));
     }
-    $("#b-set").addEventListener("click", () => call("open_settings"));
+    const gear = $("#b-set"), soon = () => { clearTimeout(gear.t); call("settings_soon"); };
+    gear.addEventListener("click", () => call("open_settings"));
+    // Its window starts loading once the pointer rests here, so the click only has to show it.
+    gear.addEventListener("pointerenter", () => { gear.t = setTimeout(soon, 70); });
+    gear.addEventListener("pointerleave", () => clearTimeout(gear.t));
+    gear.addEventListener("pointerdown", soon);
     $("#status").addEventListener("click", () => selectTab("net"));
     // Pinned: stays open when you click elsewhere (it still closes with Esc or ⌘W).
     const pin = (on) => { const b = $("#b-pin"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); try { window.__TAURI__.core.invoke("set_pinned", { on }).catch(() => {}); } catch (_) { /* mock */ } };
@@ -6538,7 +6543,10 @@
     root.replaceChildren(shell, saved, saveStatus, ...toasts);
     openSection = (id) => { show(id); applyAdv(); };
     let start = "general"; try { start = window.__WELCOME ? "welcome" : window.__FOCUS || sessionStorage.getItem("bw-section") || "general"; } catch (_) { /* ignore */ }
-    show(start === "welcome" || sections.some((s) => s[0] === start) ? start : start === "backup" ? "about" : "general");
+    const page = (id) => (id === "welcome" || sections.some((s) => s[0] === id) ? id : id === "backup" ? "about" : "general");
+    show(page(start));
+    // Started ahead of the click: it says which section, and then the window shows.
+    window.__reopen = (id) => { if (id) openSection(page(id)); showWindow(); };
   }
 
   // ------------------------------------------------------------ boot
@@ -6546,13 +6554,12 @@
   // the last good list when a read fails instead of blanking the card (#109, #122).
   let clocksCache = null, clocksAt = 0, clocksLast = [], pendingFocus = null;
   let pluginsOv = false, pluginsTools = false; // Settings › Plugins switches, read from settings_get each tick
-  // The window stays hidden until the first frame exists (no white flash).
-  // WebKit pauses requestAnimationFrame in a window that was never shown, so the timer is what
-  // actually fires there (before, the window waited for the 2 s fallback in the tray process).
+  // The window stays hidden until its page is built (no white flash). WebKit runs no animation frames and
+  // paints nothing in a hidden window, so there is no frame to wait for: once the layout is ready, it shows.
+  const showWindow = () => { void root.offsetHeight; native("popover_ready"); };
   const shown = () => {
     if (shown.done) return; shown.done = true;
-    let sent = false; const go = () => { if (!sent) { sent = true; native("popover_ready"); } };
-    requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 30);
+    showWindow();
     // The Network tab's rows are built after the first paint, not on its first click. quiet: no request is sent.
     setTimeout(() => { if (lastDash && tab !== "net") renderNet(lastDash, true); }, 400);
   };
@@ -6617,7 +6624,7 @@
   applyTheme(); applyMotion();
   if (VIEW === "settings") {
     // The settings window also stays hidden until its section is built (no blank window, nothing jumps in).
-    buildSettings().finally(() => { requestAnimationFrame(() => requestAnimationFrame(() => native("popover_ready"))); setTimeout(() => native("popover_ready"), 30); });
+    buildSettings().finally(showWindow);
   }
   else { buildPopover(); tick(); setInterval(tick, 1000); }
 })();

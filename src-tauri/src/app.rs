@@ -8861,6 +8861,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             }
             Ok(Value::Null)
         }
+        // The pointer rests on the dashboard's Settings button.
+        "settings_soon" => {
+            ui::warm_settings(app);
+            Ok(Value::Null)
+        }
+        // Asked by a settings window started that way: the section to open on, once the click comes.
+        "settings_wait" => to_json(ui::settings_wait().await),
         "open_welcome" => {
             ui::welcome(app);
             Ok(Value::Null)

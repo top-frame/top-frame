@@ -2040,6 +2040,33 @@ async function answers(page, setup) {
 }
 const rpcIn = (page) => (cmd, args) => page.evaluate(([c, a]) => window.__TAURI__.core.invoke("rpc", { cmd: c, args: a }), [cmd, args]);
 
+test("Settings starts loading once the pointer rests on its button", async ({ page }) => {
+  await answers(page);
+  await page.goto("/index.html#mock");
+  const button = page.locator("#b-set"), count = (cmd) => page.evaluate((c) => window.__cmds.filter((x) => x === c).length, cmd);
+  await button.dispatchEvent("pointerenter"); await button.dispatchEvent("pointerleave");
+  await page.waitForTimeout(150);
+  expect(await count("settings_soon"), "a pointer that only passes by").toBe(0);
+  await button.dispatchEvent("pointerenter");
+  await expect.poll(() => count("settings_soon")).toBe(1);
+  expect(await count("open_settings"), "nothing opens without a click").toBe(0);
+  await button.click();
+  expect(await count("open_settings")).toBe(1);
+});
+
+test("a Settings window that was started early opens on the section of the click", async ({ page }) => {
+  await answers(page);
+  await page.goto("/index.html#mock-settings");
+  const reopen = (id) => page.evaluate((s) => { window.__cmds.length = 0; window.__reopen(s); return window.__cmds.includes("popover_ready"); }, id);
+  await expect(page.locator(".content h1")).toHaveText("General");
+  expect(await reopen("awake")).toBe(true);
+  await expect(page.locator('.nav[data-id="awake"]')).toHaveAttribute("aria-current", "page");
+  expect(await reopen("backup")).toBe(true);
+  await expect(page.locator('.nav[data-id="about"]')).toHaveAttribute("aria-current", "page");
+  expect(await reopen("")).toBe(true);
+  await expect(page.locator('.nav[data-id="about"]')).toHaveAttribute("aria-current", "page");
+});
+
 test("the open Settings window keeps what the menu bar and the CLI changed", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   const rpc = rpcIn(page);
