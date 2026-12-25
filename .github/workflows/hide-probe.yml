@@ -9,10 +9,14 @@ permissions:
 concurrency:
   group: hide-probe-${{ github.sha }}
 jobs:
-  real:
-    runs-on: xcode-27
-    timeout-minutes: 15
+  sip:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - run: python3 .github/hide-probe/dropped.py
+      - run: bash .github/hide-probe/sip.sh
