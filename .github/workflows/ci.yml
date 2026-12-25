@@ -20,6 +20,10 @@ jobs:
           node-version: 22
       - name: UI syntax
         run: for file in ui/*.js; do node --check "$file" || exit; done
+      - name: Dashboard dependencies
+        run: npm ci --ignore-scripts
+      - name: UI headless smoke test (jsdom)
+        run: npm run test:ui-smoke
       - name: Pages and release metadata tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Lint Homebrew cask and workflows
