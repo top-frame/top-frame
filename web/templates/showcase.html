@@ -235,7 +235,7 @@
       <p class="fineprint">
         A plugin runs as its own small child process, so it adds
         nothing to Top Frame's own memory (each run's child process
-        peaks between 3 and 297 MB on its own).
+        peaks between 3 and 44 MB on its own).
       </p>
     </section>
 
@@ -381,7 +381,8 @@
               </p>
               <p>
                 <strong>Overflow</strong><br>
-                Low-priority modules collapse behind a chevron.
+                When the bar is full, the modules you rank lowest
+                are hidden first.
               </p>
               <p>
                 <strong>Per-display menu bar layouts</strong><br>
@@ -606,7 +607,7 @@ topframe plugin … clear-cache</code></pre>
             </p>
             <p>
               Plugins installed from outside the store, including
-              a folder or a pasted URL, are your own responsibility.
+              a folder or pasted JSON, are your own responsibility.
             </p>
             <p>
               The <strong>Plugin authoring kit</strong> includes
@@ -626,7 +627,7 @@ topframe plugin … clear-cache</code></pre>
               page. A plugin runs as its own small child process,
               so it adds nothing to Top Frame's own memory
               (each run's child process peaks between 3 and
-              297 MB on its own).
+              44 MB on its own).
             </p>
 
             <details>
@@ -1035,7 +1036,7 @@ topframe plugin … clear-cache</code></pre>
             A plugin runs as its own small child process,
             so it adds nothing to Top Frame's own memory
             (each run's child process peaks between 3 and
-            297 MB on its own).
+            44 MB on its own).
           </p>
         </div>
 

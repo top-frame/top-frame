@@ -117,7 +117,7 @@
 <a class="rel-ghost" href="{{ get_url(path='@/5.md') }}">Explore the 5.0 showcase <span aria-hidden="true">→</span></a>
 <a class="rel-ghost" href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Full changelog <span aria-hidden="true">→</span></a>
 </div>
-{% if out %}<p class="rel-beta-note">Top Frame 5.0 is out now — free, open source, no account, no telemetry. <a href="{{ config.extra.repo }}/releases">All releases</a></p>{% else %}<p class="rel-beta-note">In public beta today — the final 5.0 unwraps on Christmas Eve. <a href="{{ config.extra.repo }}/releases">Get the beta</a></p>{% endif %}
+{% if out %}<p class="rel-beta-note">Top Frame 5.0 is out now — free, open source, no account, no telemetry. <a href="{{ config.extra.repo }}/blob/main/CHANGELOG.md#510">5.1 adds more for menu bar icons</a> · <a href="{{ config.extra.repo }}/releases">All releases</a></p>{% else %}<p class="rel-beta-note">In public beta today — the final 5.0 unwraps on Christmas Eve. <a href="{{ config.extra.repo }}/releases">Get the beta</a></p>{% endif %}
 
 <div class="rel-mb" role="img" aria-label="The Top Frame menu bar: weather, CPU, memory, battery, ping and VPN items, the numbers updating live">
 <span class="rel-mb-brand" aria-hidden="true"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="16" height="16" class="day-only"><img src="{{ get_url(path='images/top-frame-light.png') }}" alt="" width="16" height="16" class="night-only"></span>
@@ -133,7 +133,7 @@
 <div class="rel-stat" role="listitem"><b>35</b><span>verified plugins</span></div>
 <div class="rel-stat" role="listitem"><b>40</b><span>built-in themes</span></div>
 <div class="rel-stat" role="listitem"><b>2</b><span>insight packs</span></div>
-<div class="rel-stat" role="listitem"><b>8</b><span>rule templates</span></div>
+<div class="rel-stat" role="listitem"><b>7</b><span>rule templates</span></div>
 <div class="rel-stat" role="listitem"><b>0</b><span>telemetry</span></div>
 </div>
 <p class="rel-scroll"><a href="#main" aria-label="Jump to what's new"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a></p>
@@ -207,7 +207,7 @@
 <h2 id="f-auto-title">Rules that <span class="rel-hl">act for you</span></h2>
 <p class="rel-lead">If a metric crosses a line for a sustained stretch, Top Frame can notify, run a Shortcut or shell command (double opt-in), set a charge limit or switch DNS. Conditions make a rule aware of the day, the time, the power source and the network — so “at the office, on weekdays” means exactly that.</p>
 <ul class="rel-pills">
-<li>Multi-condition triggers</li><li>8 starter templates</li><li>Per-rule cooldowns</li><li>Outgoing webhooks</li><li>HMAC-SHA256 signing</li><li>3 attempts with backoff</li>
+<li>Multi-condition triggers</li><li>7 starter templates</li><li>Per-rule cooldowns</li><li>Outgoing webhooks</li><li>HMAC-SHA256 signing</li><li>3 attempts with backoff</li>
 </ul>
 </div>
 <div class="rel-feat-art art-flow" data-art="Rules" aria-hidden="true">
@@ -284,7 +284,7 @@
 <span class="plug"><svg class="li" aria-hidden="true"><use href="#li-cpu"/></svg><small>memory</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-shield"/></svg><small>firewall</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-globe"/></svg><small>public ip</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-lock"/></svg><small>tls expiry</small></span>
 <span class="plug"><svg class="li" aria-hidden="true"><use href="#li-news"/></svg><small>hackernews</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-box"/></svg><small>brew</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-coin"/></svg><small>crypto</small></span><span class="plug"><svg class="li" aria-hidden="true"><use href="#li-chat"/></svg><small>ask my mac</small></span>
 </div>
-<p class="plug-more">+ 22 more · all verified · all sandboxed</p>
+<p class="plug-more">+ 23 more · all verified · all sandboxed</p>
 </div>
 </section>
 
@@ -355,7 +355,7 @@
 <article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-audio"/></svg></i><b>Bluetooth &amp; audio</b><span>Peripheral battery levels for AirPods, mice and keyboards, plus the current audio output and volume.</span></article>
 <article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-cal"/></svg></i><b>Meetings, reminders, Focus</b><span>Opt-in modules, each asking only for its own macOS permission.</span></article>
 <article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-clip"/></svg></i><b>Clipboard, scratchpad, countdowns</b><span>Opt-in clipboard history with pin and search, a local note file, and “days until” items.</span></article>
-<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-palette"/></svg></i><b>Icon designer &amp; overflow</b><span>Pick an SF Symbol or emoji and a width per module; low-priority modules collapse behind a chevron.</span></article>
+<article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-palette"/></svg></i><b>Icon designer &amp; overflow</b><span>Pick an SF Symbol or emoji and a width per module; when the bar is full, the modules you rank lowest are hidden first.</span></article>
 <article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-activity"/></svg></i><b>Per-app network</b><span>Live bytes per app and per-connection “Other”, plus 7-day per-app bandwidth history (opt-in).</span></article>
 <article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-monitor"/></svg></i><b>Per-display bars</b><span>Choose which menu bar modules each display shows.</span></article>
 <article><i class="also-ico" aria-hidden="true"><svg class="li" aria-hidden="true"><use href="#li-plug"/></svg></i><b>Power helper</b><span>Runs in the background with a fallback for older systems; Settings shows which one is in use and whether it is current.</span></article>

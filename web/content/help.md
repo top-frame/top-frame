@@ -1,7 +1,7 @@
 +++
 title = "Install Top Frame, first steps and help"
 description = "Install Top Frame on a Mac, open it when macOS says it is damaged or blocked, what each permission is for, and what to do when nothing shows in the menu bar."
-updated = 2026-12-22
+updated = 2026-12-25
 template = "page.html"
 [extra]
 kind = "help"
@@ -70,6 +70,7 @@ None of these is needed to start. macOS asks when you turn on the feature.
 | --- | --- |
 | Menu Bar (macOS 26 and later) | Showing anything in the menu bar |
 | Input Monitoring | Showing icons on hover and middle click, hiding them when you click elsewhere |
+| Accessibility (5.1) | Opening an icon's menu, putting icons in order, opening Notification Center |
 | Location Services | The name of your Wi-Fi network. macOS ties the two together; Top Frame never reads where you are |
 | Calendars, Reminders (5.0) | The next meeting and open reminders. Read only |
 | Menu bar switches (5.0.6) | Hiding only the icons you pick. One click on Allow in the window Top Frame opens |
