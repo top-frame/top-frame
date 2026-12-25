@@ -19,6 +19,13 @@ planned for 5.1.1, which was never published.
 
 ### Changed
 
+- **Settings › Menu bar is much shorter.** It starts with what is in your menu bar, everything else is one click to add, and the options
+  for countdowns, weather, Bluetooth and the right-click menu stay folded until you open them. The Icon boxes are under Show advanced settings.
+
+## Unreleased
+
+### Changed
+
 - **Settings search understands everyday words.** “Start at login”, “bigger text”, “stop charging at 80”, “prevent sleep” or “wifi” now find
   their setting, the section about it comes first, and Battery, Lid action and Scheduled power are found by what they do.
 - **The command palette (⌘K) leads to the right Settings section** for the same words, and opens Power bank and Scheduled power too.
