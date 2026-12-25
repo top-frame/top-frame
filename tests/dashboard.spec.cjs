@@ -2270,12 +2270,14 @@ test("the first Tab stop in Settings jumps past the sidebar", async ({ page }) =
 test("Increase Contrast strengthens a theme, a custom theme too, and gives every control an edge", async ({ page }) => {
   await page.addInitScript(() => { localStorage.setItem("bw-theme", "nord"); localStorage.setItem("bw-customtheme", JSON.stringify({ "--fg2": "rgb(90, 90, 90)" })); });
   await page.goto("/index.html#mock-settings");
-  const lead = page.locator(".content .lead"), off = page.locator(".content .sw:not(:checked)").first(), field = page.locator(".content select").first();
+  const lead = page.locator(".content .lead"), off = page.locator(".content .sw:not(:checked)").first(), menu = page.locator(".content select").first(), field = page.getByRole("searchbox", { name: "Search settings" });
   await expect(lead).toHaveCSS("color", "rgb(90, 90, 90)");
   await expect(off).toHaveCSS("box-shadow", "none");
+  await expect(menu).toHaveCSS("outline-style", "none");
   await page.emulateMedia({ contrast: "more" });
   await expect(lead).not.toHaveCSS("color", "rgb(90, 90, 90)");
   await expect(off).not.toHaveCSS("box-shadow", "none");
+  await expect(menu).toHaveCSS("outline-style", "solid");
   await expect(field).not.toHaveCSS("box-shadow", "none");
   const edge = await field.evaluate((n) => getComputedStyle(n).boxShadow);
   await field.focus();
