@@ -198,6 +198,8 @@ pub struct Left {
     pub shared: Vec<String>,
     /// An icon was just put behind a switch, which can be flipped in a moment.
     pub soon: bool,
+    /// Nothing was done yet: a pick that is hidden now would show, and no allow-list is in place that hides it.
+    pub held: bool,
 }
 
 /// What to do so that, of the switches Top Frame may touch, exactly those are off that take away nothing but picks.
@@ -208,6 +210,8 @@ struct Plan {
     after: Vec<Off>,
     half: Vec<Place>,
     left: Left,
+    /// Picks that are hidden now and that only an allow-list hides once the flips are done.
+    bare: Vec<String>,
 }
 
 /// The icon of a running app that is behind no switch.
@@ -289,6 +293,9 @@ fn plan(bar: &Bar, off: &HashSet<String>, ledger: &Ledger) -> Plan {
     for id in off {
         if stay.contains(id) {
             plan.left.shared.push(id.clone());
+            if ledger.off.iter().any(|o| o.id == *id) {
+                plan.bare.push(id.clone());
+            }
         } else if !gone.contains(id) {
             plan.left.unlisted.push(id.clone());
         }
@@ -297,8 +304,9 @@ fn plan(bar: &Bar, off: &HashSet<String>, ledger: &Ledger) -> Plan {
 }
 
 /// Switches off the apps in `off` and switches on again what was off because of Top Frame and is not in `off`.
-/// Returns what of `off` the switches could not do.
-fn hold_in(list: &impl List, ledger: &mut Ledger, off: &HashSet<String>) -> Result<Left, String> {
+/// Returns what of `off` the switches could not do. `covered` tells whether an allow-list hides these picks already. If
+/// not, the switches wait for it (`Left::held`), or the icons would show until it is in place.
+fn hold_in(list: &impl List, ledger: &mut Ledger, off: &HashSet<String>, covered: impl Fn(&[String]) -> bool) -> Result<Left, String> {
     // Nothing to switch off and nothing to bring back: macOS is not asked at all.
     if off.is_empty() && ledger.off.is_empty() {
         return Ok(Left::default());
@@ -313,7 +321,11 @@ fn hold_in(list: &impl List, ledger: &mut Ledger, off: &HashSet<String>) -> Resu
             icon.id = noted.next();
         }
     }
-    let Plan { mut flips, mut after, half, left } = plan(&bar, off, ledger);
+    let Plan { mut flips, mut after, half, left, bare } = plan(&bar, off, ledger);
+    // Not between two steps: a new allow-list would make the menu bar look at a switch that is the wrong way round.
+    if !bare.is_empty() && ledger.half.is_empty() && !covered(&bare) {
+        return Ok(Left { soon: false, held: true, ..left });
+    }
     // Noted before macOS is told: after a crash in between, nobody would know to switch the app on again. Without a
     // note (a full disk) nothing is switched off, but what comes back still does: that needs none.
     let new: Vec<Off> = after.iter().filter(|o| !ledger.off.contains(o)).cloned().collect();
@@ -353,16 +365,16 @@ pub fn init(file: &Path) {
 }
 
 /// See `hold_in`.
-pub fn hold(off: &HashSet<String>) -> Result<Left, String> {
-    hold_in(&imp::Os, &mut lock(&LEDGER), off)
+pub fn hold(off: &HashSet<String>, covered: impl Fn(&[String]) -> bool) -> Result<Left, String> {
+    hold_in(&imp::Os, &mut lock(&LEDGER), off, covered)
 }
 
 /// Switches on every app that is off because of Top Frame.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn release() -> Result<(), String> {
-    if hold(&HashSet::new())?.soon {
+    if hold(&HashSet::new(), |_| true)?.soon {
         std::thread::sleep(crate::hide::SETTLE);
-        hold(&HashSet::new())?;
+        hold(&HashSet::new(), |_| true)?;
     }
     Ok(())
 }
@@ -799,9 +811,9 @@ mod tests {
 
     /// Hides exactly `off`, as `hide.rs` does it, and returns what the switches could not do, (not listed, shared).
     fn hide(mac: &Mac, ledger: &mut Ledger, off: &[&str]) -> (Vec<String>, Vec<String>) {
-        let mut left = hold_in(mac, ledger, &ids(off)).unwrap();
+        let mut left = hold_in(mac, ledger, &ids(off), |_| true).unwrap();
         if left.soon {
-            left = hold_in(mac, ledger, &ids(off)).unwrap();
+            left = hold_in(mac, ledger, &ids(off), |_| true).unwrap();
         }
         assert!(!left.soon, "one more step is enough: {off:?} {:?} {:?} {:?}", mac.listed.borrow(), mac.running.borrow(), ledger.off);
         (left.unlisted, left.shared)
@@ -1017,6 +1029,34 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_icon_does_not_show_before_the_allow_list_hides_it() {
+        let agent = Place::Bundle("agent".into());
+        let mac = Mac::with(&["agent", "b"]);
+        let mut ledger = Ledger::default();
+        hide(&mac, &mut ledger, &["agent"]);
+        let tool = program("/Applications", "tool");
+        mac.start_from(agent, &tool, Some("tool"));
+        let writes = mac.writes.get();
+        for _ in 0..2 {
+            let left = hold_in(&mac, &mut ledger, &ids(&["agent"]), |bare| bare != ["agent"]).unwrap();
+            assert_eq!(left, Left { shared: vec!["agent".into()], held: true, ..Default::default() }, "an allow-list is needed first");
+        }
+        assert_eq!((mac.writes.get(), mac.shown()), (writes, vec!["b".to_string(), "tool".into()]), "nothing moved meanwhile");
+        // Once started it is finished, whatever becomes of the list.
+        assert!(hold_in(&mac, &mut ledger, &ids(&["agent"]), |_| true).unwrap().soon);
+        let left = hold_in(&mac, &mut ledger, &ids(&["agent"]), |_| false).unwrap();
+        assert_eq!(left, Left { shared: vec!["agent".into()], ..Default::default() });
+        assert!(ledger.off.is_empty());
+        // From here on the list alone hides it, and the switches have nothing to wait for.
+        assert!(!hold_in(&mac, &mut ledger, &ids(&["agent"]), |_| false).unwrap().held);
+        // The same when the other one starts behind a switch that is off already.
+        mac.quit(&tool);
+        hide(&mac, &mut ledger, &["agent"]);
+        mac.running.borrow_mut().push((tool, Some("tool".into()), "name".into()));
+        assert!(hold_in(&mac, &mut ledger, &ids(&["agent"]), |_| false).unwrap().held);
+    }
+
+    #[test]
     fn an_app_switched_off_in_system_settings_stays_off() {
         let mac = Mac::with(&["theirs", "ours"]);
         mac.allow("theirs", false);
@@ -1094,15 +1134,15 @@ mod tests {
         let mut ledger = Ledger::default();
         hide(&mac, &mut ledger, &["a"]);
         mac.refuses.set(true);
-        assert!(hold_in(&mac, &mut ledger, &ids(&[])).is_err());
+        assert!(hold_in(&mac, &mut ledger, &ids(&[]), |_| true).is_err());
         assert_eq!(ledger.off.len(), 1, "a is still off, so it is still noted");
-        assert!(hold_in(&mac, &mut ledger, &ids(&["a", "b"])).is_err());
+        assert!(hold_in(&mac, &mut ledger, &ids(&["a", "b"]), |_| true).is_err());
         mac.refuses.set(false);
         hide(&mac, &mut ledger, &[]);
         assert_eq!(mac.shown(), ["a", "b"]);
         assert!(ledger.off.is_empty());
         mac.unreadable.set(true);
-        assert!(hold_in(&mac, &mut ledger, &ids(&["a"])).is_err(), "the caller has to hide it another way");
+        assert!(hold_in(&mac, &mut ledger, &ids(&["a"]), |_| true).is_err(), "the caller has to hide it another way");
     }
 
     #[test]
@@ -1112,7 +1152,7 @@ mod tests {
         hide(&mac, &mut ledger, &["a"]);
         // From here on the note cannot be written: a full disk, a folder that is gone.
         ledger.file = Some(std::env::temp_dir().join("topframe-no-such-folder").join("off.json"));
-        assert!(hold_in(&mac, &mut ledger, &ids(&["b"])).is_err(), "the caller has to know");
+        assert!(hold_in(&mac, &mut ledger, &ids(&["b"]), |_| true).is_err(), "the caller has to know");
         assert_eq!(mac.shown(), ["a", "b"], "b was not switched off without a note, and a came back all the same");
         hide(&mac, &mut Ledger::default(), &["b"]);
         ledger.off = vec![Off { place: Place::Bundle("b".into()), id: "b".into() }];

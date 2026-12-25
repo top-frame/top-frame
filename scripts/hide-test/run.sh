@@ -203,7 +203,8 @@ echo "== a hidden app starts another one: macOS puts the new icon behind its swi
 bundle /Applications/IconJ2.app test.icon.j2 icon "$(colour j)"; bundle /Applications/IconH2.app test.icon.h2 icon "$(colour h)" /Applications/IconJ2.app/Contents/MacOS/icon 30
 open -n -g /Applications/IconH2.app; TRIES=16 soon starter h+ j-; sleep 2
 only test.icon.h2; soon starter-hidden a+ b+ h- j-
-TRIES=50 soon started a+ b+ h- j+; sleep 4; still started-stays a+ b+ h- j+
+# Top Frame notices the second app within some seconds, and the first icon must not show for a moment while it reacts.
+TRIES=50 soon started a+ b+ h- j+; for i in 1 2 3 4 5; do still "started-stays-$i" a+ b+ h- j+; done
 topframe reveal; soon started-reveal a+ b+ h+ j+; topframe hide; soon started-hide a+ b+ h- j+
 stop; soon started-stopped a+ b+ h+ j+; pkill -f 'Icon[HJ]2.app'
 launch "$HOME/Applications/IconC.app/Contents/MacOS/icon"; TRIES=24 soon c-again c+
