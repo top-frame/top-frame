@@ -2775,6 +2775,6 @@ test("the data plan is set in Settings and shown with what is left, on the Netwo
   await expect(box).toContainText("Over the plan");
   await expect(meter).toHaveAttribute("aria-valuenow", "100");
   await open({ gb: 0, reset_day: 7, only_metered: false });
-  await expect(page.locator(".ubars").first()).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Data usage time range" })).toBeVisible();
   await expect(box).toBeHidden();
 });
