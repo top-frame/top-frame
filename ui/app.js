@@ -4191,7 +4191,7 @@
         const f = await call("bar_fit");
         if (!fitLine.isConnected) return;
         if (!ok(f) || !f) { fitLine.hidden = fitWarn.hidden = true; return; }
-        const off = Array.isArray(f.unplaced) ? f.unplaced : [];
+        const off = Array.isArray(f.unplaced) && !portable() ? f.unplaced : []; // one tray icon always has its place
         fitWarn.hidden = !off.length;
         if (off.length) fitWarn.textContent = `No room right now for ${off.map(modName).join(", ")}. Remove something, or choose what stays under “When the bar runs out of room”.`;
         if (off.length) {
@@ -5271,7 +5271,7 @@
       btn("Top Frame 2 preview", () => openUrl("https://top-frame.github.io/top-frame/top-frame-2/")),
     );
     const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · schedule 23:30 reboot · search slack · status\nopen topframe://toggle    open topframe://timer?minutes=25");
-    const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", "Hide icons, watch your network, monitor your Mac. GPL-3.0-or-later · © 2026 OLLAMA123 and Sollama123.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());
+    const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", (portable() ? "Watch your network, monitor your computer." : "Hide icons, watch your network, monitor your Mac.") + " GPL-3.0-or-later · © 2026 OLLAMA123 and Sollama123.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());
     const ex = el("div", "pill"), exMsg = el("div", "msg"), exW = el("div", "set col");
     ex.append(btn("Data usage (CSV)", async () => say(exMsg, await exportUsage(), "Saved to Downloads")), btn("Snapshot (JSON)", async () => say(exMsg, await exportSnapshot(), "Saved to Downloads")));
     exW.append(ex, exMsg);
@@ -5820,7 +5820,7 @@
       const b = d && d.snap && d.snap.battery;
       const c = d && d.snap && d.snap.cycles;
       if (!b) {
-        pctEl.textContent = "—"; state.textContent = "No battery on this Mac."; fill.style.width = "0%";
+        pctEl.textContent = "—"; set(state, "No battery on this Mac."); fill.style.width = "0%";
         [flow, healthRows, saveRows, acRows].forEach((n) => kvs(n, [])); healthNote.textContent = saveNote.textContent = acNote.textContent = "";
         nudge.hidden = true; lastB = lastC = null; drawAdvice();
         return;

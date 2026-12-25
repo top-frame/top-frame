@@ -22,7 +22,8 @@ features of its own.**
   partitions and lists a disk that is mounted twice once. Windows adds the drive letter.
 - **Linux: the Processes page lists programs, not their threads.** One browser could fill the whole memory list with rows of the same
   size. Names longer than 15 letters are shown whole.
-- Settings and Customize no longer offer cards and modules that only a Mac can fill, such as Reminders, Focus and Time Machine.
+- Settings and Customize no longer offer cards and modules that only a Mac can fill, such as Reminders, Focus and Time Machine,
+  and the Menu bar page no longer warns that there is “no room”.
 - A disk with a very long name no longer pushes its size out of the card.
 
 ## Unreleased

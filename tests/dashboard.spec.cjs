@@ -2211,7 +2211,7 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   await answers(page, () => {
     localStorage.setItem("bw-adv", "1"); sessionStorage.setItem("bw-section", "hide");
     const platform = { native: false, os: "windows", wifi: false, bluetooth: false, icon_hiding: false, call_audio_triggers: false, charge_limit: false, lid_action: false };
-    window.__own = { dash: async (args, next) => ({ ...(await next()), platform }), update_check: () => ({ newer: true, latest: "v9.9.9", url: "https://example.com/v9.9.9" }) };
+    window.__own = { bar_fit: async (args, next) => ({ ...(await next()), unplaced: ["main"] }), dash: async (args, next) => ({ ...(await next()), platform }), update_check: () => ({ newer: true, latest: "v9.9.9", url: "https://example.com/v9.9.9" }) };
   });
   await page.goto("/index.html#mock-settings");
   await expect(page.locator(".nav", { hasText: "General" })).toBeVisible();
@@ -2241,6 +2241,8 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   await expect(page.getByText("when you point at the tray icon")).toBeVisible();
   for (const text of ["Numbers only", "One item per module", "Separator strength"]) await expect(page.locator(".set", { hasText: text }).filter({ visible: true })).toHaveCount(0);
   await expect(page.getByLabel("CPU style")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.__cmds.includes("bar_fit"))).toBe(true);
+  await expect(page.getByText("No room right now")).toBeHidden();
   await page.locator(".nav", { hasText: "Dashboard" }).click();
   await expect(page.getByLabel("Countdowns")).toHaveCount(1);
   for (const name of ["Time Machine", "Calendar & Focus", "Audio output"]) await expect(page.getByLabel(name)).toHaveCount(0);
