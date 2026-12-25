@@ -154,7 +154,11 @@ def main():
     }
 
     # ---- install
-    helper = open(HELPER).read() if os.path.exists(HELPER) else ""
+    if os.path.exists(HELPER):
+        with open(HELPER, encoding="utf-8", errors="replace") as f:
+            helper = f.read()
+    else:
+        helper = ""
     helper_lines = helper.splitlines()
     rep["install"] = {
         "app_version": sh(f"plutil -extract CFBundleShortVersionString raw -o - '{PLIST}'"),

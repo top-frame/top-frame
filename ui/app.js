@@ -29,6 +29,17 @@
     const d = document.createElement("div"); d.innerHTML = key; return d.firstElementChild;
   };
   const refs = (node) => { const r = {}; $$("[data-r]", node).forEach((n) => (r[n.dataset.r] = n)); return r; };
+  // macOS 12 ships WebKit 15.0–15.3, and `Object.hasOwn`, `Array.prototype.at` and `structuredClone`
+  // only arrived in 15.4: on macOS 12.0–12.2 they are missing, not slow, and a call throws. The app
+  // supports macOS 12 (tauri.conf.json `minimumSystemVersion`), so these three stand in for it and
+  // hand the work to the browser's own function wherever there is one.
+  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const at = (list, i) => (list == null ? undefined : list[i < 0 ? list.length + i : i]);
+  /** A deep copy of a settings value. `Object.fromEntries` defines own properties, so a key named
+   *  `__proto__` stays a key (as with structuredClone) instead of replacing the prototype. */
+  const clone = (v) => (typeof structuredClone === "function" ? structuredClone(v)
+    : v == null || typeof v !== "object" ? v
+      : Array.isArray(v) ? v.map(clone) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)])));
   const call = async (cmd, args) => {
     const initialKey = cmd === "settings_get" ? (initialState.settings ? "settings" : "settings_get") : cmd;
     if ((cmd === "dash" || cmd === "settings_get") && initialState[initialKey]) { const value = initialState[initialKey]; initialState[initialKey] = null; return value; }
@@ -51,8 +62,11 @@
   // View preferences live in web storage, shared by the dashboard and the settings window.
   const pref = (k, d) => { try { return localStorage.getItem("bw-" + k) || d; } catch (_) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem("bw-" + k, v); } catch (_) { /* private mode */ } };
-  /** "HH:MM" -> minutes after midnight, or null. */
-  const hhmmMin = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || "").trim()); return m ? Math.min(1439, Number(m[1]) * 60 + Math.min(59, Number(m[2]))) : null; };
+  /** "HH:MM" -> minutes after midnight, or null when the saved value is not a real clock time. */
+  const hhmmMin = (v) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || "").trim()), h = m && Number(m[1]), min = m && Number(m[2]);
+    return m && h < 24 && min < 60 ? h * 60 + min : null;
+  };
   /** "dark" or "light" for the schedule appearance: dark from schedule-dark until schedule-light. */
   const scheduleMode = (now = new Date()) => {
     const d0 = hhmmMin(pref("schedule-dark", "20:00")), d1 = hhmmMin(pref("schedule-light", "07:00"));
@@ -1098,6 +1112,7 @@
     // Not for the very first show, which must never wait for an animation.
     if (!instant && old !== pane) dissolve(old, () => (old.style.transform = ""));
     $$(".pane").forEach((p) => p.classList.toggle("on", p === pane));
+    main.classList.toggle("ov-on", pane.id === "p-ov");
     clearInterval(procTimer);
     if (t === "proc") { if (!procSnapshot) renderProcs({ cpu: [], mem: [], disk: [] }); pollProcs(); procTimer = setInterval(pollProcs, 2000); } else call("procs_stop");
     if (t === "net") { tools.netOpen(); if (!netInit && !portable()) { netInit = true; loadDns(); } }
@@ -1288,7 +1303,7 @@
           applyView(); if (lastDash) { if (prefKey === "tiles") updateTiles(lastDash); updateOverview(lastDash); }
           sync();
         })));
-        return wrapEl("div", null, el("div", "t", label), chips);
+        return wrapEl("", el("div", "t", label), chips);
       };
       const tilesRow = rowOf("Numbers (Simple view)", "tiles", TILE_DEFAULT, TILES, false);
       const cardsRow = rowOf("Cards (Detailed view)", "cards", CARDS_OFF, CARDS, true);
@@ -1733,20 +1748,25 @@
       return out;
     });
   }
-  const cdCache = { at: 0, rows: null };
+  const cdCache = { at: 0, rows: null, busy: false };
   /** countdown_list once every 30 s: the list only changes in the settings window. */
   async function loadCountdowns() {
-    if (Date.now() - cdCache.at < 30000) return;
+    if (cdCache.busy || Date.now() - cdCache.at < 30000) return;
+    cdCache.busy = true;
     cdCache.at = Date.now();
-    const r = await call("countdown_list");
-    if (ok(r) && Array.isArray(r)) { cdCache.rows = r; drawCountdownCard(); }
+    try {
+      const r = await call("countdown_list");
+      if (ok(r) && Array.isArray(r)) { cdCache.rows = r; drawCountdownCard(); }
+      else cdCache.at = 0;
+    } finally { cdCache.busy = false; }
   }
   function drawCountdownCard() {
     loadCountdowns();
     const rows = cdCache.rows || [];
     hide(ov.countdown, !rows.length);
     if (!rows.length) return;
-    const up = rows.find((r) => r.days >= 0);
+    // Show the nearest upcoming countdown regardless of array order (matches the menu bar).
+    const up = rows.filter((r) => r.days >= 0).reduce((best, r) => (!best || r.days < best.days ? r : best), null);
     set(ov.countdown.cv, up ? (up.days === 0 ? "today" : up.days + "d") : "");
     swap(ov.countdown.body, JSON.stringify(rows), () => [listEl(rows.map((r) => [`${r.label} — ${r.date}`, r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"}` : r.days === 0 ? "today" : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]))]);
   }
@@ -1803,7 +1823,11 @@
     if (!b) { // no btbatt module: keep the old list from snap.bluetooth, when present
       const list = d.snap.bluetooth || [];
       hide(ov.bt, !list.length);
-      if (list.length) { const rows = list.map((x) => [x.name, x.percent + "%"]); swap(ov.bt.body, rows.join(), () => [listEl(rows)]); }
+      if (list.length) {
+        const rows = list.map((x) => [x.name, x.percent + "%"]);
+        set(ov.bt.cv, String(rows.length));
+        swap(ov.bt.body, JSON.stringify(rows), () => [listEl(rows)]);
+      }
       return;
     }
     freshBt();
@@ -1816,7 +1840,8 @@
     swap(ov.bt.body, JSON.stringify(b), () => [listEl(rows)]);
   }
   const audioSet = (r) => {
-    if (done(r)) { audioRt.at = 0; audioRt.mine = Date.now() + 3000; freshAudio(); } else { audioRt.msg = errText(r); drawAudioCard(lastDash); }
+    if (done(r)) { audioRt.msg = ""; audioRt.at = 0; audioRt.mine = Date.now() + 3000; freshAudio(); }
+    else { audioRt.msg = errText(r); if (lastDash) drawAudioCard(lastDash); }
   };
   function drawAudioCard(d) {
     // A fresh snapshot may show an output again after a temporary "unavailable" cache entry; prefer
@@ -2357,9 +2382,20 @@
     if (on(ov.personal)) ov.personal.draw(d.personal);
   }
 
-  /** macOS shares the Wi-Fi name only with apps allowed to use Location Services. */
-  const nameWhy = () => { const n = el("span", "sub", "macOS shares the Wi-Fi name only with apps allowed under Location Services. Top Frame never reads your location."); n.id = "wifi-why"; n.style.display = "block"; return n; };
+  /** macOS shares the Wi-Fi name only with apps allowed to use Location Services. The words live off screen
+   *  with the id the button names, so VoiceOver reads why the button is there (it used to name nothing). */
+  const nameWhy = () => {
+    let n = $("#wifi-why");
+    if (!n) {
+      n = el("span", "", "macOS shares the Wi-Fi name only with apps allowed under Location Services. Top Frame never reads your location.");
+      n.id = "wifi-why";
+      n.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
+      document.body.append(n);
+    }
+    return n;
+  };
   const nameBtn = (access) => {
+    nameWhy();
     const b = el("button", "link inline", access === "ask" ? "Show name" : "Allow in Settings");
     b.setAttribute("aria-describedby", "wifi-why");
     b.title = "macOS only shares the Wi-Fi name with apps allowed to use Location Services. Top Frame never reads your location.";
@@ -2913,15 +2949,17 @@
     power.append(pRow, lpRow);
 
     const tr = card("Traceroute", "globe"), trIn = el("input"), trOut = el("div", "list"), trMsg = el("div", "msg"), trRow = el("div", "pill");
-    trIn.type = "text"; trIn.placeholder = "example.com"; trIn.value = "1.1.1.1";
+    trIn.type = "text"; trIn.placeholder = "example.com"; trIn.value = "1.1.1.1"; trIn.setAttribute("aria-label", "Traceroute host");
     const trCancel = btn("Cancel", () => call("traceroute_cancel").then(failToast), "danger"); trCancel.hidden = true;
     const trGo = btn("Trace", async (b) => {
       b.disabled = true; trCancel.hidden = false; trMsg.className = "msg"; trMsg.textContent = "Tracing (up to 45 s)…"; trOut.replaceChildren();
       // Hops are read while the run goes on (the backend keeps them as each line arrives).
-      const poll = setInterval(async () => { const h = await call("traceroute_hops"); if (ok(h) && Array.isArray(h)) trOut.replaceChildren(...h.map((x) => liRow(`${x.n}  ${x.ip || "*"}`, x.ms == null ? "" : ms(x.ms)))); }, 400);
-      const r = await call("traceroute", { host: trIn.value }); clearInterval(poll); b.disabled = false; trCancel.hidden = true;
+      // One question at a time, and an answer that lands after the final result does not replace it.
+      let finished = false, asking = false;
+      const poll = setInterval(async () => { if (asking) return; asking = true; const h = await call("traceroute_hops"); asking = false; if (!finished && ok(h) && Array.isArray(h)) trOut.replaceChildren(...h.map((x) => liRow(`${x.n}  ${x.ip || "*"}`, x.ms == null ? "" : ms(x.ms)))); }, 400);
+      const r = await call("traceroute", { host: trIn.value }); finished = true; clearInterval(poll); b.disabled = false; trCancel.hidden = true;
       say(trMsg, r, "");
-      if (ok(r)) trOut.replaceChildren(...r.map((h) => liRow(`${h.n}  ${h.ip || "*"}`, h.ms == null ? "" : ms(h.ms))));
+      if (ok(r) && Array.isArray(r)) trOut.replaceChildren(...r.map((h) => liRow(`${h.n}  ${h.ip || "*"}`, h.ms == null ? "" : ms(h.ms))));
     });
     trIn.addEventListener("keydown", (e) => { if (e.key === "Enter") trGo.click(); });
     trRow.append(trIn, trCancel, trGo);
@@ -3244,12 +3282,12 @@
     const max = Math.max(1, ...shown.map((x) => x[field])), num = (v) => String(+v.toFixed(1));
     chart.replaceChildren(...shown.map((x) => { const b = el("i", "history-mark"); b.style.setProperty("--v", Math.max(4, 100 * x[field] / max) + "%"); b.title = `${x.date || new Date(x.ts * 1000).toLocaleTimeString()} · ${num(x[field])}${unit}`; return b; }));
     c.querySelectorAll(".history-detail").forEach((n) => n.remove());
-    const last = values.at(-1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date || "Latest"} · ${num(last[field])}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
+    const last = at(values, -1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date || "Latest"} · ${num(last[field])}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
     chart.after(detail);
   }
   /** NVMe health the disk history stores (spare, critical warning, media errors), from the latest row that has them. */
   function nvmeDetail(c, rows) {
-    const last = (rows || []).filter((r) => r.spare_pct != null || r.critical_warning != null || r.media_errors != null).at(-1), detail = $(".history-detail", c);
+    const last = at((rows || []).filter((r) => r.spare_pct != null || r.critical_warning != null || r.media_errors != null), -1), detail = $(".history-detail", c);
     if (!last || !detail) return;
     const fields = [last.spare_pct != null && `spare ${last.spare_pct}%`, last.critical_warning != null && `critical warning ${last.critical_warning}`, last.media_errors != null && `media errors ${last.media_errors}`].filter(Boolean);
     if (fields.length) detail.textContent += ` · ${fields.join(" · ")}`;
@@ -3423,7 +3461,7 @@
       if (!force && Date.now() - at < 30000) return;
       at = Date.now();
       const r = await call("system_insights");
-      if (!ok(r)) { say(msg, r); return; }
+      if (!ok(r)) { at = 0; say(msg, r); return; }
       msg.className = "msg"; msg.textContent = "";
       data = r; draw();
     };
@@ -3559,7 +3597,7 @@
     const bn = $("#badnote");
     if (bn && bn.dataset.txt !== (d.settings_bad || "")) {
       const bad = d.settings_bad || ""; bn.dataset.txt = bad; bn.hidden = !bad; bn.replaceChildren();
-      if (bad) bn.append(el("span", "grow", bad), btn("Dismiss", async () => { await call("settings_clear_bad"); bn.hidden = true; }));
+      if (bad) bn.append(el("span", "grow", bad), btn("Dismiss", async () => { const r = await call("settings_clear_bad"); if (done(r)) bn.hidden = true; else toast(errText(r), true); }));
     }
     const pb = $("#b-pause"); const want = d.paused ? "play" : "pause"; if (pb.dataset.s !== want) { pb.dataset.s = want; pb.innerHTML = icon(want) + (d.paused ? "Resume" : "Pause"); }
     if (tab === "tools") renderTools(d); // the Tools tab refreshes when it is opened (selectTab renders again)
@@ -3694,10 +3732,10 @@
   // the page takes over what changed elsewhere, except where it was changed here as well.
   let base = null, seen = null; // the copy as it was loaded or last sent, and what the app answered to that
   const plain = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-  const own = (o, k) => (plain(o) && Object.hasOwn(o, k) ? o[k] : undefined);
+  const own = (o, k) => (plain(o) && hasOwn(o, k) ? o[k] : undefined);
   const put = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, configurable: true, writable: true }); // a snapshot may be named "__proto__"
   const same = (a, b) => a === b || (!!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b)
-    && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => Object.hasOwn(b, k) && same(a[k], b[k])));
+    && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => hasOwn(b, k) && same(a[k], b[k])));
   function adopt(mine, base, seen, fresh) { // true when something was taken over
     let took = false;
     for (const k of new Set([...Object.keys(mine), ...Object.keys(fresh)])) {
@@ -3710,9 +3748,9 @@
       if (!same(m, own(base, k))) continue; // changed here too
       took = true;
       if (now === undefined) { delete mine[k]; delete base[k]; delete seen[k]; continue; }
-      put(base, k, structuredClone(now)); put(seen, k, structuredClone(now));
-      if (!Array.isArray(m) || !Array.isArray(now)) { put(mine, k, structuredClone(now)); continue; }
-      const left = [...m], keep = (x) => { const i = left.findIndex((y) => same(x, y)); return i < 0 ? structuredClone(x) : left.splice(i, 1)[0]; };
+      put(base, k, clone(now)); put(seen, k, clone(now));
+      if (!Array.isArray(m) || !Array.isArray(now)) { put(mine, k, clone(now)); continue; }
+      const left = [...m], keep = (x) => { const i = left.findIndex((y) => same(x, y)); return i < 0 ? clone(x) : left.splice(i, 1)[0]; };
       m.splice(0, m.length, ...now.map(keep));
     }
     return took;
@@ -3746,7 +3784,7 @@
     if (ok(fresh) && adopt(S, base, seen, fresh)) stale = true;
     // Controls retain references into S. Capture what is actually sent so edits made while the
     // request is in flight are not mistaken for already-saved live settings.
-    const sent = structuredClone(S);
+    const sent = clone(S);
     const r = await call("settings_set", { settings: sent });
     if (ok(r)) { base = sent; seen = r; afterSave(); }
     flash(ok(r) ? "Saved" : "Could not save: " + errText(r));
@@ -3817,7 +3855,7 @@
     if (control._settingPath) {
       const path = control._settingPath, fallback = path.reduce((v, k) => v?.[k], DEFAULTS);
       if (fallback === undefined) return;
-      path.slice(0, -1).reduce((v, k) => v[k], S)[path.at(-1)] = JSON.parse(JSON.stringify(fallback));
+      path.slice(0, -1).reduce((v, k) => v[k], S)[at(path, -1)] = JSON.parse(JSON.stringify(fallback));
       save();
     } else if (control._prefKey) {
       setPref(control._prefKey, control._prefDefault); applyTheme(); applyMotion();
@@ -3917,7 +3955,7 @@
     // macOS draws its default at about 16 pt; the preview shows that.
     const show = (v) => { cur = v; range.value = v ?? 16; range.setAttribute("aria-valuetext", v == null ? "macOS default" : v + " pixels"); prev.style.setProperty("--g", v ?? 16); $$("button", seg).forEach((b) => { const on = b.value === String(v); b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }); };
     const draw = () => {
-      const opts = GAPS.some(([v]) => v === cur) ? GAPS : [...GAPS.slice(0, -1), [cur, cur + " px"], GAPS.at(-1)].sort((a, b) => (a[0] ?? 99) - (b[0] ?? 99));
+      const opts = GAPS.some(([v]) => v === cur) ? GAPS : [...GAPS.slice(0, -1), [cur, cur + " px"], at(GAPS, -1)].sort((a, b) => (a[0] ?? 99) - (b[0] ?? 99));
       seg.replaceChildren(...opts.map(([v, label]) => {
         const b = el("button", "", label); b.value = String(v); b.setAttribute("role", "radio");
         b.addEventListener("click", () => apply(v));
@@ -3947,6 +3985,7 @@
   function menuBarGroups() {
     const order = () => [...S.bar, ...MODS.map((m) => m[0]).filter((m) => !S.bar.includes(m))];
     const wrap = el("div", "mods2");
+    let drawPri = () => {}, refreshFit = () => {};
     const redraw = () => {
       rebuild(wrap, () => order().map((id) => {
         const on = S.bar.includes(id), name = modName(id), r = el("div", "modrow" + (on ? "" : " off")), extra = isExtra(id);
@@ -3979,6 +4018,8 @@
         }
         r.append(cb, el("span", "grow", name), iconIn || el("span"), sel, wrapEl("updown", up, dn)); up.disabled = dn.disabled = !on; return r;
       }));
+      drawPri();
+      refreshFit();
     };
     redraw();
     const sel = choose([["items", "Separate items"], ["single", "One combined item"]], S, "bar_mode", "items");
@@ -4001,6 +4042,7 @@
     // F12: the countdown list editor. Rows with a blank label or a bad date are dropped by the backend.
     const cdEditor = () => {
       const list = el("div", "mods2");
+      let focusLast = false;
       const draw = () => {
         S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : [];
         const rows = S.countdowns.map((c, i) => {
@@ -4012,7 +4054,13 @@
           r.append(btn("Remove", () => { S.countdowns.splice(i, 1); save(); draw(); }, "mini"), label, date);
           return r;
         });
-        list.replaceChildren(...rows, wrapEl("pill", btn("Add countdown", () => { S.countdowns = [...S.countdowns, { label: "", date: "" }]; draw(); })));
+        const addBtn = btn("Add countdown", () => {
+          if (S.countdowns.length >= 20) { flash("Up to 20 countdowns are supported."); return; }
+          S.countdowns = [...S.countdowns, { label: "", date: "" }]; focusLast = true; draw();
+        });
+        addBtn.disabled = S.countdowns.length >= 20;
+        list.replaceChildren(...rows, wrapEl("pill", addBtn));
+        if (focusLast && rows.length) { focusLast = false; rows[rows.length - 1].querySelector("input")?.focus(); }
       };
       draw();
       return list;
@@ -4020,7 +4068,7 @@
     // F14: priority order (highest first = created first = rightmost = trimmed last by macOS).
     const priWrap = el("div", "mods2");
     const priOrder = () => { const base = S.bar.filter((id) => !isExtra(id)), pr = (S.bar_priority || []).filter((id) => base.includes(id)); return [...pr, ...base.filter((id) => !pr.includes(id))]; };
-    const drawPri = () => {
+    drawPri = () => {
       const list = priOrder();
       rebuild(priWrap, () => (list.length ? list.map((id, i) => {
         const r = el("div", "modrow"), name = modName(id);
@@ -4031,6 +4079,34 @@
       }) : [el("div", "sub", "No fixed modules in the bar yet.")]));
     };
     drawPri();
+    // #B13: live bar_fit estimate and the modules macOS left off the bar right now.
+    const fitLine = el("div", "sub"); fitLine.hidden = true;
+    let fitTimer = 0;
+    refreshFit = () => {
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(async () => {
+        if (!fitLine.isConnected) return;
+        const f = await call("bar_fit");
+        if (!fitLine.isConnected) return;
+        if (!ok(f) || !f) { fitLine.hidden = true; return; }
+        const off = Array.isArray(f.unplaced) ? f.unplaced : [];
+        if (off.length) {
+          fitLine.className = "msg err";
+          fitLine.textContent = `Left off the bar right now by macOS: ${off.map(modName).join(", ")}.`;
+          fitLine.hidden = false;
+        } else if (f.screen_width > 0 && Array.isArray(f.items)) {
+          fitLine.className = "sub";
+          const est = `Estimated width: ~${Math.round(f.total_width || 0)} of ${Math.round(f.usable_width || 0)} px usable (assumes ~35% reserved for app menus and system icons, so this warns early).`;
+          fitLine.textContent = f.estimated_dropped > 0
+            ? `${est} About ${f.estimated_dropped} item${f.estimated_dropped === 1 ? "" : "s"} may be trimmed.`
+            : `${est} All ${f.items.length} item${f.items.length === 1 ? "" : "s"} should fit.`;
+          fitLine.hidden = false;
+        } else {
+          fitLine.hidden = true;
+        }
+      }, 150);
+    };
+    refreshFit();
     return [
       group("Look",
         row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); })),
@@ -4048,8 +4124,9 @@
       group("Countdowns", cdEditor(), note("The bar shows the nearest one as 12d, or today on the day. Past countdowns drop off the bar.")),
       group("When the bar runs out of room",
         row("Keep my priority modules", "When the bar is full, the lowest-ranked modules are hidden first", onoff(S, "bar_overflow")),
+        fitLine,
         priWrap,
-        note("macOS decides what fits; Top Frame cannot count the room. Ranked highest = created rightmost, which is the end macOS trims last. A chevron listing the trimmed modules is not built yet.")),
+        note("macOS decides what fits; the width estimate above assumes app menus and system items take 35% of the screen. Ranked highest = created rightmost, which is the end macOS trims last.")),
       group("Weather & Time Machine",
         row("Weather location", "A city, or lat,lon (52.52,13.41). Empty makes no request", (() => {
           // Mirrors weather::valid_location: empty, or valid lat,lon, or a name of letters, digits
@@ -4249,7 +4326,7 @@
       });
       const del = btn("Delete", async (b) => {
         b.disabled = true; const q = await call("rules_delete", { id: r.id }); b.disabled = false;
-        if (ok(q) && q.removed !== false) { toast("Rule deleted"); void drawRules(); } else say(rulesMsg, ok(q) ? { __error: "That rule no longer exists." } : q);
+        if (ok(q) && q.removed !== false) { rulesMsg.className = "msg"; rulesMsg.textContent = ""; toast("Rule deleted"); void drawRules(); } else say(rulesMsg, ok(q) ? { __error: "That rule no longer exists." } : q);
       });
       return row(label, desc, wrapEl("pill", on, del));
     };
@@ -4291,12 +4368,14 @@
           external_display: disp.value === "ext" ? true : disp.value === "builtin" ? false : null,
         } });
         b.disabled = false;
-        if (ok(q)) { toast("Rule added"); void drawRules(); } else say(rulesMsg, q);
+        if (ok(q)) { rulesMsg.className = "msg"; rulesMsg.textContent = ""; toast("Rule added"); void drawRules(); } else say(rulesMsg, q);
       });
-      return wrapEl("div",
+      const allowLabel = el("label", "chk");
+      allowLabel.append(allow, document.createTextNode(" Allow command"));
+      return wrapEl("",
         wrapEl("pill", metric, cmp, value, hold, el("span", "mut small", "seconds"), action, arg, name),
         wrapEl("pill", daysBox, el("span", "mut small", "from"), from, el("span", "mut small", "to"), to, power, ssid, disp),
-        wrapEl("pill", wrapEl("label", allow, document.createTextNode("Allow command")), add));
+        wrapEl("pill", allowLabel, add));
     };
 
     const checkNow = btn("Check now", async (b) => {
@@ -4317,7 +4396,7 @@
       b.disabled = true;
       const q = await call("rules_add", { rule: { ...t, id: "", name: t.name, enabled: true, allow_command: false } });
       b.disabled = false;
-      if (ok(q)) { toast("Template added"); tplSel.value = ""; void drawRules(); } else say(rulesMsg, q);
+      if (ok(q)) { rulesMsg.className = "msg"; rulesMsg.textContent = ""; toast("Template added"); tplSel.value = ""; void drawRules(); } else say(rulesMsg, q);
     });
 
     const drawRules = async () => {
@@ -4386,7 +4465,7 @@
           out.textContent = q.ok ? "Test delivered — HTTP " + (q.status || 200) : "Test failed: " + (q.error || "no response");
         });
         const remove = btn("Remove", () => { S.webhooks.splice(i, 1); draw(); save(); });
-        return wrapEl("div",
+        return wrapEl("",
           row("Webhook " + n + " URL", "Where to POST events", url),
           row("Webhook " + n + " enabled", null, on),
           row("Webhook " + n + " signing secret", "Signs every request with HMAC-SHA256", secret),
@@ -4421,7 +4500,9 @@
       const r = await call("settings_get");
       if (!ok(r)) return say(hostsNote, r);
       const kept = (r.ping_hosts || []).map((h) => h.toLowerCase().replace(/\/+$/, ""));
-      const dropped = typed.filter((t) => !kept.some((k) => k === t || k.startsWith(t)));
+      const norm = (s) => s.replace(/^https?:\/\//, "").split("/")[0];
+      const matches = (t, k) => k === t || norm(k) === norm(t);
+      const dropped = typed.slice(0, 4).filter((t) => !kept.some((k) => matches(t, k)));
       const parts = [];
       if (dropped.length) parts.push(`Not kept: ${dropped.join(", ")}.`);
       if (typed.length > 4) parts.push("Only the first four are kept.");
@@ -5138,7 +5219,7 @@
     const out = [];
     if (ctxData.badNote) {
       // #B9: the same notice the dashboard shows, at the top of General. Saving settings clears it.
-      const b = el("div", "msg err"), db = btn("Dismiss", async () => { await call("settings_clear_bad"); b.remove(); });
+      const b = el("div", "msg err"), db = btn("Dismiss", async () => { const r = await call("settings_clear_bad"); if (done(r)) { ctxData.badNote = null; b.remove(); } else toast(errText(r), true); });
       b.append(el("span", "grow", ctxData.badNote), db);
       out.push(b);
     }
@@ -5286,6 +5367,7 @@
     drawSw();
     const ta = el("textarea"), msg = el("div", "msg"), bar2 = el("div", "pill"), cw = el("div", "set col");
     ta.rows = 6; ta.placeholder = '{ "--accent": "#ff6b6b", "--panel": "#1b1b1f" }'; ta.value = pref("customtheme", "");
+    ta.setAttribute("aria-label", "Custom theme colours");
     bar2.append(
       btn("Export colours", async () => { const cs = getComputedStyle(document.documentElement); ta.value = JSON.stringify(Object.fromEntries(THEME_VARS.map((v) => [v, cs.getPropertyValue(v).trim()])), null, 2); msg.className = "msg"; msg.textContent = (await copyText(ta.value)) ? "Copied. Edit the colours, then Apply." : "Edit the colours, then Apply."; }),
       btn("Apply", () => {
@@ -5716,7 +5798,9 @@
       energyRows.replaceChildren(...(r.top && r.top.length
         ? r.top.map((e) => liRow(e.name, `${e.share_pct.toFixed(0)}% · ${e.pct.toFixed(1)}% of battery`))
         : [el("div", "sub", "Nothing used measurable CPU yet.")]));
-      energyNote.textContent = "Estimated from each app's CPU share, while the dashboard is open or the Mac is on battery. GPU and disk work is not counted, so a game or video encoder can rank too low."
+      energyNote.textContent = (r.estimate_note
+        ? r.estimate_note[0].toUpperCase() + r.estimate_note.slice(1) + ". Taken while the dashboard is open or the Mac is on battery, so a game or video encoder can rank too low."
+        : "Estimated from each app's CPU share, while the dashboard is open or the Mac is on battery. GPU and disk work is not counted, so a game or video encoder can rank too low.")
         + (r.gpu_pct != null && r.gpu_pct >= 40 ? ` GPU was at ${Math.round(r.gpu_pct)}% — GPU work is not attributed to apps, so a GPU-heavy app may sit lower than it deserves.` : "");
     };
     const energyTimer = setInterval(async () => {
@@ -5730,11 +5814,12 @@
   // System history and Plugins used to be dashboard tabs; they live here now.
   function recordingGroup() {
     const used = el("div", "sub", "Reading disk use…");
+    const keepDays = Math.min(30, Math.max(1, Number(S.dvr_keep_days) || 2));
     call("dvr_usage").then((n) => { used.textContent = ok(n) ? `Recordings are using ${size(n)} on disk.` : ""; });
     const sw = (key) => { const c = onoff(S, key); c.addEventListener("change", noHistory); return c; };
     return group("Recording",
       row("Record local system history", "Stores a sample every 10 seconds on this Mac", sw("dvr_enabled")),
-      row("Timeline replay", "Look back at any moment of the last two days on the dashboard", sw("timeline_enabled")),
+      row("Timeline replay", `Look back at any moment of the last ${keepDays} day${keepDays === 1 ? "" : "s"} on the dashboard`, sw("timeline_enabled")),
       row("Keep recordings for", "Days, today included. Older recordings are deleted once a day", amount(S, "dvr_keep_days", 1, 30, "days")), used,
       row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")),
       row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h")));
@@ -5839,7 +5924,7 @@
         : `adds ${adds} MB to Top Frame (a run is a short process that exits)`;
     };
     // Plugin icons are names from ICON above, drawn as line icons; anything else (an old emoji) gets the plug.
-    const iconOf = (e) => (Object.hasOwn(ICON, e.icon) ? e.icon : "plug");
+    const iconOf = (e) => (hasOwn(ICON, e.icon) ? e.icon : "plug");
     const nameOf = (e) => e.name || e.id;
     const catOf = (e) => String(e.category || "").toLowerCase();
 
@@ -5859,7 +5944,7 @@
       if (!ok(r)) { msg.className = "msg err"; msg.textContent = errText(r); return; }
       installed.add(entry.id);
       // The manager below keeps its own copy of the list: rebuild it so a new install shows at once.
-      if (window.TopFramePlugins) { tools.plugin.loaded = false; loadPlugins(); }
+      if (window.TopFramePlugins && tools.plugin) { tools.plugin.loaded = false; loadPlugins(); }
       msg.className = "msg"; msg.textContent = `${r.name || nameOf(entry)} ${r.enabled ? "installed again. It is still on." : "installed, switched off. Turn it on below."}`;
       drawList();
       if (openEntry && openEntry.id === entry.id) drawDetail(entry);
@@ -6038,7 +6123,7 @@
     document.body.classList.add("solid", "settings-body");
     S = await call("settings_get");
     if (!ok(S)) { root.textContent = "Could not load settings: " + errText(S); return; }
-    seen = structuredClone(S);
+    seen = clone(S);
     applyInstalledTheme(S.theme_install);
     S.clocks = S.clocks || []; S.widgets = S.widgets || {}; S.mode_auto = S.mode_auto || { meeting: false, battery: false, thermal: false }; S.layouts = S.layouts || { folders: [], snapshots: {}, internal: "", external: "" };
     S.weather = S.weather || { location: "", unit: "C", refresh_min: 15, air_quality: false, air_refresh_min: 30 };
@@ -6046,7 +6131,7 @@
     S.battery = S.battery || { power_log: false, eol_pct: 80, graph_minutes: 720 };
     S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : []; S.bar_icons = S.bar_icons || {}; S.bar_priority = Array.isArray(S.bar_priority) ? S.bar_priority : [];
     S.insights = S.insights || { enabled: false, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 };
-    base = structuredClone(S);
+    base = clone(S);
     addEventListener("focus", pull);
     // running_apps is the slow one (~60 ms): ask for it alongside the rest instead of after them.
     const [defs, auto, hide, dash, hotkeys, appsR] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default"), call("running_apps")]);
