@@ -143,7 +143,7 @@ hotspot** statistics, **35 bundled plugins**, and a dashboard that moves smoothl
 
 Create menu bar folders and display-triggered layout snapshots under **Settings › Hide icons**.
 Use **Tools › Modes** or `topframe mode` for temporary monitoring and power presets. **Settings › Plugins**
-opens with a store of **35 plugins that ship with the app**: each one is checked before a release, runs in the app's
+opens with a store of **38 plugins that ship with the app**: each one is checked before a release, runs in the app's
 sandbox and starts switched off. It also manages [plugins you add yourself](docs/PLUGINS.md), which nobody has checked
 for you. **Settings › System history**
 shows recorded system history once you turn it on.
@@ -550,7 +550,7 @@ Step-by-step guides live on the website: [hide menu bar icons](https://top-frame
 | [docs/THEMES.md](docs/THEMES.md) | All 40 themes, palette by palette |
 | [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Privilege model, IPC socket and the root helper |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | macOS, Windows and Linux: what is portable, the boundary contract, and the state of the port |
-| [docs/PLUGINS.md](docs/PLUGINS.md) | The 35 plugins in the store, and adding your own |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | The 38 plugins in the store, and adding your own |
 | [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) | How to write a plugin |
 | [ASK-MY-MAC.md](ASK-MY-MAC.md) | Ask what your Mac did, answered from its own history |
 | [docs/COMPATIBLE-APPS.md](docs/COMPATIBLE-APPS.md) | Apps that work with Top Frame, and the one-word code to install each |

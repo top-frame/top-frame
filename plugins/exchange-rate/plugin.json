@@ -1,0 +1,34 @@
+{
+  "id": "exchange-rate",
+  "name": "Exchange rates",
+  "description": "What your currency is worth in up to eight others, from the European Central Bank. No key needed.",
+  "entry": "exchange-rate.sh",
+  "refreshSeconds": 10800,
+  "timeoutSeconds": 10,
+  "environment": [
+    "RATE_FROM",
+    "RATE_TO"
+  ],
+  "plainSettings": [
+    "RATE_FROM",
+    "RATE_TO"
+  ],
+  "settingInfo": {
+    "RATE_FROM": {
+      "label": "Your currency",
+      "hint": "One code, for example USD"
+    },
+    "RATE_TO": {
+      "label": "Other currencies",
+      "hint": "Up to eight codes, for example EUR,GBP,JPY. The first one is in the menu bar"
+    }
+  },
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 5,
+  "ramMb": 10,
+  "icon": "coin",
+  "category": "data"
+}

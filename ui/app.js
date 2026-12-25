@@ -3545,7 +3545,7 @@
     // Settings plugin list gives), capped so one chatty plugin cannot push the buttons away.
     if (["dashboard", "both"].includes(p.render) && Array.isArray(p.items) && p.items.length) {
       const outEl = el("div", "plugin-output");
-      p.items.slice(0, 8).forEach((line) => outEl.append(line.separator ? el("hr") : el("div", "", line.title || "")));
+      p.items.slice(0, 8).forEach((line) => outEl.append(line.separator ? el("hr") : el("div", line.options?.color === "red" ? "is-bad" : "", line.title || "")));
       if (p.items.length > 8) outEl.append(el("div", "", "…"));
       info.append(outEl);
     }

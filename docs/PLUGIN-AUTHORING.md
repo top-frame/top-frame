@@ -31,8 +31,9 @@ Open the build | href=https://ci.example.com/builds/42
 - **`---`** on a line of its own: starts the dropdown, later a separator.
 - **Every other line:** one row. Add ` | href=…` to make it clickable. `href` must be `http(s)://` or the
   scheme named in `urlScheme`.
-- A ` | ` inside a title would split the row, so use ` · ` in text. Other xbar attributes are accepted and
-  ignored by the menu.
+- Add ` | color=red` to a row that needs attention. The dashboard shows it in red; the menu does not, so the words
+  must say it too. Other xbar attributes and colors are accepted and ignored.
+- A ` | ` inside a title would split the row, so use ` · ` in text.
 - At most 250 rows are drawn. Error output is kept for the plugin's row in Settings and never shown in the
   menu.
 
@@ -48,6 +49,10 @@ Open the build | href=https://ci.example.com/builds/42
   "timeoutSeconds": 10,
   "environment": ["BUILD_TOKEN", "BUILD_BRANCH"],
   "plainSettings": ["BUILD_BRANCH"],
+  "settingInfo": {
+    "BUILD_TOKEN": { "label": "Access token", "hint": "One that may read builds" },
+    "BUILD_BRANCH": { "label": "Branch", "hint": "Empty: main" }
+  },
   "permissions": { "network": true, "data": false },
   "render": "both"
 }
@@ -63,6 +68,7 @@ Open the build | href=https://ci.example.com/builds/42
 | `timeoutSeconds` | 1 to 30. The script and everything it started is stopped then | 10 |
 | `environment` | Settings the user fills in. At most 32 names of `A-Z`, `0-9`, `_` | none |
 | `plainSettings` | The names from `environment` that are **not secret** (a host, a port, a city) | none |
+| `settingInfo` | How Settings names each of them: a `label` of at most 40 characters, and a `hint` of at most 160 on what goes in. Without it the bare name is shown | none |
 | `permissions.network` | The script needs any connection, `localhost` included | `false` |
 | `permissions.data` | The script reads Top Frame's recordings or last readings | `false` |
 | `render` | `menu-bar`, `dashboard` or `both` | `both` |
@@ -109,7 +115,7 @@ also in `plainSettings` is shown in Settings, may be short, and may appear in th
 4. **Be quick.** Set a timeout on every request, such as `curl --max-time 6`, below `timeoutSeconds`.
 5. **Be gentle.** Do not ask a server more often than the value changes.
 6. **Keep secrets out of arguments and output.** Give a token to `curl` on standard input (`-H @-` or `-K -`),
-   so it is not in the process list.
+   so it is not in the process list. `jq --arg` is an argument too: let `jq` read `env.NAME` instead.
 
 ## Before you share it
 

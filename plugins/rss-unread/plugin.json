@@ -12,6 +12,16 @@
   "plainSettings": [
     "RSS_COUNT_REGEX"
   ],
+  "settingInfo": {
+    "RSS_URL": {
+      "label": "Feed address",
+      "hint": "The RSS or Atom address, starting with https://"
+    },
+    "RSS_COUNT_REGEX": {
+      "label": "Number to look for",
+      "hint": "Optional. A regular expression: the first number it matches is shown instead"
+    }
+  },
   "permissions": {
     "network": true
   },
