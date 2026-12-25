@@ -23,7 +23,7 @@ launch; the numbers and OS requirements move.
 | --- | --- | --- |
 | What it is | A free, open-source macOS menu bar app: hide menu bar icons, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping and DNS, keep the Mac awake, limit the charge and shut down when you close the lid | README |
 | License | GPL-3.0-or-later | `LICENSE`, README badge |
-| Current version | 5.1.3 stable | GitHub releases |
+| Current version | 5.1.4 stable | GitHub releases |
 | Memory | 13 MB in everyday use (5.0 beta, one Mac, 12 hours); 19 to 22 MB idle in the 1.0 measurement | `docs/RAM.md` |
 | CPU | About 0.35% of one core over 12 hours of everyday use (5.0 beta, one Mac) | `docs/RAM.md` |
 | macOS | Monitoring on macOS 12 and later; icon hiding on macOS 27, experimental, uses a private API | README, FAQ |
