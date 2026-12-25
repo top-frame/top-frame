@@ -42,6 +42,11 @@ pub fn ms(v: f32) -> String {
     }
 }
 
+/// Text for a native menu item. A single `&` marks a shortcut letter there and is not shown: `AT&T` read `ATT`.
+pub fn menu_text(text: &str) -> String {
+    text.replace('&', "&&")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,6 +63,12 @@ mod tests {
         assert_eq!(rate(1010.0 * 1024.0), "1.0M");
         assert_eq!(rate(9.97 * 1024.0), "10K");
         assert_eq!(rate(1000.0), "1.0K");
+    }
+
+    #[test]
+    fn menu_text_keeps_ampersands() {
+        assert_eq!(menu_text("AT&T Q&A"), "AT&&T Q&&A");
+        assert_eq!(menu_text("plain"), "plain");
     }
 
     #[test]

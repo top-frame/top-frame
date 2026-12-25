@@ -841,16 +841,19 @@ async fn ip_loop(shared: Arc<Mutex<Shared>>, wake: Arc<Notify>) {
     }
 }
 
+/// Forgets every result, so nothing measured earlier passes for current. The hosts stay, without samples.
+pub fn clear(shared: &Mutex<Shared>, cfg: &Settings) {
+    let mut g = lock(shared);
+    g.loss_active = cfg.loss_mode == "active";
+    g.targets = cfg.ping_hosts.iter().map(|h| Target::new(h.clone(), cfg.loss_window as usize)).collect();
+    g.dns.clear();
+    g.captive = Captive { state: "unknown".into(), url: None };
+    g.public_ip = None;
+}
+
 /// (Re)starts every task for the given settings. Abort the returned handles to stop them.
 pub fn start(shared: &Arc<Mutex<Shared>>, cfg: &Settings) -> Vec<JoinHandle<()>> {
-    {
-        let mut g = lock(shared);
-        g.loss_active = cfg.loss_mode == "active";
-        g.targets = cfg.ping_hosts.iter().map(|h| Target::new(h.clone(), cfg.loss_window as usize)).collect();
-        g.dns.clear();
-        g.captive = Captive { state: "unknown".into(), url: None };
-        g.public_ip = None;
-    }
+    clear(shared, cfg);
     let every = Duration::from_secs(cfg.ping_interval_s as u64);
     let stretch = cfg.slow_probes_on_battery;
     let mut tasks: Vec<JoinHandle<()>> =
@@ -887,6 +890,18 @@ mod tests {
 
     fn win(v: &[Option<f32>]) -> VecDeque<Option<f32>> {
         v.iter().copied().collect()
+    }
+
+    #[test]
+    fn clear_keeps_the_hosts_and_drops_the_samples() {
+        let cfg = Settings { ping_hosts: vec!["1.1.1.1".into()], ..Settings::default() };
+        let shared = Mutex::new(Shared::default());
+        clear(&shared, &cfg);
+        lock(&shared).targets[0].push(Some(300.0));
+        lock(&shared).public_ip = Some("1.2.3.4".into());
+        clear(&shared, &cfg);
+        let v = lock(&shared).view();
+        assert_eq!((v.targets[0].host.as_str(), v.targets[0].samples, v.targets[0].last, v.public_ip), ("1.1.1.1", 0, None, None));
     }
 
     #[test]

@@ -124,6 +124,9 @@
   /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
   const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--accent", "--ok", "--warn", "--bad", "--gray"];
   const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
+  /** Colours that came with an installed theme go when another theme is chosen; the user's own stay. */
+  const dropInstalledVars = () => { const v = pref("theme-vars", ""); if (v && v === pref("customtheme", "")) setPref("customtheme", ""); if (v) setPref("theme-vars", ""); };
+  const pickTheme = (id) => { dropInstalledVars(); setPref("theme", id); };
   function applyInstalledTheme(record) {
     if (!record || !record.id) return;
     const marker = `${record.id}:${record.installed_at || ""}`;
@@ -131,9 +134,11 @@
     const t = THEMES.find((x) => x.id === record.id);
     if (!t && record.vars) {
       const vars = cleanVars(record.vars);
-      setPref("customtheme", Object.keys(vars).length ? JSON.stringify(vars) : "");
+      const colours = Object.keys(vars).length ? JSON.stringify(vars) : "";
+      setPref("customtheme", colours); setPref("theme-vars", colours);
       if (record.scheme === "light" || record.scheme === "dark") setPref("appearance", record.scheme);
     }
+    if (t) dropInstalledVars();
     if (t || record.vars) { setPref("theme", t ? t.id : "system"); setPref("theme-install", marker); applyTheme(); }
   }
   window.__applyInstalledTheme = (r) => applyInstalledTheme(r); // the plugin gallery installs themes too (#82)
@@ -532,7 +537,7 @@
     }
     (s.bluetooth || []).filter((x) => x.percent != null && x.percent <= 15).forEach((x) => add("warn", `${x.name} at ${x.percent}%`, "Charge it soon", "bt"));
     if (s.uptime > 14 * 86400) add("info", `Up ${uptime(s.uptime)}`, "A restart clears memory leaks and pending updates", "");
-    const day = Math.floor(Date.now() / 1000) - 86400, drops = (d.outages || []).filter((o) => o.start >= day).length;
+    const day = Math.floor(Date.now() / 1000) - 86400, drops = d.drops_24h ?? (d.outages || []).filter((o) => o.start >= day).length;
     if (drops) add("info", `${drops} connection drop${drops === 1 ? "" : "s"} in 24 hours`, "See the outage log", "net");
     const rank = { bad: 0, warn: 1, info: 2 };
     out.sort((a, z) => rank[a.lv] - rank[z.lv]);
@@ -913,7 +918,7 @@
       ["archive", "Export data usage (CSV)", "", async () => { const r = await exportUsage(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download history spreadsheet"],
       ["archive", "Export a snapshot (JSON)", "", async () => { const r = await exportSnapshot(); toast(ok(r) ? "Saved to Downloads" : errText(r, "export the file"), !ok(r)); }, "download"],
       ["keyboard", "Keyboard shortcuts", "?", () => cheats(), "help keys hotkeys cheat sheet"],
-      ...(THEMES.map((t) => ["palette", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); if (t.id === "string-lights") setPref("lights", "on"); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"])),
+      ...(THEMES.map((t) => ["palette", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { pickTheme(t.id); if (t.id === "string-lights") setPref("lights", "on"); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"])),
         ["gift", pref("lights", "") === "on" ? "Christmas lights: on" : "Christmas lights: off", "", () => { const on = pref("lights", "") !== "on"; setPref("lights", on ? "on" : ""); applyTheme(); toast(on ? "Christmas lights on" : "Christmas lights off"); }, "twinkle festive holiday xmas string lights"],
         ["snow", pref("snow", "") === "on" ? "Snow: on" : "Snow: off", "", () => { const on = pref("snow", "") !== "on"; setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Snow on" : "Snow off"); }, "snowfall flakes winter festive holiday xmas"],
         ["gift", pref("lights", "") === "on" && pref("snow", "") === "on" ? "Festive mode: off" : "Festive mode: on — snow and Christmas lights", "", () => { const on = !(pref("lights", "") === "on" && pref("snow", "") === "on"); setPref("lights", on ? "on" : ""); setPref("snow", on ? "on" : ""); applyTheme(); toast(on ? "Festive mode on — snow and Christmas lights" : "Festive mode off"); }, "christmas xmas festive holiday snow lights winter"],
@@ -3736,7 +3741,8 @@
       else await saving;
     }
   }
-  window.__flushAndClose = () => flushSave().finally(closeWindow);
+  // A field that still has the focus has not reported its text yet: leaving it does.
+  window.__flushAndClose = () => { document.activeElement?.blur(); return flushSave().finally(closeWindow); };
   addEventListener("pagehide", () => { if (saveTimer) { clearTimeout(saveTimer); saveNow(); } });
   function flash(t) { const f = $("#saved"); if (!f) return; f.textContent = t; f.classList.add("on"); clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("on"), 1600); }
   function settingPath(o, k) {
@@ -3810,7 +3816,8 @@
   const choose = (opts, o, k, d) => { const c = select(opts, () => (d === undefined ? o[k] : o[k] || d), (v) => (o[k] = v)); c._settingPath = settingPath(o, k); return c; };
   const prefSelect = (opts, k, d) => { const c = select(opts, () => pref(k, d), (v) => setPref(k, v)); c._prefKey = k; c._prefDefault = d; return c; }; // view preferences live in web storage
   const amount = (o, k, min, max, suffix, floor) => { const c = number(() => o[k], (v) => (o[k] = v), min, max, suffix, floor); c._settingPath = settingPath(o, k); return c; };
-  function text(get, setv, ph) { const i = el("input"); i.type = "text"; i.value = get(); i.placeholder = ph || ""; i.addEventListener("change", () => { setv(i.value); save(); }); return i; }
+  /** `setv` returning false refuses the text: the saved value comes back and nothing is saved. */
+  function text(get, setv, ph) { const i = el("input"); i.type = "text"; i.value = get(); i.placeholder = ph || ""; i.addEventListener("change", () => { if (setv(i.value) === false) i.value = get(); else save(); }); return i; }
   const group = (title, ...rows) => { const c = el("section", "group"); if (title) c.append(el("h2", "", title)); c.append(...rows); return c; };
   const note = (t, err) => el("div", "msg" + (err ? " err" : ""), t);
   /** Checkbox chips for a comma list in web storage (shared with the dashboard). `hiddenList`: the list names what is unticked. */
@@ -4087,10 +4094,32 @@
     draw();
     return group("Recent alerts", note("The last 50 notices, newest first. Kept in memory only: they are gone when Top Frame quits."), list, wrapEl("pill", clear));
   }
+  /** An IPv4 or IPv6 address, the only thing the custom resolver can be. */
+  function isIp(v) {
+    try { return v.includes(":") ? !!new URL(`http://[${v}]`) : /^[\d.]+$/.test(v) && new URL(`http://${v}`).hostname === v; } catch (_) { return false; }
+  }
+  function dnsCustom() {
+    const m = el("div", "msg");
+    const i = text(() => S.dns_custom, (v) => {
+      v = v.trim(); const bad = !!v && !isIp(v);
+      m.className = bad ? "msg err" : "msg"; m.textContent = bad ? "Not saved: enter an IP address, such as 192.168.1.1." : "";
+      if (bad) return false;
+      S.dns_custom = v;
+    }, "192.168.1.1");
+    i.setAttribute("aria-label", "Custom resolver");
+    return wrapEl("field-col", i, m);
+  }
   // The optional webhook (alerts.webhook_url): each shown notice is POSTed as JSON. Saved before the test runs.
   function webhookRow(A) {
     const hookNote = el("div", "msg");
-    const hookIn = text(() => A.webhook_url || "", (v) => { A.webhook_url = v.trim(); hookNote.textContent = ""; }, "https://example.com/hook");
+    const hookIn = text(() => A.webhook_url || "", (v) => {
+      v = v.trim();
+      // The app drops an address it cannot use (`valid_webhook`), so say so instead of "Saved".
+      const bad = !!v && !(/^https:\/\/[\x21-\x7e]+$/.test(v) && v.length <= 2048);
+      hookNote.className = bad ? "msg err" : "msg"; hookNote.textContent = bad ? "Not saved: the address must start with https:// and have no spaces." : "";
+      if (bad) return false;
+      A.webhook_url = v;
+    }, "https://example.com/hook");
     hookIn.setAttribute("aria-label", "Webhook address");
     const test = btn("Send test", async () => {
       await saveNow();
@@ -4359,7 +4388,7 @@
         row("Burst every", "Active mode only", amount(S, "active_interval_s", 5, 600, "s")),
         row("Burst size", "Active mode only", amount(S, "active_burst", 2, 20, "probes")))),
       group("DNS and portals",
-        row("Custom resolver", "Your own DNS server, ranked in the benchmark. Use fastest never applies it. Empty = none", text(() => S.dns_custom, (v) => (S.dns_custom = v.trim()), "192.168.1.1")),
+        row("Custom resolver", "Your own DNS server, ranked in the benchmark. Use fastest never applies it. Empty = none", dnsCustom()),
         row("Plan speed", "Download and upload in Mbit/s, to compare tests with. 0 = not set", (() => { const w = el("span"); w.append(amount(S, "plan_down_mbps", 0, 100000, "down"), " ", amount(S, "plan_up_mbps", 0, 100000, "up")); return w; })()),
         row("Name remote addresses", "Asks your DNS server for the names, so it sees which addresses your apps use", onoff(S, "ptr_lookups")),
         row("Probe DNS resolvers", "Latency of your resolvers and 1.1.1.1 / 8.8.8.8 / 9.9.9.9", onoff(S, "dns_probe")),
@@ -5003,7 +5032,7 @@
       const on = t.id === pref("theme", "system");
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
       b.dataset.theme = t.id;
-      b.addEventListener("click", () => { setPref("theme", t.id); applyTheme(); redraw(); flash("Theme: " + t.name); });
+      b.addEventListener("click", () => { pickTheme(t.id); applyTheme(); redraw(); flash("Theme: " + t.name); });
       return b;
     };
     /** The grid shows the featured fifteen, plus whatever theme is in use right now. */
@@ -5116,6 +5145,8 @@
     return out;
   }
   window.__hotkeyClashes = hotkeyClashes; // for the UI self-test
+  /** Ends the shortcut recording that is under way, if any. */
+  let stopRecording = null;
   function keyGroups() {
     S.hotkeys = S.hotkeys || {};
     const recs = []; // every row's redraw, so one change updates the warnings everywhere
@@ -5130,7 +5161,7 @@
         dupes.textContent = also.length ? `Also used by ${also.join(", ")}. Only one of them works.` : "";
       };
       recs.push(draw);
-      const stop = () => { document.removeEventListener("keydown", onKey, true); redrawKeys(); };
+      const stop = () => { document.removeEventListener("keydown", onKey, true); stopRecording = null; redrawKeys(); };
       // A combination another action holds is not taken: the user decides whether that action loses it.
       const offer = (keys, owner) => {
         conflict.replaceChildren(el("span", "", `${accelText(keys)} is already used by ${owner.what}.`),
@@ -5152,7 +5183,7 @@
         if (owner) { offer(keys, owner); return; }
         S.hotkeys[h.id] = keys; save(); redrawKeys();
       };
-      b.addEventListener("click", () => { if (b.classList.contains("rec")) { stop(); return; } b.classList.add("rec"); b.textContent = "Type the keys, Esc to cancel"; b.setAttribute("aria-label", `Recording shortcut for ${h.what}. Press keys, or Escape to cancel.`); document.addEventListener("keydown", onKey, true); });
+      b.addEventListener("click", () => { if (b.classList.contains("rec")) { stop(); return; } stopRecording?.(); stopRecording = stop; b.focus(); b.classList.add("rec"); b.textContent = "Type the keys, Esc to cancel"; b.setAttribute("aria-label", `Recording shortcut for ${h.what}. Press keys, or Escape to cancel.`); document.addEventListener("keydown", onKey, true); });
       b.addEventListener("blur", () => { if (b.classList.contains("rec")) stop(); });
       draw(null);
       const ctl = el("div", "field-col");
@@ -5425,7 +5456,7 @@
         c && c.actual_cycles ? ["Cycles", `${c.actual_cycles} used of ${Number(c.design_cycles).toLocaleString()}${estCyc}`]
           : b.cycles != null ? ["Cycles", b.cycles + (b.design_cycles ? " of " + b.design_cycles : "")] : null,
         c && c.used_pct != null ? ["Rated life used", `${c.used_pct.toFixed(1)}%${estCyc}`] : null,
-        c && c.design_cycles && c.actual_cycles ? ["Cycles left", `${c.design_cycles - c.actual_cycles} of ${Number(c.design_cycles).toLocaleString()}${estCyc}`] : null,
+        c && c.design_cycles && c.actual_cycles ? ["Cycles left", `${Math.max(0, c.design_cycles - c.actual_cycles)} of ${Number(c.design_cycles).toLocaleString()}${estCyc}`] : null,
         b.design_mah ? ["Design capacity", b.design_mah.toLocaleString() + " mAh"] : null,
         b.design_mv ? ["Rated voltage", (b.design_mv / 1000).toFixed(1) + " V"] : null,
         c && c.design_voltage_v ? ["Voltage used", `${c.design_voltage_v.toFixed(1)} V (${c.voltage_source === "pack" ? "from the pack" : "nominal"})`] : null,
@@ -5841,6 +5872,8 @@
     const r = refs(shell); set(r.ver, ctxData.version ? "Version " + ctxData.version : "");
     let cur = "";
     const show = (id) => {
+      stopRecording?.(); // WebKit does not focus a clicked button, so leaving the section may bring no blur
+      syncUnits();
       clearTimeout(search.t); // a search still waiting for the typing to stop must not redraw the section picked since
       const [, title, , lead] = SECTIONS.find((s) => s[0] === id), old = r.content;
       const groups = BUILDERS[id]();
@@ -5860,7 +5893,7 @@
     sections.forEach(([id, title, ico]) => {
       if (NAV_GROUP[id]) r.nav.append(el("div", NAV_ADV.has(id) ? "nav-h adv" : "nav-h", NAV_GROUP[id]));
       if (id === "thanks") r.nav.append(el("hr", "nav-sep"));
-      const n = tpl(`<button class="nav" data-id="${id}"><div class="ib">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => show(id)); if (NAV_ADV.has(id)) n.classList.add("adv"); r.nav.append(n);
+      const n = tpl(`<button class="nav" data-id="${id}"><div class="ib">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => { find.value = ""; index = null; show(id); applyAdv(); }); if (NAV_ADV.has(id)) n.classList.add("adv"); r.nav.append(n);
     });
     // Fewer choices by default: the rarely needed ones wait behind one switch.
     const advSw = checkbox("sw sm", pref("adv", "") === "1");

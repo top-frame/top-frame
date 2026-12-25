@@ -75,7 +75,7 @@ pub fn unescape_lsof(name: &str) -> String {
 
 /// Read current TCP/UDP sockets with `lsof`; deliberately invoked only on demand.
 pub fn connections(pid: Option<u32>) -> Result<Vec<Connection>, String> {
-    let text = crate::tools::run_timeout(LSOF, &["-nP", "-i", "-FpcPn"], 5).ok_or("lsof timed out or is unavailable")?;
+    let text = crate::tools::run_timeout(LSOF, &["-nP", "-i", "-FpcPnT"], 5).ok_or("lsof timed out or is unavailable")?;
     Ok(parse_connections(&text, pid))
 }
 
@@ -111,7 +111,9 @@ pub fn parse_connections(text: &str, pid_filter: Option<u32>) -> Vec<Connection>
 
 fn parse_field_connections(text: &str, pid_filter: Option<u32>) -> Vec<Connection> {
     let (mut pid, mut process, mut protocol) = (None, String::new(), None::<String>);
-    let mut out = Vec::new();
+    let mut out: Vec<Connection> = Vec::new();
+    // The `T` rows of a socket follow its `n`; they count only when that `n` was kept.
+    let mut kept = false;
     for row in text.lines() {
         let Some((field, value)) = row.split_at_checked(1) else { continue };
         match field {
@@ -121,15 +123,21 @@ fn parse_field_connections(text: &str, pid_filter: Option<u32>) -> Vec<Connectio
                 protocol = None;
             }
             "c" => process = unescape_lsof(value),
+            "T" if kept => {
+                if let (Some(state), Some(last)) = (value.strip_prefix("ST="), out.last_mut()) {
+                    last.state = Some(state.to_string());
+                }
+            }
             "P" => protocol = matches!(value, "TCP" | "UDP").then(|| value.to_string()),
             "n" => {
+                kept = false;
                 let (Some(pid), Some(protocol)) = (pid, protocol.clone()) else { continue };
                 if pid_filter.is_some_and(|wanted| wanted != pid) {
                     continue;
                 }
-                let (ends, state) = value.split_once(" (").map_or((value, None), |(e, s)| (e, Some(s.trim_end_matches(')').to_string())));
-                let (local, remote) = ends.split_once("->").map_or((ends, ""), |(l, r)| (l, r));
-                out.push(Connection { pid, process: process.clone(), protocol, local: local.into(), remote: remote.into(), state });
+                let (local, remote) = value.split_once("->").unwrap_or((value, ""));
+                out.push(Connection { pid, process: process.clone(), protocol, local: local.into(), remote: remote.into(), state: None });
+                kept = true;
             }
             _ => {}
         }
@@ -794,10 +802,14 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].remote, "93.184.216.34:443");
         assert!(parse_connections(sample, Some(456)).is_empty());
-        let fields = "p123\ncGoogle Chrome Helper\nPTCP\nn10.0.0.2:5->93.184.216.34:443 (ESTABLISHED)\n";
+        let fields = "p123\ncGoogle Chrome Helper\nPTCP\nn10.0.0.2:5->93.184.216.34:443\nTST=ESTABLISHED\nTQR=0\nPUDP\nn*:5353\n\
+                      p456\ncnode\nPTCP\nn*:8080\nTST=LISTEN\n";
         let row = parse_connections(fields, Some(123));
         assert_eq!(row[0].process, "Google Chrome Helper");
         assert_eq!(row[0].protocol, "TCP");
+        let states = |pid| parse_connections(fields, pid).into_iter().map(|c| c.state).collect::<Vec<_>>();
+        assert_eq!(states(Some(123)), [Some("ESTABLISHED".to_string()), None]);
+        assert_eq!(states(None), [Some("ESTABLISHED".to_string()), None, Some("LISTEN".to_string())]);
     }
     #[test]
     fn best_target_ignores_unreachable_and_uses_loss_tiebreak() {

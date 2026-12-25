@@ -387,13 +387,15 @@ impl ThermalLog {
             .take_while(|p| p.state == last.state && p.low_power == last.low_power)
             .last()
             .map_or(last.ts, |p| p.ts);
-        // Throttled seconds in the last hour: sum the gaps between points while serious+.
+        // Throttled seconds in the last hour: sum the gaps between points while serious+. Points come at least
+        // every two minutes while the Mac runs, so a longer gap is sleep or a pause and says nothing.
         let cutoff = now.saturating_sub(3600);
         let pts: Vec<&ThermalPoint> = self.points.iter().filter(|p| p.ts >= cutoff).collect();
         let mut throttled = 0u64;
         for pair in pts.windows(2) {
-            if pair[0].state >= 2 {
-                throttled += pair[1].ts.saturating_sub(pair[0].ts);
+            let gap = pair[1].ts.saturating_sub(pair[0].ts);
+            if pair[0].state >= 2 && gap <= 180 {
+                throttled += gap;
             }
         }
         ThermalView {
@@ -943,6 +945,16 @@ identityservicesd      708 samuelkaplan   11u  IPv4 0xb3eb8613ba3f925c      0t0 
         assert_eq!(v.state_name, "Serious: slowed down");
         assert_eq!(v.since_s, 30);
         assert_eq!(v.points.len(), 3);
+    }
+
+    #[test]
+    fn thermal_ring_does_not_count_sleep_as_throttled() {
+        let mut log = ThermalLog::default();
+        for at in [1000, 1030, 1060] {
+            log.observe(at, 2, false);
+        }
+        log.observe(1060 + 2400, 0, false); // woke 40 minutes later
+        assert_eq!(log.view(3460).throttled_secs_1h, 60);
     }
 
     #[test]

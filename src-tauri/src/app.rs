@@ -376,7 +376,7 @@ fn refresh(app: &AppHandle, st: &AppState, cfg: &Arc<Settings>, s: Arc<stats::Sn
             if let (Some(m), Some(rows)) = (st.menu.get(), rows) {
                 for ((item, last), text) in lock(&m.rows).iter_mut().zip(rows) {
                     if *last != text {
-                        let _ = item.set_text(&text);
+                        let _ = item.set_text(fmt::menu_text(&text));
                         *last = text;
                     }
                 }
@@ -1160,6 +1160,8 @@ fn lid_event(app: &AppHandle, closed: bool) {
         }
         return;
     }
+    // The arm timer may have ended since the last tick, which can be two minutes ago on battery.
+    lid_tick(app, &st);
     if !lock(&st.lid).armed {
         return;
     }
@@ -2317,8 +2319,8 @@ fn awake_end(st: &AppState, why: &str, block: Option<bool>) {
 
 fn awake_stop(app: &AppHandle) {
     let st = app.state::<AppState>();
-    let by_trigger = lock(&st.awake_rt).by_trigger;
-    awake_end(&st, "You stopped it.", by_trigger.then_some(false));
+    // Also after a session started by hand: a trigger that holds would start the next one at once.
+    awake_end(&st, "You stopped it.", Some(false));
     sync_nosleep(app);
 }
 
@@ -3184,6 +3186,8 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
         awake_end(st, "The active mode pauses keep-awake.", None);
     } else if !powerbank_on(st) {
         match restore_awake {
+            // A session started during the mode is the newer wish.
+            _ if awake_on(st) => {}
             Some(None) => awake_start(app, None, false),
             Some(Some(end)) if end > Instant::now() => awake_start(app, Some(secs_until(end).max(1)), false),
             _ => {}
@@ -3454,8 +3458,9 @@ fn spawn_sampler(app: AppHandle) {
                         // The VPN card and `topframe status` need the tunnels on every ordinary
                         // sample, not only while the heavy dashboard sampling runs. In the
                         // read-as-little-as-possible modes they are still read while the dashboard
-                        // is open or the VPN module is in the bar.
-                        ifaces: !quiet || ui || cfg.bar.iter().any(|b| b == "vpn"),
+                        // is open, the VPN module is in the bar or the VPN alert is on: a tunnel that
+                        // was not read looks like one that is down.
+                        ifaces: !quiet || ui || cfg.bar.iter().any(|b| b == "vpn") || cfg.alerts.enabled && cfg.alerts.vpn,
                         detail: !quiet && (ui || st.now_ms() < st.mcp_detail_until.load(Relaxed)),
                         net_apps: (cfg.net_apps && cost == modes::Cost::Normal || !cfg.app_quotas_mb.is_empty()) && !quiet,
                         // The charger and fan-stall alerts read the sensors too.
@@ -3500,8 +3505,8 @@ fn spawn_sampler(app: AppHandle) {
                     if let Some(b) = snap.battery.as_ref() {
                         charge_tick(&a, &st, &cfg, b);
                     }
-                    // How long the tunnel has carried the default route: reset when it changes.
-                    {
+                    // How long the tunnel has carried the default route: reset when it changes, not when it was not read.
+                    if want.ifaces || want.detail || want.hotspot {
                         let mut since = lock(&st.vpn_since);
                         let same = matches!((&snap.vpn, since.as_ref()), (Some((i, a)), Some((si, sa, _))) if i == si && a == sa);
                         if !same {
@@ -4732,7 +4737,11 @@ fn on_menu(app: &AppHandle, id: &str) {
         "reveal_all" => hide_reveal_all(app),
         "awake" => awake_toggle(app),
         "awake_lid" => awake_lid_toggle(app),
-        "powerbank" => powerbank_set(app, !powerbank_on(&st)),
+        // Not on this thread: switching Low Power Mode waits for `pmset`, up to two seconds.
+        "powerbank" => {
+            let (a, on) = (app.clone(), !powerbank_on(&st));
+            thread::spawn(move || powerbank_set(&a, on));
+        }
         "lid_arm" => {
             if lock(&st.lid).armed {
                 lid_disarm(app, "from the menu");
@@ -5252,7 +5261,7 @@ fn sync_show_new(app: &AppHandle) {
     let Some(m) = st.menu.get() else { return };
     let pending = lock(&st.hide_new).clone();
     if let Some((_, name)) = &pending {
-        let _ = m.show_new.set_text(format!("Show {name} in the menu bar"));
+        let _ = m.show_new.set_text(fmt::menu_text(&format!("Show {name} in the menu bar")));
     }
     let hide = lock(&st.cfg).menu_hide.clone();
     fill_menu(&m.menu, &m.all, &hide, pending.is_some());
@@ -5619,7 +5628,9 @@ struct Dash {
     timer: Option<(u64, u64)>,
     /// The newest finished keep-awake sessions, newest first.
     awake_log: Vec<history::AwakeSession>,
+    /// The newest five; `drops_24h` counts all of the last 24 hours.
     outages: Vec<history::Outage>,
+    drops_24h: usize,
     /// Share of time the network was up: (last 24 h, last 7 days).
     net_up: (f64, f64),
     hide: hide::Mode,
@@ -5679,10 +5690,12 @@ fn restart_ping(st: &AppState, cfg: &Settings) {
     let mut tasks = lock(&st.tasks);
     tasks.drain(..).for_each(|t| t.abort());
     if powerbank_on(st) {
+        ping::clear(&st.ping, cfg);
         return; // charging quietly: no network probes at all
     }
     match monitor_cost(st, active_mode(st)) {
-        modes::Cost::Minimal => {}
+        // Old samples must not stay: alerts, rules and the dashboard would take them for current ones.
+        modes::Cost::Minimal => ping::clear(&st.ping, cfg),
         modes::Cost::Reduced => {
             let mut reduced = cfg.clone();
             reduced.loss_mode = "passive".into();
@@ -5698,6 +5711,9 @@ fn restart_ping(st: &AppState, cfg: &Settings) {
 fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<Settings, String> {
     let mut new = settings;
     new.sanitize();
+    if lock(&st.cfg).alerts.weekly_restarts(&new.alerts) {
+        new.alerts.weekly_sent.clear();
+    }
     // Arming is runtime state: a settings page opened earlier must not overwrite it.
     new.lid.armed = lock(&st.cfg).lid.armed;
     #[cfg(not(target_os = "macos"))]
@@ -7079,10 +7095,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "dvr_usage" => to_json(dvr::usage_bytes(&st.data_dir)),
         "dash" => {
             debug("dash");
-            let (outages, net_up) = {
+            let (outages, drops_24h, net_up) = {
                 let o = lock(&st.outages);
                 let now = history::unix_now();
-                (o.log.iter().rev().take(5).cloned().collect::<Vec<_>>(), (o.up_pct(now, 86_400), o.up_pct(now, 7 * 86_400)))
+                let drops = history::outages_since(&o.log, now.saturating_sub(86_400), now).0;
+                (o.log.iter().rev().take(5).cloned().collect::<Vec<_>>(), drops, (o.up_pct(now, 86_400), o.up_pct(now, 7 * 86_400)))
             };
             let idle = agent_idle(&lock(&st.cfg).awake);
             let (awake_trigger, awake_stats, awake_why, agents) = {
@@ -7156,6 +7173,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 timer: timer_left(&st),
                 awake_log,
                 outages,
+                drops_24h,
                 net_up,
                 hide: hide::mode(),
                 hide_on: cfg.hide.enabled,

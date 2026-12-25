@@ -306,6 +306,8 @@ class WebTests(PluginCase):
         self.assertEqual(value("a.b"), ["21.5°", "---", "Value: 21.5°", "Path: a.b", f"URL: http://{self.host}/v.json"])
         self.assertEqual(value(".a.list[0].n")[0], "7°", "a path written for jq")
         self.assertEqual(value("a.empty")[0], "(empty)°")
+        query = self.run_plugin("json-api", JSON_API_URL=f"http://{self.host}/v.json?filter[status]=ok&in={{a,b}}", JSON_API_PATH="a.b")
+        self.assertEqual(query[0], "21.5", "brackets and braces in the URL are not a curl pattern")
         self.assertEqual(value("a.none"), ["JSON ?", "---", "Path: a.none", f"No value at that path in http://{self.host}/v.json"])
 
 

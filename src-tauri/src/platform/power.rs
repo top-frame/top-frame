@@ -42,7 +42,13 @@ pub fn keep_awake_child(display: bool, secs: Option<u64>) -> io::Result<Child> {
         // display may sleep, and the sleep block is the systemd one as before.
         if display && on_path("gnome-session-inhibit") {
             let mut c = std::process::Command::new("gnome-session-inhibit");
-            c.args(["--app-id=Top Frame", "--reason=Keep awake", "--inhibit=idle", "sleep", &duration]);
+            c.args(["--app-id=Top Frame", "--reason=Keep awake", "--inhibit=idle"]);
+            // Ending it leaves its command running: a `sleep infinity` would stay behind for good.
+            if secs.is_some() {
+                c.args(["sleep", &duration]);
+            } else {
+                c.arg("--inhibit-only");
+            }
             if let Ok(child) = quiet(&mut c).spawn() {
                 return Ok(child);
             }
