@@ -16,7 +16,7 @@ sw_vers
 swiftc -O -o icon "$here/icon.swift" & swiftc -O -o look "$here/look.swift" & swiftc -O -parse-as-library -o extra "$here/extra.swift" & wait
 [ -x icon ] && [ -x look ] && [ -x extra ] || { echo "FAIL the test programs did not build"; exit 1; }
 
-bundle() { # bundle APP ID PROGRAM [COLOUR] [PROGRAM IT STARTS]
+bundle() { # bundle APP ID PROGRAM [COLOUR] [PROGRAM IT STARTS] [SECONDS LATER]
   mkdir -p "$1/Contents/MacOS"; cp "$3" "$1/Contents/MacOS/"
   cat > "$1/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -25,7 +25,7 @@ bundle() { # bundle APP ID PROGRAM [COLOUR] [PROGRAM IT STARTS]
 <key>CFBundleIdentifier</key><string>$2</string><key>CFBundleName</key><string>$(basename "$1" .app)</string>
 <key>CFBundleExecutable</key><string>$(basename "$3")</string><key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string><key>LSUIElement</key><true/><key>IconColour</key><string>${4:-}</string>
-<key>Starts</key><string>${5:-}</string>
+<key>Starts</key><string>${5:-}</string><key>Later</key><string>${6:-}</string>
 </dict></plist>
 P
   codesign -s - -f "$1" 2> /dev/null
@@ -172,10 +172,17 @@ only test.icon.j; soon second-only a+ b+ c+ d+ e+ h+ j-; still second-only-stays
 topframe move test.icon.j visible; topframe move test.icon.h hidden; soon first-only a+ b+ h- j+; still first-only-stays a+ b+ h- j+
 gone=$(ask hide_status); case $gone in *'"gone_too":['*IconC*IconD*) echo "PASS names what the allow-list takes along";; *) result "FAIL gone_too: $gone";; esac
 topframe move test.icon.h visible; soon neither a+ b+ c+ d+ e+ h+ j+; stop; pkill -f 'Icon[HJ].app'
+echo "== a hidden app starts another one: macOS puts the new icon behind its switch, and the hidden one must still come back"
+bundle /Applications/IconJ2.app test.icon.j2 icon "$(colour j)"; bundle /Applications/IconH2.app test.icon.h2 icon "$(colour h)" /Applications/IconJ2.app/Contents/MacOS/icon 30
+open -n -g /Applications/IconH2.app; TRIES=16 soon starter h+ j-; sleep 2
+only test.icon.h2; soon starter-hidden a+ b+ c+ d+ e+ h- j-
+TRIES=50 soon started a+ b+ h- j+; still started-stays a+ b+ h- j+
+topframe reveal; soon started-reveal a+ b+ c+ d+ e+ h+ j+; topframe hide; soon started-hide a+ b+ h- j+
+stop; soon started-stopped a+ b+ c+ d+ e+ h+ j+; pkill -f 'Icon[HJ]2.app'
 echo "== an app that is nothing but its icon lives on"
 bundle /Applications/IconI.app test.icon.i extra "$(colour i)"; open -n -g /Applications/IconI.app; TRIES=24 soon swiftui i+; before=$(pgrep -f IconI.app)
 only test.icon.i; soon swiftui-pick a+ b+ c+ d+ e+ i-; sleep 3; topframe reveal; soon swiftui-reveal i+; topframe hide; soon swiftui-hide i-; stop; soon swiftui-stopped i+
 [ -n "$before" ] && [ "$(pgrep -f IconI.app)" = "$before" ] && echo "PASS it still runs" || result "FAIL it ran as '$before' and runs as '$(pgrep -f IconI.app)' now"
 [ "$fails" = 0 ] && echo "All right." || { echo "$fails wrong. What Top Frame said:"; grep -v '^chevron\|^cpu\|status items' app.txt | tail -60; }
-pkill -f 'Icon[A-J].app'; pkill -f "$work/icon"
+pkill -f 'Icon[A-J]2*.app'; pkill -f "$work/icon"
 exit $((fails > 0))

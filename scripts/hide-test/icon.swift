@@ -20,6 +20,7 @@ item.button?.image = image
 let child = Process()
 if let program = Bundle.main.object(forInfoDictionaryKey: "Starts") as? String, !program.isEmpty {
     child.executableURL = URL(fileURLWithPath: program)
-    try? child.run()
+    let later = Double(Bundle.main.object(forInfoDictionaryKey: "Later") as? String ?? "") ?? 0
+    DispatchQueue.main.asyncAfter(deadline: .now() + later) { try? child.run() }
 }
 app.run()

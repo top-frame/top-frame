@@ -328,7 +328,7 @@ fn without_switch(left: switches::Left, running: &[String], regular: impl Fn(&st
     let here = left.unlisted.into_iter().filter(|id| running.contains(id));
     let (mut listed, other): (Vec<String>, Vec<String>) = here.partition(|id| id.starts_with("com.apple.") && !regular(id));
     listed.extend(left.shared.into_iter().filter(|id| running.contains(id)));
-    (!other.is_empty() || !left.soon.is_empty(), listed)
+    (!other.is_empty() || left.soon, listed)
 }
 
 /// Switches off the apps in `off`, and on again what an earlier call switched off. Returns the running ones it could
@@ -336,7 +336,7 @@ fn without_switch(left: switches::Left, running: &[String], regular: impl Fn(&st
 fn switch_off(off: &HashSet<String>) -> (Vec<String>, bool) {
     let done = switches::hold(off);
     *lock(&UNSWITCHED) = done.as_ref().err().cloned();
-    let soon = done.as_ref().is_ok_and(|left| !left.soon.is_empty());
+    let soon = done.as_ref().is_ok_and(|left| left.soon);
     let (waiting, rest) = match done {
         Ok(left) if left == switches::Left::default() => (false, vec![]),
         Ok(left) => without_switch(left, &running_ids(), imp::is_regular),
@@ -352,8 +352,7 @@ fn switch_off(off: &HashSet<String>) -> (Vec<String>, bool) {
 /// Switches the menu bar to `mode`. `force` re-applies an unchanged list (see `put`). Main thread only.
 pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, String> {
     if mode == Mode::All || !cfg.enabled {
-        deactivate();
-        return Ok(Applied::Done);
+        return Ok(if deactivate() { Applied::Released } else { Applied::Done });
     }
     // Recorded before the calls: if one fails, `unfinished` tells the retry in app.rs. Recording it after used to
     // revert the state silently (#119).
@@ -613,11 +612,21 @@ pub fn running_ids() -> Vec<String> {
 
 pub use imp::{accessory_names, activate, is_active, running, running_apps, supported};
 
-/// Brings every icon back. Main thread only. Safe to call when nothing is hidden.
-pub fn deactivate() {
+/// Brings every icon back. Main thread only. Safe to call when nothing is hidden. True when that takes another call in
+/// a moment (`SETTLE`).
+pub fn deactivate() -> bool {
     lift();
     LIFTED.store(false, Relaxed);
-    switch_off(&HashSet::new());
+    switch_off(&HashSet::new()).1
+}
+
+/// Brings every icon back before Top Frame ends. Main thread only.
+pub fn quit() {
+    deactivate();
+    if switches::holding() {
+        std::thread::sleep(SETTLE);
+        deactivate();
+    }
 }
 
 /// Lets go of the allow-list only: macOS never places an item of Top Frame's own that is made while one is held.
@@ -1042,7 +1051,7 @@ mod tests {
         let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let running = ids(&["com.new", "com.shared", SYSTEM_UI_SERVER, "com.apple.Safari"]);
         let rest = |unlisted: &[&str], shared: &[&str]| {
-            let left = switches::Left { unlisted: ids(unlisted), shared: ids(shared), soon: vec![] };
+            let left = switches::Left { unlisted: ids(unlisted), shared: ids(shared), soon: false };
             without_switch(left, &running, |id| id == "com.apple.Safari")
         };
         assert_eq!(rest(&["com.new"], &[]), (true, vec![]), "it may show its icon later");
@@ -1050,7 +1059,7 @@ mod tests {
         assert_eq!(rest(&[SYSTEM_UI_SERVER], &[]), (false, ids(&[SYSTEM_UI_SERVER])));
         assert_eq!(rest(&["com.apple.Safari"], &[]), (true, vec![]), "an ordinary app without an icon");
         assert_eq!(rest(&["com.new"], &["com.shared"]), (true, ids(&["com.shared"])), "its switch would take another icon along");
-        let left = switches::Left { soon: ids(&["com.new"]), ..Default::default() };
+        let left = switches::Left { soon: true, ..Default::default() };
         assert_eq!(without_switch(left, &running, |_| false), (true, vec![]), "its switch goes off with the next try");
     }
 

@@ -14,8 +14,12 @@
 //! A switch is for the icons in `menuItemLocations`, whatever `location` says, and macOS gets that wrong at times. An
 //! app that ran from somewhere else before it was moved to the Applications folder keeps its old path there, and its
 //! switch does nothing. The icon of a program that another app started is filed under that app, in place of the app's
-//! own icon. So an icon that is missing behind the switch of its app is put there, and a switch is only used when it
-//! takes no icon along that is to stay. What is left is for the allow-list.
+//! own icon. So an icon that is missing behind a switch is put there, and a switch is only used when it takes no icon
+//! along that is to stay. What is left is for the allow-list.
+//!
+//! The menu bar looks at the icons behind a switch at the moment that is flipped, and leaves them like that. It does
+//! not see one that is added in the same moment, so that takes two steps. And an icon that macOS takes from behind a
+//! switch that is off stays hidden, so it has to be put back before the switch goes on.
 //!
 //! The switches outlive Top Frame, unlike an allow-list. So every app it switches off is written to a file
 //! first, and switched on again when Top Frame quits or, after a crash, when it starts the next time.
@@ -23,7 +27,7 @@
 use crate::ping::lock;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -45,10 +49,14 @@ pub struct Entry {
     pub allowed: bool,
     /// The icons the switch is for.
     pub icons: Vec<Icon>,
-    /// The app of that name runs, but its own icon is not among them.
-    pub lost: bool,
-    /// macOS knows that app by its bundle id, so its icon can be put among them.
-    pub by_id: bool,
+}
+
+/// The switches macOS lists, and what runs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bar {
+    pub entries: Vec<Entry>,
+    /// The running apps by bundle id, and how macOS knows their icons.
+    pub running: BTreeMap<String, Place>,
 }
 
 /// An icon behind a switch.
@@ -76,42 +84,48 @@ struct Off {
 /// Puts together what macOS lists, (name of the switch, whether it is on, whose icons it is for), and what runs.
 /// `seen` remembers the bundle ids of the programs that ran, by path.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn entries(listed: Vec<(Place, bool, Vec<Place>)>, running: &[Running], seen: &mut BTreeMap<String, String>) -> Vec<Entry> {
+fn bar(listed: Vec<(Place, bool, Vec<Place>)>, running: &[Running], seen: &mut BTreeMap<String, String>) -> Bar {
     seen.extend(running.iter().filter_map(|(path, id, _)| Some((path.clone(), id.clone()?))));
-    let paths_of = |id: &str| running.iter().filter(move |(_, i, _)| i.as_deref() == Some(id)).map(|(path, ..)| path).collect::<Vec<_>>();
+    let copies = |id: &str| running.iter().filter(move |(_, i, _)| i.as_deref() == Some(id)).map(|(path, ..)| path).collect::<Vec<_>>();
     let icon = |place: &Place, owner: &Place| {
         let owner = if let Place::Bundle(id) = owner { Some(id) } else { None };
-        let (id, paths) = match place {
-            Place::Bundle(id) => (Some(id.clone()), paths_of(id)),
+        let (id, here): (_, Vec<&String>) = match place {
+            Place::Bundle(id) => (Some(id), copies(id).into_iter().filter(|path| icon_of(path, id) == *place).collect()),
             Place::Path(path) => {
                 let here: Vec<&String> = running.iter().map(|(p, ..)| p).filter(|p| *p == path).collect();
-                let id = seen.get(path).or(owner.filter(|_| here.is_empty()));
-                // The app runs, but not from here: macOS kept the path of an older copy, and this is not its icon.
-                (id.filter(|id| !here.is_empty() || paths_of(id).is_empty()).cloned(), here)
+                (seen.get(path).or(owner.filter(|_| here.is_empty())), here)
             }
         };
-        let roots: Vec<&str> = owner.map(|id| paths_of(id)).unwrap_or_default().into_iter().filter_map(|p| bundle_of(p)).collect();
-        let inside = id.as_ref() != owner && paths.iter().any(|p| roots.iter().any(|root| p.starts_with(root)));
-        Icon { place: place.clone(), id, running: !paths.is_empty(), inside }
+        // The app runs, but not from here: macOS kept what an older copy was known by, and this is not its icon.
+        let id = id.filter(|id| !here.is_empty() || copies(id).is_empty()).cloned();
+        let roots: Vec<&str> = owner.map(|id| copies(id)).unwrap_or_default().into_iter().filter_map(|p| bundle_of(p)).collect();
+        let inside = id.as_ref() != owner && here.iter().any(|p| roots.iter().any(|root| p.starts_with(root)));
+        Icon { place: place.clone(), id, running: !here.is_empty(), inside }
     };
     let entry = |(place, allowed, icons): (Place, bool, Vec<Place>)| {
         let icons = if icons.is_empty() { vec![place.clone()] } else { icons };
-        let icons: Vec<Icon> = icons.iter().map(|i| icon(i, &place)).collect();
-        let (lost, by_id) = match &place {
-            Place::Bundle(id) => {
-                let paths = paths_of(id);
-                let known = |p: &&String| BY_ID.iter().any(|folder| p.starts_with(folder));
-                (!paths.is_empty() && !icons.iter().any(|i| i.id.as_ref() == Some(id)), paths.iter().any(known))
-            }
-            Place::Path(_) => (false, false),
-        };
-        Entry { place, allowed, icons, lost, by_id }
+        Entry { icons: icons.iter().map(|i| icon(i, &place)).collect(), place, allowed }
     };
-    listed.into_iter().map(entry).collect()
+    let mut names = BTreeMap::new();
+    for (path, id, _) in running {
+        let Some(id) = id else { continue };
+        let place = icon_of(path, id);
+        // Of two copies of an app, the one macOS knows by id.
+        if matches!(place, Place::Bundle(_)) || !names.contains_key(id) {
+            names.insert(id.clone(), place);
+        }
+    }
+    Bar { entries: listed.into_iter().map(entry).collect(), running: names }
 }
 
-/// macOS knows the icon of an app in these folders by its bundle id, any other by the path of its program.
-const BY_ID: [&str; 3] = ["/Applications/", "/Library/", "/System/"];
+/// How macOS knows the icon of the app `id` that runs from `path`: by its id in these folders, else by its path.
+fn icon_of(path: &str, id: &str) -> Place {
+    if ["/Applications/", "/Library/", "/System/"].iter().any(|folder| path.starts_with(folder)) {
+        Place::Bundle(id.into())
+    } else {
+        Place::Path(path.into())
+    }
+}
 
 /// The app bundle the program at `path` is the main program of, with a slash at the end.
 fn bundle_of(path: &str) -> Option<&str> {
@@ -123,14 +137,13 @@ fn bundle_of(path: &str) -> Option<&str> {
 struct Flip {
     place: Place,
     on: bool,
-    /// The app whose icon is put behind it (see `Entry::lost`). The menu bar looks at the icons behind a switch when
-    /// that is flipped, but does not see one that is added in the same moment: `on` stays true, and it goes off next.
-    add: Option<String>,
+    /// Icons to put behind it. They only count from the next time it is flipped.
+    add: Vec<Place>,
 }
 
 /// macOS's list of menu bar apps. The real one is `imp::Os`; tests use a fake.
 trait List {
-    fn read(&self) -> Result<Vec<Entry>, String>;
+    fn read(&self) -> Result<Bar, String>;
     fn flip(&self, flips: &[Flip]) -> Result<(), String>;
 }
 
@@ -139,18 +152,20 @@ trait List {
 struct Ledger {
     off: Vec<Off>,
     file: Option<PathBuf>,
-    /// The apps whose icon was put behind their switch since start, once for each time.
-    repaired: Vec<String>,
+    /// The icons that were put behind a switch since start, once for each time.
+    added: Vec<Place>,
+    /// The switches that are only half way: icons were put behind them, or may be hidden although they are on.
+    half: Vec<Place>,
 }
 
-/// How often the icon of an app is put behind its switch before the allow-list has to do. macOS moves it away when the
-/// app runs from another folder again; should it ever do so by itself, this ends the back and forth.
-const REPAIRS: usize = 2;
+/// How often an icon is put behind a switch before the allow-list has to do. macOS takes it away again when the app
+/// starts another one, for example; should it ever do so at once, this ends the back and forth.
+const TIMES: usize = 40;
 
 impl Ledger {
     fn load(file: &Path) -> Self {
         let off = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Self { off, file: Some(file.to_path_buf()), repaired: vec![] }
+        Self { off, file: Some(file.to_path_buf()), added: vec![], half: vec![] }
     }
 
     /// Writes `off` to the file, or removes the file when there is nothing to remember.
@@ -165,68 +180,102 @@ impl Ledger {
     }
 }
 
-/// The picks the switches could not hide.
+/// What the switches could not do.
 #[derive(Default, Debug, PartialEq)]
 pub struct Left {
-    /// macOS does not list them: it lists an app once that app has shown an icon.
+    /// Picks macOS does not list: it lists an app once that app has shown an icon.
     pub unlisted: Vec<String>,
-    /// Their icon has no switch of its own: it shares one with an app that has to stay, or macOS has lost it.
+    /// Picks whose icon has no switch of its own: it shares one with an app that has to stay.
     pub shared: Vec<String>,
-    /// Their icon was just put behind their switch, which can go off in a moment.
-    pub soon: Vec<String>,
+    /// An icon was just put behind a switch, which can be flipped in a moment.
+    pub soon: bool,
 }
 
 /// What to do so that, of the switches Top Frame may touch, exactly those are off that take away nothing but picks.
 #[derive(Default)]
 struct Plan {
     flips: Vec<Flip>,
-    /// What Top Frame has switched off then.
+    /// What Top Frame has switched off then, and which switches are half way.
     after: Vec<Off>,
+    half: Vec<Place>,
     left: Left,
+}
+
+/// The icon of a running app that is behind no switch.
+struct Stray<'a> {
+    id: &'a String,
+    icon: &'a Place,
+    /// A switch hid it before macOS took it away from there. It stays hidden until a switch goes on that it is behind.
+    hidden: bool,
+}
+
+/// The strays that matter, picks and hidden ones, by the position of the entry they belong to: the one of their own
+/// app, or else the one that hid them.
+fn strays<'a>(bar: &'a Bar, off: &HashSet<String>, ledger: &Ledger) -> BTreeMap<usize, Vec<Stray<'a>>> {
+    let mut strays: BTreeMap<usize, Vec<Stray>> = BTreeMap::new();
+    for (id, icon) in &bar.running {
+        let noted = ledger.off.iter().find(|o| o.id == *id);
+        let filed = bar.entries.iter().any(|e| e.icons.iter().any(|i| i.id.as_ref() == Some(id)));
+        let of = |place: &Place| bar.entries.iter().position(|e| e.place == *place);
+        let home = of(&Place::Bundle(id.clone())).or_else(|| of(&noted?.place));
+        if let Some(at) = home.filter(|_| !filed && (off.contains(id) || noted.is_some())) {
+            strays.entry(at).or_default().push(Stray { id, icon, hidden: noted.is_some() });
+        }
+    }
+    strays
 }
 
 /// An app that was off without Top Frame (switched off in System Settings) is left alone and never switched on again
 /// here.
-fn plan(entries: &[Entry], off: &HashSet<String>, Ledger { off: ours, repaired, .. }: &Ledger) -> Plan {
+fn plan(bar: &Bar, off: &HashSet<String>, ledger: &Ledger) -> Plan {
     let mut plan = Plan::default();
-    let (mut gone, mut stay, mut soon) = (HashSet::new(), HashSet::new(), HashSet::new());
-    for e in entries {
+    let (mut gone, mut stay) = (HashSet::new(), HashSet::new());
+    let mut strays = strays(bar, off, ledger);
+    for (at, e) in bar.entries.iter().enumerate() {
+        let mut add = strays.remove(&at).unwrap_or_default();
+        let noted: Vec<&String> = ledger.off.iter().filter(|o| o.place == e.place).map(|o| &o.id).collect();
+        let mine = !noted.is_empty();
+        let tired = add.iter().any(|s| ledger.added.iter().filter(|a| *a == s.icon).count() >= TIMES);
         let named = if let Place::Bundle(id) = &e.place { off.get(id) } else { None };
-        let lost = named.filter(|_| e.lost);
         // An app is picked together with the helpers inside it: often theirs is the only icon.
         let picks: Vec<Option<&String>> =
             e.icons.iter().map(|i| i.id.as_ref().and_then(|id| off.get(id)).or(named.filter(|_| i.inside))).collect();
-        let alone = e.icons.iter().zip(&picks).all(|(i, pick)| pick.is_some() || !i.running);
-        let behind: Vec<&String> = picks.into_iter().flatten().chain(lost).collect();
-        let mine = ours.iter().any(|o| o.place == e.place);
-        let mut flip = |on, add: Option<&String>| plan.flips.push(Flip { place: e.place.clone(), on, add: add.cloned() });
-        match (behind.first(), lost) {
-            (Some(id), None) if alone => {
-                if e.allowed {
-                    flip(false, None);
-                }
-                if e.allowed || mine {
-                    plan.after.push(Off { place: e.place.clone(), id: (*id).clone() });
-                }
-                gone.extend(behind);
-            }
-            (_, Some(id)) if alone && e.by_id && (e.allowed || mine) && repaired.iter().filter(|r| *r == id).count() < REPAIRS => {
-                flip(true, Some(id));
-                soon.extend(behind);
-            }
-            _ => {
-                if mine && !e.allowed {
-                    flip(true, None);
-                }
-                stay.extend(behind);
-            }
+        let behind: Vec<&String> = picks.iter().flatten().copied().collect();
+        let new: Vec<&String> = add.iter().filter_map(|s| off.get(s.id)).collect();
+        if tired || !e.allowed && !mine {
+            if e.allowed { &mut stay } else { &mut gone }.extend(behind);
+            stay.extend(new);
+            continue;
         }
+        let alone = e.icons.iter().zip(&picks).all(|(i, pick)| pick.is_some() || !i.running) && new.len() == add.len();
+        let hide = alone && !(behind.is_empty() && new.is_empty());
+        if hide { &mut gone } else { &mut stay }.extend(behind.iter().chain(&new).copied());
+        // A switch that cannot be used for a pick is not spoilt for the others.
+        add.retain(|s| hide || s.hidden);
+        if !mine && !hide && add.is_empty() {
+            continue;
+        }
+        // A flip works on the icons that were there before it. So whenever it is not certain that all of them follow,
+        // the switch goes the wrong way first, and the right way with the next call.
+        let half = ledger.half.contains(&e.place) || mine && e.allowed;
+        let first = !add.is_empty() || half && e.allowed != hide;
+        let on = hide == first;
+        if on != e.allowed || !add.is_empty() {
+            plan.flips.push(Flip { place: e.place.clone(), on, add: add.iter().map(|s| s.icon.clone()).collect() });
+        }
+        if first {
+            plan.half.push(e.place.clone());
+            plan.left.soon = true;
+        }
+        let mut hidden: BTreeSet<&String> = if hide { behind.into_iter().chain(new).collect() } else { BTreeSet::new() };
+        if first {
+            hidden.extend(noted.into_iter().chain(add.iter().map(|s| s.id)));
+        }
+        plan.after.extend(hidden.into_iter().map(|id| Off { place: e.place.clone(), id: id.clone() }));
     }
     for id in off {
         if stay.contains(id) {
             plan.left.shared.push(id.clone());
-        } else if soon.contains(id) {
-            plan.left.soon.push(id.clone());
         } else if !gone.contains(id) {
             plan.left.unlisted.push(id.clone());
         }
@@ -241,14 +290,17 @@ fn hold_in(list: &impl List, ledger: &mut Ledger, off: &HashSet<String>) -> Resu
     if off.is_empty() && ledger.off.is_empty() {
         return Ok(Left::default());
     }
-    let mut entries = list.read()?;
-    for e in entries.iter_mut() {
-        let noted = ledger.off.iter().find(|o| o.place == e.place).map(|o| &o.id);
+    let mut bar = list.read()?;
+    // A program that does not run now and was not seen yet either: the note knows whose it is.
+    for e in bar.entries.iter_mut() {
+        let known: Vec<Option<String>> = e.icons.iter().map(|i| i.id.clone()).collect();
+        let unknown = |o: &&Off| o.place == e.place && !bar.running.contains_key(&o.id) && !known.contains(&Some(o.id.clone()));
+        let mut noted = ledger.off.iter().filter(unknown).map(|o| o.id.clone());
         for icon in e.icons.iter_mut().filter(|i| i.id.is_none() && !i.running) {
-            icon.id = noted.cloned();
+            icon.id = noted.next();
         }
     }
-    let Plan { mut flips, mut after, left } = plan(&entries, off, ledger);
+    let Plan { mut flips, mut after, half, left } = plan(&bar, off, ledger);
     // Noted before macOS is told: after a crash in between, nobody would know to switch the app on again. Without a
     // note (a full disk) nothing is switched off, but what comes back still does: that needs none.
     let new: Vec<Off> = after.iter().filter(|o| !ledger.off.contains(o)).cloned().collect();
@@ -264,9 +316,10 @@ fn hold_in(list: &impl List, ledger: &mut Ledger, off: &HashSet<String>) -> Resu
         }
     }
     if !flips.is_empty() {
-        ledger.repaired.extend(flips.iter().filter_map(|f| f.add.clone()));
+        ledger.added.extend(flips.iter().flat_map(|f| f.add.clone()));
         list.flip(&flips)?;
     }
+    ledger.half = half;
     if after != ledger.off {
         // A note that names too much does no harm: an app that is on already is not switched.
         if let Err(e) = ledger.write(&after) {
@@ -278,7 +331,7 @@ fn hold_in(list: &impl List, ledger: &mut Ledger, off: &HashSet<String>) -> Resu
     Ok(left)
 }
 
-static LEDGER: Mutex<Ledger> = Mutex::new(Ledger { off: Vec::new(), file: None, repaired: Vec::new() });
+static LEDGER: Mutex<Ledger> = Mutex::new(Ledger { off: Vec::new(), file: None, added: Vec::new(), half: Vec::new() });
 
 /// Reads what an earlier run left switched off (after a crash; quitting switches everything on). Call once at
 /// start, before anything is hidden.
@@ -294,7 +347,11 @@ pub fn hold(off: &HashSet<String>) -> Result<Left, String> {
 /// Switches on every app that is off because of Top Frame.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn release() -> Result<(), String> {
-    hold(&HashSet::new()).map(|_| ())
+    if hold(&HashSet::new())?.soon {
+        std::thread::sleep(crate::hide::SETTLE);
+        hold(&HashSet::new())?;
+    }
+    Ok(())
 }
 
 /// Whether an app is off because of Top Frame.
@@ -317,6 +374,7 @@ mod imp {
         dictionary::{CFDictionary, CFMutableDictionary},
         propertylist::{create_data, create_with_data, kCFPropertyListMutableContainers, CFPropertyListFormat},
         string::{CFString, CFStringRef},
+        url::CFURL,
     };
     use objc2_app_kit::NSWorkspace;
     use std::{
@@ -420,10 +478,16 @@ mod imp {
         Some(Place::Path(tauri::Url::parse(&url).ok()?.to_file_path().ok()?.to_str()?.to_owned()))
     }
 
-    /// How the list names an app by its id.
-    fn location(id: &str) -> CFType {
+    /// How the list writes a place, the counterpart of `place`.
+    fn location(place: &Place) -> Option<CFType> {
         let dict = |key, value: CFType| CFDictionary::from_CFType_pairs(&[(CFString::from_static_string(key), value)]).as_CFType();
-        dict("bundle", dict("_0", CFString::new(id).as_CFType()))
+        Some(match place {
+            Place::Bundle(id) => dict("bundle", dict("_0", CFString::new(id).as_CFType())),
+            Place::Path(path) => {
+                let url = CFURL::from_path(path, false)?.get_string();
+                dict("adhocBinary", dict("_0", dict("relative", url.as_CFType())))
+            }
+        })
     }
 
     /// The apps of the list, each a dictionary with a switch. The locations between them are skipped.
@@ -464,10 +528,10 @@ mod imp {
     pub struct Os;
 
     impl List for Os {
-        fn read(&self) -> Result<Vec<Entry>, String> {
+        fn read(&self) -> Result<Bar, String> {
             static SEEN: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
             let listed = apps(&raw()?.0)?.iter().filter_map(listed).collect();
-            Ok(entries(listed, &running(), &mut lock(&SEEN)))
+            Ok(bar(listed, &running(), &mut lock(&SEEN)))
         }
 
         fn flip(&self, flips: &[Flip]) -> Result<(), String> {
@@ -476,9 +540,9 @@ mod imp {
             for app in apps(&list)? {
                 let Some(at) = get(&app, "location").as_ref().and_then(place) else { continue };
                 let Some(flip) = flips.iter().find(|f| f.place == at) else { continue };
-                let icons = flip.add.as_ref().map(|id| {
+                let icons = (!flip.add.is_empty()).then(|| {
                     let mut icons = get(&app, "menuItemLocations").as_ref().and_then(items).unwrap_or_default();
-                    icons.push(location(id));
+                    icons.extend(flip.add.iter().filter_map(location));
                     CFArray::from_CFTypes(&icons)
                 });
                 // SAFETY: `get` found keys in it, so it is a dictionary, and `raw` asked for ones that can be changed.
@@ -497,10 +561,8 @@ mod imp {
                 synchronize(domain.as_concrete_TypeRef(), user, host, group.as_concrete_TypeRef()) != 0
             };
             let now = self.read()?;
-            let done = |f: &Flip, e: &Entry| {
-                e.allowed == f.on && f.add.as_ref().is_none_or(|id| e.icons.iter().any(|i| i.place == Place::Bundle(id.clone())))
-            };
-            let wrong = flips.iter().any(|f| now.iter().any(|e| e.place == f.place && !done(f, e)));
+            let done = |f: &Flip, e: &Entry| e.allowed == f.on && f.add.iter().all(|add| e.icons.iter().any(|i| i.place == *add));
+            let wrong = flips.iter().any(|f| now.entries.iter().any(|e| e.place == f.place && !done(f, e)));
             if !saved || wrong {
                 return Err("macOS did not take the change to its list of menu bar apps".into());
             }
@@ -510,8 +572,8 @@ mod imp {
 
     /// The running programs whose icons go as soon as an allow-list is held, whatever it says: (bundle id, name).
     pub fn gone_with_a_list() -> Vec<(Option<String>, String)> {
-        let Ok(entries) = Os.read() else { return vec![] };
-        let icons = entries.iter().filter(|e| e.allowed).flat_map(|e| &e.icons);
+        let Ok(bar) = Os.read() else { return vec![] };
+        let icons = bar.entries.iter().filter(|e| e.allowed).flat_map(|e| &e.icons);
         let programs: Vec<&String> = icons.filter_map(|i| if let Place::Path(path) = &i.place { Some(path) } else { None }).collect();
         running().into_iter().filter(|(path, ..)| programs.contains(&path)).map(|(_, id, name)| (id, name)).collect()
     }
@@ -523,7 +585,7 @@ mod imp {
 
     pub struct Os;
     impl List for Os {
-        fn read(&self) -> Result<Vec<Entry>, String> {
+        fn read(&self) -> Result<Bar, String> {
             Err("only macOS has a switch for each menu bar app".into())
         }
         fn flip(&self, _: &[Flip]) -> Result<(), String> {
@@ -555,12 +617,12 @@ mod tests {
     }
 
     impl List for Mac {
-        fn read(&self) -> Result<Vec<Entry>, String> {
+        fn read(&self) -> Result<Bar, String> {
             self.reads.set(self.reads.get() + 1);
             if self.unreadable.get() {
                 return Err("unreadable".into());
             }
-            Ok(entries(self.listed.borrow().clone(), &self.running.borrow(), &mut self.seen.borrow_mut()))
+            Ok(bar(self.listed.borrow().clone(), &self.running.borrow(), &mut self.seen.borrow_mut()))
         }
         fn flip(&self, flips: &[Flip]) -> Result<(), String> {
             self.writes.set(self.writes.get() + 1);
@@ -571,7 +633,7 @@ mod tests {
                 if let Some(f) = flips.iter().find(|f| f.place == *place) {
                     self.draw(icons, f.on);
                     *allowed = f.on;
-                    icons.extend(f.add.clone().map(Place::Bundle));
+                    icons.extend(f.add.clone());
                 }
             }
             Ok(())
@@ -584,10 +646,7 @@ mod tests {
 
     /// How macOS knows the icon of a program.
     fn icon(path: &str, id: Option<&str>) -> Place {
-        match id {
-            Some(id) if BY_ID.iter().any(|folder| path.starts_with(folder)) => Place::Bundle(id.into()),
-            _ => Place::Path(path.into()),
-        }
+        id.map_or_else(|| Place::Path(path.into()), |id| icon_of(path, id))
     }
 
     impl Mac {
@@ -614,19 +673,19 @@ mod tests {
         fn start_from(&self, by: Place, path: &str, id: Option<&str>) {
             self.running.borrow_mut().push((path.into(), id.map(Into::into), "name".into()));
             let (icon, mut listed) = (icon(path, id), self.listed.borrow_mut());
+            let shown_as = icon.clone();
             let own = listed.iter().position(|(place, ..)| Some(place) == id.map(|id| Place::Bundle(id.into())).as_ref());
-            match own.or_else(|| listed.iter().position(|(place, ..)| *place == by)) {
-                // The icon it finds missing under its own name is not added, any other takes the place of what is there.
-                Some(at) if icon != listed[at].0 => listed[at].2 = vec![icon],
-                Some(_) => {}
-                None => listed.push((by, true, vec![icon])),
-            }
-            // An icon that appears is hidden when it is behind a switch that is off.
-            listed.iter().for_each(|(_, on, icons)| {
-                if !on {
-                    self.draw(icons, false)
+            if !listed.iter().any(|(.., icons)| icons.contains(&icon)) {
+                match own.or_else(|| listed.iter().position(|(place, ..)| *place == by)) {
+                    // The icon it misses under its own name is not added, any other takes the place of what is there.
+                    Some(at) if icon != listed[at].0 => listed[at].2 = vec![icon],
+                    Some(_) => {}
+                    None => listed.push((by, true, vec![icon])),
                 }
-            });
+            }
+            // An icon that appears follows its switch.
+            let off = listed.iter().any(|(_, on, icons)| !on && icons.contains(&shown_as));
+            self.draw(&[shown_as], !off);
         }
         /// macOS forgets the switch of a program it knows by path when that quits.
         fn quit(&self, path: &str) {
@@ -653,10 +712,10 @@ mod tests {
     /// Hides exactly `off`, as `hide.rs` does it, and returns what the switches could not do, (not listed, shared).
     fn hide(mac: &Mac, ledger: &mut Ledger, off: &[&str]) -> (Vec<String>, Vec<String>) {
         let mut left = hold_in(mac, ledger, &ids(off)).unwrap();
-        if !left.soon.is_empty() {
+        if left.soon {
             left = hold_in(mac, ledger, &ids(off)).unwrap();
         }
-        assert!(left.soon.is_empty(), "one repair is enough");
+        assert!(!left.soon, "one more step is enough: {off:?} {:?} {:?} {:?}", mac.listed.borrow(), mac.running.borrow(), ledger.off);
         (left.unlisted, left.shared)
     }
 
@@ -710,7 +769,7 @@ mod tests {
         let mac = Mac::with(&["a"]);
         let mut ledger = Ledger::default();
         let lose = || mac.listed.borrow_mut()[0].2 = vec![Place::Path("/Users/x/a.app/Contents/MacOS/a".into())];
-        for _ in 0..REPAIRS {
+        for _ in 0..TIMES {
             lose();
             assert_eq!(hide(&mac, &mut ledger, &["a"]), nothing());
             assert!(mac.shown().is_empty());
@@ -722,6 +781,70 @@ mod tests {
         }
         assert!(mac.writes.get() <= writes + 1, "switched on again at most, and nothing over and over");
         assert!(ledger.off.is_empty());
+    }
+
+    /// Many days of apps that start, start each other, move and quit while the picks change.
+    #[test]
+    fn whatever_happens_only_picks_are_hidden_and_what_is_not_is_named() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut random = move |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as usize
+        };
+        let names = ["a", "b", "c", "d"];
+        let folders = ["/Applications", "/Users/x", "/Users/x/other"];
+        for day in 0..600 {
+            let (mac, mut ledger, mut picks) = (Mac::default(), Ledger::default(), HashSet::new());
+            let mut story = vec![];
+            for _ in 0..40 {
+                let name = names[random(names.len())];
+                let running: Vec<(String, String)> =
+                    mac.running.borrow().iter().map(|(p, id, _)| (p.clone(), id.clone().unwrap())).collect();
+                let here = running.iter().find(|(_, id)| id == name);
+                match (random(8), here) {
+                    (0..=2, None) => {
+                        let path = program(folders[random(folders.len())], name);
+                        let by = running.get(random(running.len() * 2 + 1)).map(|(_, id)| id.clone());
+                        story.push(format!("{path} starts, by {by:?}"));
+                        mac.start_from(Place::Bundle(by.unwrap_or_else(|| name.into())), &path, Some(name));
+                    }
+                    (0..=2, Some((path, _))) => {
+                        story.push(format!("{path} quits"));
+                        mac.quit(path);
+                    }
+                    (3..=5, _) => {
+                        story.push(format!("{name} is picked or not"));
+                        if !picks.remove(name) {
+                            picks.insert(name);
+                        }
+                    }
+                    (6, _) => {
+                        story.push("Top Frame crashes".into());
+                        mac.seen.borrow_mut().clear();
+                        ledger.added.clear();
+                        ledger.half.clear();
+                    }
+                    _ => {}
+                }
+                let off: Vec<&str> = picks.iter().copied().collect();
+                let (unlisted, shared) = hide(&mac, &mut ledger, &off);
+                let shown = mac.shown();
+                for (path, id, _) in mac.running.borrow().iter() {
+                    let id = id.as_ref().unwrap();
+                    let named = unlisted.contains(id) || shared.contains(id);
+                    let right = if picks.contains(id.as_str()) { !shown.contains(id) || named } else { shown.contains(id) };
+                    assert!(right, "day {day}: {path} is wrong, picks {picks:?}, shown {shown:?}, {:?}, {story:#?}", mac.listed.borrow());
+                }
+                let writes = mac.writes.get();
+                hide(&mac, &mut ledger, &off);
+                assert_eq!(mac.writes.get(), writes, "day {day}: nothing changed, but it wrote again: {story:#?}");
+            }
+            hide(&mac, &mut ledger, &[]);
+            assert_eq!(mac.shown().len(), mac.running.borrow().len(), "day {day}: everything is back");
+            assert!(ledger.off.is_empty() && mac.listed.borrow().iter().all(|e| e.1), "day {day}: {:?}", mac.listed.borrow());
+        }
     }
 
     #[test]
@@ -770,13 +893,39 @@ mod tests {
     }
 
     #[test]
-    fn an_app_whose_icon_macos_lost_outside_applications_is_left_to_the_allow_list() {
+    fn a_lost_icon_is_found_outside_applications_too() {
         let mac = Mac::with(&["b"]);
         let (old, new) = (program("/Users/x/old", "a"), program("/Users/x/new", "a"));
         mac.start(&old, Some("a"));
-        mac.running.borrow_mut().last_mut().unwrap().0 = new;
-        assert_eq!(hide(&mac, &mut Ledger::default(), &["a"]).1, ["a"]);
-        assert_eq!(mac.writes.get(), 0);
+        mac.running.borrow_mut().last_mut().unwrap().0 = new.clone();
+        let mut ledger = Ledger::default();
+        assert_eq!(hide(&mac, &mut ledger, &["a"]), nothing());
+        assert_eq!(mac.shown(), ["b"]);
+        assert_eq!(mac.listed.borrow()[1].2, [Place::Path(old), Place::Path(new)]);
+        hide(&mac, &mut ledger, &[]);
+        assert_eq!(mac.shown(), ["b", "a"]);
+    }
+
+    #[test]
+    fn a_hidden_app_that_starts_another_one_comes_back() {
+        // The icon of the new one takes the place of the hidden one, which stays hidden and is behind no switch now.
+        let agent = Place::Bundle("agent".into());
+        for tool in ["/Applications", "/Users/x/target/debug"].map(|folder| program(folder, "tool")) {
+            let mac = Mac::with(&["agent", "b"]);
+            let mut ledger = Ledger::default();
+            assert_eq!(hide(&mac, &mut ledger, &["agent"]), nothing());
+            mac.start_from(agent.clone(), &tool, Some("tool"));
+            assert_eq!(mac.shown(), ["b"], "macOS hides the new one with the switch of agent");
+            assert_eq!(hide(&mac, &mut ledger, &["agent"]).1, ["agent"], "the allow-list has to hide it from now on");
+            assert_eq!(mac.shown(), ["agent", "b", "tool"], "tool was not picked");
+            assert!(ledger.off.is_empty());
+            // The same when Top Frame quits instead.
+            let mac = Mac::with(&["agent", "b"]);
+            hide(&mac, &mut ledger, &["agent"]);
+            mac.start_from(agent.clone(), &tool, Some("tool"));
+            assert_eq!(hide(&mac, &mut ledger, &[]), nothing());
+            assert_eq!(mac.shown(), ["agent", "b", "tool"]);
+        }
     }
 
     #[test]

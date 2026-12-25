@@ -5325,7 +5325,7 @@ fn reapply_soon(app: &AppHandle) {
                 let rules = hide_rules(&st, &st.effective_cfg().hide);
                 let r = match hide::mode() {
                     _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(&rules),
-                    hide::Mode::All => return,
+                    hide::Mode::All if !hide::stuck() => return,
                     mode => hide::apply(&rules, mode, false),
                 };
                 after_put(&a2, r);
@@ -8259,7 +8259,7 @@ pub fn run() {
         RunEvent::Exit => {
             // First, because it takes milliseconds and some steps below wait for a password: the switches of the
             // hidden apps outlive this process. Letting go of the allow-list is polite; macOS drops it with us.
-            hide::deactivate();
+            hide::quit();
             // Dashboard stops that Top Frame would undo are continued now, not left frozen.
             network_tools::resume_all();
             let st = app.state::<AppState>();
