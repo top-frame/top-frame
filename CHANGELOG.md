@@ -5,7 +5,17 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
-## Unreleased
+## 5.2.0
+
+**Settings that are easier to find, and repairs to the dashboard and the plugins.** No new background work. This includes everything
+planned for 5.1.1, which was never published.
+
+### Added
+
+- Settings › Menu bar names the modules macOS left off a full bar, and estimates whether yours fit.
+- **Increase Contrast works in every theme:** stronger secondary text, and an edge around cards, buttons, fields and switches.
+- **Settings with VoiceOver and the keyboard:** it says which section is open and how many match a search, and the first Tab stop
+  jumps past the sidebar.
 
 ### Changed
 
@@ -13,10 +23,6 @@ features of its own.**
   their setting, the section about it comes first, and Battery, Lid action and Scheduled power are found by what they do.
 - **The command palette (⌘K) leads to the right Settings section** for the same words, and opens Power bank and Scheduled power too.
 - **The welcome page is a short setup:** pick the readings for your menu bar, switch on Launch at login, and go on from there.
-
-## 5.1.1
-
-**Repairs to the dashboard and the plugins.** No new background work.
 
 ### Fixed
 
@@ -34,13 +40,6 @@ features of its own.**
 - **Linux:** keep awake no longer ends at once when GNOME's tool is installed but GNOME is not running.
 - **Security:** a plugin that may read your recordings can no longer read your settings, which can hold webhook secrets. A
   `topframe://awake` link never brings up the password dialog.
-
-### Added
-
-- Settings › Menu bar names the modules macOS left off a full bar, and estimates whether yours fit.
-- **Increase Contrast works in every theme:** stronger secondary text, and an edge around cards, buttons, fields and switches.
-- **Settings with VoiceOver and the keyboard:** it says which section is open and how many match a search, and the first Tab stop
-  jumps past the sidebar.
 
 ## 5.1.0
 
