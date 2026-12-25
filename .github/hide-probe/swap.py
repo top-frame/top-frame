@@ -148,14 +148,22 @@ def system_items():
 
 
 def main():
-    say(sh("sw_vers")); build(); (W / "shots").mkdir()
+    say(sh("sw_vers")); COLOURS.update(k="00ffff", l="ff9600"); os.environ["ICONS"] = " ".join(f"{k}={v}" for k, v in COLOURS.items()); build(); (W / "shots").mkdir()
+    say(sh(f"swiftc -swift-version 5 -O -o late {HERE}/late.swift")[:800])
     for l, folder in dict(a="/Applications", b="/Applications", c=HOME / "Applications").items(): sh(["open", "-n", "-g", str(app(l, folder))])
-    time.sleep(6)
-    for step in (swaps, own_icons, system_items):
-        try: step()
-        except Exception:
-            import traceback; say("STEP BROKE", step.__name__, traceback.format_exc()[-1200:])
-    say("\n== what Top Frame said"); say("\n".join(l for l in (W / "app.txt").read_text().splitlines() if re.search("hide|assert|placed|menu bar", l))[-4000:])
+    k = app("k", "/Applications"); shutil.copy("late", k / "Contents/MacOS/icon"); sh(["codesign", "-s", "-", "-f", str(k)]); sh(["open", "-n", "-g", str(k)]); time.sleep(5)
+    all_ = IDS + ",test.icon.k"; no_a = all_.replace("test.icon.a,", ""); no_b = all_.replace("test.icon.b,", "")
+    phase("A. an app makes a second icon (l) while a list that allows it is held; then the same list anew")
+    with film("late", 11): assess(f"on one {FULL} {all_}", "wait 1500", "run pkill -USR1 -f IconK.app", "wait 2500", f"on two {FULL} {all_}", "wait 300", "off one", "wait 2500", "off two", "wait 1500")
+    phase("A2. it hides and shows that icon again while a list is held")
+    with film("toggle", 9): assess(f"on one {FULL} {all_}", "wait 1200", "run pkill -USR2 -f IconK.app", "wait 1200", "run pkill -USR2 -f IconK.app", "wait 2500", f"on two {FULL} {all_}", "wait 300", "off one", "wait 2000", "off two", "wait 500")
+    phase("B. an app that is not on the list starts; then a list with it")
+    sh("pkill -f IconB.app"); time.sleep(1)
+    with film("unlisted", 10): assess(f"on one {FULL} {no_b}", "wait 1500", "run open -n -g /Applications/IconB.app", "wait 3000", f"on two {FULL} {all_}", "wait 300", "off one", "wait 2500", "off two", "wait 1000")
+    for gap in (0, 30, 100, 300):
+        phase(f"C. the old list goes {gap} ms after the new one; a must stay hidden, then the clock and a must come back")
+        with film(f"gap-{gap}", 9): assess(f"on one {FULL} {no_a}", "wait 1500", f"on two {NOCLOCK} {no_a}", f"wait {gap}", "off one", "wait 1800", f"on three {FULL} {all_}", f"wait {gap}", "off two", "wait 2000", "off three", "wait 500")
+        look(f"gap-{gap}-end")
     phase("done")
 
 
