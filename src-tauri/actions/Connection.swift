@@ -9,14 +9,16 @@ struct Problem: Error, CustomLocalizedStringResourceConvertible {
 /// Runs a command in the app. Its answer comes back as text, its error as a message in Shortcuts.
 @discardableResult
 func topframe(_ action: String, _ arg: String = "") throws -> String {
+    // The app listens in the user's temporary folder, …/T. In its sandbox this program is told another one, but still this
+    // neighbour of it: …/0/ and its own name.
     var folder = [CChar](repeating: 0, count: 1024)
-    guard confstr(_CS_DARWIN_USER_TEMP_DIR, &folder, folder.count) > 0 else { throw Problem(text: "macOS names no temporary folder") }
+    guard confstr(_CS_DARWIN_USER_DIR, &folder, folder.count) > 0 else { throw Problem(text: "macOS names no folder for this user") }
     var place = String(cString: folder)
-    // A sandboxed program gets a folder of its own in there, named after it. The app listens one up.
     if let own = Bundle.main.bundleIdentifier, place.hasSuffix("/\(own)/") { place.removeLast(own.count + 1) }
+    if place.hasSuffix("/0/") { place.removeLast(2) }
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
-    let path = Array((place + "topframe.sock").utf8)
+    let path = Array((place + "T/topframe.sock").utf8)
     guard path.count < MemoryLayout.size(ofValue: address.sun_path) else { throw Problem(text: "The path of the socket is too long") }
     withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path) }
     let app = socket(AF_UNIX, SOCK_STREAM, 0)

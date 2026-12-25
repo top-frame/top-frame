@@ -29,3 +29,4 @@ again "Get Menu Bar Layout"; sleep 30; echo "30 s after a run without the Shortc
 ls ~/Library/Logs/DiagnosticReports | grep Actions
 log show --last 3m --style compact --info --predicate 'eventMessage CONTAINS "topframe.sock" OR (process == "Actions" AND messageType >= 16)' | grep "^2026" | grep -v ReportCrash | cut -c1-300 | tail -20
 echo "$fails wrong"; exit $((fails > 0))
+# Second try.
