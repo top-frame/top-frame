@@ -11,6 +11,8 @@ features of its own.**
 
 - **Settings › Menu bar is much shorter.** It starts with what is in your menu bar, everything else is one click to add, and the options
   for countdowns, weather, Bluetooth and the right-click menu stay folded until you open them. The Icon boxes are under Show advanced settings.
+- **Settings › Alerts starts with one switch.** Turn alerts on and the choices for this Mac, the battery and the network open. Each limit has a
+  switch of its own instead of “0 = off”, and automation rules read as sentences: “When CPU use is above 90% for 60 s: notify me”.
 
 ## Unreleased
 
