@@ -13,10 +13,10 @@ jobs:
   direct:
     strategy:
       fail-fast: false
-      matrix: { os: [macos-26-intel, xcode-27] }
+      matrix: { os: [macos-26-intel] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - run: bash .github/shortcuts-probe/direct.sh
+      - run: bash .github/shortcuts-probe/compare.sh

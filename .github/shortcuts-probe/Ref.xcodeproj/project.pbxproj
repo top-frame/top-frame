@@ -1,0 +1,24 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A1 /* Actions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Actions.swift; path = ../../src-tauri/actions/Actions.swift; sourceTree = SOURCE_ROOT; };
+		A2 /* Actions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1; };
+		A3 /* Actions.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = Actions.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1 = {isa = PBXGroup; children = (A1, A3); sourceTree = "<group>"; };
+		C1 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A2); runOnlyForDeploymentPostprocessing = 0; };
+		C2 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D1 /* Actions */ = {isa = PBXNativeTarget; buildConfigurationList = E1; buildPhases = (C1, C2); buildRules = (); dependencies = (); name = Actions; productName = Actions; productReference = A3; productType = "com.apple.product-type.extensionkit-extension"; };
+		E1 = {isa = XCConfigurationList; buildConfigurations = (F1); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		E2 = {isa = XCConfigurationList; buildConfigurations = (F2); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		F1 = {isa = XCBuildConfiguration; buildSettings = {
+			PRODUCT_NAME = Actions; PRODUCT_BUNDLE_IDENTIFIER = "io.github.ollama123.barwatch.actions"; INFOPLIST_FILE = "../../src-tauri/actions/Info.plist";
+			GENERATE_INFOPLIST_FILE = NO; SWIFT_VERSION = 5.0; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx; CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "-";
+			CODE_SIGN_ENTITLEMENTS = "../../src-tauri/actions/Actions.entitlements"; ARCHS = "$(NATIVE_ARCH_ACTUAL)"; SKIP_INSTALL = YES; }; name = Release; };
+		F2 = {isa = XCBuildConfiguration; buildSettings = {}; name = Release; };
+		G1 = {isa = PBXProject; attributes = {}; buildConfigurationList = E2; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en); mainGroup = B1; productRefGroup = B1; projectDirPath = ""; projectRoot = ""; targets = (D1); };
+	};
+	rootObject = G1;
+}
