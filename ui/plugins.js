@@ -203,22 +203,28 @@
       if (plugin.truncated) item.append(el("p", "msg", plugin.droppedLines ? `Output cut at 500 lines: ${plugin.droppedLines} line(s) not shown.` : "Output cut at 32 KiB: the rest is not shown."));
       if (plugin.lastRunMs) item.append(el("p", "plugin-meta", `Last run ${new Date(plugin.lastRunMs).toLocaleString()} · ${plugin.durationMs || 0} ms · ${lastEnd(plugin)}${plugin.paused ? " · paused" : ""}`));
       if (plugin.stderr) { const details = el("details", "plugin-error"); details.append(el("summary", "", "Last stderr"), el("pre", "", plugin.stderr)); item.append(details); }
-      if (["dashboard", "both"].includes(plugin.render) && Array.isArray(plugin.items) && plugin.items.length) { const preview = el("div", "plugin-output"); plugin.items.forEach((line) => preview.append(line.separator ? el("hr") : el("div", "", line.title || ""))); item.append(preview); }
+      if (["dashboard", "both"].includes(plugin.render) && Array.isArray(plugin.items) && plugin.items.length) { const preview = el("div", "plugin-output"); plugin.items.forEach((line) => preview.append(line.separator ? el("hr") : el("div", line.options?.color === "red" ? "is-bad" : "", line.title || ""))); item.append(preview); }
       if (Array.isArray(plugin.envKeys) && plugin.envKeys.length) {
-        const details = el("details", "plugin-env"); details.append(el("summary", "", "Environment variables"));
+        const details = el("details", "plugin-env"); details.append(el("summary", "", "Settings"));
         const fields = el("div", "plugin-env-fields"), values = {}, savedKeys = new Set(plugin.envSaved || []);
         // Names in plainSettings are not secret (a city, a host): their field and value are readable.
-        const plain = new Set(plugin.plainSettings || []);
+        const plain = new Set(plugin.plainSettings || []), info = plugin.settingInfo || {};
         plugin.envKeys.forEach((key) => {
-          const label = el("label", "", key), input = el("input", "input"), clear = el("input"); input.type = "password"; input.autocomplete = "new-password"; input.placeholder = savedKeys.has(key) ? "Saved: leave blank to keep it" : "Leave blank to keep saved value"; input.setAttribute("aria-label", key);
+          const named = (info[key] || {}).label || key, hint = (info[key] || {}).hint;
+          const label = el("label"), head = el("span", "plugin-env-name", named), input = el("input", "input"), clear = el("input"); input.type = "password"; input.autocomplete = "new-password"; input.placeholder = savedKeys.has(key) ? "Saved: leave blank to keep it" : "Leave blank to keep saved value"; input.setAttribute("aria-label", named);
           if (plain.has(key)) { input.type = "text"; input.autocomplete = "off"; input.value = input.dataset.saved = (plugin.settings || {})[key] || ""; if (!savedKeys.has(key)) input.placeholder = "Not set"; }
           // The record names the keys that hold a value; the value itself never reaches the page.
-          if (savedKeys.has(key)) label.append(el("span", "modified-mark", "Saved"));
-          clear.type = "checkbox"; clear.setAttribute("aria-label", `Clear ${key}`); clear.addEventListener("change", () => { input.disabled = clear.checked; input.placeholder = clear.checked ? "Will be cleared" : savedKeys.has(key) ? "Saved: leave blank to keep it" : "Leave blank to keep saved value"; });
+          if (savedKeys.has(key)) head.append(el("span", "modified-mark", "Saved"));
+          clear.type = "checkbox"; clear.setAttribute("aria-label", `Clear ${named}`); clear.addEventListener("change", () => { input.disabled = clear.checked; input.placeholder = clear.checked ? "Will be cleared" : savedKeys.has(key) ? "Saved: leave blank to keep it" : "Leave blank to keep saved value"; });
           const c = el("span", "plugin-env-clear"); c.append(clear, document.createTextNode("Clear"));
-          label.append(input, c); fields.append(label); values[key] = input; values[key].clear = clear;
+          if (hint) { const note = el("small", "", hint); note.id = `plugin-hint-${plugin.id}-${key}`; input.setAttribute("aria-describedby", note.id); head.append(note); }
+          label.append(head, input); fields.append(label);
+          if (savedKeys.has(key)) label.append(c); // there is nothing to clear before that
+          // The variable's own name stays findable: the README and the command line use it.
+          label.title = key;
+          values[key] = input; values[key].clear = clear;
         });
-        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || (input.value !== (input.dataset.saved || ""))).map(([key,input]) => [key, input.clear.checked || input.value === "" ? null : input.value])); /* a readable field that was emptied is cleared */ if (!Object.keys(env).length) { message.className = "msg"; message.textContent = "No environment changes to save"; return; } const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); load(); } })); item.append(details);
+        details.append(fields, button("Save settings", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || (input.value !== (input.dataset.saved || ""))).map(([key,input]) => [key, input.clear.checked || input.value === "" ? null : input.value])); /* a readable field that was emptied is cleared */ if (!Object.keys(env).length) { message.className = "msg"; message.textContent = "No changes to save"; return; } const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callDone(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = plugin.enabled ? "Settings saved. The plugin runs again now" : "Settings saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); load(); } })); item.append(details);
       }
       const actions = el("div", "plugin-actions");
       // Preview runs a disabled plugin once, in the same sandbox, and shows the result here only.

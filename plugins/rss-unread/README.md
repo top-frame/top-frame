@@ -18,8 +18,8 @@ Version 5.0.0 · 21 Dec | href=https://github.com/top-frame/top-frame/releases
 
 | Setting | What it does |
 | --- | --- |
-| `RSS_URL` | Address of the RSS or Atom feed. Required |
-| `RSS_COUNT_REGEX` | Optional, for feeds that carry their own number: a Perl regular expression. The first number it matches is shown instead |
+| Feed address (`RSS_URL`) | Address of the RSS or Atom feed. Required |
+| Number to look for (`RSS_COUNT_REGEX`) | Optional, for feeds that carry their own number: a Perl regular expression. The first number it matches is shown instead |
 
 ## Good to know
 

@@ -20,6 +20,32 @@
     "ASK_MODEL",
     "ASK_DATA_DIR"
   ],
+  "settingInfo": {
+    "ASK_QUESTION": {
+      "label": "Question",
+      "hint": "For example: Why was my fan loud yesterday?"
+    },
+    "ASK_PROVIDER": {
+      "label": "Service",
+      "hint": "ollama for a model on this Mac, or openai for any compatible service"
+    },
+    "ASK_BASE_URL": {
+      "label": "Service address",
+      "hint": "Empty: Ollama on this Mac"
+    },
+    "ASK_MODEL": {
+      "label": "Model",
+      "hint": "The name your service uses, for example llama3.1"
+    },
+    "ASK_API_KEY": {
+      "label": "API key",
+      "hint": "For a hosted service only"
+    },
+    "ASK_DATA_DIR": {
+      "label": "Recordings folder",
+      "hint": "Leave empty. For testing the script outside the app"
+    }
+  },
   "permissions": {
     "network": true,
     "data": true

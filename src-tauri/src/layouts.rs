@@ -68,6 +68,8 @@ pub struct Layouts {
     pub snapshots: BTreeMap<String, Snapshot>,
     pub internal: String,
     pub external: String,
+    /// Layouts that switch by themselves: the first whose condition holds wins, before the display's.
+    pub auto: Vec<crate::when::LayoutRule>,
 }
 
 fn valid_name(s: &str) -> bool {
@@ -108,10 +110,17 @@ impl Layouts {
                 name.clear();
             }
         }
+        crate::when::sanitize_rules(&mut self.auto, |name| self.snapshots.contains_key(name));
     }
 
-    pub fn selected(&self, external: bool) -> Option<&Snapshot> {
-        self.snapshots.get(if external { &self.external } else { &self.internal })
+    /// The layout in use and who picked it: `hand`, `rule`, `display`, or the saved settings (empty name). A name
+    /// whose snapshot is gone counts as no pick.
+    pub fn pick(&self, by_hand: Option<&str>, auto: &str, external: bool) -> (&str, &'static str) {
+        let display = if external { &self.external } else { &self.internal };
+        [(by_hand.unwrap_or(""), "hand"), (auto, "rule"), (display, "display")]
+            .into_iter()
+            .find_map(|(name, by)| self.snapshots.get_key_value(name).map(|(name, _)| (name.as_str(), by)))
+            .unwrap_or_default()
     }
 
     pub fn has_rule(&self) -> bool {
@@ -213,7 +222,7 @@ mod tray {
             if !show {
                 return Ok(());
             }
-            let names = hide::running_apps(false);
+            let names = hide::running_apps();
             for (i, folder) in config.folders.iter().enumerate() {
                 let menu = Menu::new(app)?;
                 menu.append(&MenuItem::new(app, &folder.name, false, None::<&str>)?)?;
@@ -326,5 +335,28 @@ mod tests {
         // The kept rule survives; the rule that pointed at the dropped snapshot is cleared.
         assert_eq!(layouts.internal, "n00");
         assert!(layouts.external.is_empty());
+    }
+
+    #[test]
+    fn the_hand_wins_over_a_rule_and_a_rule_over_the_display() {
+        let mut l = Layouts { internal: "Mac".into(), external: "Desk".into(), ..Layouts::default() };
+        for name in ["Mac", "Desk", "Work"] {
+            l.snapshots.insert(name.into(), Snapshot::default());
+        }
+        assert_eq!(l.pick(Some("Mac"), "Work", true), ("Mac", "hand"));
+        assert_eq!(l.pick(None, "Work", true), ("Work", "rule"));
+        assert_eq!(l.pick(None, "", true), ("Desk", "display"));
+        assert_eq!(l.pick(None, "", false), ("Mac", "display"));
+        assert_eq!(l.pick(Some("Deleted"), "Deleted too", false), ("Mac", "display"), "a layout that is gone is no pick");
+        assert_eq!(Layouts::default().pick(None, "", false), ("", ""));
+    }
+
+    #[test]
+    fn a_rule_goes_with_its_layout() {
+        let rule = |layout: &str| crate::when::LayoutRule { layout: layout.into(), ..Default::default() };
+        let mut l = Layouts { auto: vec![rule("Work"), rule("Gone")], ..Layouts::default() };
+        l.snapshots.insert("Work".into(), Snapshot::default());
+        l.sanitize();
+        assert_eq!(l.auto, [rule("Work")]);
     }
 }

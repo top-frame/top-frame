@@ -21,12 +21,12 @@ Battery 2026-12-16 · 91.5% health · 122 cycles
 
 | Setting | What it does |
 | --- | --- |
-| `ASK_QUESTION` | The question. Required |
-| `ASK_MODEL` | The model's name, for example `llama3.1`. Required |
-| `ASK_PROVIDER` | `ollama` (default) or `openai` for any OpenAI-compatible service |
-| `ASK_BASE_URL` | The service's address. Empty means Ollama on this Mac |
-| `ASK_API_KEY` | Your key, for a hosted service only |
-| `ASK_DATA_DIR` | Leave empty. For testing the script outside the app |
+| Question (`ASK_QUESTION`) | The question. Required |
+| Model (`ASK_MODEL`) | The model's name, for example `llama3.1`. Required |
+| Service (`ASK_PROVIDER`) | `ollama` (default) or `openai` for any OpenAI-compatible service |
+| Service address (`ASK_BASE_URL`) | The service's address. Empty means Ollama on this Mac |
+| API key (`ASK_API_KEY`) | Your key, for a hosted service only |
+| Recordings folder (`ASK_DATA_DIR`) | Leave empty. For testing the script outside the app |
 
 ## Good to know
 

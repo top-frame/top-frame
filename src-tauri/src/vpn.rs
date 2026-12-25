@@ -83,7 +83,7 @@ pub fn parse_nc_interface(text: &str) -> Option<String> {
 pub fn parse_nc_since(text: &str) -> Option<u64> {
     let v = text.lines().find_map(|l| l.trim().strip_prefix("LastStatusChangeTime"))?.trim_start().strip_prefix(':')?.trim();
     let naive = chrono::NaiveDateTime::parse_from_str(v, "%m/%d/%Y %H:%M:%S").ok()?;
-    naive.and_local_timezone(chrono::Local).single().map(|d| d.timestamp().max(0) as u64)
+    naive.and_local_timezone(chrono::Local).earliest().map(|d| d.timestamp().max(0) as u64)
 }
 
 /// `(received, sent)` bytes for an interface, from `netstat -ib`. The `<Link#N>` row carries the

@@ -1,6 +1,6 @@
 //! Windows and Linux stand-in for `iokit` (the macOS IORegistry reader). Same types, so the shared
-//! code compiles unchanged. The battery comes from the platform's own power API; Bluetooth device
-//! levels have no portable source and are empty.
+//! code compiles unchanged. The battery comes from the platform's own power API. Bluetooth devices
+//! are read on Linux (see platform::bluetooth) and empty on Windows.
 #![allow(dead_code)]
 
 use serde::Serialize;
@@ -41,6 +41,9 @@ pub struct Device {
 }
 
 pub fn bluetooth() -> Vec<Device> {
+    #[cfg(target_os = "linux")]
+    return crate::platform::bluetooth::devices();
+    #[cfg(not(target_os = "linux"))]
     Vec::new()
 }
 
@@ -52,6 +55,9 @@ pub struct Accessory {
 }
 
 pub fn accessories() -> Vec<Accessory> {
+    #[cfg(target_os = "linux")]
+    return crate::platform::bluetooth::connected();
+    #[cfg(not(target_os = "linux"))]
     Vec::new()
 }
 

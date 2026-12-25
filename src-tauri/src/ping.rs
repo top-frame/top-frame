@@ -721,7 +721,8 @@ pub fn classify_captive(resp: Option<&str>) -> Captive {
         return Captive { state: "ok".into(), url: None };
     }
     let state = match code {
-        200 | 300..=399 => "portal",
+        // 511 is "network authentication required": the answer made for these networks.
+        200 | 300..=399 | 511 => "portal",
         _ => "unknown",
     };
     let url = head
@@ -1173,6 +1174,8 @@ DNS configuration (for scoped queries)\n\nresolver #1\n  nameserver[0] : 10.8.0.
         assert_eq!(classify_captive(Some(banner)).state, "portal", "the word alone is not the probe page");
         let down = "HTTP/1.1 503 Service Unavailable\r\n\r\n";
         assert_eq!(classify_captive(Some(down)).state, "unknown", "a failure on the probe host is not a portal");
+        let sign_in = "HTTP/1.1 511 Network Authentication Required\r\nContent-Length: 0\r\n\r\n";
+        assert_eq!(classify_captive(Some(sign_in)).state, "portal", "the status made for sign-in networks");
         assert_eq!(classify_captive(Some("HTTP/1.1 404 Not Found\r\n\r\n")).state, "unknown");
     }
 }

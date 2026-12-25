@@ -137,11 +137,14 @@ pub fn is_on_ac(plugged: bool, amperage_ma: i32) -> bool {
 
 /// Seconds a charger must stay rated below the Mac's draw before the notice shows.
 pub const DEFICIT_SECS: u64 = 300;
+/// Readings further apart than this do not belong to one run.
+const DEFICIT_GAP_SECS: u64 = 120;
 
 /// Tracks a charger rated below what the Mac draws, which drains the battery while plugged in.
 #[derive(Default)]
 pub struct Deficit {
     since: Option<u64>,
+    last: u64,
     sum_w: f64,
     n: u32,
 }
@@ -158,6 +161,11 @@ impl Deficit {
             *self = Self::default();
             return None;
         }
+        // The Mac slept in between: that time says nothing about the charger.
+        if now.saturating_sub(self.last) > DEFICIT_GAP_SECS {
+            *self = Self::default();
+        }
+        self.last = now;
         let since = *self.since.get_or_insert(now);
         self.sum_w += f64::from(draw);
         self.n += 1;
@@ -339,7 +347,10 @@ pub fn accessories() -> Vec<Accessory> {
                 .stderr(std::process::Stdio::null())
                 .output();
             let list = read.ok().filter(|o| o.status.success()).map(|o| parse_accessories(&String::from_utf8_lossy(&o.stdout)));
-            ACCESSORIES.lock().unwrap_or_else(|e| e.into_inner()).1 = list.unwrap_or_default();
+            // A read that failed says nothing about the devices: the last list stays.
+            if let Some(list) = list {
+                ACCESSORIES.lock().unwrap_or_else(|e| e.into_inner()).1 = list;
+            }
         });
         if spawned.is_err() {
             ACCESSORIES.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
@@ -373,12 +384,16 @@ mod tests {
         let mut d = Deficit::default();
         assert_eq!(d.observe(0, None, Some(50.0)), None, "unknown wattage never shows");
         assert_eq!(d.observe(10, Some(30), Some(20.0)), None, "within the rating");
-        assert_eq!(d.observe(100, Some(30), Some(45.0)), None);
+        for t in [100, 200, 300] {
+            assert_eq!(d.observe(t, Some(30), Some(45.0)), None);
+        }
         assert_eq!(d.observe(399, Some(30), Some(45.0)), None, "only 299 s below the rating");
-        assert_eq!(d.observe(400, Some(30), Some(35.0)), Some((30, (125.0_f64 / 3.0) as f32)), "300 s, averaged over the run");
+        assert_eq!(d.observe(400, Some(30), Some(35.0)), Some((30, 43.0)), "300 s, averaged over the run");
         assert_eq!(d.observe(401, Some(30), Some(20.0)), None, "back within the rating resets the run");
         assert_eq!(d.observe(402, None, Some(45.0)), None, "unknown wattage resets too");
         assert_eq!(d.observe(900, Some(30), Some(45.0)), None);
+        assert_eq!(d.observe(8000, Some(30), Some(45.0)), None, "the Mac slept in between");
+        assert_eq!(d.observe(8010, Some(30), Some(45.0)), None);
     }
 
     /// Manual check: `cargo test disk_totals_this_mac -- --ignored --nocapture`. Compare with Activity Monitor.

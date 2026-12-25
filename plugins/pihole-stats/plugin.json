@@ -12,6 +12,16 @@
   "plainSettings": [
     "PIHOLE_URL"
   ],
+  "settingInfo": {
+    "PIHOLE_URL": {
+      "label": "Pi-hole address",
+      "hint": "For example http://pi.hole or http://192.168.1.2"
+    },
+    "PIHOLE_TOKEN": {
+      "label": "Password or API token",
+      "hint": "Pi-hole 6: an app password. Pi-hole 5: the API token"
+    }
+  },
   "permissions": {
     "network": true
   },

@@ -158,8 +158,21 @@ jobs:
       - run: npm ci
 
       # Builds both architectures, joins them with lipo and signs the bundle (ad hoc).
+      # Tauri runs cargo once per architecture, Apple silicon first. The extra --target makes that first
+      # run compile Intel at the same time, so the second one finds its work done. Linking uses one core
+      # per architecture; the disk image's tools and background are made next to it, on a free one.
       - name: Build the universal app and sign it
-        run: npx tauri build --target universal-apple-darwin --bundles app -- --locked
+        run: |
+          (
+            set -e
+            python3 -m venv "$RUNNER_TEMP/venv"
+            "$RUNNER_TEMP/venv/bin/pip" install --quiet dmgbuild
+            mkdir -p "$RUNNER_TEMP/dmg-background"
+            swift scripts/dmg-background.swift "$RUNNER_TEMP/dmg-background"
+          ) &
+          prepare=$!
+          npx tauri build --target universal-apple-darwin --bundles app -- --locked --target x86_64-apple-darwin
+          wait "$prepare"
 
       - name: Add the actions for the Shortcuts app
         run: scripts/make-actions.sh "src-tauri/target/universal-apple-darwin/release/bundle/macos/$(jq -r .productName src-tauri/tauri.conf.json).app"
@@ -192,10 +205,7 @@ jobs:
           echo "APP_NAME=$app_name" >> "$GITHUB_ENV"
 
       - name: Build the disk image
-        run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet dmgbuild
-          PATH="$RUNNER_TEMP/venv/bin:$PATH" scripts/make-dmg.sh "$APP" dist
+        run: PATH="$RUNNER_TEMP/venv/bin:$PATH" scripts/make-dmg.sh "$APP" dist "$RUNNER_TEMP/dmg-background"
 
       - name: Check the disk image
         run: |

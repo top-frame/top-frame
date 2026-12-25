@@ -1,0 +1,28 @@
+{
+  "id": "service-status",
+  "name": "Service status",
+  "description": "Whether GitHub, Claude, Cloudflare, npm and other services report a problem right now, with the open incidents.",
+  "entry": "service-status.sh",
+  "refreshSeconds": 300,
+  "timeoutSeconds": 15,
+  "environment": [
+    "STATUS_SERVICES"
+  ],
+  "plainSettings": [
+    "STATUS_SERVICES"
+  ],
+  "settingInfo": {
+    "STATUS_SERVICES": {
+      "label": "Services",
+      "hint": "Up to eight, for example github,claude,cloudflare, or the host name of a status page"
+    }
+  },
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 5,
+  "ramMb": 12,
+  "icon": "activity",
+  "category": "developer"
+}

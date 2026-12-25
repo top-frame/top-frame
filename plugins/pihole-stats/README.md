@@ -18,8 +18,8 @@ Open Pi-hole | href=http://pi.hole/admin/
 
 | Setting | What it does |
 | --- | --- |
-| `PIHOLE_URL` | Address of the Pi-hole, for example `http://pi.hole` or `http://192.168.1.2`. Required |
-| `PIHOLE_TOKEN` | Pi-hole 6: your password, or better an app password. Pi-hole 5: the API token |
+| Pi-hole address (`PIHOLE_URL`) | Address of the Pi-hole, for example `http://pi.hole` or `http://192.168.1.2`. Required |
+| Password or API token (`PIHOLE_TOKEN`) | Pi-hole 6: your password, or better an app password. Pi-hole 5: the API token |
 
 ## Good to know
 

@@ -164,7 +164,7 @@ pub fn lock_screen() {
 /// What `draw` makes of app icons. macOS draws those in another process, and waits for it without end:
 /// one that does not answer would freeze Top Frame. So the answer is `None` after `limit`, and for the
 /// next minute nobody asks again.
-pub fn drawn<T: Send + 'static>(limit: Duration, draw: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+fn drawn<T: Send + 'static>(limit: Duration, draw: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     static STUCK: Mutex<Option<Instant>> = Mutex::new(None);
     let stuck = || STUCK.lock().unwrap_or_else(|e| e.into_inner());
     if stuck().is_some_and(|at| at.elapsed() < Duration::from_secs(60)) {

@@ -434,6 +434,8 @@ pub struct HideSettings {
     pub icon_names: BTreeMap<String, String>,
     /// A global shortcut that opens an icon's menu, by the same ids.
     pub icon_keys: BTreeMap<String, String>,
+    /// When a hidden icon comes back by itself, by the same ids.
+    pub icon_when: BTreeMap<String, crate::when::When>,
 }
 
 impl Default for HideSettings {
@@ -468,6 +470,7 @@ impl Default for HideSettings {
             empty_double: false,
             icon_names: BTreeMap::new(),
             icon_keys: BTreeMap::new(),
+            icon_when: BTreeMap::new(),
         }
     }
 }
@@ -861,6 +864,8 @@ pub struct Settings {
     pub bar_thresholds: bool,
     pub alert_sounds: BTreeMap<String, String>,
     pub metered_wifi: Vec<String>,
+    /// Monthly data plan. `gb` 0 = none.
+    pub data_plan: crate::plan::DataPlan,
     pub app_quotas_mb: BTreeMap<String, u64>,
     /// Smart charging: hold at the macOS limit and add one top-up so the pack is full by
     /// `charge_full_by`. Off by default: the macOS limit alone is the gentle default.
@@ -1016,6 +1021,7 @@ impl Default for Settings {
             bar_thresholds: false,
             alert_sounds: BTreeMap::new(),
             metered_wifi: Vec::new(),
+            data_plan: crate::plan::DataPlan::default(),
             app_quotas_mb: BTreeMap::new(),
             charge_smart: false,
             charge_full_by: 7 * 60,
@@ -1481,6 +1487,7 @@ impl Settings {
         self.metered_wifi.retain(|s| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| !c.is_control()));
         dedupe(&mut self.metered_wifi);
         self.metered_wifi.truncate(32);
+        self.data_plan.sanitize();
         self.dns_custom = match self.dns_custom.trim().parse::<std::net::IpAddr>() {
             Ok(ip) if !ip.is_loopback() && !ip.is_unspecified() => ip.to_string(),
             _ => String::new(),
@@ -1521,6 +1528,7 @@ impl Settings {
         h.icon_names
             .retain(|id, name| valid_icon_id(id) && (1..=40).contains(&name.trim().chars().count()) && !name.chars().any(char::is_control));
         h.icon_keys.retain(|id, keys| valid_icon_id(id) && !keys.is_empty() && keys.len() <= 64 && keys.is_ascii());
+        crate::when::sanitize_icons(&mut h.icon_when);
         h.system_items.retain(|i| (0..=8).contains(i));
         h.system_items.sort_unstable();
         h.system_items.dedup();

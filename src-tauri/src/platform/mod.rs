@@ -93,6 +93,8 @@ pub struct Capabilities {
     pub bar_layout_control: bool,
     /// Keep awake while a call is on or audio plays: needs the camera, microphone and audio readers.
     pub call_audio_triggers: bool,
+    /// Connected Bluetooth devices: their battery levels and the keep-awake trigger.
+    pub bluetooth: bool,
 }
 
 impl Capabilities {
@@ -111,6 +113,7 @@ impl Capabilities {
             (self.privileged_helper, "power helper"),
             (self.bar_layout_control, "menu bar spacing"),
             (self.call_audio_triggers, "call and audio triggers"),
+            (self.bluetooth, "Bluetooth devices"),
         ] {
             if !on {
                 out.push(name);
@@ -132,8 +135,12 @@ impl Capabilities {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub mod bluetooth;
 #[cfg(any(target_os = "linux", test))]
 pub mod desktop;
+#[cfg(any(not(target_os = "macos"), test))]
+pub mod displays;
 #[cfg(any(target_os = "linux", test))]
 pub mod hwmon;
 #[cfg(any(not(target_os = "macos"), test))]
@@ -190,6 +197,25 @@ pub fn unsupported_action(action: &str) -> Option<String> {
     GATED.iter().find(|(name, ok, _)| *name == action && !ok(&caps)).map(|(_, _, what)| unsupported(what))
 }
 
+/// Top Frame's own words where they reach a person: off macOS there is no Mac to speak of.
+pub fn wording(text: &str) -> String {
+    if cfg!(target_os = "macos") || !text.contains("Mac") {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("Mac") {
+        let (before, after) = (&rest[..at], &rest[at + 3..]);
+        let lower = before.to_ascii_lowercase();
+        let spoken = ["the ", "this ", "your ", "a "].iter().any(|w| lower.ends_with(w));
+        out.push_str(before);
+        // "MacBook" is a name, not our word for the computer.
+        out.push_str(if spoken && !after.starts_with(char::is_alphanumeric) { "computer" } else { "Mac" });
+        rest = after;
+    }
+    out + rest
+}
+
 /// The message the app uses wherever a platform-bound action is asked for on a platform that does
 /// not have it yet.
 pub fn unsupported(what: &str) -> String {
@@ -228,6 +254,13 @@ mod tests {
             assert_eq!(unsupported_action(action).is_some(), !ok(&caps), "{action} does not match its capability");
             assert!(unsupported_action("status").is_none());
         }
+    }
+
+    #[test]
+    fn a_computer_is_only_called_a_mac_on_macos() {
+        let said = wording("Agent finished. Your Mac can sleep again.");
+        assert_eq!(said.contains("Your computer can"), current() != Os::Macos, "{said}");
+        assert_eq!(wording("The MacBook Pro of Mac Miller, on macOS"), "The MacBook Pro of Mac Miller, on macOS");
     }
 
     #[test]

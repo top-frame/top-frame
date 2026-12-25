@@ -1,0 +1,28 @@
+{
+  "id": "website-check",
+  "name": "Website check",
+  "description": "Whether your websites answer without an error, how fast, and since when one is down.",
+  "entry": "website-check.sh",
+  "refreshSeconds": 300,
+  "timeoutSeconds": 12,
+  "environment": [
+    "CHECK_SITES"
+  ],
+  "plainSettings": [
+    "CHECK_SITES"
+  ],
+  "settingInfo": {
+    "CHECK_SITES": {
+      "label": "Websites",
+      "hint": "Up to eight addresses, separated by commas, for example example.com,https://example.org/health"
+    }
+  },
+  "permissions": {
+    "network": true
+  },
+  "render": "both",
+  "quality": 4,
+  "ramMb": 12,
+  "icon": "globe",
+  "category": "network"
+}

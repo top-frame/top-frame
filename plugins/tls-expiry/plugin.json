@@ -1,7 +1,7 @@
 {
   "id": "tls-expiry",
   "name": "Certificate expiry",
-  "description": "Days until a website's certificate expires, with a warning under 14 days.",
+  "description": "Days until the certificates of your servers expire, with a warning under 14 days.",
   "entry": "tls-expiry.sh",
   "refreshSeconds": 21600,
   "timeoutSeconds": 10,
@@ -11,6 +11,12 @@
   "plainSettings": [
     "TLS_HOST"
   ],
+  "settingInfo": {
+    "TLS_HOST": {
+      "label": "Servers",
+      "hint": "Up to five host names, separated by commas. Add :port if it is not 443"
+    }
+  },
   "permissions": {
     "network": true
   },

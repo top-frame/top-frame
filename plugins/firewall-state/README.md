@@ -16,4 +16,5 @@ Block all incoming: off
 
 ## Good to know
 
+- macOS comes with the firewall off, so an off firewall is a choice, not a fault.
 - It only reads the state. Change it in System Settings › Network › Firewall.
