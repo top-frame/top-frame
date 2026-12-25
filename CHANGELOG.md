@@ -40,6 +40,9 @@ and Settings › Menu bar. Nothing new runs in the background unless you switch 
 
 - Opening menus, moving icons and Notification Center need **Accessibility**, because Top Frame clicks for you. It asks when you
   first use one of them. Everything else works without.
+- Measured on macOS 27, it takes no more CPU than before, 14 instead of 13 MB with nothing hidden. Only while one of macOS's own
+  items is hidden, a helper of about 7 MB listens for Live Activities. Settings › Hide icons turns that off.
+- macOS moves icons itself at times, after an update for example. Top Frame does not put them back in your order on its own.
 - Not taken over: Dimble's sliding and fading animations. They are pictures drawn over the menu bar, need Screen Recording,
   and cost graphics power on every reveal.
 
