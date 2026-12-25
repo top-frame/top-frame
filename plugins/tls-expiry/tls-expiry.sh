@@ -37,10 +37,10 @@ now=$(/bin/date +%s)
 # "seconds-left name date note", the first to expire on top.
 rows=$(for at in $hosts; do
   port=443
-  case "$at" in *:*) port=${at##*:} ;; esac
+  case "$at" in (*:*) port=${at##*:} ;; esac
   file="cert-${at%:*}-$port"
   end=$(cat "$file" 2>/dev/null)
-  case "$end" in ''|*[!0-9]*) printf '99999999999 %s none\n' "$at"; continue ;; esac
+  case "$end" in (''|*[!0-9]*) printf '99999999999 %s none\n' "$at"; continue ;; esac
   seen=''
   [ -e "$file.now" ] || seen=" (no answer now, seen $(/bin/date -r "$file" '+%d %b'))"
   printf '%s %s %s%s\n' "$((end - now))" "$at" "$(/bin/date -r "$end" '+%d %b %Y')" "$seen"
