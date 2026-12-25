@@ -212,8 +212,9 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 .cores i { flex: 0 1 9px; border-radius: calc(3px * var(--sq)); background: linear-gradient(var(--accent), var(--accent)) bottom / 100% var(--h, 2px) no-repeat, var(--track); }
 .msg:empty, .list:empty, .kv:empty { display: none; }
 .pill + .sub, .pill + .msg { margin-top: 8px; }
-.coreswrap { display: flex; gap: 14px; }
-.coregroup { margin-top: 11px; min-width: 0; }
+/* Intermediate text sizes wrap whole groups instead of shrinking their labels past the card. */
+.coreswrap { display: flex; flex-wrap: wrap; gap: 14px; }
+.coregroup { margin-top: 11px; min-width: 0; flex-shrink: 0 !important; }
 /* More than 24 cores (Ultra chips, a Mac Pro) never fit side by side in a small window: one group below the other. */
 .coreswrap.many, .many .cores { flex-wrap: wrap; }
 .coreswrap.many { row-gap: 0; }
@@ -566,11 +567,11 @@ input.find { width: 100%; margin-top: 10px; }
 }
 
 /* Activity rings: four rings around one centre, each named in the list beside them. */
-.rings { display: grid; grid-template-columns: 128px 1fr; gap: 18px; align-items: center; }
-.rings svg { width: 128px; height: 128px; display: block; overflow: visible; }
+.rings { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; align-items: center; }
+.rings svg { flex: none; width: 128px; height: 128px; display: block; overflow: visible; }
 .rings .art { fill: none; stroke: var(--track); stroke-width: 9; }
 .rings .arp { fill: none; stroke-width: 9; stroke-linecap: round; }
-.alist { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.alist { display: flex; flex: 1 1 160px; flex-direction: column; gap: 9px; min-width: 0; }
 .arow { display: flex; align-items: center; gap: 9px; font-size: 13px; }
 .arow i { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--c); }
 .arow span { flex: 1; color: var(--fg2); }
@@ -657,7 +658,7 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .large-text .hrow .btn { margin-left: auto; }
 .large-text :is(.hrow b, .hrow small, .hfoot .sub) { white-space: normal; }
 .large-text .hfoot .sub { flex-basis: 120px; }
-.large-text .coregroup { flex-basis: 150px !important; margin-top: 4px; }
+.large-text .coregroup { flex-basis: 150px !important; flex-shrink: 1 !important; margin-top: 4px; }
 .large-text .coregroup small { display: flex; align-items: flex-end; min-height: 2.7em; white-space: normal; } /* room for two lines: the average has one, two or three digits */
 .large-text .coreswrap { gap: 0 14px; }
 .large-text .cores { flex-wrap: wrap; height: auto; }

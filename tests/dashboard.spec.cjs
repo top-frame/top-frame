@@ -1,6 +1,8 @@
 const { test, expect } = require("@playwright/test");
 
 test("system history renders byte memory, event scrubber and charts", async ({ page }) => {
+  // The clock stands still: ten minutes before a full hour, the hour of the oldest bar changed between drawing and checking.
+  await page.clock.setFixedTime(new Date(2026, 11, 25, 18, 49, 59));
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "System history" }).click();
   await expect(page.getByRole("slider", { name: "History time" })).toBeVisible();

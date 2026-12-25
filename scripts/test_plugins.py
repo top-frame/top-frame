@@ -18,15 +18,20 @@ PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
 MAC_ONLY = "ioreg|stat|date|sysctl|vm_stat|memory_pressure"
 
 # The forms of BSD `date` and `stat` the plugins use. FAKE_NOW is the time in seconds.
+# `-u` reads and writes UTC, and `-r` takes either seconds or a file to show the time of.
 DATE = """
 import calendar, os, sys, time
-args, now = sys.argv[1:], int(os.environ["FAKE_NOW"])
+args, now, utc = sys.argv[1:], int(os.environ["FAKE_NOW"]), False
+if args[0] == "-u":
+    args, utc = args[1:], True
 if args[0] == "-j":
     assert args[1] == "-f"
-    now, args = int(time.mktime(time.strptime(args[3], args[2]))), args[4:]
+    parsed = time.strptime(args[3], args[2])
+    now, args = int(calendar.timegm(parsed) if utc else time.mktime(parsed)), args[4:]
 elif args[0] == "-r":
-    now, args = int(args[1]), args[2:]
-print(time.strftime(args[0][1:].replace("%s", str(now)), time.localtime(now)))
+    now = int(args[1]) if args[1].isdigit() else int(os.stat(args[1]).st_mtime)
+    args = args[2:]
+print(time.strftime(args[0][1:].replace("%s", str(now)), time.gmtime(now) if utc else time.localtime(now)))
 """
 STAT = """
 import os, sys
@@ -234,6 +239,122 @@ class SystemTests(PluginCase):
             self.command("sysctl", f"import sys\nprint({chip!r}) if sys.argv[2] == 'machdep.cpu.brand_string' else sys.exit(1)\n")
             rows = self.run_plugin("cpu-arch")
             self.assertEqual((rows[0], rows[2]), (title, f"Chip: {chip}"))
+
+
+PRICES = '{"bitcoin":{"usd":65432.10,"usd_24h_change":-1.234},"ethereum":{"usd":3456.7,"usd_24h_change":0.5}}'
+
+
+class CryptoPriceTests(PluginCase):
+    """The prices come from CoinGecko; an answer that is not prices must not replace the cache."""
+
+    def cached(self):
+        """The last good answer, kept on the day the run is set to (TZ=UTC, FAKE_NOW=1800000000)."""
+        path = self.cache / "crypto-price.json"
+        path.write_text(PRICES, encoding="utf-8")
+        os.utime(path, (1_800_000_000, 1_800_000_000))
+
+    def curl(self, body="", code=1):
+        """A curl that answers `body` and exits `code`: 1 with no body is how an offline run looks."""
+        self.command("curl", f"import sys\nsys.stdout.write({body!r})\nsys.exit({code})\n")
+        return [("/usr/bin/curl", "curl")]
+
+    def test_live_prices_and_the_cache_they_are_kept_in(self):
+        rows = self.run_plugin("crypto-price", swap=self.curl(PRICES, 0))
+        self.assertEqual(rows[:4], ["BTC -1.2%", "---", "Bitcoin: $65,432 · -1.2% | color=red", "Ether: $3,457 · +0.5%"])
+        self.assertEqual((self.cache / "crypto-price.json").read_text(encoding="utf-8"), PRICES)
+
+    def test_an_empty_answer_keeps_showing_the_cached_prices(self):
+        self.cached()
+        rows = self.run_plugin("crypto-price", swap=self.curl())
+        self.assertEqual(rows[0], "BTC -1.2%", "the cached change, not the footer the app cuts at 24 characters")
+        self.assertEqual(rows[1], "---")
+        self.assertIn("Offline. Prices from 15 Jan, 08:00 | color=red", rows)
+        self.assertEqual((self.cache / "crypto-price.json").read_text(encoding="utf-8"), PRICES,
+                         "the last good answer is what makes the offline row possible")
+
+    def test_no_answer_and_no_cache_says_so(self):
+        rows = self.run_plugin("crypto-price", swap=self.curl())
+        self.assertEqual(rows[:2], ["Crypto ?", "---"])
+        self.assertIn("CoinGecko did not answer (offline, or too many requests)", rows)
+        self.assertFalse((self.cache / "crypto-price.json").exists(), "nothing is written over the cache")
+
+    def test_an_answer_that_is_not_prices_is_not_prices(self):
+        self.cached()
+        rows = self.run_plugin("crypto-price", swap=self.curl('{"bitcoin":{"usd":null}}', 0))
+        self.assertEqual(rows[0], "BTC -1.2%")
+        self.assertEqual((self.cache / "crypto-price.json").read_text(encoding="utf-8"), PRICES)
+
+
+class TlsExpiryTests(PluginCase):
+    """Days until a certificate expires. `date -u -j -f` is the part the stand-ins have to get right."""
+
+    def openssl(self, end):
+        self.command("openssl", f"import sys\nif 'x509' in sys.argv: sys.stdout.write({end!r})\nelse: sys.exit(1)\n")
+        return [("/usr/bin/openssl", "openssl")]
+
+    def test_no_answer_is_offline_not_a_crash(self):
+        rows = self.run_plugin("tls-expiry", swap=self.openssl(""))
+        self.assertEqual(rows, ["Cert offline", "---", "github.com did not answer with a certificate"])
+
+    def test_days_left(self):
+        rows = self.run_plugin("tls-expiry", TLS_HOST="example.com",
+                               swap=self.openssl("notAfter=Feb  5 12:00:00 2027 GMT\n"))
+        self.assertEqual(rows[0], "Cert 21d", "openssl leaves two spaces before a short day")
+        self.assertEqual(rows[2], "example.com: valid until 05 Feb 2027, 21 days left")
+
+    def test_soon_is_red(self):
+        rows = self.run_plugin("tls-expiry", TLS_HOST="example.com",
+                               swap=self.openssl("notAfter=Jan 25 06:00:00 2027 GMT\n"))
+        self.assertEqual(rows[0], "Cert 9d")
+        self.assertEqual(rows[2], "example.com: expires on 25 Jan 2027, in 9 days | color=red")
+
+    def test_expired(self):
+        rows = self.run_plugin("tls-expiry", TLS_HOST="example.com",
+                               swap=self.openssl("notAfter=Jan 10 12:00:00 2027 GMT\n"))
+        self.assertEqual(rows, ["Cert expired", "---", "example.com: expired on 10 Jan 2027 | color=red"])
+
+
+class ChargingTests(PluginCase):
+    """Whether this Mac is charging a device over USB-C, from the IO Registry."""
+
+    PORTS = """
++-o AppleSmartBattery  <class AppleSmartBattery, id 0x1, registered, matched, active>
+    {
+      "CurrentCapacity" = 83
+      "MaxCapacity" = 100
+      "ExternalConnected" = No
+      "IsCharging" = No
+      "FullyCharged" = No
+      "Voltage" = 11842
+      "Amperage" = 18446744073709550816
+      "TimeRemaining" = 176
+      "BatteryData" = {"FullChargeCapacity"=4711}
+      "PowerOutDetails" = ({"PortIndex"=0,"FilteredPower"=15000,"Current"=7500,"AdapterVoltage"=5000},{"PortIndex"=1,"FilteredPower"=0,"Current"=0,"AdapterVoltage"=0})
+      "FedDetails" = ({"FedStateOfCharge"=62,"FedRemainingCapacity"=1800,"FedDesignCapacity"=2900})
+    }
+"""
+
+    def rows(self, ioreg):
+        self.answers("ioreg", ioreg)
+        return self.run_plugin("charging")
+
+    def test_a_device_on_one_port(self):
+        self.assertEqual(self.rows(self.PORTS), [
+            "Charging 15.0W · 62%",
+            "USB-C port 0: 15.0 W · 5.0 V · 7.50 A",
+            "Device battery: 62% · 1800 of 2900 mAh",
+            "Mac battery: 83% · on battery",
+            "Mac battery drain: 9.5 W · 17.0 %/h",
+            "Time left: 2h 56m",
+        ])
+
+    def test_a_mac_that_reports_no_usb_power_state(self):
+        rows = self.rows('+-o AppleSmartBattery  <class AppleSmartBattery>\n{\n  "CurrentCapacity" = 83\n  "MaxCapacity" = 100\n}\n')
+        self.assertEqual(rows[:2], ["Charging not reported", "This macOS does not report USB port power output"])
+
+    def test_a_registry_that_answered_nothing_at_all(self):
+        # A desktop Mac has no AppleSmartBattery class: the plugin must not blame the macOS for it.
+        self.assertEqual(self.rows(""), ["Charging not reported", "This Mac did not report battery or USB power data."])
 
 
 FEED = """<?xml version="1.0" encoding="%s"?>
