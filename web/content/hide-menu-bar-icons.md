@@ -57,4 +57,4 @@ On an older macOS, a dedicated app is the better choice: [Ice](https://github.co
 
 The menu bar is probably full. On a Mac with a notch, icons that do not fit are left out without a message. Quit an app you do not need, or hide some icons to make room.
 
-See also: [icons hidden by the MacBook notch](@/menu-bar-icons-hidden-behind-notch.md) and [a free Ice alternative](@/ice-alternative.md).
+See also: [icons hidden by the MacBook notch](@/menu-bar-icons-hidden-behind-notch.md), [a free Ice alternative](@/ice-alternative.md) and [a free Hidden Bar alternative](@/hidden-bar-alternative.md).

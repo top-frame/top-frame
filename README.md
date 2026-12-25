@@ -42,7 +42,14 @@
   <img src="docs/screenshots/demo.webp" width="860" alt="Top Frame, a menu bar app for Mac: the dashboard with the At a glance rings, processor and memory, the Network tab, the command palette, five of the 40 themes, then a click that tucks menu bar icons behind the chevron">
 </p>
 
-**Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](https://top-frame.github.io/top-frame/bartender-alternative/)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. [Version 5.1](https://github.com/top-frame/top-frame/releases/latest) is the current stable release. No account, no telemetry, no subscription. [Website](https://top-frame.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
+**One free app instead of four or five.** Top Frame puts your Mac's stats in the menu bar, pings your hosts, keeps the Mac awake, limits battery charging and hides menu bar icons.
+
+- **System monitor:** CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures. A free [iStat Menus](https://top-frame.github.io/top-frame/istat-menus-alternative/) and [Stats](https://top-frame.github.io/top-frame/stats-alternative/) alternative.
+- **Hide menu bar icons:** a free [Bartender alternative](https://top-frame.github.io/top-frame/bartender-alternative/). Needs macOS 27 and is experimental.
+- **Network:** ping, packet loss and DNS response time, live in the menu bar.
+- **Power:** keep the Mac awake, also while a coding agent works, cap the battery charge, and choose what closing the lid does.
+
+No account, no telemetry, no subscription. [Version 5.1](https://github.com/top-frame/top-frame/releases/latest) is the current stable release. [Website](https://top-frame.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
 
 The install is one command — [Homebrew](https://brew.sh) is the recommended, default path and clears the quarantine so you never see a “Top Frame is damaged” dialog:
 
@@ -114,35 +121,6 @@ If Top Frame earns a place in your menu bar, [a star on GitHub](https://github.c
 </p>
 
 <p align="center"><em>The app's real interface with sample data. The menu bar follows your wallpaper and system theme.</em></p>
-
----
-
-## Top Frame 2 — what could come next
-
-Top Frame 5.0 is the last major release of Top Frame 1. Here is the direction we are exploring for
-**Top Frame 2**, the next generation expected in early 2027 — still tiny (about 20 MB idle for the
-core), local-first, opt-in and GPL-3.0. **These are rough concept prototypes drawn for the concept,
-not shipping software and not a commitment.**
-
-<p align="center">
-  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/01-ask.png" width="410" alt="Concept prototype: Ask Top Frame answers 'Why is my Mac slow right now?' on-device"></a>
-  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/02-replay.png" width="410" alt="Concept prototype: System replay scrubs CPU, memory, network and battery back to 14:32"></a>
-</p>
-<p align="center">
-  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/03-agents.png" width="410" alt="Concept prototype: Agent cockpit for Claude Code, Codex, OpenCode and Gemini CLI"></a>
-  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/06-pulse.png" width="410" alt="Concept prototype: Pulse, a one-gesture HUD around the menu bar"></a>
-</p>
-
-**The eight prototypes:** Ask Top Frame (local answers) · System replay (scrub the past) ·
-Agent cockpit (every coding agent in one lane) · Flow studio (automations that draw themselves) ·
-Everywhere widgets (desktop, Lock Screen, Control Center, notch) · Pulse (one gesture for the whole Mac) ·
-In your pocket (iPhone, iPad, Apple Watch) · Energy autopilot (charge plans and a wear forecast).
-
-**[Try four of them in your browser](https://top-frame.github.io/top-frame/top-frame-2/)** ·
-**[Read the full vision and all eight prototypes → docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md)** ·
-[see it on the website](https://top-frame.github.io/top-frame/#top-frame-2) ·
-[the build plan — 25 prototypes, 62 more ideas, 36 mockups (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf) ·
-[tell us what to build](https://github.com/top-frame/top-frame/discussions).
 
 ---
 
@@ -516,6 +494,35 @@ How the pieces fit together, and what each process is allowed to do: **[docs/SEC
 - **Menu bar space is finite**: macOS silently drops items that do not fit. Show fewer modules or use Hide.
 
 Found a visual problem with icon hiding, or a fix? **We want to hear it** — open the [macOS 27 visual feedback form](https://github.com/top-frame/top-frame/issues/new?template=macos27_visual_feedback.yml) or the [bug report](https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml).
+
+---
+
+## Top Frame 2 — what could come next
+
+Top Frame 5.0 is the last major release of Top Frame 1. Here is the direction we are exploring for
+**Top Frame 2**, the next generation expected in early 2027 — still tiny (about 20 MB idle for the
+core), local-first, opt-in and GPL-3.0. **These are rough concept prototypes drawn for the concept,
+not shipping software and not a commitment.**
+
+<p align="center">
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/01-ask.png" width="410" alt="Concept prototype: Ask Top Frame answers 'Why is my Mac slow right now?' on-device"></a>
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/02-replay.png" width="410" alt="Concept prototype: System replay scrubs CPU, memory, network and battery back to 14:32"></a>
+</p>
+<p align="center">
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/03-agents.png" width="410" alt="Concept prototype: Agent cockpit for Claude Code, Codex, OpenCode and Gemini CLI"></a>
+  <a href="docs/TOP-FRAME-2.md"><img src="docs/top-frame-2/06-pulse.png" width="410" alt="Concept prototype: Pulse, a one-gesture HUD around the menu bar"></a>
+</p>
+
+**The eight prototypes:** Ask Top Frame (local answers) · System replay (scrub the past) ·
+Agent cockpit (every coding agent in one lane) · Flow studio (automations that draw themselves) ·
+Everywhere widgets (desktop, Lock Screen, Control Center, notch) · Pulse (one gesture for the whole Mac) ·
+In your pocket (iPhone, iPad, Apple Watch) · Energy autopilot (charge plans and a wear forecast).
+
+**[Try four of them in your browser](https://top-frame.github.io/top-frame/top-frame-2/)** ·
+**[Read the full vision and all eight prototypes → docs/TOP-FRAME-2.md](docs/TOP-FRAME-2.md)** ·
+[see it on the website](https://top-frame.github.io/top-frame/#top-frame-2) ·
+[the build plan — 25 prototypes, 62 more ideas, 36 mockups (PDF)](https://top-frame.github.io/top-frame/top-frame-2-plan.pdf) ·
+[tell us what to build](https://github.com/top-frame/top-frame/discussions).
 
 ---
 
