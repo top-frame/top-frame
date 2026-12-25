@@ -9,15 +9,17 @@ command -v jq >/dev/null 2>&1 || say 'Crypto ?' 'jq is missing. On macOS 14 and 
 
 url='https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true'
 cache="${TOPFRAME_CACHE:-$HOME}/crypto-price.json"
-good() { jq -e '.bitcoin.usd and .ethereum.usd' >/dev/null 2>&1; }
+# jq -e exits 0 when it was given nothing to read at all, so an empty body answered as prices would
+# be written over the cache and printed as rows the app cannot use. There has to be an answer first.
+good() { [ -n "$json" ] && printf '%s' "$json" | jq -e '.bitcoin.usd and .ethereum.usd' >/dev/null 2>&1; }
 
 old=""
 json=$(/usr/bin/curl -q -sS -f -A 'top-frame-plugin' --connect-timeout 3 --max-time 8 "$url" 2>/dev/null) || json=""
-if printf '%s' "$json" | good; then
+if good; then
   printf '%s' "$json" > "$cache" 2>/dev/null
 else
   json=$(/bin/cat "$cache" 2>/dev/null) || json=""
-  printf '%s' "$json" | good || say 'Crypto ?' 'CoinGecko did not answer (offline, or too many requests)'
+  good || say 'Crypto ?' 'CoinGecko did not answer (offline, or too many requests)'
   old=1
 fi
 
