@@ -22,6 +22,8 @@ features of its own.**
   you set one.
 - **The form for a new rule** offers the charge limits, DNS services and modes to pick from. Before, a DNS name with a typo became Cloudflare.
   It starts each reading from a sensible number.
+- **Settings › Appearance starts with light or dark, colour and text size,** and the themes follow. Settings › Dashboard lists only the
+  numbers or cards of the style you use.
 
 ## 5.1.3
 

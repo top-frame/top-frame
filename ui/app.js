@@ -4051,7 +4051,9 @@
       group("View",
         row("Dashboard style", "Simple shows numbers with small graphs. Also on the Overview tab", viewSel),
         row("Tile size", "Compact fits three tiles per row", prefSelect([["", "Large"], ["compact", "Compact"]], "tilesize", "")),
-        tiles, cards, note("Click a tile to see its details. Cards with no data on this Mac (no GPU, no battery…) stay hidden either way.")),
+        // Only the list of the style in use: the other one changes nothing until you switch.
+        ...onlyWith(viewSel, () => pref("view", "detailed") === "simple", tiles), ...onlyWith(viewSel, () => pref("view", "detailed") !== "simple", cards),
+        note("Click a tile to see its details. What this Mac does not have (no GPU, no battery…) stays hidden either way.")),
       group("Units",
         row("Temperature", null, prefSelect([["c", "Celsius"], ["f", "Fahrenheit"]], "temp", "c")),
         row("Network speeds", null, prefSelect([["bytes", "Bytes (MB/s)"], ["bits", "Bits (Mbit/s)"]], "units", "bytes"))),
@@ -4065,13 +4067,13 @@
           const rows = [row("System insights", "Disk forecast and health (SMART), heat, memory growth, crashes and open ports", sw)];
           if (I.enabled) rows.push(
             ...["disk_forecast|Disk fill forecast|How fast the boot volume fills, and the date it would be full", "smart|Disk health (SMART)|The disk's own health verdict, in plain words", "thermal_history|Thermal history|Has the Mac been slowing itself down, and for how long", "memory_leaks|Memory growth|Which apps are growing, and how fast, in MB/min", "crash_digest|Crash digest|What has been crashing lately (DiagnosticReports)", "ports|Listening ports|Which TCP ports are listening, and what opened or closed"].map((s) => { const [k, t, sub] = s.split("|"); return row(t, sub, onoff(I, k)); }),
-            row("Forecast window", "Days of disk history to average", amount(I, "forecast_days", 7, 365, "days")),
-            row("Crash window", "Days of crash reports to scan", amount(I, "crash_days", 1, 90, "days")),
-            row("Watch apps above", "Only processes using at least this much memory are watched for growth", amount(I, "leak_floor_mb", 50, 64000, "MB")));
+            adv(row("Forecast window", "Days of disk history to average", amount(I, "forecast_days", 7, 365, "days"))),
+            adv(row("Crash window", "Days of crash reports to scan", amount(I, "crash_days", 1, 90, "days"))),
+            adv(row("Watch apps above", "Only processes using at least this much memory are watched for growth", amount(I, "leak_floor_mb", 50, 64000, "MB"))));
           box.replaceChildren(...rows);
         };
         drawI();
-        return group("System insights", box);
+        return fold(group("System insights", box), false, "Disk space forecast, heat, growing memory, crashes and open ports");
       })(),
     ];
   }
@@ -5716,22 +5718,26 @@
         }, "mini")); return line;
       }));
     }, "mini"));
-    gallery.append(el("div", "sub", "Install curated themes or validated HTTPS colour schemes."));
+    gallery.append(el("div", "sub", "More themes from the Top Frame gallery. They are downloaded only when you ask."));
+    const mode = look([["auto", "Follow the Mac"], ["light", "Light"], ["dark", "Dark"], ["schedule", "On a schedule"]], "appearance", "auto");
+    const festive = (k, on, off) => { const i = checkbox("sw", pref(k, "") === "on"); i.addEventListener("change", () => { setPref(k, i.checked ? "on" : ""); applyTheme(); flash(i.checked ? on : off); }); return i; };
     return [
-      group("Theme", galRow, note("Themes colour the dashboard and this window. The menu bar keeps macOS's own look; its colours come from the Status style and the system. Fifteen sit here; the rest are under More themes.")),
-      group("Theme gallery", galleryHead, gallery),
       group("Look",
-        row("Theme during a Focus", "The window uses this theme while a Focus is on", look([["", "No change"], ...THEMES.map((t) => [t.id, t.name])], "focus-theme", "")),
-        row("Appearance", "For System, Graphite and High Contrast. Other themes are always light or always dark", look([["auto", "Follow the Mac"], ["light", "Light"], ["dark", "Dark"], ["schedule", "On a schedule"]], "appearance", "auto")),
-        row("Schedule", "Dark from the first time until the second", (() => {
+        row("Appearance", "For the themes System, Graphite and High Contrast. Other themes are always light or always dark", mode),
+        ...onlyWith(mode, () => pref("appearance", "auto") === "schedule", row("Schedule", "Dark from the first time until the second", (() => {
           const mk = (k, d, label) => { const i = el("input"); i.type = "time"; i.value = pref(k, d); i.setAttribute("aria-label", label); i._prefKey = k; i._prefDefault = d; i.addEventListener("change", () => { if (!i.value) { i.value = pref(k, d); return; } setPref(k, i.value); applyTheme(); flash("Saved"); }); return i; };
           return wrapEl("pill", mk("schedule-dark", "20:00", "Dark from"), el("span", "mut small", "dark until"), mk("schedule-light", "07:00", "Light from"));
-        })()),
+        })())),
         (() => { const w = el("div", "set col"); w.append(el("div", "t", "Accent colour"), sw); return w; })(),
         row("Text size", null, look([["90", "Smaller"], ["100", "Default"], ["110", "Larger"], ["125", "125%"], ["150", "150%"], ["200", "200%"]], "textsize", "100")),
-        row("Density", "Compact fits more cards on screen", look([["", "Comfortable"], ["compact", "Compact"]], "density", "")),
-        row("Snow", "Flakes drifting down the window — compositor-only transform and opacity", (() => { const i = checkbox("sw", pref("snow", "") === "on"); i.addEventListener("change", () => { setPref("snow", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Snow on" : "Snow off"); }); return i; })()),
-        row("Christmas lights", "Twinkling bulbs across the top of the window", (() => { const i = checkbox("sw", pref("lights", "") === "on"); i.addEventListener("change", () => { setPref("lights", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Lights on" : "Lights off"); }); return i; })())),
+        row("Density", "Compact fits more cards on screen", look([["", "Comfortable"], ["compact", "Compact"]], "density", ""))),
+      group("Theme", galRow, note("Themes colour the dashboard and this window. The menu bar keeps macOS's own look."),
+        row("Theme during a Focus", "The window uses this theme while a Focus is on", look([["", "No change"], ...THEMES.map((t) => [t.id, t.name])], "focus-theme", ""))),
+      fold(group("Theme gallery", galleryHead, gallery), false, "Download more themes"),
+      fold(group("Snow and lights",
+        row("Snow", "Flakes drifting down the window", festive("snow", "Snow on", "Snow off")),
+        row("Christmas lights", "Twinkling bulbs across the top of the window", festive("lights", "Lights on", "Lights off"))),
+      pref("snow", "") === "on" || pref("lights", "") === "on", "For the winter"),
       adv(group("Custom theme", note("Any of the theme's colour variables, as JSON. They apply on top of the theme you picked."), cw)),
     ];
   }
@@ -6153,8 +6159,8 @@
       row("Record local system history", "Stores a sample every 10 seconds on this Mac", sw("dvr_enabled")),
       row("Timeline replay", `Look back at any moment of the last ${keepDays} day${keepDays === 1 ? "" : "s"} on the dashboard`, sw("timeline_enabled")),
       row("Keep recordings for", "Days, today included. Older recordings are deleted once a day", amount(S, "dvr_keep_days", 1, 30, "days")), used,
-      row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")),
-      row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h")));
+      row("Track agent sessions", "When AI coding agents ran, with the CPU and GPU peaks. Stays on this Mac", onoff(S, "agent_history")),
+      row("Memory leak window", "Tells you when an app's memory only grows for this many hours. 0 = off, at most 24", amount(S, "leak_hours", 0, 24, "h")));
   }
   function dvrGroups() {
     const host = el("div", "dvr-host");

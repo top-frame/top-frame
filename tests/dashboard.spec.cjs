@@ -291,6 +291,7 @@ test("process controls offer guarded signal and priority actions", async ({ page
 test("theme gallery install selects installed theme", async ({ page }) => {
   await page.goto("/index.html?theme-test=1#mock-settings");
   await page.getByRole("button", { name: "Appearance" }).click();
+  await page.getByRole("button", { name: "Theme gallery", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "Browse themes" }).click();
   await page.getByRole("button", { name: "Install" }).first().click();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("nord-light");
@@ -334,6 +335,7 @@ test("new themes and the snow switch apply from Appearance", async ({ page }) =>
   // The theme in use is always in the grid, so the selection stays visible; Aurora is not.
   await expect(page.getByRole("button", { name: /Bubbly/ })).toHaveCount(1);
   await expect(page.getByRole("button", { name: /Aurora/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Snow and lights", exact: true }).click(); // folded until opened
   await page.getByRole("checkbox", { name: "Snow" }).check();
   await expect.poll(() => page.locator(".snow i").count()).toBeGreaterThan(10);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("bw-snow"))).toBe("on");
@@ -368,6 +370,7 @@ test("winter themes and Festive mode work from Appearance and the command palett
 test("resetting Appearance turns Snow off too", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Appearance" }).click();
+  await page.getByRole("button", { name: "Snow and lights", exact: true }).click(); // folded until opened
   await page.getByRole("checkbox", { name: "Snow" }).check();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("bw-snow"))).toBe("on");
   await expect.poll(() => page.locator(".snow i").count()).toBeGreaterThan(10);
@@ -1692,6 +1695,20 @@ test("settings that hang on a switch show once it is on, and in search always", 
   await expect(day).toBeHidden();
   await page.getByRole("searchbox", { name: "Search settings" }).fill("starts on day");
   await expect(day).toBeVisible();
+});
+
+test("Settings › Dashboard lists the cards or the numbers, whichever the style shows", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="dashboard"]').click();
+  const style = page.locator(".set", { hasText: "Dashboard style" }).locator("select");
+  const cards = page.getByText("Cards in the detailed view"), numbers = page.getByText("Numbers in the simple view");
+  await expect(cards).toBeVisible(); await expect(numbers).toBeHidden();
+  await style.selectOption("simple");
+  await expect(numbers).toBeVisible(); await expect(cards).toBeHidden();
+  await page.locator('.nav[data-id="appearance"]').click();
+  await expect(page.getByLabel("Dark from")).toBeHidden();
+  await page.locator(".set", { hasText: "For the themes System" }).locator("select").selectOption("schedule");
+  await expect(page.getByLabel("Dark from")).toBeVisible();
 });
 
 test("the Battery page puts the charge limit right after the charge", async ({ page }) => {
