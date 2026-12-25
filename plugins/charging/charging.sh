@@ -52,7 +52,9 @@ function hm(mins,   h, m) {
 }
 { all = all $0 "\n" }
 END {
-  if (all == "") {
+  # The shell hands awk a line even when the registry answered nothing, so `all` is never empty:
+  # what says "no data" is that no word came with it.
+  if (all !~ /[[:alnum:]]/) {
     print "Charging not reported"
     print "This Mac did not report battery or USB power data."
     exit 0
