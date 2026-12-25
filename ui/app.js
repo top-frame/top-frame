@@ -18,12 +18,19 @@
   };
   const wrapEl = (cls, ...kids) => { const d = el("div", cls); d.append(...kids.filter((k) => k != null)); return d; };
   const tplCache = new Map();
-  /** Builds an element from a trusted static template (never put data into these). */
+  /** Builds an element from a trusted static template (never put data into these). Bounded LRU
+   *  (512): a single full-clear once the cache filled meant every template re-parsed after it,
+   *  which made the first paint and every steady-state rebuild churn. */
   const tpl = (html) => {
     const key = html.trim();
     if (key.length <= 256) {
       let t = tplCache.get(key);
-      if (!t) { t = document.createElement("template"); t.innerHTML = key; if (tplCache.size >= 128) tplCache.clear(); tplCache.set(key, t); }
+      if (t) { tplCache.delete(key); tplCache.set(key, t); }
+      else {
+        t = document.createElement("template"); t.innerHTML = key;
+        if (tplCache.size >= 512) tplCache.delete(tplCache.keys().next().value); // evict the least-recently-used, never clear wholesale
+        tplCache.set(key, t);
+      }
       return t.content.firstElementChild.cloneNode(true);
     }
     const d = document.createElement("div"); d.innerHTML = key; return d.firstElementChild;
@@ -2008,6 +2015,7 @@
   // The card that covers a tile's module.
   const TILE_CARD = { down: "net", up: "net", load: "cpu", uptime: "cpu", fan: "power", swap: "mem", thermal: "temp", diskio: "disk" };
 
+  const tileEls = new Map(); // id -> { t, big, small, path, fill }, rebuilt only when the tile set changes
   function updateTiles(d) {
     const rows = tileRows(d), before = ov.tiles.dataset.k;
     ov.tiles.classList.toggle("compact", pref("tilesize", "") === "compact");
@@ -2023,12 +2031,21 @@
       })
       : [el("div", "sub", "No tiles picked. Use Customize to choose them.")]);
     // Only after a rebuild: re-ordering every tick moved focus away and could put a new tile first.
-    if (ov.tiles.dataset.k !== before && ov.tiles.firstElementChild?.classList.contains("tile")) setupDragOrder(ov.tiles, ".tile[data-order-id]", "tile-order");
+    if (ov.tiles.dataset.k !== before) {
+      if (ov.tiles.firstElementChild?.classList.contains("tile")) setupDragOrder(ov.tiles, ".tile[data-order-id]", "tile-order");
+      // A rebuilt tile set, not one query per tile per tick: every row here is a tick or a rebuild away.
+      tileEls.clear();
+      rows.forEach(([id]) => {
+        const t = ov.tiles.querySelector(`.tile[data-id="${id}"]`);
+        if (t) tileEls.set(id, { t, big: t.children[1], small: t.children[2], path: $("path", t), fill: $(".tfill > i", t) });
+      });
+    }
     rows.forEach(([id, , [big, small, lv]]) => {
-      const t = ov.tiles.querySelector(`.tile[data-id="${id}"]`); if (!t) return; set(t.children[1], big); set(t.children[2], small || "");
-      t.classList.toggle("warn", lv === "warn"); t.classList.toggle("bad", lv === "bad"); // keeps .flash/.dragging
+      const e = tileEls.get(id); if (!e) return;
+      set(e.big, big); set(e.small, small || "");
+      e.t.classList.toggle("warn", lv === "warn"); e.t.classList.toggle("bad", lv === "bad"); // keeps .flash/.dragging
       const g = TILE_GRAPH[id], v = g && g[1](d.snap, d);
-      if (Array.isArray(v)) attr($("path", t), "d", tinyPath(v, g[2])); else if (g && typeof v === "number") css($(".tfill > i", t), "width", pct(100 * Math.min(1, v)));
+      if (Array.isArray(v)) attr(e.path, "d", tinyPath(v, g[2])); else if (g && typeof v === "number") css(e.fill, "width", pct(100 * Math.min(1, v)));
     });
   }
 
@@ -3524,6 +3541,11 @@
   }
   const lidKey = (v) => [v.supported, v.armed, v.skip_next, v.pending_left != null].join();
 
+  const headerRefs = (() => {
+    let refs = null;
+    // The header elements are built once and never rebuilt, so the five lookups stay in the Map.
+    return () => (refs ||= { st: $("#status"), txt: $("#status-txt"), sub: $("#sub"), bad: $("#badnote"), pb: $("#b-pause") });
+  })();
   function render(d) {
     applyInstalledTheme(d.theme_install);
     lastDash = d;
@@ -3538,18 +3560,18 @@
     else if (state === "offline" || (best && !first && best.samples > 0)) { cls = "bad"; txt = "Offline"; }
     else if (state === "portal") { cls = "warn"; txt = "Sign-in needed"; }
     else if (first) { const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; cls = first.loss >= bad ? "bad" : first.loss >= warn ? "warn" : ""; txt = ms(first.last); st0 = `${first.host} · ${first.loss.toFixed(first.loss > 0 && first.loss < 1 ? 1 : 0)}% loss`; }
-    const st = $("#status"), sc = "status " + cls; if (st.className !== sc) st.className = sc;
-    set($("#status-txt"), txt); if (st.title !== st0) st.title = st0;
-    set($("#sub"), d.paused ? "Monitoring paused" : `${s.host || "This Mac"}`);
+    const { st, txt: statusTxt, sub, bad, pb } = headerRefs();
+    const sc = "status " + cls; if (st && st.className !== sc) st.className = sc;
+    set(statusTxt, txt); if (st.title !== st0) st.title = st0;
+    set(sub, d.paused ? "Monitoring paused" : `${s.host || "This Mac"}`);
     // A missing CPU temperature is explained on hover, not left as a bare dash.
     const tempSlot = ov.cpu?.r?.temp?.parentElement; if (tempSlot) tempSlot.title = s.cpu_temp == null ? "Not available on this Mac: macOS reports no CPU temperature" : "";
     // Settings that were reset on load (#B9): say so once, with a Dismiss that clears the notice.
-    const bn = $("#badnote");
-    if (bn && bn.dataset.txt !== (d.settings_bad || "")) {
-      const bad = d.settings_bad || ""; bn.dataset.txt = bad; bn.hidden = !bad; bn.replaceChildren();
-      if (bad) bn.append(el("span", "grow", bad), btn("Dismiss", async () => { await call("settings_clear_bad"); bn.hidden = true; }));
+    if (bad && bad.dataset.txt !== (d.settings_bad || "")) {
+      const badMsg = d.settings_bad || ""; bad.dataset.txt = badMsg; bad.hidden = !badMsg; bad.replaceChildren();
+      if (badMsg) bad.append(el("span", "grow", badMsg), btn("Dismiss", async () => { await call("settings_clear_bad"); bad.hidden = true; }));
     }
-    const pb = $("#b-pause"); const want = d.paused ? "play" : "pause"; if (pb.dataset.s !== want) { pb.dataset.s = want; pb.innerHTML = icon(want) + (d.paused ? "Resume" : "Pause"); }
+    const want = d.paused ? "play" : "pause"; if (pb.dataset.s !== want) { pb.dataset.s = want; pb.innerHTML = icon(want) + (d.paused ? "Resume" : "Pause"); }
     if (tab === "tools") renderTools(d); // the Tools tab refreshes when it is opened (selectTab renders again)
     if (tab === "ov") updateOverview(d);
     if (tab === "net") renderNet(d);
