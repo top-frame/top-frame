@@ -2021,7 +2021,8 @@ fn with_icons_shown<T>(app: &AppHandle, make: impl FnOnce() -> tauri::Result<T>)
         crate::hide::lift();
     }
     let made = make();
-    if lifted && mode != crate::hide::Mode::All {
+    // In Mode::All only a meeting holds a list, and gets its bare bar back the same way.
+    if lifted {
         crate::app::hide_after_placed(app, mode);
     }
     made

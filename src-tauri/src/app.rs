@@ -5052,7 +5052,9 @@ pub(crate) fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
             // Placement is seen before the frames settle: a short pause keeps the assertion from
             // landing mid-layout.
             tokio::time::sleep(Duration::from_millis(300)).await;
-            if hide::mode() == hide::Mode::All {
+            // Back to Mode::All means back to a meeting's bare bar: if the meeting is over, `sync_mode` hides again.
+            let meeting = active_mode(&a.state::<AppState>()) == Some(modes::Mode::Meeting);
+            if hide::mode() == hide::Mode::All && (mode != hide::Mode::All || meeting) {
                 hide_post_as(&a, mode, gen);
             }
         });
@@ -5154,7 +5156,9 @@ fn watch_apps(app: &AppHandle) {
                     WATCH.with(|w| w.borrow_mut().retry.attempted(now));
                     announce_problem();
                 }
-                return;
+                if !woke && !screens_changed {
+                    return;
+                }
             }
             if !cfg.hide.enabled || !hide::supported() {
                 return;
@@ -5231,6 +5235,16 @@ fn announce_problem() {
     }
 }
 
+/// Says that settings from before 5.0.4 changed (see `settings::ONLY_PICKS_NOW`), once `saved` made the change last.
+fn announce_only_picks(saved: impl FnOnce() -> bool) {
+    if crate::settings::ONLY_PICKS_NOW.swap(false, Relaxed) && hide::supported() && saved() {
+        alerts::notify(
+            "Only the apps you picked are hidden now",
+            "To hide every app that is not in Visible again, switch off Keep other apps visible in Settings › Hide icons.",
+        );
+    }
+}
+
 /// Names a new accessory app whose icon is held back because it is in no section, once per app
 /// and session, and offers "Show <app>" in the menu (#306). Quiet hours and a mute hold the
 /// notice back (Meeting mode never gets here); the menu entry is offered either way. Main thread.
@@ -5280,9 +5294,9 @@ fn hide_show_new(app: &AppHandle) {
         alerts::notify("Hide icons", &e);
         return;
     }
-    let cfg = st.effective_cfg();
-    let rules = hide_rules(&st, &cfg.hide);
-    after_put(app, hide::apply(&rules, hide::mode(), false));
+    if let Err(e) = do_hide(app, hide::mode(), &st.effective_cfg().hide, false) {
+        eprintln!("topframe: hide: {e}");
+    }
 }
 
 /// Reports a failed hide, and after a release (`hide::Applied::Released`) hides again once macOS
@@ -7478,6 +7492,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let (new, reset, _unknown) =
                 crate::settings::parse_per_key(str_arg(&args, "json")?).map_err(|e| format!("not a Top Frame settings file: {e}"))?;
             apply_settings(app, &st, new)?;
+            announce_only_picks(|| true);
             // The page names the backup it kept, so the user can find the old settings again.
             to_json(json!({ "reset": reset, "backup": backup.map(|p| p.display().to_string()) }))
         }
@@ -7493,7 +7508,9 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let path = st.cfg_path.clone();
             let name = str_arg(&args, "name")?.to_owned();
             let restored = blocking(move || Settings::restore_backup(&path, &name)).await?.map_err(|e| format!("restore failed: {e}"))?;
-            to_json(apply_settings(app, &st, restored)?)
+            let applied = apply_settings(app, &st, restored)?;
+            announce_only_picks(|| true);
+            to_json(applied)
         }
         "settings_adjusted" => {
             let fields: Vec<Value> =
@@ -8178,12 +8195,7 @@ pub fn run() {
                 if cfg.hide.enabled && hide::supported() {
                     hide_after_placed(&handle, hide::Mode::Hidden);
                     sync_mouse(&handle, &cfg.hide);
-                    if crate::settings::ONLY_PICKS_NOW.load(Relaxed) && cfg.save(&st.cfg_path).is_ok() {
-                        alerts::notify(
-                            "Only the apps you picked are hidden now",
-                            "To hide every app that is not in Visible again, switch off Keep other apps visible in Settings › Hide icons.",
-                        );
-                    }
+                    announce_only_picks(|| cfg.save(&st.cfg_path).is_ok());
                 } else {
                     // What a run that crashed left switched off.
                     hide::deactivate();

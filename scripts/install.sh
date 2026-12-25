@@ -55,6 +55,11 @@ xattr -dr com.apple.quarantine "$staged/new.app" 2>/dev/null || true
 # A running copy (wherever it lives) would keep the old version alive and block the new one.
 osascript -e "quit app id \"$bundle_id\"" >/dev/null 2>&1 || true
 pkill -x barwatch >/dev/null 2>&1 || true
+# It puts the hidden icons back before it ends. Opened before that, the new copy would only find the old one running.
+for _ in {1..32}; do
+  pgrep -x barwatch >/dev/null 2>&1 || break
+  sleep 0.25
+done
 # Check the downloaded build actually runs before the installed copy is touched: a replacement
 # that cannot start must never destroy the working installation (Astra F4).
 if ! "$staged/new.app/Contents/MacOS/barwatch" --version >/dev/null 2>&1; then

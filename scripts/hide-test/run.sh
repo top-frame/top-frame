@@ -10,13 +10,13 @@ set -u
 [ -n "${CI:-}" ] || { echo "This writes to /Applications and takes over the menu bar. Set CI=1 to run it anyway."; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd); program=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); mkdir -p "$2"; pictures=$(cd "$2" && pwd)
 work=$(mktemp -d /tmp/hide.XXXXXX); cd "$work" || exit 1
-export ICONS="a=ff0000 b=00c800 c=0050ff d=ff00ff e=ff9600 f=00ffff"
+export ICONS="a=ff0000 b=00c800 c=0050ff d=ff00ff e=ff9600 f=00ffff g=ffff00 h=8c00ff i=8c5a00 j=ff96c8"
 export TOPFRAME_CONFIG_DIR=$work/config TOPFRAME_SOCK=$work/socket TOPFRAME_NO_WELCOME=1 TOPFRAME_ISOLATED=1 TOPFRAME_DEBUG=1
 sw_vers
-swiftc -O -o icon "$here/icon.swift" & swiftc -O -o look "$here/look.swift" & wait
-[ -x icon ] && [ -x look ] || { echo "FAIL the test programs did not build"; exit 1; }
+swiftc -O -o icon "$here/icon.swift" & swiftc -O -o look "$here/look.swift" & swiftc -O -parse-as-library -o extra "$here/extra.swift" & wait
+[ -x icon ] && [ -x look ] && [ -x extra ] || { echo "FAIL the test programs did not build"; exit 1; }
 
-bundle() { # bundle APP ID PROGRAM [COLOUR]
+bundle() { # bundle APP ID PROGRAM [COLOUR] [PROGRAM IT STARTS]
   mkdir -p "$1/Contents/MacOS"; cp "$3" "$1/Contents/MacOS/"
   cat > "$1/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -25,6 +25,7 @@ bundle() { # bundle APP ID PROGRAM [COLOUR]
 <key>CFBundleIdentifier</key><string>$2</string><key>CFBundleName</key><string>$(basename "$1" .app)</string>
 <key>CFBundleExecutable</key><string>$(basename "$3")</string><key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string><key>LSUIElement</key><true/><key>IconColour</key><string>${4:-}</string>
+<key>Starts</key><string>${5:-}</string>
 </dict></plist>
 P
   codesign -s - -f "$1" 2> /dev/null
@@ -92,7 +93,7 @@ print("FAIL not on the bar: " + ", ".join(bad) if bad else "PASS own icons")' > 
 # macOS notes where a new icon sits after some 20 seconds. Before that, one that comes back lands at the left end.
 # It decides about the place, so the order is only shown below, not tested.
 sleep 30
-soon start a+ b+ c+ d+ e+ time+; order=$(sed -n 's/.*from left: \([a-f]*\).*/\1/p' <<< "$out")
+soon start a+ b+ c+ d+ e+ time+; order=$(sed -n 's/.*from left: \([a-j]*\).*/\1/p' <<< "$out")
 echo "== one icon is picked: it goes, and no other one"
 settings 5 '{"enabled":true,"hidden":["test.icon.a"],"auto_rehide_s":3,"click_away":false}'; start
 soon one-pick a- b+ c+ d+ e+
@@ -152,6 +153,29 @@ change 's["hide"]["enabled"] = False'; soon hiding-off a+ b+ c+ d+ e+; stop
 echo "== the first use, from the menu or the shortcut: it switches hiding on"
 settings 5 '{"enabled":false,"hidden":["test.icon.a"]}'; start; soon not-yet a+ b+ c+ d+ e+
 topframe toggle; soon first-use a- b+ c+ d+ e+; own; topframe toggle; soon toggled a+ b+ c+ d+ e+; topframe quit; soon quit a+ b+ c+ d+ e+
+echo "== an app that ran from another folder before it was moved to Applications: macOS keeps the old path, and its switch does nothing"
+only() { settings 5 '{"enabled":true,"hidden":["'"$1"'"],"auto_rehide_s":0,"click_away":false}'; start; }
+again() { pkill -f "$(basename "$1")"; sleep 1; [ -z "${2:-}" ] || { mkdir -p "$2"; mv "$1" "$2/"; }; open -n -g "${2:-$(dirname "$1")}/$(basename "$1")"; }
+bundle "$work/IconG.app" test.icon.g icon "$(colour g)"; open -n -g "$work/IconG.app"; TRIES=24 soon outside g+; sleep 2
+only test.icon.g; soon outside-pick a+ b+ c+ d+ e+ g-
+again "$work/IconG.app" "$work/other"; sleep 4; TRIES=12 soon other-folder a+ b+ c+ d+ e+ g-; topframe reveal; soon other-folder-reveal g+; topframe hide; soon other-folder-hide g-
+stop; soon outside-stopped g+
+again "$work/other/IconG.app" /Applications; TRIES=24 soon moved g+; sleep 2
+only test.icon.g; soon moved-pick a+ b+ c+ d+ e+ g-; still moved-pick-stays a+ b+ c+ d+ e+ g-
+topframe reveal; soon moved-reveal a+ b+ c+ d+ e+ g+; topframe hide; soon moved-hide a+ b+ c+ d+ e+ g-
+again /Applications/IconG.app; sleep 3; still moved-starts-hidden a+ b+ c+ d+ e+ g-
+stop; soon moved-stopped a+ b+ c+ d+ e+ g+; pkill -f IconG.app
+echo "== one app starts another: macOS files the icon of the second under the switch of the first"
+bundle /Applications/IconJ.app test.icon.j icon "$(colour j)"; bundle /Applications/IconH.app test.icon.h icon "$(colour h)" /Applications/IconJ.app/Contents/MacOS/icon
+open -n -g /Applications/IconH.app; TRIES=24 soon both h+ j+; sleep 2
+only test.icon.j; soon second-only a+ b+ c+ d+ e+ h+ j-; still second-only-stays a+ b+ c+ d+ e+ h+ j-
+topframe move test.icon.j visible; topframe move test.icon.h hidden; soon first-only a+ b+ h- j+; still first-only-stays a+ b+ h- j+
+gone=$(ask hide_status); case $gone in *'"gone_too":['*IconC*IconD*) echo "PASS names what the allow-list takes along";; *) result "FAIL gone_too: $gone";; esac
+topframe move test.icon.h visible; soon neither a+ b+ c+ d+ e+ h+ j+; stop; pkill -f 'Icon[HJ].app'
+echo "== an app that is nothing but its icon lives on"
+bundle /Applications/IconI.app test.icon.i extra "$(colour i)"; open -n -g /Applications/IconI.app; TRIES=24 soon swiftui i+; before=$(pgrep -f IconI.app)
+only test.icon.i; soon swiftui-pick a+ b+ c+ d+ e+ i-; sleep 3; topframe reveal; soon swiftui-reveal i+; topframe hide; soon swiftui-hide i-; stop; soon swiftui-stopped i+
+[ -n "$before" ] && [ "$(pgrep -f IconI.app)" = "$before" ] && echo "PASS it still runs" || result "FAIL it ran as '$before' and runs as '$(pgrep -f IconI.app)' now"
 [ "$fails" = 0 ] && echo "All right." || { echo "$fails wrong. What Top Frame said:"; grep -v '^chevron\|^cpu\|status items' app.txt | tail -60; }
-pkill -f 'Icon[A-F].app'; pkill -f "$work/icon"
+pkill -f 'Icon[A-J].app'; pkill -f "$work/icon"
 exit $((fails > 0))

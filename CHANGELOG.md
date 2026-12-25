@@ -22,7 +22,8 @@ icons away too. An app you pick now goes by its own switch, the one under System
   bar. If you have a Visible list and also apps in Hidden, or hiding is off, **Keep other apps visible** is switched on
   once, with a notice. You can switch it off again.
 - An Always hidden system item, such as the clock, no longer comes back with a normal reveal.
-- Meeting mode keeps the clock, as it says. It kept the battery instead.
+- Meeting mode keeps the clock, as it says. It kept the battery instead. The other icons also no longer come back in the
+  middle of a meeting when the menu bar item of a plugin appears, or when you use "Show …" in the menu.
 - **Battery on macOS 27:** the temperature of the battery is read again, so the wear estimate uses it and charging
   pauses for a hot battery. Exact cycle counts are no longer marked as estimated.
 - **Keep awake:** switching it off holds, also while a trigger such as "on the power adapter" is true. It used to come
@@ -61,6 +62,8 @@ icons away too. An app you pick now goes by its own switch, the one under System
 
 - Hiding one of **macOS's own items**, or switching **Keep other apps visible** off, still needs the list. macOS then
   takes the icons of some other apps away as well, which Settings names, and icons can blink when you change something.
+- The same goes for an app that shares its switch with another one. macOS does that when one app starts the other
+  directly, as a terminal or a coding agent does.
 - A picked app can show its icon for a few seconds when it starts.
 - The switches are macOS's own, so Top Frame puts them back when it quits. If it crashes, that happens the next time it
   starts. You can also do it yourself under System Settings › Menu Bar.
