@@ -1,0 +1,20 @@
+# Temporary, for this branch only: the combined item on a light and a dark menu bar. Removed before merging.
+name: Ink probe
+on:
+  push:
+    branches: [claude/quirky-allen-737fs5]
+    paths: [.github/workflows/ink-probe.yml, .github/ink-probe/**]
+permissions:
+  contents: read
+jobs:
+  real:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: cargo build --release --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+      - run: bash .github/ink-probe/run.sh
