@@ -206,6 +206,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 - **Captive portal** detection with an "Open login" button and optional DNS auto-revert; an **outage log** that survives restarts.
 - **Status dot** (PingBar-style): centre colour is latency, ring is packet loss, with amber and red loss thresholds.
 - **Speed test** (`networkQuality`): download/upload, latency under load, a bufferbloat grade and a verdict (Wi-Fi link vs internet line). **Per-app data usage** for today / 7 / 30 days, with CSV or JSON export.
+- **Monthly data plan**: GB used and left, the pace of the month, and a notice at 80% and at the limit, for all networks or only hotspots and metered Wi-Fi.
 - **Network tools**: port check, DNS lookup, Wake-on-LAN, plus the router and an active VPN.
 - **Phone hotspot** (5.0): data used, speed, time connected and the Mac's battery drain while the internet comes from an iPhone or iPad. Hidden when it does not.
 

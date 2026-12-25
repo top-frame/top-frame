@@ -69,6 +69,7 @@ mod netmon;
 mod network_tools;
 mod personal;
 mod ping;
+mod plan;
 mod platform;
 mod plugins;
 mod profiles;
