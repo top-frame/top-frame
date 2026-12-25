@@ -105,22 +105,16 @@ r = sh("sudo", "sqlite3", db, f"INSERT OR REPLACE INTO access (service,client,cl
 print("permission:", r.returncode, r.stderr[:300], flush=True)
 
 TOP = app(pathlib.Path("/Applications/Top Frame.app"), BUNDLE, new)
-# ---- what it costs
-OLD = app(work / "Old Frame.app", "test.old.frame", old)
+# ---- what it costs, old and new in the same place, each with nothing hidden and with the clock hidden
 plain = dict(bar=("cpu", "mem"))
-settings(**plain); start(OLD); time.sleep(15); cost("5.0.6, defaults"); stop()
-settings(**plain); start(TOP); time.sleep(15); cost("new, defaults"); stop()
 noclock = {"enabled": True, "system_items": [0, 1, 3, 4, 5, 6, 7, 8], "auto_rehide_s": 0, "click_away": False}
-settings(dict(noclock, live_activities=False), **plain); start(TOP); time.sleep(15); cost("new, clock hidden, no Live Activities"); stop()
-settings(noclock, **plain); start(TOP); time.sleep(3)
-t = time.time(); looked = None
-while time.time() - t < 60:
-    if not sh("pgrep", "-f", "log show --last 30m").stdout.strip():
-        looked = time.time() - t; break
-    time.sleep(.5)
-print("COST the one look back in the log took", looked, "s more after 3 s", flush=True)
-print(sh("pgrep", "-lf", "topframe-live").stdout[:600])
-time.sleep(12); cost("new, clock hidden, Live Activities"); stop()
+for name, program in (("old", old), ("new", new)):
+    app(pathlib.Path("/Applications/Top Frame.app"), BUNDLE, program)
+    for what, hide in (("nothing hidden", {}), ("clock hidden", noclock)):
+        settings(hide, **plain); start(TOP); time.sleep(20); cost(f"{name}, {what}", 45)
+        if what == "clock hidden" and name == "new":
+            print("what it does meanwhile:", sh("sample", running.pid, "8", "-mayDie", timeout=60).stdout[:6000], flush=True)
+        stop()
 say(not sh("pgrep", "-f", "topframe-live").stdout.strip(), "nothing reads the log after quitting")
 
 # ---- icons
@@ -152,7 +146,7 @@ n = opened("B"); print(cli("open-icon", "MenuB")); time.sleep(1); shot("02-open-
 n = opened("A"); print(cli("open-icon", "MenuA")); time.sleep(.6); shot("03-open-hidden"); say(opened("A") == n + 1, "the menu of a hidden icon opens"); time.sleep(2)
 shot("04-open-hidden-later"); say("test.menu.a" in cli("icons"), "the icon stays while its menu is open"); esc(); time.sleep(6)
 say("test.menu.a" not in cli("icons"), "and hides again after"); shot("05-hidden-again")
-print(cli("show-icon", "MenuA")); time.sleep(1.5); say("test.menu.a" in cli("icons"), "show-icon brings it back"); time.sleep(8)
+print(cli("show-icon", "MenuA")); time.sleep(1.5); say("test.menu.a" in cli("icons"), "show-icon brings it back"); time.sleep(12)
 say("test.menu.a" not in cli("icons"), "for a few seconds")
 print(cli("open-icon", "wifi")); time.sleep(1); shot("06-wifi"); esc()
 
@@ -169,10 +163,12 @@ if len(was) == 2:
     for after in ("after", "before"):
         print(cli("move", was[0], after, was[1])); time.sleep(1.5); now = order(); print("order:", now, flush=True)
         say(now == (was[::-1] if after == "after" else was), f"move {after}"); shot(f"07-{after}")
-print(cli("notification-center")); time.sleep(1.5); shot("08-notification-center"); esc()
+r = cli("notification-center"); print(r); time.sleep(.6); shot("08-notification-center"); say("Opened" in r, "Notification Center opens")
+r = cli("notification-center"); print(r); say("Closed" in r, "and closes again"); time.sleep(1)
 # ---- the clock is hidden
 s = ask("settings_get")["ok"]; s["hide"]["system_items"] = [0, 1, 3, 4, 5, 6, 7, 8]; s["bar"] = ["cpu", "notifications"]; ask("settings_set", {"settings": s})
-time.sleep(4); shot("09-no-clock"); print(cli("notification-center")); time.sleep(1.5); shot("10-notification-center-hidden-clock"); esc(); time.sleep(4); shot("11-after")
+time.sleep(4); shot("09-no-clock"); r = cli("notification-center"); print(r); time.sleep(.6); shot("10-notification-center-hidden-clock"); say("Opened" in r, "it opens while the clock is hidden")
+time.sleep(4); say("sys:2" in cli("icons"), "and stays while it is open"); print(cli("notification-center")); time.sleep(6); shot("11-after"); say("sys:2" not in cli("icons"), "the clock hides again after")
 n = opened("A"); print(cli("open-icon", "MenuA")); time.sleep(.6); say(opened("A") == n + 1, "a hidden icon opens while the clock is hidden"); esc(); time.sleep(6)
 # ---- the chevron as a list
 s = ask("settings_get")["ok"]; s["hide"]["reveal_as"] = "list"; s["hide"]["chevron_style"] = "wide"; ask("settings_set", {"settings": s}); time.sleep(4)
@@ -180,11 +176,12 @@ rects = json.loads(cli("bar-rects")); print("rects:", json.dumps(rects)[:700], f
 chev = next((r for r in rects if "chevron" in r["module"] or r["module"] == "hide"), None)
 if chev and chev["rect"]:
     (unit, at), (_, size) = next(iter(chev["rect"]["position"].items())), next(iter(chev["rect"]["size"].items()))
-    k = 1 if unit == "Logical" else 2 if "scale" not in chev else chev["scale"]
+    k = 1
     x, y = (at["x"] + size["width"] / 2) / k, (at["y"] + size["height"] / 2) / k
     (work / "click.swift").write_text('import CoreGraphics\nimport Foundation\nlet p = CGPoint(x: Double(CommandLine.arguments[1])!, y: Double(CommandLine.arguments[2])!)\nfor t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap); usleep(t == .mouseMoved ? 900000 : 60000) }\n')
     sh("swiftc", "-O", "-o", work / "click", work / "click.swift", timeout=120)
     sh(work / "click", x, y); time.sleep(1); shot("12-chevron-list"); esc(); esc()
+s = ask("settings_get")["ok"]; s["bar"] = ["siri", "quicknote", "media"]; ask("settings_set", {"settings": s}); time.sleep(4); shot("12b-siri-note-media")
 s = ask("settings_get")["ok"]; s["hide"]["system_items"] = list(range(9)); s["hide"]["chevron_right"] = True; s["hide"]["chevron_style"] = "smalldot"; ask("settings_set", {"settings": s}); time.sleep(4); shot("13-chevron-right")
 stop(); sh("pkill", "-f", "Menu[ABC].app")
 print("app log:", (work / "app.txt").read_text()[-3000:])

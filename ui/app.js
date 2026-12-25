@@ -3119,7 +3119,7 @@
           const x = await call(...(own ? ["icon_open", { id: a.id }] : ["launch_app", { id: a.id }]));
           if (!ok(x)) { toast(errText(x), true); return; }
           countIconUse(a.id);
-          if (own && x !== "Opened") toast(x); else closeWindow();
+          if (own && x !== "Opened" && x !== "Closed") toast(x); else closeWindow();
         };
         r.addEventListener("click", () => open(can));
         if (a.sys == null) r.addEventListener("contextmenu", (e) => { e.preventDefault(); open(false); });

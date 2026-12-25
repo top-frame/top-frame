@@ -130,6 +130,7 @@ mod imp {
         fn CGEventCreateMouseEvent(source: Ref, kind: u32, at: Point, button: u32) -> Ref;
         fn CGEventCreateKeyboardEvent(source: Ref, key: u16, down: bool) -> Ref;
         fn CGEventSetFlags(event: Ref, flags: u64);
+        fn CGEventSetIntegerValueField(event: Ref, field: u32, value: i64);
         fn CGEventPost(tap: u32, event: Ref);
         fn CGWarpMouseCursorPosition(at: Point) -> i32;
         fn CGAssociateMouseAndMouseCursorPosition(connected: u32) -> i32;
@@ -140,6 +141,8 @@ mod imp {
     /// `kAXValueCGRectType`.
     const RECT: u32 = 3;
     const COMMAND: u64 = 0x10_0000;
+    /// `kCGMouseEventClickState`: how many clicks in a row this is.
+    const CLICK_STATE: u32 = 1;
 
     pub fn trusted() -> bool {
         // SAFETY: a query without arguments.
@@ -259,11 +262,13 @@ mod imp {
             (!s.is_null()).then_some(Self(s))
         }
 
-        fn mouse(&self, kind: u32, (x, y): (f64, f64), button: u32, flags: u64) {
+        /// `clicks`: how many in a row, 0 for a drag. The clock ignores a click that does not say it is one.
+        fn mouse(&self, kind: u32, (x, y): (f64, f64), button: u32, flags: u64, clicks: i64) {
             // SAFETY: a live source; the event is posted and released once.
             unsafe {
                 let e = CGEventCreateMouseEvent(self.0, kind, Point { x, y }, button);
                 if !e.is_null() {
+                    CGEventSetIntegerValueField(e, CLICK_STATE, clicks);
                     CGEventSetFlags(e, flags);
                     CGEventPost(0, e);
                     CFRelease(e);
@@ -346,9 +351,9 @@ mod imp {
     pub fn click(at: (f64, f64), right: bool) -> bool {
         let (Some(source), Some(_borrowed)) = (Source::new(), Borrowed::new()) else { return false };
         let (down, up, button) = if right { (3, 4, 1) } else { (1, 2, 0) };
-        source.mouse(down, at, button, 0);
+        source.mouse(down, at, button, 0, 1);
         sleep(Duration::from_millis(40));
-        source.mouse(up, at, button, 0);
+        source.mouse(up, at, button, 0, 1);
         sleep(Duration::from_millis(60));
         true
     }
@@ -356,18 +361,18 @@ mod imp {
     /// Moves an icon along the bar the way you would: a drag with ⌘ held.
     pub fn drag(from: (f64, f64), to: (f64, f64)) -> bool {
         let (Some(source), Some(_borrowed)) = (Source::new(), Borrowed::new()) else { return false };
-        source.mouse(1, from, 0, COMMAND);
+        source.mouse(1, from, 0, COMMAND, 0);
         // Long enough for macOS to take it for a grab.
         sleep(Duration::from_millis(180));
         let steps = (((to.0 - from.0).abs() / 40.0) as i32).clamp(6, 24);
         for i in 1..=steps {
             let t = f64::from(i) / f64::from(steps);
-            source.mouse(6, (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t), 0, COMMAND);
+            source.mouse(6, (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t), 0, COMMAND, 0);
             sleep(Duration::from_millis(25));
         }
         sleep(Duration::from_millis(120));
         // Without ⌘ from here on: it would stay down for macOS, and every later click would be a ⌘-click.
-        source.mouse(2, to, 0, 0);
+        source.mouse(2, to, 0, 0, 0);
         source.key(55, false, 0);
         sleep(Duration::from_millis(60));
         true

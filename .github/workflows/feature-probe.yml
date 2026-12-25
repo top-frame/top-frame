@@ -16,11 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - name: What reading the log costs
-        run: swiftc -O -o noise .github/feature-probe/noise.swift && python3 .github/feature-probe/logcost.py
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: src-tauri }
+        with: { workspaces: src-tauri, cache-on-failure: true }
       - name: Build
         run: |
           swiftc -O -o menuicon .github/feature-probe/menuicon.swift &
@@ -32,10 +30,3 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with: { name: probe, path: pictures, retention-days: 3 }
-  shortcuts:
-    runs-on: xcode-27
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - run: bash .github/feature-probe/intents/try.sh

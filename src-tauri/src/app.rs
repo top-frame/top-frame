@@ -5810,12 +5810,28 @@ async fn icon_open(app: &AppHandle, id: &str, right: bool) -> Result<String, Str
     }
     let gen = app.state::<AppState>().hide_gen.load(Relaxed);
     let point = at.map(|i| i.middle()).ok_or("the icon is gone again")?;
+    let clock = system == Some(CLOCK_ITEM);
+    let was_open = clock && mouse::notifications_open();
     let clicked = blocking(move || axbar::click(point, right)).await?;
+    // Said only when it is true: nothing else tells whether macOS took the click.
+    let mut took = !clock || !clicked;
+    for _ in 0..15 {
+        if took {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        took = mouse::notifications_open() != was_open;
+    }
     if brought || lifted {
         // Hides again soon after its menu or panel is closed (`schedule_rehide` waits for that).
         schedule_rehide(app, gen, 2);
     }
-    clicked.then(|| "Opened".to_string()).ok_or_else(|| "a mouse button is held down".to_string())
+    match (clicked, took) {
+        (false, _) => Err("a mouse button is held down".into()),
+        (_, false) => Err("macOS did not open Notification Center".into()),
+        _ if was_open => Ok("Closed".into()),
+        _ => Ok("Opened".into()),
+    }
 }
 
 /// The icons on the menu bar of the display in use, from left to right.
@@ -5884,7 +5900,7 @@ fn icon_open_now(app: &AppHandle, id: &str) {
     let (a, id) = (app.clone(), id.to_string());
     tauri::async_runtime::spawn(async move {
         match icon_open(&a, &id, false).await {
-            Ok(text) if text == "Opened" => {}
+            Ok(text) if text == "Opened" || text == "Closed" => {}
             Ok(text) | Err(text) => alerts::notify("Menu bar icon", &text),
         }
     });
