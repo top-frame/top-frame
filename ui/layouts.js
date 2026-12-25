@@ -32,7 +32,7 @@
     return node;
   };
 
-  function editor(settings, installed, save, onChange = () => {}) {
+  function editor(settings, installed, save, onChange = () => {}, nameOf = (id) => id) {
     const view = make("div", "", "set col"), folders = make("div", "", "lanes"), profiles = make("div", "", "set col");
     const layout = settings.layouts ??= { folders: [], snapshots: {}, internal: "", external: "" };
     const status = make("p", "", "mut small");
@@ -84,38 +84,50 @@
       change();
     };
     const names = new Map(installed.map((app) => [app.id, app.name]));
+    let from = null; // the box a dragged app or folder comes from: it does not light up, and neither does any for a file or text
+    const dragFrom = (node, type, value) => {
+      node.draggable = true;
+      node.addEventListener("dragstart", (e) => { e.dataTransfer.setData(type, value); e.dataTransfer.effectAllowed = "move"; from = node.closest(".lane"); });
+      node.addEventListener("dragend", () => { from = null; });
+    };
     function dropHere(node, action) {
-      node.addEventListener("dragover", (e) => { e.preventDefault(); node.classList.add("over"); });
+      node.addEventListener("dragover", (e) => { if (!from || from === node) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; node.classList.add("over"); });
       node.addEventListener("dragleave", (e) => { if (!node.contains(e.relatedTarget)) node.classList.remove("over"); });
       node.addEventListener("drop", (e) => {
         e.preventDefault();
+        from = null;
         node.classList.remove("over");
         action(e.dataTransfer);
       });
     }
     function appChip(id, canRemove) {
-      const title = names.get(id) || id;
+      const title = names.get(id) || nameOf(id);
       const chip = make("div", title, "achip");
-      chip.draggable = true;
-      chip.addEventListener("dragstart", (e) => e.dataTransfer.setData("application/x-topframe-app", id));
-      if (canRemove) chip.append(button("Remove " + title, () => moveApp(id, null)));
+      chip.title = id;
+      dragFrom(chip, "application/x-topframe-app", id);
+      if (canRemove) {
+        const remove = button("×", () => moveApp(id, null));
+        remove.classList.add("mini");
+        remove.title = "Remove " + title; remove.setAttribute("aria-label", remove.title);
+        chip.append(remove);
+      }
       return chip;
     }
     function draw() {
       const grouped = new Set(layout.folders.flatMap((folder) => folder.apps));
-      const unused = make("div", "", "lane");
+      const unused = make("div", "", "lane lane-f");
       unused.append(make("strong", "Other apps"));
-      for (const app of installed.filter((a) => !grouped.has(a.id))) unused.append(appChip(app.id, false));
+      const chips = (ids, canRemove) => { const box = make("div", "", "lane-chips"); box.append(...ids.map((id) => appChip(id, canRemove))); return box; };
+      unused.append(chips(installed.filter((a) => !grouped.has(a.id)).map((a) => a.id), false));
       dropHere(unused, (data) => moveApp(data.getData("application/x-topframe-app"), null));
       folders.replaceChildren(unused);
       layout.folders.forEach((folder, i) => {
-        const lane = make("div", "", "lane"), title = make("strong", folder.name, "lane-h");
-        title.draggable = true;
-        title.addEventListener("dragstart", (e) => e.dataTransfer.setData("application/x-topframe-folder", String(i)));
+        const lane = make("div", "", "lane lane-f"), title = make("strong", folder.name, "lane-h");
+        dragFrom(title, "application/x-topframe-folder", String(i));
         lane.append(title);
-        for (const id of folder.apps) lane.append(appChip(id, true));
+        if (folder.apps.length) lane.append(chips(folder.apps, true));
         lane.append(appPicker(folder));
-        lane.append(select([["pill", "Name"], ["symbol", "Symbol"], ["count", "Count"], ["dot", "Status dot"]], folder.style, folder.name + " style", (style) => { folder.style = style; change(); }));
+        lane.append(field("Shows as", select([["pill", "Name"], ["symbol", "Symbol"], ["count", "Count"], ["dot", "Status dot"]], folder.style, folder.name + " style", (style) => { folder.style = style; change(); })));
         if (folder.style === "symbol") {
           const symbol = make("input");
           symbol.value = folder.symbol || "▤";
@@ -123,8 +135,8 @@
           symbol.addEventListener("change", () => { folder.symbol = symbol.value; save(); });
           lane.append(field("Symbol", symbol));
         }
-        lane.append(select([[0, "Preview off"], [150, "150 ms"], [300, "300 ms"], [500, "500 ms"], [800, "800 ms"]],
-          String(folder.peek_ms), folder.name + " hover preview", (ms) => { folder.peek_ms = Number(ms); save(); }));
+        lane.append(field("Preview on hover", select([[0, "Off"], [150, "After 150 ms"], [300, "After 300 ms"], [500, "After 500 ms"], [800, "After 800 ms"]],
+          String(folder.peek_ms), folder.name + " hover preview", (ms) => { folder.peek_ms = Number(ms); save(); })));
         // Optional global shortcut that opens this folder's menu. Settings refuses one that is invalid or already used.
         const shortcut = make("input", "", "input"); shortcut.type = "text"; shortcut.value = folder.hotkey || ""; shortcut.placeholder = "e.g. Ctrl+Alt+Cmd+KeyN";
         shortcut.setAttribute("aria-label", folder.name + " shortcut");
@@ -200,6 +212,8 @@
       change();
     }), status, folders, profiles);
     draw();
+    // For names that come in later; not while the user is typing or dragging in here.
+    view.refresh = () => { if (!from && !view.contains(document.activeElement)) draw(); };
     return view;
   }
   window.TopFrameLayouts = { editor };

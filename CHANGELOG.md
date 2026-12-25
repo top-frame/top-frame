@@ -21,6 +21,17 @@ features of its own.**
 - **The command palette (⌘K) leads to the right Settings section** for the same words, and opens Power bank and Scheduled power too.
 - **The welcome page is a short setup:** pick the readings for your menu bar, switch on Launch at login, and go on from there.
 
+### Fixed
+
+- **App icons show in Settings › Hide icons again** when macOS is slow to draw them: Top Frame then takes the one inside the app
+  instead of showing a letter. Settings no longer waits for the icons, which could take 5 seconds, and they are sharp on Retina displays.
+- **The speed test card shows one result as text**, not as a solid blue block, and a week of hourly tests fits the card. The same goes for
+  the battery, SSD, power and system history charts.
+- **Dragging apps between Visible, Hidden and Always hidden:** the rows start at the left, only a section the app can move to lights up,
+  and long names take two lines. Folders have a box each that lights up too, and apps that are not running show their real name.
+- Clock and Control Center keep their small tile in the icon finder, the TLS certificate field looks like the others, a graph with one
+  sample shows no lone dot, long host and interface names stay in their card, and buttons in Settings line up with their labels.
+
 ## 5.1.1
 
 **Repairs to the dashboard and the plugins.** No new background work.

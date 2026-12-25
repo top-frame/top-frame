@@ -213,7 +213,7 @@ mod tray {
             if !show {
                 return Ok(());
             }
-            let names = hide::running_apps(false);
+            let names = hide::running_apps();
             for (i, folder) in config.folders.iter().enumerate() {
                 let menu = Menu::new(app)?;
                 menu.append(&MenuItem::new(app, &folder.name, false, None::<&str>)?)?;
