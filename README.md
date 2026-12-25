@@ -42,7 +42,7 @@
   <img src="docs/screenshots/demo.webp" width="860" alt="Top Frame, a menu bar app for Mac: the dashboard with the At a glance rings, processor and memory, the Network tab, the command palette, five of the 40 themes, then a click that tucks menu bar icons behind the chevron">
 </p>
 
-**Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](https://top-frame.github.io/top-frame/bartender-alternative/)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. [Version 5.0](https://github.com/top-frame/top-frame/releases/latest) is the current stable release. No account, no telemetry, no subscription. [Website](https://top-frame.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
+**Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](https://top-frame.github.io/top-frame/bartender-alternative/)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. [Version 5.1](https://github.com/top-frame/top-frame/releases/latest) is the current stable release. No account, no telemetry, no subscription. [Website](https://top-frame.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
 
 The install is one command — [Homebrew](https://brew.sh) is the recommended, default path and clears the quarantine so you never see a “Top Frame is damaged” dialog:
 
@@ -144,6 +144,13 @@ In your pocket (iPhone, iPad, Apple Watch) · Energy autopilot (charge plans and
 
 ---
 
+## What's new in 5.1
+
+**Real menu bar icons, better under control:** open any icon's menu with **⌥⌘K**, list the hidden ones under the
+chevron, put them in your own order, and let Battery and Wi-Fi come back when they matter. There are new items for your
+menu bar, such as Siri, media keys and Notification Center, and **thirteen actions in the Shortcuts app**.
+Hiding icons needs macOS 27. [Read the changelog](CHANGELOG.md#510).
+
 ## What's new in 5.0
 
 **The biggest update yet**, released on 24 December 2026: weather, your next meeting, reminders,
@@ -226,7 +233,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 
 - Sessions of any length up to 24 h, until a clock time (type `18:30`) or open-ended — from the dashboard, the menu, `topframe awake 30` or `topframe://awake?minutes=30`. Optionally let the display sleep.
 - **Triggers**: on the power adapter, above a battery level, while the CPU is busy, while chosen apps run, on chosen Wi-Fi networks, with an external display, during a download, on a call, while audio plays, or on a weekly schedule.
-- **AI agents**: stays awake while Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI or Aider is working, then lets the Mac sleep once it is done — with a notification. Agents can keep working with the lid closed.
+- **AI agents**: stays awake while Claude Code, Codex, Cursor Agent, Aider, OpenCode, Gemini CLI, Kilo Code, Goose, Amp, Crush or Qwen Code is working, then lets the Mac sleep once it is done — with a notification. Agents can keep working with the lid closed.
 - **Keep awake with the lid closed**, on battery or power, with or without a display. It goes through the power helper, which asks for your password once, not per session.
 - **Power bank mode**: charge a phone from a Mac sitting lid-closed in a bag. Keeps the ports powered, sleeps the screen, turns on Low Power Mode, quiets Top Frame and stops on a battery floor or a CPU-temperature limit.
 
@@ -386,7 +393,7 @@ Any web page can open a `topframe://` link, so links cannot open an icon's menu,
 
 Settings › Appearance ships **40 themes** — fifteen in its theme grid (System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean) and the other twenty-five behind its **More themes** button, with the theme in use always shown in the grid. All forty: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen, Midnight Gold, String Lights, Nord Light, Gruvbox Light, Synthwave ’84, Kanagawa, Everforest, Ayu Mirage, Solar Flare, OLED Pure Black, Matcha, Blueprint, Bubbly, Sunrise, Sakura, Aurora, Cocoa, Gingerbread and Frosted. Each recolours the dashboard and settings (cards, rings, graphs and chips), and each has a `Theme: …` command in the palette.
 
-There is also an accent colour (nine swatches or any colour), text size (90–125%), a compact density, custom themes you export/edit/apply as JSON, **Christmas lights** — a switchable string of twinkling bulbs across the top of the window — and **Snow** — a switchable, compositor-only snowfall across the window; both off by default.
+There is also an accent colour (nine swatches or any colour), text size (90–200%), a compact density, custom themes you export/edit/apply as JSON, **Christmas lights** — a switchable string of twinkling bulbs across the top of the window — and **Snow** — a switchable, compositor-only snowfall across the window; both off by default.
 
 Every theme, palette by palette: **[docs/THEMES.md](docs/THEMES.md)**.
 
@@ -412,7 +419,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECT
 
 ### How do I hide menu bar icons on a Mac for free?
 
-Install Top Frame, open Settings › Hide icons, switch hiding on and drag the apps you want gone into Hidden or Always hidden — the rest stay visible. Reveal with the chevron, ⌥⌘, or the command palette (⌘K). Needs macOS 27 (hiding uses a private macOS 27 API, so it is experimental).
+Install Top Frame, open Settings › Hide icons, switch hiding on and drag the apps you want gone into Hidden or Always hidden — the rest stay visible. Reveal with the chevron or press <kbd>⌥⌘,</kbd>. Needs macOS 27 (hiding uses a private macOS 27 API, so it is experimental).
 
 ### Is Top Frame a Bartender or Ice alternative?
 
@@ -456,6 +463,7 @@ Top Frame works without any of these. macOS asks when you turn on the feature th
 | --- | --- |
 | Menu Bar (macOS 26 and later) | Showing anything in the menu bar |
 | Input Monitoring | Showing hidden icons on hover or middle click, hiding them when you click elsewhere |
+| Accessibility *(5.1)* | Opening an icon's menu, putting icons in order, opening Notification Center |
 | Location Services | The name of your Wi-Fi network. macOS ties the two together; your location is never read |
 | Calendars, Reminders *(5.0)* | The Next meeting and Reminders readings. Read only |
 | Menu bar switches *(5.0.6)* | Hiding only the icons you pick. Top Frame opens the window for it: one click on **Allow** |
