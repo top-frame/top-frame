@@ -43,9 +43,11 @@ ICON_COLOUR=$(colour e) launch "$work/icon"
 
 fails=0 shots=0
 result() { echo "$1"; [[ $1 == PASS* ]] || fails=$((fails + 1)); }
-soon() { # soon NAME WANTED…: right within a few seconds
+soon() { # soon NAME WANTED…: right within a few seconds, in two looks in a row: icons that slide cover each other for a moment
   shots=$((shots + 1))
-  for _ in $(seq "${TRIES:-8}"); do out=$(./look "$pictures" "$(printf %02d $shots)-$1" "${@:2}") && break; sleep .5; done
+  for _ in $(seq "${TRIES:-8}"); do
+    out=$(./look "$pictures" "$(printf %02d $shots)-$1" "${@:2}") && sleep .2 && out=$(./look "$pictures" "$(printf %02d $shots)-$1" "${@:2}") && break; sleep .5
+  done
   result "$out"
 }
 still() { # still NAME WANTED…: right now, and in every look of the next few seconds

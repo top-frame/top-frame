@@ -5672,13 +5672,19 @@ fn schedule_rehide(app: &AppHandle, gen: u64, secs: u32) {
     if secs == 0 {
         return;
     }
+    rehide_after(app, gen, secs, !mouse::notifications_open());
+}
+
+/// See `schedule_rehide`. `center`: wait for Notification Center to close, too. Not when its window was there before,
+/// because then that is a notification on the screen, which can stay for long.
+fn rehide_after(app: &AppHandle, gen: u64, secs: u32, center: bool) {
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(secs as u64)).await;
         // Hiding re-lays out the bar, which closes the menu of the icon you revealed to use: wait
         // while a menu is open, for a minute at most (a panel some app never closes must not stop it).
         let until = Instant::now() + Duration::from_secs(60);
-        let open = || mouse::menu_open(&mouse::windows()) || mouse::notifications_open();
+        let open = || mouse::menu_open(&mouse::windows()) || center && mouse::notifications_open();
         while Instant::now() < until && a.state::<AppState>().hide_gen.load(Relaxed) == gen && open() {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
@@ -5824,8 +5830,8 @@ async fn icon_open(app: &AppHandle, id: &str, right: bool) -> Result<String, Str
         }
     }
     if brought || lifted {
-        // Hides again soon after its menu or panel is closed (`schedule_rehide` waits for that).
-        schedule_rehide(app, gen, 2);
+        // Hides again soon after its menu or panel is closed.
+        rehide_after(app, gen, 2, clock && !was_open);
     }
     match (was_open, is_open) {
         _ if !clicked => Err("a mouse button is held down".into()),
