@@ -41,6 +41,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Only main saves: a pull request's cache is no use to other branches, and they fill the
+          # repository's 10 GB, where GitHub drops the ones releases need.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
         if: ${{ !inputs.only }}
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
