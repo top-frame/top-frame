@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Builds a DMG, a compatible update ZIP, and SHA256SUMS.txt from the built app.
 # Needs: dmgbuild (pip install dmgbuild), swift, jq. No Finder session, so it works on CI.
-# Usage: scripts/make-dmg.sh <path/to/app> <output dir>
+# Usage: scripts/make-dmg.sh <path/to/app> <output dir> [folder dmg-background.swift already drew into]
 set -euo pipefail
 
 app="${1:?usage: make-dmg.sh <app bundle> <output dir>}"
 out="${2:?usage: make-dmg.sh <app bundle> <output dir>}"
+background="${3:-}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 config="$root/src-tauri/tauri.conf.json"
 version="$(jq -r .version "$config")"
@@ -19,9 +20,12 @@ mkdir -p "$out"
 work="$(mktemp -d)"
 trap 'rm -rf "${work:?}"' EXIT
 
-swift "$root/scripts/dmg-background.swift" "$work"
+if [ -z "$background" ]; then
+  background="$work"
+  swift "$root/scripts/dmg-background.swift" "$background"
+fi
 # One TIFF with 1x and 2x so the background is sharp on Retina displays.
-tiffutil -cathidpicheck "$work/dmg-bg.png" "$work/dmg-bg@2x.png" -out "$work/dmg-bg.tiff"
+tiffutil -cathidpicheck "$background/dmg-bg.png" "$background/dmg-bg@2x.png" -out "$work/dmg-bg.tiff"
 
 dmg="$out/$file_name-$version-macOS.dmg"
 rm -f "$dmg"
