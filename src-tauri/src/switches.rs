@@ -17,9 +17,9 @@
 //! own icon. So an icon that is missing behind a switch is put there, and a switch is only used when it takes no icon
 //! along that is to stay. What is left is for the allow-list.
 //!
-//! The menu bar looks at the icons behind a switch at the moment that is flipped, and leaves them like that. It does
-//! not see one that is added in the same moment, so that takes two steps. And an icon that macOS takes from behind a
-//! switch that is off stays hidden, so it has to be put back before the switch goes on.
+//! The menu bar hides and shows the icons behind a switch at the moment that is flipped, but does nothing when icons
+//! are added in the same moment, so that takes two steps. And an icon that macOS takes from behind a switch that is off
+//! stays hidden, so it has to be put back before the switch goes on.
 //!
 //! The switches outlive Top Frame, unlike an allow-list. So every app it switches off is written to a file
 //! first, and switched on again when Top Frame quits or, after a crash, when it starts the next time.
@@ -137,7 +137,7 @@ fn bundle_of(path: &str) -> Option<&str> {
 struct Flip {
     place: Place,
     on: bool,
-    /// Icons to put behind it. They only count from the next time it is flipped.
+    /// Icons to put behind it. The menu bar then does nothing until the next flip.
     add: Vec<Place>,
 }
 
@@ -255,8 +255,8 @@ fn plan(bar: &Bar, off: &HashSet<String>, ledger: &Ledger) -> Plan {
         if !mine && !hide && add.is_empty() {
             continue;
         }
-        // A flip works on the icons that were there before it. So whenever it is not certain that all of them follow,
-        // the switch goes the wrong way first, and the right way with the next call.
+        // Only a flip makes the menu bar look, and only one without new icons. So after icons were added, or when it is
+        // not certain what shows, the switch goes the wrong way first and the right way with the next call.
         let half = ledger.half.contains(&e.place) || mine && e.allowed;
         let first = !add.is_empty() || half && e.allowed != hide;
         let on = hide == first;
@@ -631,7 +631,9 @@ mod tests {
             }
             for (place, allowed, icons) in self.listed.borrow_mut().iter_mut() {
                 if let Some(f) = flips.iter().find(|f| f.place == *place) {
-                    self.draw(icons, f.on);
+                    if f.add.is_empty() && *allowed != f.on {
+                        self.draw(icons, f.on);
+                    }
                     *allowed = f.on;
                     icons.extend(f.add.clone());
                 }
@@ -677,8 +679,9 @@ mod tests {
             let own = listed.iter().position(|(place, ..)| Some(place) == id.map(|id| Place::Bundle(id.into())).as_ref());
             if !listed.iter().any(|(.., icons)| icons.contains(&icon)) {
                 match own.or_else(|| listed.iter().position(|(place, ..)| *place == by)) {
-                    // The icon it misses under its own name is not added, any other takes the place of what is there.
-                    Some(at) if icon != listed[at].0 => listed[at].2 = vec![icon],
+                    // The icon it misses under its own name is not added. Any other takes the place of what is there,
+                    // and the switch goes on.
+                    Some(at) if icon != listed[at].0 => listed[at] = (listed[at].0.clone(), true, vec![icon]),
                     Some(_) => {}
                     None => listed.push((by, true, vec![icon])),
                 }
@@ -915,7 +918,7 @@ mod tests {
             let mut ledger = Ledger::default();
             assert_eq!(hide(&mac, &mut ledger, &["agent"]), nothing());
             mac.start_from(agent.clone(), &tool, Some("tool"));
-            assert_eq!(mac.shown(), ["b"], "macOS hides the new one with the switch of agent");
+            assert_eq!(mac.shown(), ["b", "tool"], "macOS switches the entry on, and agent stays hidden");
             assert_eq!(hide(&mac, &mut ledger, &["agent"]).1, ["agent"], "the allow-list has to hide it from now on");
             assert_eq!(mac.shown(), ["agent", "b", "tool"], "tool was not picked");
             assert!(ledger.off.is_empty());
