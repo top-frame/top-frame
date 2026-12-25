@@ -86,7 +86,7 @@ pub fn parse_latest(text: &str) -> Option<u64> {
     for part in text.split('/') {
         let head: String = part.chars().take(17).collect();
         if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(&head, "%Y-%m-%d-%H%M%S") {
-            if let Some(dt) = naive.and_local_timezone(chrono::Local).single() {
+            if let Some(dt) = naive.and_local_timezone(chrono::Local).earliest() {
                 return Some(dt.timestamp().max(0) as u64);
             }
         }

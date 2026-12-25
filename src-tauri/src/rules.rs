@@ -343,12 +343,15 @@ fn allowed_now(rule: &Rule, now: u64, snap: &Snapshot, external_displays: u32) -
         let Some(local) = chrono::Local.timestamp_opt(now as i64, 0).single() else {
             return false;
         };
-        if !rule.days.is_empty() && !rule.days.contains(&(local.weekday().num_days_from_sunday() as u8)) {
+        let minutes = (local.hour() * 60 + local.minute()) as u16;
+        let (from, to) = (rule.from_min, rule.to_min);
+        // Past midnight, a window that started in the evening still belongs to that evening's day.
+        let late = from > to && minutes < to;
+        let day = (local.weekday().num_days_from_sunday() as u8 + if late { 6 } else { 0 }) % 7;
+        if !rule.days.is_empty() && !rule.days.contains(&day) {
             return false;
         }
-        if rule.from_min != rule.to_min {
-            let minutes = (local.hour() * 60 + local.minute()) as u16;
-            let (from, to) = (rule.from_min, rule.to_min);
+        if from != to {
             let inside = if from < to { minutes >= from && minutes < to } else { minutes >= from || minutes < to };
             if !inside {
                 return false;
@@ -590,6 +593,20 @@ mod tests {
         let at_noon = local_ts(2027, 1, 6, 12, 0);
         let _ = s.check(at_noon, &snap, &view, false, env);
         assert!(s.check(at_noon + 5, &snap, &view, false, env).is_empty(), "noon is outside");
+    }
+
+    #[test]
+    fn the_hours_after_midnight_belong_to_the_evening_before() {
+        // Friday nights, 23:00-06:00. 2027-01-08 is a Friday.
+        let mut s = store("night-days");
+        s.list.push(Rule { hold_s: 0, days: vec![5], from_min: 23 * 60, to_min: 6 * 60, ..cpu_rule() });
+        let snap = Snapshot { cpu: 95.0, ..Default::default() };
+        let mut fires = |at: u64| !s.check(at, &snap, &ping::View::default(), false, Env::default()).is_empty();
+        assert!(!fires(local_ts(2027, 1, 8, 1, 0)), "Friday 01:00 is still Thursday night");
+        assert!(fires(local_ts(2027, 1, 8, 23, 30)));
+        assert!(!fires(local_ts(2027, 1, 9, 12, 0)), "outside: armed again");
+        assert!(fires(local_ts(2027, 1, 9, 1, 0)), "Saturday 01:00 is Friday night");
+        assert!(!fires(local_ts(2027, 1, 9, 23, 30)));
     }
 
     #[test]
