@@ -892,12 +892,61 @@
     selectTab(window.__TAB && TABS.includes(window.__TAB) ? window.__TAB : "ov", true);
   }
 
+  // ------------------------------------------------------------ finding things by everyday words
+  // Settings search and the command palette share this. Each word of the query has to start a word of
+  // the text, or one of its other names has to: "start at login" finds "Launch at login".
+  /** Lower case, one spelling per term, words apart by single spaces, with a space at both ends. */
+  const plainWords = (t) => " " + String(t).toLowerCase().replace(/wi-?\s?fi/g, "wifi").replace(/colour/g, "color").replace(/time zone/g, "timezone")
+    .replace(/shut(ting)?[ -]?down|power(ing)? off|turn off (the |my )?(mac|computer)/g, "poweroff").replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  /** Words that say nothing about which setting is meant; dropped while others remain. */
+  const FILLER = new Set("a an the to my at in on of for when if is it i how do can with and or from me mac set change setting settings enable disable turn make".split(" "));
+  const OTHER_NAMES = {
+    start: ["launch"], startup: ["login", "launch"], open: ["launch"], boot: ["login"], autostart: ["launch at login"],
+    font: ["text"], bigger: ["larger", "size"], smaller: ["size"], stop: ["keep", "limit"], prevent: ["keep"],
+    caffeine: ["keep awake"], caffeinate: ["keep awake"], amphetamine: ["keep awake"], hotkey: ["shortcut"], keybinding: ["shortcut"],
+    ram: ["memory"], notification: ["alert", "notify"], alert: ["notification"], space: ["free", "storage"], storage: ["disk"],
+    cap: ["limit", "metered", "quota"], heat: ["temperature", "hot"], hot: ["temperature"], internet: ["network"], reboot: ["restart"], "24": ["12"],
+    claude: ["ai agent"], codex: ["ai agent"], item: ["icon", "module"],
+  };
+  /** The query as a list of words, each with the beginnings that count as a match. */
+  function queryWords(q) {
+    const all = plainWords(q).trim().split(" ").filter(Boolean), real = all.filter((w) => !FILLER.has(w));
+    return (real.length ? real : all).map((w) => {
+      const stem = w.replace(/(ing|s)$/, ""), base = stem.length >= 3 ? stem : w;
+      return [base, ...(hasOwn(OTHER_NAMES, w) ? OTHER_NAMES[w] : hasOwn(OTHER_NAMES, base) ? OTHER_NAMES[base] : [])];
+    });
+  }
+  // One or two letters have to be the whole word: "no" is not the start of "notify".
+  const wordsHit = (words, text) => { const hay = plainWords(text); return words.length > 0 && words.every((names) => names.some((n) => hay.includes(" " + n + (n.length < 3 ? " " : "")))); };
+  /** The text of a node with a space between its parts: `textContent` runs a row's title into its description. */
+  const spacedText = (n) => { const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), out = []; while (w.nextNode()) out.push(w.currentNode.data); return out.join(" "); };
+  /** What people look for in each Settings section, beyond the words written on it. One phrase per entry. */
+  const TOPICS = {
+    general: ["launch at login", "check for updates", "automatic updates", "permissions", "location services", "full disk access", "timezone clocks", "screenshot", "speed test schedule", "low power mode energy profile"],
+    appearance: ["theme", "dark mode", "light mode", "accent color", "text font size", "compact density", "snow christmas lights"],
+    dashboard: ["simple numbers", "detailed cards", "temperature unit celsius fahrenheit", "units"],
+    menubar: ["menu bar items", "icon spacing", "numbers only", "graph style", "weather", "calendar next meeting", "clock 12 hour", "separator"],
+    hide: ["hide menu bar icons", "hidden icons", "bartender ice dimble hidden bar", "chevron", "icon order", "reveal"],
+    keys: ["keyboard shortcuts hotkeys"],
+    battery: ["charge limit", "stop charging at 80 85 90 95 percent", "smart charging", "battery health cycles", "calibration", "energy use by app"],
+    awake: ["prevent sleep", "stop sleeping", "no sleep", "ai agents", "keep awake with the lid closed"],
+    powerbank: ["power bank mode", "charge a phone"],
+    lid: ["close the lid", "closing the lid", "poweroff restart when the lid closes"],
+    schedule: ["scheduled poweroff", "restart at a set time", "sleep timer"],
+    ping: ["ping hosts", "packet loss", "dns servers", "internet connection", "public ip address", "data usage cap", "metered wifi", "vpn location"],
+    alerts: ["notifications", "quiet hours", "disk space", "low battery", "cpu temperature", "webhook", "automation rules", "weekly summary"],
+    dvr: ["system history", "recording", "timeline replay", "incident report", "memory leak"],
+    plugins: ["plugin store", "add-ons extensions widgets"],
+    about: ["version", "release notes", "changelog", "backup restore", "export import settings", "reset all settings", "diagnostics", "command line terminal"],
+  };
+  const topicHit = (words, id, title) => wordsHit(words, title) || (TOPICS[id] || []).some((t) => wordsHit(words, t));
+
   // ------------------------------------------------------------ command palette (⌘K)
-  /** [icon, label, hint, action, keywords]: everything the dashboard can do, one search away. */
+  /** [icon, label, hint, action, keywords, Settings section]: everything the dashboard can do, one search away. */
   const COMMANDS = (keys = {}) => {
     const kb = (id) => (keys[id] ? accelText(keys[id]) : "");
     const d = lastDash || {}, did = (t) => (r) => toast(done(r) ? t : errText(r), !done(r)); // unit commands answer null on success
-    const sec = (id, label, ico) => [ico, "Settings › " + label, "", () => call("open_settings", { section: id })];
+    const sec = (id, label, ico) => [ico, "Settings › " + label, "", () => call("open_settings", { section: id }), "", id];
     return [
       ["gauge", "Overview", "⌘1", () => selectTab("ov"), "cpu memory battery bluetooth sensors fans gpu disk"],
       ["search", "Find a card…", "⌘F", () => { selectTab("ov"); setTimeout(() => openFinder(), 220); }, "find card tile more stats pop out overview"],
@@ -940,7 +989,7 @@
       sec("appearance", "Appearance", "palette"), sec("keys", "Shortcuts", "keyboard"),
       sec("general", "General", "sliders"), sec("dashboard", "Dashboard", "gauge"), sec("menubar", "Menu bar", "menubar"),
       sec("awake", "Keep awake", "power"), sec("battery", "Battery", "batt"), sec("hide", "Hide icons", "eyeoff"), sec("alerts", "Alerts", "bell"),
-      sec("ping", "Network", "activity"), sec("lid", "Lid action", "laptop"), sec("about", "About", "info"),
+      sec("ping", "Network", "activity"), sec("lid", "Lid action", "laptop"), sec("powerbank", "Power bank", "batt"), sec("schedule", "Scheduled power", "clock"), sec("about", "About", "info"),
       ["power", "Quit Top Frame", "", () => call("quit")],
     ];
   };
@@ -970,9 +1019,9 @@
     const q = $("input", box), list = $(".cmdk-l", box);
     let shown = all, sel = 0;
     const score = (t, c) => {
-      const hay = c[1] + " " + (c[4] || ""), alt = ALIAS[t];
-      // A known alias first, then the label, then keywords; null: no match.
-      const s = [[fuzzy(t, c[1]), 0], [fuzzy(t, hay), 30], [alt ? fuzzy(alt, hay) : -1, -100]].filter(([v]) => v >= 0).map(([v, n]) => v + n);
+      const hay = c[1] + " " + (c[4] || ""), alt = ALIAS[t], words = queryWords(t);
+      // A known alias first, then the words of the label, a Settings section about it, letters in the label, keywords; null: no match.
+      const s = [[fuzzy(t, c[1]), 0], [fuzzy(t, hay), 30], [alt ? fuzzy(alt, hay) : -1, -100], [wordsHit(words, c[1]) ? 0 : -1, -30], [c[5] && topicHit(words, c[5], c[1]) ? 0 : -1, -20]].filter(([v]) => v >= 0).map(([v, n]) => v + n);
       return s.length ? Math.min(...s) - Math.min(6, freq[c[1]] || 0) : null;
     };
     // A typed number or clock time (12, 18:30) offers a timer of that length first; values the parser rejects add nothing.
@@ -3720,6 +3769,8 @@
     ["thanks", "Thanks", "heart", "Top Frame is free because of the people and projects below."],
     ["about", "About", "info", "Version, updates, backup and scripting."],
   ];
+  /** Not in the sidebar: it opens at the first launch and from the command palette. */
+  const WELCOME = ["welcome", "Welcome to Top Frame", "", "A few choices to start with. Everything can be changed later."];
   const NAV_GROUP = { battery: "Power", ping: "Monitoring", plugins: "More" };
   /** Sections most people never open: listed only with "Show advanced settings" (search still finds them). */
   const NAV_ADV = new Set(["powerbank", "lid", "schedule"]);
@@ -3862,6 +3913,7 @@
     }
     redrawSettings();
   }
+  let openSection = () => {}; // set by buildSettings: opens a section by id
   let redrawSettings = () => {}; // set by buildSettings: redraws the open section or the search results
   function toggle(get, setv) { const i = checkbox("sw", get()); i.addEventListener("change", () => { setv(i.checked); save(); }); return i; }
   function select(opts, get, setv) {
@@ -5187,6 +5239,41 @@
     return [about, whatsNew, phGroup, group("Export", row("Your data", "Daily download and upload as a spreadsheet, or everything the dashboard shows right now", null), exW), ...backupGroups(), adv(group("Scripting", row("Command line and URLs", "Bind them to Shortcuts, Raycast or BetterTouchTool.", null), (() => { const w = el("div", "set col"); w.append(cli); return w; })()))];
   }
 
+  /** First launch: the few choices worth making now, working at once, and where the rest is. */
+  function welcomeGroups() {
+    const chips = el("div", "mods"), hasBattery = !!lastDash?.snap?.battery;
+    [["cpu", "CPU"], ["mem", "Memory"], ["ping", "Ping"], ["net", "Network speed"], ...(hasBattery ? [["batt", "Battery"]] : []), ["disk", "Disk"], ["clock", "Clock"]].forEach(([id, label]) =>
+      chips.append(checkLabel(label, S.bar.includes(id), (on) => { S.bar = on ? [...S.bar.filter((m) => m !== id), id] : S.bar.filter((m) => m !== id); save(); })));
+    chips.setAttribute("role", "group"); chips.setAttribute("aria-label", "Show in the menu bar");
+    const bar = el("div", "set col"), barText = el("div", "t", "Show in the menu bar");
+    barText.append(el("small", "", "Three is a good start. The order, the look and more readings are in Menu bar.")); bar.append(barText, chips);
+    const go = (id) => btn("Open", () => openSection(id), "mini");
+    const more = (title, sub, id) => { const g = go(id); g.setAttribute("aria-label", "Open " + title); return row(title, sub, g); };
+    const wifiMsg = el("div", "msg");
+    const wifi = btn("Allow", async () => { const r = await call("wifi_name_access"); wifiMsg.textContent = r === "asked" ? "Answer the macOS permission prompt." : r === "settings" ? "Turn on Top Frame in Location Services." : ok(r) ? "Wi-Fi name access is ready." : errText(r); }, "mini");
+    const done = el("div", "pill welcome-done");
+    done.append(btn("Done", async () => { await saveNow(); if (!saveStatus.childElementCount) closeWindow(); }, "primary"), el("span", "sub", "This page is also under “Show the welcome guide” in the dashboard's search."));
+    return [
+      group("Set up", bar, loginRow()),
+      group("How to use it",
+        row("Click a reading", "Opens the dashboard. Right-click opens the menu.", null),
+        macOnly(row("Nothing in the menu bar?", "macOS may ask you to allow Top Frame first.", btn("Open Menu Bar settings", () => call("open_menubar_settings").then(failToast), "mini")))),
+      done,
+      group("When you want more",
+        ...(ok(ctxData.hide) && ctxData.hide.supported ? [macOnly(more("Hide icons", "Tuck other apps' menu bar icons away. Experimental.", "hide"))] : []),
+        more("Keep awake", "Keep the Mac from sleeping, for a while or while something runs.", "awake"),
+        ...(hasBattery ? [macOnly(more("Battery", "Health, and a charge limit where macOS has one.", "battery"))] : []),
+        more("Appearance", "40 themes, accent colour and text size.", "appearance"),
+        macOnly(row("Wi-Fi name", "Optional. macOS only shows it to apps with Location Services access.", wifi)), macOnly(wifiMsg)),
+    ];
+  }
+  function loginRow() {
+    // A failed status check is "unknown" with its reason, not a quiet Off.
+    const login = checkbox("sw", ctxData.auto === true);
+    login.addEventListener("change", async () => { const r = await call("autostart_set", { on: login.checked }); if (r && r.__error) { login.checked = !login.checked; flash("Could not change login item"); } else { ctxData.auto = login.checked; flash("Saved"); } });
+    return row("Launch at login", ok(ctxData.auto) ? null : `Unknown: ${ctxData.auto.__error}`, login);
+  }
+
   // The permissions Top Frame can use, each with its state and the System Settings pane that changes it.
   function permissionsGroup() {
     const paint = (chip, granted, text) => { chip.className = "chip" + (granted ? "" : " warn"); chip.textContent = text; };
@@ -5211,10 +5298,6 @@
   }
 
   function generalGroups() {
-    // A failed status check is "unknown" with its reason, not a quiet Off.
-    const autoKnown = ok(ctxData.auto);
-    const login = checkbox("sw", ctxData.auto === true);
-    login.addEventListener("change", async () => { const r = await call("autostart_set", { on: login.checked }); if (r && r.__error) { login.checked = !login.checked; flash("Could not change login item"); } else flash("Saved"); });
     const out = [];
     if (ctxData.badNote) {
       // #B9: the same notice the dashboard shows, at the top of General. Saving settings clears it.
@@ -5222,16 +5305,9 @@
       b.append(el("span", "grow", ctxData.badNote), db);
       out.push(b);
     }
-    if (window.__WELCOME) {
-      const w = tpl(`<div class="hero-card"><div><h2>Welcome to Top Frame</h2><p>Your Mac, at a glance, in about 16 MB.</p><ol><li>CPU, memory and ping now live in your menu bar, top right.</li><li>Click any of them for the dashboard, right-click for the menu.</li><li data-mac="1">Allow Top Frame under <b>System Settings › Menu Bar</b> if items are hidden.</li></ol><p data-mac="1">Wi-Fi names need optional Location Services access. Experimental icon hiding can be enabled later in Settings › Hide icons.</p><div class="pill" data-r="act"></div><div class="msg" data-r="setup-msg"></div></div></div>`);
-      const act = $("[data-r=act]", w);
-      const setupMsg = $(`[data-r=setup-msg]`, w);
-      act.append(...[btn("Open Menu Bar settings", () => call("open_menubar_settings").then(failToast)), btn("Optional: allow Wi-Fi name", async () => { const r = await call("wifi_name_access"); setupMsg.textContent = r === "asked" ? "Answer the macOS permission prompt." : r === "settings" ? "Enable Top Frame in Location Services." : ok(r) ? "Wi-Fi name access is ready." : errText(r); }), btn("All permissions", () => $("#permissions")?.scrollIntoView?.({ block: "start" }))].map(macOnly), btn("Got it", async () => { await saveNow(); if (!saveStatus.childElementCount) closeWindow(); }, "primary"));
-      out.push(w);
-    }
     out.push(
       group("Startup",
-        row("Launch at login", autoKnown ? null : `Unknown: ${ctxData.auto.__error}`, login),
+        loginRow(),
         macOnly(adv(row("Show in the Dock", "Top Frame is a menu bar app and hides its Dock icon by default", onoff(S, "dock_icon")))),
         macOnly(row("Install updates automatically", "Checks every 6 hours, installs while Top Frame is idle, then restarts it. Checks each download's SHA-256 hash.", onoff(S, "update_check"))),
         adv(row("Beta updates", "Also offer pre-releases.", onoff(S, "update_beta")))),
@@ -5506,7 +5582,7 @@
     ];
   }
 
-  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, battery: batteryGroups, thanks: thanksGroups, about: aboutGroups };
+  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, battery: batteryGroups, thanks: thanksGroups, about: aboutGroups, welcome: welcomeGroups };
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles", "paused_until", "screenshot_clipboard", "speed_every_h"], plugins: ["plugins_ov", "plugins_tools"], dashboard: ["ui_keep_s", "insights"], dvr: ["dvr_enabled", "timeline_enabled", "dvr_keep_days", "agent_history", "leak_hours"],
@@ -6159,7 +6235,7 @@
       stopRecording?.(); // WebKit does not focus a clicked button, so leaving the section may bring no blur
       syncUnits();
       clearTimeout(search.t); // a search still waiting for the typing to stop must not redraw the section picked since
-      const [, title, , lead] = SECTIONS.find((s) => s[0] === id), old = r.content;
+      const [, title, , lead] = id === "welcome" ? WELCOME : SECTIONS.find((s) => s[0] === id), old = r.content;
       const groups = BUILDERS[id]();
       // Another section is another page, so the one you leave can fade over it. A setting changed in place redraws its own.
       if (cur && id !== cur) { r.content = el("div", old.className); r.content.setAttribute("role", "main"); old.removeAttribute("role"); old.before(r.content); dissolve(old, () => old.remove()); }
@@ -6172,7 +6248,7 @@
       const changed = !!$$(".modified", r.content).length;
       const nav = $(`.nav[data-id=${id}]`, shell); if (nav) { nav.classList.toggle("changed", changed); nav.title = changed ? "Has settings changed from defaults" : title; }
       r.content.scrollTop = 0;
-      try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
+      if (id !== "welcome") try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
     };
     sections.forEach(([id, title, ico]) => {
       if (NAV_GROUP[id]) r.nav.append(el("div", NAV_ADV.has(id) ? "nav-h adv" : "nav-h", NAV_GROUP[id]));
@@ -6192,28 +6268,45 @@
     // countdown) poll or fetch, so search lists them by name only and opens them on click (#88).
     const LIVE_SECTIONS = new Set(["dvr", "plugins", "lid", "schedule", "battery"]);
     let index = null;
+    const openFromSearch = (id) => { find.value = ""; index = null; show(id); applyAdv(); };
     const search = () => {
-      const q = find.value.trim().toLowerCase();
+      const q = find.value.trim();
       if (!q) { index = null; show(cur); applyAdv(); return; }
       mark("");
-      const parts = [el("h1", "", "Search"), el("p", "lead", "Settings matching “" + find.value.trim() + "”")];
       if (!index) index = sections.map(([id, title]) => [id, title, id === "dvr" ? [recordingGroup()] : LIVE_SECTIONS.has(id) ? null : BUILDERS[id]()]);
-      index.forEach(([id, title, built]) => {
-        if (!built) {
-          if (title.toLowerCase().includes(q)) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; index = null; show(id); applyAdv(); }); parts.push(h); }
-          return;
-        }
-        const groups = built.filter((g) => {
-          const head = $("h2", g), whole = !!head && head.textContent.toLowerCase().includes(q);
+      // Sections about the query first, then those with a setting named like it, then the ones that only mention it.
+      const matches = (hit, topics) => index.map(([id, title, built]) => {
+        const about = topics && topicHit(topics, id, title);
+        let named = false;
+        const groups = (built || []).filter((g) => {
+          const head = $("h2", g), whole = !!head && hit(head.textContent);
           let any = whole;
-          $$(".set", g).forEach((rw) => { const m = !(portable() && rw.closest("[data-mac]")) && (whole || rw.textContent.toLowerCase().includes(q)); rw.hidden = !m; any = any || m; });
+          $$(".set", g).forEach((rw) => {
+            const m = !(portable() && rw.closest("[data-mac]")) && (whole || hit((head ? head.textContent + " " : "") + spacedText(rw)));
+            rw.hidden = !m; any = any || m;
+            if (m && hit($(".t > span", rw)?.textContent || "")) named = true;
+          });
           return any;
         });
-        if (groups.length) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; index = null; show(id); applyAdv(); }); parts.push(h, ...groups); }
+        return about || groups.length ? { id, title, about, groups, rank: about ? 0 : named ? 1 : 2 } : null;
+      }).filter(Boolean).sort((x, y) => x.rank - y.rank);
+      const words = queryWords(q), raw = q.toLowerCase();
+      let hits = words.length ? matches((t) => wordsHit(words, t), words) : [];
+      if (!hits.length) hits = matches((t) => t.toLowerCase().includes(raw)); // the middle of a word, or a symbol
+      const parts = [el("h1", "", "Search"), el("p", "lead", "Settings matching “" + q + "”")];
+      hits.forEach(({ id, title, about, groups }) => {
+        const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => openFromSearch(id));
+        parts.push(h);
+        if (about) parts.push(el("p", "search-lead", SECTIONS.find((x) => x[0] === id)[3]));
+        parts.push(...groups);
       });
-      const hits = parts.filter((n) => n.className === "search-sec").length;
-      announce(hits ? `${hits} ${hits === 1 ? "section matches" : "sections match"}` : "Nothing matches");
-      if (parts.length === 2) parts.push(el("div", "empty", "Nothing matches. Try “ping”, “battery” or “shortcut”."));
+      announce(hits.length ? `${hits.length} ${hits.length === 1 ? "section matches" : "sections match"}` : "Nothing matches");
+      if (!hits.length) {
+        const none = el("div", "empty"), tips = el("div", "pill");
+        tips.append(...["Launch at login", "Dark mode", "Prevent sleep", "Notifications"].map((t) => btn(t, () => { find.value = t; search(); find.focus(); }, "mini")));
+        none.append(el("b", "", "Nothing matches"), el("div", "", "Try fewer words, or one of these:"), tips);
+        parts.push(none);
+      }
       r.content.classList.add("adv-on", "q");
       r.content.replaceChildren(...parts); r.content.scrollTop = 0;
     };
@@ -6230,8 +6323,9 @@
     const saved = el("div", "saved"); saved.id = "saved"; saved.setAttribute("role", "status"); saved.setAttribute("aria-live", "polite");
     saveStatus.setAttribute("role", "alert");
     root.replaceChildren(shell, saved, saveStatus);
-    let start = "general"; try { start = window.__WELCOME ? "general" : window.__FOCUS || sessionStorage.getItem("bw-section") || "general"; } catch (_) { /* ignore */ }
-    show(sections.some((s) => s[0] === start) ? start : start === "backup" ? "about" : "general");
+    openSection = (id) => { show(id); applyAdv(); };
+    let start = "general"; try { start = window.__WELCOME ? "welcome" : window.__FOCUS || sessionStorage.getItem("bw-section") || "general"; } catch (_) { /* ignore */ }
+    show(start === "welcome" || sections.some((s) => s[0] === start) ? start : start === "backup" ? "about" : "general");
   }
 
   // ------------------------------------------------------------ boot

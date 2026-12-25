@@ -5,6 +5,15 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+### Changed
+
+- **Settings search understands everyday words.** “Start at login”, “bigger text”, “stop charging at 80”, “prevent sleep” or “wifi” now find
+  their setting, the section about it comes first, and Battery, Lid action and Scheduled power are found by what they do.
+- **The command palette (⌘K) leads to the right Settings section** for the same words, and opens Power bank and Scheduled power too.
+- **The welcome page is a short setup:** pick the readings for your menu bar, switch on Launch at login, and go on from there.
+
 ## 5.1.1
 
 **Repairs to the dashboard and the plugins.** No new background work.
