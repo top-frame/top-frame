@@ -6,9 +6,21 @@ struct Problem: Error, CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource { "\(text)" }
 }
 
+private var uses = 0
+
+/// Ends this program half a minute after its last action. macOS would keep it until the next restart.
+private func leaveWhenIdle() {
+    DispatchQueue.main.async {
+        uses += 1
+        let last = uses
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { if uses == last { exit(0) } }
+    }
+}
+
 /// Runs a command in the app. Its answer comes back as text, its error as a message in Shortcuts.
 @discardableResult
 func topframe(_ action: String, _ arg: String = "") throws -> String {
+    leaveWhenIdle()
     // The app listens in the user's temporary folder, …/T. In its sandbox this program is told another one, but still this
     // neighbour of it: …/0/ and its own name.
     var folder = [CChar](repeating: 0, count: 1024)

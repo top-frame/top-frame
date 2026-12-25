@@ -23,10 +23,26 @@ again() {
   [ $code = 0 ] || fails=$((fails + 1)); echo "$([ $code = 0 ] && echo PASS || echo FAIL) $1: exit $code after $(($(date +%s) - from)) s, said '$(head -c 200 "$work/said")', gave '$(head -c 300 "$work/out" 2>/dev/null | tr '\n' ' ')'"
 }
 state() { "$tf" status | python3 -c 'import json,sys; print("  Top Frame says hide =", json.load(sys.stdin)["hide"])'; }
-state; run "Get Menu Bar Layout"; run "Show Hidden Icons"; sleep 2; state; screencapture -x "$pics/shown.png"; run "Hide Icons"; sleep 2; state; screencapture -x "$pics/hidden.png"; run "Are Icons Shown"
-shortcuts list; echo "cost of the helper:"; ps axo pid,rss,cputime,comm | grep "[A]ctions.appex"; footprint $(pgrep -f Actions.appex) | grep Footprint; killall Shortcuts; for t in 20 40 60 80; do sleep 20; echo "$t s after Shortcuts quit: $(pgrep -f Actions.appex || echo gone)"; done
-again "Get Menu Bar Layout"; sleep 30; echo "30 s after a run without the Shortcuts app: $(pgrep -f Actions.appex || echo gone)"
-ls ~/Library/Logs/DiagnosticReports | grep Actions
-log show --last 3m --style compact --info --predicate 'eventMessage CONTAINS "topframe.sock" OR (process == "Actions" AND messageType >= 16)' | grep "^2026" | grep -v ReportCrash | cut -c1-300 | tail -20
-echo "$fails wrong"; exit $((fails > 0))
-# Second try.
+helper() { pgrep -f Actions.appex || echo gone; }
+make() { open "shortcuts://create-shortcut"; sleep 6; key 'keystroke "f" using {command down}' 1; key 'keystroke "a" using {command down}'; key "keystroke \"$1\"" 4; key 'key code 36' 3; }
+make "Get Menu Bar Layout"; key 'keystroke "r" using {command down}' 8; screencapture -x "$pics/ran-in-the-app.png"; key 'keystroke "w" using {command down}' 3
+make "Are Icons Shown"; key 'keystroke "r" using {command down}' 8; screencapture -x "$pics/ran-in-the-app-2.png"; key 'keystroke "w" using {command down}' 3
+make "Current Date"; screencapture -x "$pics/date.png"; key 'keystroke "w" using {command down}' 3
+make "Show Hidden Icons"; key 'keystroke "w" using {command down}' 3; shortcuts list
+try() { # name, how
+  rm -f "$work"/out*; from=$(date +%s); bash -c "$2" > "$work/said" 2>&1 & r=$!; ( sleep 8; screencapture -x "$pics/${1// /-}.png"; sleep 7; pkill -f "shortcuts run" ) 2>/dev/null & k=$!; wait $r 2>/dev/null; code=$?; kill $k 2>/dev/null
+  echo "$([ $code = 0 ] && echo PASS || echo FAIL) $1: exit $code after $(($(date +%s) - from)) s, said '$(head -c 300 "$work/said" | tr '\n' ' ')', gave '$(cat "$work"/out* 2>/dev/null | head -c 300 | tr '\n' ' ')'"
+}
+state; try "show" "shortcuts run 'Show Hidden Icons'"; state
+date=$(shortcuts list | grep -i date | head -1)
+try "apples own to a file" "shortcuts run '$date' --output-path '$work/out.txt'"
+try "apples own to a pipe" "shortcuts run '$date' | cat"
+try "layout to a pipe" "shortcuts run 'Get Menu Bar Layout' | cat"
+try "layout to a text file" "shortcuts run 'Get Menu Bar Layout' --output-path '$work/out.txt'"
+try "layout as plain text" "shortcuts run 'Get Menu Bar Layout' --output-path '$work/out.txt' --output-type public.plain-text"
+try "layout without output" "shortcuts run 'Get Menu Bar Layout' > /dev/null < /dev/null"
+try "are icons shown to a pipe" "shortcuts run 'Are Icons Shown' | cat"
+echo "helper right after: $(helper)"; sleep 40; echo "helper 40 s later: $(helper)"
+try "again after the helper left" "shortcuts run 'Show Hidden Icons'"; state; killall Shortcuts; sleep 40; echo "helper 40 s later: $(helper)"
+try "again without the Shortcuts app" "shortcuts run 'Show Hidden Icons'"
+log show --last 6m --style compact --info --predicate '(process == "Actions" OR process == "linkd" OR process CONTAINS "Shortcuts" OR process == "shortcuts" OR process == "siriactionsd") AND (messageType >= 16 OR eventMessage CONTAINS[c] "privacy" OR eventMessage CONTAINS[c] "prompt" OR eventMessage CONTAINS[c] "exfiltration")' | grep "^2026" | cut -c1-330 | tail -60
