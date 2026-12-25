@@ -23,6 +23,11 @@ fi
 
 sun=$(get "https://api.open-meteo.com/v1/forecast?$(printf '%s' "$at" | jq -r '"latitude=\(.lat)&longitude=\(.lon)"')&daily=sunrise,sunset&timezone=auto&timeformat=unixtime&forecast_days=2") ||
   say 'Daylight offline' 'Open-Meteo did not answer'
+# jq exits successfully for empty input; do not let that turn into a link-only plugin row.
+case "$sun" in
+  *[![:space:]]*) ;;
+  *) say 'Daylight offline' 'Open-Meteo did not answer' ;;
+esac
 printf '%s' "$sun" | jq -r --argjson at "$at" '
   def hm: (. / 60 | floor) as $m | if $m < 60 then "\($m)m" else "\($m / 60 | floor)h \($m % 60)m" end;
   .utc_offset_seconds as $off | .daily.sunrise as $up | .daily.sunset as $down

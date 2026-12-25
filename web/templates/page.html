@@ -2,7 +2,7 @@
 {%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v ~ "-macOS.dmg" -%}
 {%- set url = page.permalink -%}
 {%- set home = get_url(path='/') -%}
-{%- set guides = ["hide-menu-bar-icons.md", "menu-bar-system-monitor.md", "bartender-alternative.md", "istat-menus-alternative.md", "keep-mac-awake.md", "keep-mac-awake-ai-agents.md", "keep-mac-awake-lid-closed.md", "battery-charge-limit.md", "network-monitor.md", "wifi-vpn-menu-bar.md", "mac-temperature-monitor.md", "pomodoro-timer-menu-bar.md", "cli.md", "menu-bar-icons-hidden-behind-notch.md", "ice-alternative.md", "stats-alternative.md", "aldente-alternative.md", "amphetamine-alternative.md"] -%}
+{%- set guides = ["hide-menu-bar-icons.md", "menu-bar-system-monitor.md", "bartender-alternative.md", "istat-menus-alternative.md", "keep-mac-awake.md", "keep-mac-awake-ai-agents.md", "keep-mac-awake-lid-closed.md", "battery-charge-limit.md", "network-monitor.md", "wifi-vpn-menu-bar.md", "mac-temperature-monitor.md", "pomodoro-timer-menu-bar.md", "cli.md", "menu-bar-icons-hidden-behind-notch.md", "ice-alternative.md", "hidden-bar-alternative.md", "stats-alternative.md", "aldente-alternative.md", "amphetamine-alternative.md"] -%}
 {%- set kind = page.extra.kind | default(value="guide") -%}
 {%- set social = get_url(path=page.extra.image | default(value="images/social.png")) -%}
 {%- set hub = get_url(path='@/guides.md') -%}
@@ -47,8 +47,8 @@
 <style>
 .lp-head{position:sticky;top:0;z-index:5;backdrop-filter:saturate(140%) blur(22px);-webkit-backdrop-filter:saturate(140%) blur(22px);background:color-mix(in srgb,var(--paper) 78%,transparent);box-shadow:0 1px 0 var(--tint)}
 .lp-head-in{display:flex;align-items:center;justify-content:space-between;gap:1rem;width:min(90%,64rem);height:4rem;margin-inline:auto}
-.lp-head .brand{display:inline-flex;align-items:center;font-size:1.2rem}
-.lp-head nav{display:flex;align-items:center;gap:clamp(.75rem,3vw,1.75rem);font-size:.9375rem;font-weight:510}
+.lp-head .brand{display:inline-flex;align-items:center;font-size:1.2rem;white-space:nowrap}
+.lp-head nav{display:flex;align-items:center;gap:clamp(.75rem,3vw,1.75rem);font-size:.9375rem;font-weight:510}.lp-head nav a{white-space:nowrap}
 .lp-head nav a:not(.button){opacity:.8;transition:opacity .16s}.lp-head nav a:not(.button):hover{opacity:1}
 .lp-head .button{min-height:2.4rem;padding:.5rem 1rem}
 .lp{width:min(90%,44rem);margin:0 auto;padding:clamp(1.75rem,5vw,3.5rem) 0 4rem;line-height:1.7}
@@ -97,8 +97,9 @@
 .lp-foot-in{width:min(90%,44rem);margin:0 auto;padding:2.25rem 0 3rem;font-size:.875rem;color:var(--muted);line-height:1.6}
 .lp-foot ul{display:flex;flex-wrap:wrap;gap:.35rem 1.25rem;padding:0;margin:0 0 1rem;list-style:none}
 .lp-foot ul a{color:var(--ink);text-decoration:none}.lp-foot ul a:hover{text-decoration:underline}
-@media (max-width:40rem){.lp-head nav .hide-sm{display:none}.doc table{display:block;overflow-x:auto}
-.lp-head-in{gap:.55rem}.lp-head nav{gap:.42rem}.lp-head nav a{white-space:nowrap}.lp-head nav a.nav-50:not(.button){padding:.32rem .55rem .32rem .48rem;font-size:.76rem}.lp-head nav a.nav-50 .nav-50-new{display:none}.lp-head .button{padding:.46rem .8rem;font-size:.86rem}}
+@media (max-width:62rem){.lp-head nav .hide-sm{display:none}}
+@media (max-width:40rem){.doc table{display:block;overflow-x:auto}
+.lp-head-in{gap:.55rem}.lp-head nav{gap:.42rem}.lp-head nav a.nav-50:not(.button){padding:.32rem .55rem .32rem .48rem;font-size:.76rem}.lp-head nav a.nav-50 .nav-50-new{display:none}.lp-head .button{padding:.46rem .8rem;font-size:.86rem}}
 @media (max-width:22rem){.lp-head .brand{font-size:0}}
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[
@@ -153,6 +154,7 @@ brew install --cask top-frame/top-frame/top-frame</code></pre>
 <span class="copy-feedback" role="status"></span>
 </div>
 <p class="small">The cask clears the download quarantine. Prefer not to use Homebrew? <a href="{{ config.extra.repo }}/releases/latest">Download and verify the DMG from Releases</a>.</p>
+<p class="small">Like it? <a href="{{ config.extra.repo }}">Star Top Frame on GitHub</a> so other people can find it.</p>
 </section>
 {%- if kind != "hub" %}
 <section class="guides" aria-labelledby="guides-title">

@@ -22,7 +22,7 @@ note() { printf 'note %s\n' "$1"; }
 
 command -v jq >/dev/null 2>&1 || fail "jq is required (it ships with macOS)"
 [ -f "$dir/plugin.json" ] || fail "no plugin.json in $dir"
-jq -e . "$dir/plugin.json" >/dev/null 2>&1 || fail "plugin.json is not valid JSON"
+[ -s "$dir/plugin.json" ] && jq -e . "$dir/plugin.json" >/dev/null 2>&1 || fail "plugin.json is not valid JSON"
 [ "$(jq -r 'type' "$dir/plugin.json")" = object ] || fail "plugin.json must be one JSON object"
 ok "plugin.json parses"
 

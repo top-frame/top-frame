@@ -11,8 +11,14 @@ command -v jq >/dev/null 2>&1 || say 'CI ?' 'jq is missing. On macOS 14 and olde
 repo=${GITHUB_REPO:-top-frame/top-frame}
 case "$repo" in */*/* | *[!A-Za-z0-9._/-]* | /* | */) say 'CI ?' 'GITHUB_REPO must look like owner/name' ;; */*) ;; *) say 'CI ?' 'GITHUB_REPO must look like owner/name' ;; esac
 
+auth=""
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  # @json quotes the value for curl's config parser; newlines cannot become new options.
+  auth=$(jq -r -n --arg t "$GITHUB_TOKEN" '$t | gsub("[\\r\\n]"; " ") | "Authorization: Bearer " + . | @json | "header = " + .' 2>/dev/null) ||
+    say 'CI ?' 'GITHUB_TOKEN could not be encoded safely'
+fi
 resp=$({
-  [ -n "${GITHUB_TOKEN:-}" ] && printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN"
+  [ -n "$auth" ] && printf '%s\n' "$auth"
   printf 'url = "https://api.github.com/repos/%s/actions/runs?per_page=1"\n' "$repo"
 } | /usr/bin/curl -q -sS --connect-timeout 3 --max-time 8 -w '\n%{http_code}' -A top-frame-plugin \
   -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -K - 2>/dev/null)
@@ -25,7 +31,12 @@ case "$code" in
   '' | 000) say 'CI offline' 'GitHub did not answer' ;;
   *) say 'CI ?' "GitHub answered with error $code" ;;
 esac
-printf '%s' "$resp" | sed '$d' | jq -r --arg repo "$repo" '
+body=$(printf '%s' "$resp" | sed '$d')
+case "$body" in
+  *[![:space:]]*) ;;
+  *) say 'CI offline' 'GitHub did not answer' ;;
+esac
+printf '%s' "$body" | jq -r --arg repo "$repo" '
   def flat: tostring | gsub("[[:cntrl:]]"; " ") | gsub(" [|] "; " · ");
   .workflow_runs[0] as $r
   | if $r == null then "CI none", "---", "\($repo) has no workflow runs" else

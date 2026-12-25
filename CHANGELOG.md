@@ -5,6 +5,49 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+**The menu bar changes with what you are doing.** Conditions and layouts are off until you add one, and Top Frame reads only
+what your conditions ask for.
+
+### Added
+
+- **Any hidden icon can come back on conditions you pick:** on battery or on the charger, below a battery level, on a Wi-Fi network or
+  on any other, with a VPN or an external display, while the camera or microphone is in use, while an app runs, or on set days and
+  hours. Before, only Battery and Wi-Fi had such rules. Settings › Hide icons › Your own conditions. Needs macOS 27, as hiding does.
+- **Layouts that switch by themselves.** Save the menu bar for work, for travel or for a presentation, and let the same conditions
+  choose one. The first rule that fits wins; when none fits, your settings are back. Settings › Hide icons › Folders & layouts.
+- **Use a layout with one click**, without changing your settings, or with `topframe snapshot use Work`. `topframe snapshot use auto` lets
+  the rules choose again. Settings and `topframe status` say which layout is in use and why.
+
+### Good to know
+
+- An icon or a layout goes away a few seconds after its condition ends, so a short drop of Wi-Fi changes nothing.
+- macOS tells the name of a Wi-Fi network only with Location Services. Top Frame asks once, when a condition first names one.
+
+## 5.1.1
+
+**Repairs to the dashboard and the plugins.** No new background work.
+
+### Fixed
+
+- **The dashboard opens again on macOS 12.0 to 12.2**, where Settings stayed empty. On macOS 12 and 13.0 cards, buttons and meters
+  have their colours back, and on macOS 12.0 to 12.2 keyboard focus is visible.
+- **Larger text no longer runs out of its card** at 110% and 125%.
+- **Plugins:** Crypto keeps the last prices when CoinGecko does not answer. Stocks, Daylight, GitHub CI and GitHub notifications say they
+  are offline instead of showing an empty or wrong row. Docker says when it cannot read the answer. Charging no longer blames
+  macOS on a Mac without a battery. JSON value shows a `null` as `null`.
+- **Plugins:** quotes and line breaks in a token, an address or an answer can no longer change the request or add rows.
+- **Traceroute** keeps its final result, and asks for progress once at a time.
+- The countdown card shows the nearest date, and a new countdown is ready to type in.
+- The ranked list of menu bar modules follows as soon as you add or remove one.
+- Error messages in Rules and the sound card go away once the next try works, and a dismissed notice in Settings stays away.
+- **Linux:** keep awake no longer ends at once when GNOME's tool is installed but GNOME is not running.
+
+### Added
+
+- Settings › Menu bar names the modules macOS left off a full bar, and estimates whether yours fit.
+
 ## 5.1.0
 
 **What Dimble can do with menu bar icons, Top Frame now does too**, in its own code. All of it is under Settings › Hide icons

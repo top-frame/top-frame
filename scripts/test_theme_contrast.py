@@ -102,6 +102,24 @@ class ThemeContrastTests(unittest.TestCase):
                             under = composite(parse_color(f"var(--{wash})", names), under)
                         self.assertGreaterEqual(contrast(composite(parse_color(f"var(--{text})", names), under), under), 4.5)
 
+    def test_increase_contrast_strengthens_every_theme(self):
+        css = (UI / "themes.css").read_text(encoding="utf-8")
+        more = css.split("@media (prefers-contrast: more)")[1].split("{")[3].split("}")[0]
+        stronger = {name: value.removesuffix("!important").strip() for name, value in declarations(more).items()}
+        self.assertEqual(stronger.keys(), {"fg2", "fg3", "edge"})
+        for theme, names in sorted(palettes().items()):
+            if theme.startswith("contrast"):
+                continue  # black or white already
+            for surface in ("bg", "panel", "bar", "box", "sidebar"):
+                under = parse_color(f"var(--{surface})", names)[:3]
+
+                def ratio(name, using):
+                    return contrast(composite(parse_color(f"var(--{name})", using), under), under)
+
+                with self.subTest(theme=theme, surface=surface):
+                    self.assertGreater(ratio("fg2", {**names, **stronger}), ratio("fg2", names))
+                    self.assertGreaterEqual(ratio("edge", {**names, **stronger}), 3)  # WCAG 1.4.11: the edge of a control
+
 
 if __name__ == "__main__":
     unittest.main()

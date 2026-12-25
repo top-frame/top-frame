@@ -15,7 +15,8 @@ module.exports = defineConfig({
       use: {
         browserName: "chromium",
         channel: process.env.TOPFRAME_TEST_BROWSER || undefined,
-        executablePath: process.env.TOPFRAME_TEST_EXECUTABLE || undefined,
+        // TOPFRAME_TEST_EXECUTABLE: a Chromium that is already on this machine, where Playwright cannot download its own.
+        launchOptions: { executablePath: process.env.TOPFRAME_TEST_EXECUTABLE || undefined },
       },
     },
     { name: "webkit", use: { browserName: "webkit" } },

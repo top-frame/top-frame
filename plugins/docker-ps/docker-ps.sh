@@ -30,7 +30,8 @@ if [ -z "$json" ]; then
     'Set its path as DOCKER_SOCKET in Settings › Plugins'
 fi
 
-count=$(printf '%s' "$json" | jq 'length')
+count=$(printf '%s' "$json" | jq -e 'if type == "array" then length else error("not array") end' 2>/dev/null) || count=""
+case "$count" in ''|*[!0-9]*) say 'Docker ?' 'Docker sent an answer this plugin does not understand' ;; esac
 printf 'Docker %s\n---\n' "$count"
 [ "$count" = 0 ] && printf 'No containers are running\n'
 printf '%s' "$json" | jq -r '.[:12][] | "\(.Names[0] // "?" | ltrimstr("/")) · \(.Status // "running")" | gsub(" [|] "; " · ") | gsub("[[:cntrl:]]"; " ")'
