@@ -403,7 +403,8 @@ body.settings-body { background: var(--panel); }
 .fold-b { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; }
 .fold-b i { font-style: normal; color: var(--fg2); transition: transform .15s ease; }
 .fold.open .fold-b i { transform: rotate(90deg); }
-.content.q .fold-b i { display: none; }
+.content.q .fold-b :is(i, small), .fold.open .fold-b small { display: none; }
+.fold-b small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--fg2); }
 .content:not(.q) .fold { margin: 0 0 8px; padding: 0; }
 .content:not(.q) :not(.fold) + .fold { margin-top: 24px; }
 .content:not(.q) .fold > h2 { position: static; font-size: 14px; font-weight: 500; }

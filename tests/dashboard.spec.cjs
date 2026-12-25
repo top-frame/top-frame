@@ -532,6 +532,7 @@ test("the finder opens the real menu of an icon, knows short names, and puts wha
 test("an icon gets a short name and a shortcut of its own", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Single icons", exact: true }).click(); // folded until opened
   const saved = () => page.evaluate(async () => { const h = (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).hide; return [h.icon_names, h.icon_keys]; });
   const group = page.locator("section.group", { has: page.getByRole("heading", { name: "Single icons" }) });
   await group.getByLabel("Icon to name").selectOption("sys:6");
@@ -552,6 +553,7 @@ test("an icon gets a short name and a shortcut of its own", async ({ page }) => 
 test("the icons are listed as they stand on the menu bar and can be moved", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Order", exact: true }).click(); // folded until opened
   const group = page.locator("section.group", { has: page.getByRole("heading", { name: "Order", exact: true }) });
   await group.getByRole("button", { name: "Show my icons" }).click();
   await expect(group.locator(".modrow .grow")).toHaveText(["Tailscale", "Safari", "Wi-Fi"]); // not the clock, which macOS keeps in place
@@ -1131,6 +1133,7 @@ test("shortcut buttons name the action and the current keys", async ({ page }) =
 test("changing the unsorted policy redraws the hide layout immediately", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
   const lanes = page.locator(".group").filter({ has: page.getByText("Drag apps between the sections", { exact: false }) }).locator(".lane");
   const toggle = page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input");
   await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
@@ -1143,6 +1146,7 @@ test("changing the unsorted policy redraws the hide layout immediately", async (
 test("the hide layout says when hiding is off or takes every other app along", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
   const lanes = page.locator(".lanes .lane"), onlyPicks = page.getByRole("button", { name: "Hide only my picks" });
   const toggle = page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input");
   await page.getByRole("button", { name: "Turn on hiding" }).click();
@@ -1160,6 +1164,7 @@ test("the hide layout says when hiding is off or takes every other app along", a
 test("hiding off does not keep quiet about the other apps that will hide", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
   await page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input").uncheck();
   await expect(page.getByText("Every app that is not in Visible will hide, not only the ones you pick.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn on hiding" })).toBeVisible();
@@ -1173,6 +1178,46 @@ test("Hide now switches hiding on, and the page follows", async ({ page }) => {
   await page.getByRole("button", { name: "Hide now" }).click();
   await expect(hiding).toBeChecked();
   await expect(page.getByText("Hiding is off, so every icon shows.")).toHaveCount(0);
+});
+
+test("Hide icons starts with the switch and folds away what is for later", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const groups = page.locator(".content .group");
+  await expect(groups.first()).toContainText("Hide menu bar icons");
+  await expect(groups.nth(1).getByRole("heading", { name: "Apps", exact: true })).toBeVisible();
+  // A folded group says what is inside, and the words stay out of the button's name.
+  const single = page.getByRole("button", { name: "Single icons", exact: true });
+  await expect(single).toHaveAttribute("aria-expanded", "false");
+  await expect(single).toHaveAccessibleDescription("A short name or a keyboard shortcut for one icon");
+  await expect(page.getByLabel("Icon to name")).toBeHidden();
+  await expect(page.getByRole("button", { name: "When it matters", exact: true })).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a folded group of Hide icons that has something set starts open", async ({ page }) => {
+  await answers(page, () => {
+    window.__own = { settings_get: async (_, next) => { const s = await next(); s.hide.when_battery = "below20"; s.layouts.snapshots = { Desk: { hide: s.hide, bar: s.bar } }; return s; } };
+  });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  for (const [name, open] of [["When it matters", "true"], ["Folders & layouts", "true"], ["Order", "false"], ["Your own conditions", "false"]]) await expect(page.getByRole("button", { name, exact: true }), name).toHaveAttribute("aria-expanded", open);
+});
+
+test("the Input Monitoring hint shows only while hiding needs it, and goes once macOS allows it", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const allow = page.getByRole("button", { name: "Allow Input Monitoring" });
+  const sw = (name) => page.locator(".set", { has: page.getByText(name, { exact: true }) }).locator("input");
+  await expect(sw("Reveal on hover")).toBeVisible();
+  await expect(allow).toHaveCount(0); // hiding is off
+  await sw("Hide menu bar icons").check();
+  await expect(allow).toBeVisible();
+  await sw("Middle click in the menu bar").uncheck();
+  await sw("Hide again when I click elsewhere").uncheck();
+  await expect(allow).toHaveCount(0); // the chevron needs no permission
+  await sw("Reveal on hover").check();
+  await allow.click();
+  await expect(allow).toHaveCount(0);
 });
 
 test("the hints of the hide layout work from the search results", async ({ page }) => {
@@ -1213,6 +1258,7 @@ test("a pick waits for one click on Allow instead of taking other icons along", 
     };
   });
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "Turn on hiding" }).click(); // asks macOS again
   const row = page.locator(".set", { has: page.getByText("Hide only what I pick", { exact: true }) });
   await expect(row).toContainText("Not allowed");
@@ -1278,6 +1324,7 @@ test("folder and snapshot names use in-app dialogs without browser prompts", asy
   });
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Folders & layouts", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "New folder" }).click();
   let dialog = page.getByRole("dialog", { name: "Folder name" });
   await dialog.getByRole("textbox", { name: "Folder name" }).fill("Work");
@@ -1306,6 +1353,7 @@ const settingsNow = (page) => page.evaluate(() => window.__TAURI__.core.invoke("
 test("a hidden icon can come back on conditions of its own", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Your own conditions", exact: true }).click(); // folded until opened
   const group = page.locator(".layout-rule");
   await page.getByRole("combobox", { name: "Icon that comes back" }).selectOption({ label: "Control Center" });
   await expect(group).toContainText("Pick at least one condition");
@@ -1333,6 +1381,7 @@ test("a hidden icon can come back on conditions of its own", async ({ page }) =>
 test("a layout can be used by hand or switch by itself", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Folders & layouts", exact: true }).click(); // folded until opened
   await expect(page.getByRole("button", { name: "Add a rule" })).toBeDisabled();
   for (const name of ["Desk", "Travel"]) {
     await page.getByRole("button", { name: "Save current layout" }).click();
@@ -2224,6 +2273,7 @@ test("the VPN card names the tunnel's interface once", async ({ page }) => {
 test("selecting text in a dialog and letting go outside does not close it", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Folders & layouts", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "New folder" }).click();
   const field = page.getByRole("dialog", { name: "Folder name" }).getByRole("textbox", { name: "Folder name" });
   await field.fill("Work");
@@ -2690,6 +2740,7 @@ test("dragging an app lights up only a section it can move to", async ({ page })
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
   const lanes = page.locator(".lanes").first().locator(".lane"), chip = lanes.nth(0).locator(".achip", { hasText: "Tailscale" });
+  await lanes.nth(1).scrollIntoViewIfNeeded(); // both sections on the screen
   await chip.scrollIntoViewIfNeeded();
   await chip.hover(); await page.mouse.down();
   const own = await lanes.nth(0).locator(".lane-box").boundingBox(), to = await lanes.nth(1).locator(".lane-box").boundingBox();
@@ -2725,6 +2776,7 @@ test("a dragged app lights up another folder and moves into it, and × takes it 
   await page.setViewportSize({ width: 900, height: 2600 });
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Folders & layouts", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "New folder" }).click();
   await page.getByRole("dialog").getByRole("textbox").fill("Work");
   await page.keyboard.press("Enter");

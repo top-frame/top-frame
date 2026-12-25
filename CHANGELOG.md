@@ -26,6 +26,10 @@ features of its own.**
 - **The dashboard opens faster.** It starts loading while the pointer rests on its menu bar icon, so the click only has to show it. If no
   click comes within 8 seconds it frees its memory again. Settings › Dashboard › “Keep the dashboard ready after closing” set to Off turns
   this off too, and so do the modes that save power.
+- **Settings › Hide icons starts with what you need first:** the switch, then the apps and system items to hide, then how the icons
+  come back. The rest is folded into one line each, with a few words on what is inside, and opens by itself where something is set.
+- **Permission messages on that page say what does not work and what to do.** The one for Input Monitoring shows only while hiding is
+  on and hover, middle click or a click elsewhere needs it, and it goes once macOS allows it.
 
 ### Fixed
 

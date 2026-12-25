@@ -4109,12 +4109,15 @@
     return r;
   }
 
-  /** A group that shows only its title until it is opened. Search results show it in full. `open`: how it starts out. */
+  /** A group that shows only its title until it is opened. Search results show it in full. `open`: how it starts out.
+   *  `hint`: what is inside, in a few words under the title while it is closed. */
   const openFolds = new Map();
-  function fold(g, open = false) {
+  function fold(g, open = false, hint = "") {
     const h = $("h2", g), title = h.textContent, b = tpl(`<button type="button" class="fold-b"><span></span><i aria-hidden="true">›</i></button>`);
     const set = (on) => { g.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); openFolds.set(title, on); };
-    $("span", b).textContent = title; h.replaceChildren(b); g.classList.add("fold"); g._unfold = (on = true) => set(on);
+    $("span", b).textContent = title; h.replaceChildren(b);
+    if (hint) { const s = el("small", "", hint); s.id = "fold-" + title.replace(/\W+/g, "-"); s.setAttribute("aria-hidden", "true"); b.setAttribute("aria-describedby", s.id); $("span", b).append(s); } // the title stays the button's name
+    g.classList.add("fold"); g._unfold = (on = true) => set(on);
     b.addEventListener("click", () => set(!g.classList.contains("open")));
     set(openFolds.has(title) ? openFolds.get(title) : open);
     return g;
@@ -4869,9 +4872,9 @@
     // Folders are drawn only in the macOS menu bar; elsewhere the editor would save folders nothing shows.
     const folderEditor = ctxData.platform?.native === false ? null : window.TopFrameLayouts?.editor(S, apps || [], save, () => redrawLanes(), (id) => appInfo.get(id)?.name || id.split(".").pop(), call);
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
-    if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
+    if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "Older versions of macOS have no way to hide the icon of one app.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     // What macOS makes of the settings: whether it refuses to hide, and which icons it takes away on top.
-    const trouble = el("div", "also"), goneToo = el("div", "also"), denied = el("div", "also"), access = el("span", "chip"), allow = accessBtn("Allow", (s) => drawState(s), "mini");
+    const trouble = el("div", "also"), goneToo = el("div", "also"), denied = el("div", "also"), access = el("span", "chip"), allow = accessBtn("Allow", (s) => drawState(s), "mini"), im = el("div");
     const move = () => { flash("Moving Top Frame, it opens again in a moment"); call("move_to_applications").then(failToast); };
     const drawState = (status) => {
       Object.assign(hide, status);
@@ -4879,10 +4882,10 @@
       access.className = "chip" + (hide.switch_access ? "" : " warn"); access.textContent = hide.switch_access ? "Allowed" : "Not allowed"; allow.hidden = !!hide.switch_access;
       const names = (hide.gone_too || []).join(", ");
       denied.replaceChildren(...(hide.denied && !hide.switch_access ? [wrapEl("perm-hint", note("macOS did not allow it. Leave the folder in that window as it is and click Allow again, or switch on Full Disk Access for Top Frame, which works as well.", true), btn("Open Full Disk Access", () => call("open_privacy_pane", { pane: "disk" }).then(failToast)))] : []));
-      goneToo.replaceChildren(...(hide.asks ? [wrapEl("perm-hint", note(`The apps you picked are not hidden yet, because macOS would also hide ${names}. One click changes that: choose Allow here, and again in the window that opens. Then only the icons you pick go.`), accessBtn("Allow", drawState, "primary"))]
-        : names ? [note(`Hidden by macOS as well now: ${names}.`)] : []));
+      goneToo.replaceChildren(...(hide.asks ? [wrapEl("perm-hint", note(`Your apps are not hidden yet: without your OK, macOS would also hide ${names}. Click Allow here, and again in the window that opens. Then only the icons you pick go.`), accessBtn("Allow", drawState, "primary"))]
+        : names ? [note(`Hidden by macOS as well now: ${names}.` + (H.system_items.length < SYS.length ? " That happens while a system item is hidden." : ""))] : []));
+      drawMouse();
     };
-    drawState({});
     let asked = false, offered = false;
     afterSave = () => setTimeout(async () => {
       if (!goneToo.isConnected) return;
@@ -4893,34 +4896,37 @@
       if (s.asks && !asked) { asked = true; if (await window.TopFrameDialogs.confirm("macOS keeps the switches for single menu bar icons to itself until you allow it once. In the window that opens, click Allow. Nothing else is read or changed.", { title: "Hide only the icons you pick?", confirmLabel: "Continue" })) askAccess(drawState); }
     }, 1000);
     const showNew = onoff(H, "show_new"), hideOn = onoff(H, "enabled");
-    for (const c of [showNew, hideOn]) c.addEventListener("change", () => redrawLanes());
-    const out = [group("Hiding",
-      note("Experimental (macOS 27). A hidden app can show for a moment when it starts. Quitting Top Frame brings every icon back."),
-      row("Hide menu bar icons", "Pick the apps under Layout below. Hidden ones come back on reveal.", hideOn),
-      row("Keep other apps visible", "Off: every app that is not in Visible hides", showNew),
-      row("Hide only what I pick", "Lets Top Frame use macOS's own switch for each app. One click in the window that opens", wrapEl("pill", access, allow)),
-      row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
-      row("Clicks on the clock", "While other macOS items are hidden, the clock ignores clicks. On: Top Frame passes them on, so Notification Center opens. Needs Accessibility and Input Monitoring", axSwitch(H, "clock_click")),
-      row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
-    // Hover, click-away and middle click need a global mouse monitor, which macOS only delivers with
-    // Input Monitoring; without it they silently do nothing, so say so (#114).
-    const im = hide.input_monitoring === false ? wrapEl("perm-hint", note("Hover, middle click and click-away need Input Monitoring. macOS does not tell apps without it about mouse clicks in the menu bar."),
-      btn("Allow Input Monitoring", async () => { const r = await call("request_input_monitoring"); if (!done(r)) flash(errText(r)); else flash(r && r.input_monitoring ? "Input Monitoring allowed" : "Turn on Top Frame in System Settings › Privacy & Security › Input Monitoring"); }, "primary")) : null;
-    // The Input Monitoring hint sits in Reveal, next to the options that need it.
-    out.push(group("Reveal", ...(im ? [im] : []),
-      row("Reveal on hover", "Rest the pointer in the right part of the menu bar", onoff(H, "hover")),
-      adv(row("Hover delay", null, choose([...new Set([100, 200, 300, 500, 800, 1200, 2000, H.hover_delay_ms])].sort((a, b) => a - b).map((v) => [v, v < 1000 ? v + " ms" : v / 1000 + " s"]), H, "hover_delay_ms"))),
-      row("Middle click in the menu bar", "Reveals or hides, wherever you click in the bar", onoff(H, "middle_click")),
-      adv(row("Middle click reveals everything", "Always hidden apps too", onoff(H, "middle_click_all"))),
-      adv(row("Click empty menu bar space", "Reveals or hides. Clicks that open a menu or hit an icon are ignored", onoff(H, "empty_click"))),
-      adv(row("Right click empty menu bar space", "Reveals or hides too, the same as a left click there", onoff(H, "empty_right_click"))),
-      adv(row("Double-click empty menu bar space", "Reveals everything, Always hidden apps too", onoff(H, "empty_double"))),
-      adv(row("Hover width", "How much of the menu bar's right side reveals on hover", choose([...new Set([25, 45, 65, H.hover_width])].sort((a, b) => a - b).map((v) => [v, v + "%"]), H, "hover_width"))),
+    // Hover, click-away and the clicks need a global mouse monitor, which macOS only delivers with Input
+    // Monitoring; without it they silently do nothing, so say so (#114). Only once hiding is on and one of them is.
+    const MOUSE = ["hover", "middle_click", "click_away", "empty_click", "empty_right_click", "empty_double"];
+    const drawMouse = () => im.replaceChildren(...(hide.input_monitoring !== false || !H.enabled || !MOUSE.some((k) => H[k]) ? [] : [wrapEl("perm-hint",
+      note("Hover, middle click and hiding again on a click elsewhere do nothing yet: macOS has to let Top Frame notice the mouse in the menu bar. The chevron works without it."),
+      btn("Allow Input Monitoring", async () => {
+        const r = await call("request_input_monitoring");
+        if (!done(r)) return flash(errText(r));
+        if (r && r.input_monitoring) drawState({ input_monitoring: true });
+        flash(r && r.input_monitoring ? "Input Monitoring allowed" : "Turn on Top Frame in System Settings › Privacy & Security › Input Monitoring");
+      }, "primary"))]));
+    const mouse = (k) => { const c = onoff(H, k); c.addEventListener("change", drawMouse); return c; };
+    for (const c of [showNew, hideOn]) c.addEventListener("change", () => { redrawLanes(); drawMouse(); });
+    drawState({});
+    const out = [], back = group("Bringing icons back",
       row("Chevron in the menu bar", "Click reveals or hides, double-click reveals everything, ⌥-click only what is Always hidden", onoff(H, "chevron")),
       adv(row("Chevron style", null, choose([["chevron", "Chevrons"], ["wide", "Wide chevron"], ["arrow", "Arrow"], ["dots", "Dots"], ["twodots", "Two dots"], ["dot", "Dot"], ["smalldot", "Small dot"], ["eye", "Eye"], ["line", "Line"], ["circle", "Circle"], ["grid", "Grid"], ["panel", "Panel"]], H, "chevron_style"))),
       row("Chevron click", "The list opens an icon's menu without moving the rest of the bar", choose([["bar", "Brings the icons back"], ["list", "Lists them in a menu"]], H, "reveal_as", "bar")),
       adv(row("Chevron position", "Among Top Frame's own items", choose([[false, "Left end"], [true, "Right end"]], H, "chevron_right"))),
-      note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts.")));
+      im,
+      row("Reveal on hover", "Rest the pointer in the right part of the menu bar", mouse("hover")),
+      adv(row("Hover delay", null, choose([...new Set([100, 200, 300, 500, 800, 1200, 2000, H.hover_delay_ms])].sort((a, b) => a - b).map((v) => [v, v < 1000 ? v + " ms" : v / 1000 + " s"]), H, "hover_delay_ms"))),
+      adv(row("Hover width", "How much of the menu bar's right side reveals on hover", choose([...new Set([25, 45, 65, H.hover_width])].sort((a, b) => a - b).map((v) => [v, v + "%"]), H, "hover_width"))),
+      row("Middle click in the menu bar", "Reveals or hides, wherever you click in the bar", mouse("middle_click")),
+      adv(row("Middle click reveals everything", "Always hidden apps too", onoff(H, "middle_click_all"))),
+      adv(row("Click empty menu bar space", "Reveals or hides. Clicks that open a menu or hit an icon are ignored", mouse("empty_click"))),
+      adv(row("Right click empty menu bar space", "Reveals or hides too, the same as a left click there", mouse("empty_right_click"))),
+      adv(row("Double-click empty menu bar space", "Reveals everything, Always hidden apps too", mouse("empty_double"))),
+      row("Hide again after", "After Reveal. Reveal all stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
+      row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", mouse("click_away")),
+      note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts."));
     if (apps) {
       // Layout editor: drag app chips between the three sections (or use the arrow on a chip, or ← → on a focused chip).
       let from = null; // the section a dragged app comes from
@@ -4988,15 +4994,15 @@
         if (from) late = true; else draw();
         folderEditor?.refresh?.();
       });
-      const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
-      out.push(group("Layout", r1));
+      const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections, or click › on an app" + ((S.layouts?.folders || []).length ? ". Apps in a folder are further down" : "")), ...(laneApps().length > 8 ? [find] : []), lanes);
+      out.push(group("Apps", r1));
     }
     // System items (#657): the clock, Control Center and macOS's other items get the same three
     // sections as apps, one row each like System Settings › Menu Bar. Shown even when the app list
     // could not be read.
     H.system_always_hidden ||= [];
     const sysAt = (id) => (H.system_items.includes(id) ? "visible" : H.system_always_hidden.includes(id) ? "always" : "hidden");
-    out.push(group("System items", note("Always hidden items only come back with Reveal all. While one of these is hidden, macOS also takes away what it cannot keep: Focus, AirDrop, and apps that run from outside the Applications folder."), ...SYS.map(([id, label]) => {
+    out.push(group("System items", note("While one of these is hidden, macOS also hides Focus, AirDrop and apps that run from outside the Applications folder. Always hidden items only come back with Reveal all."), ...SYS.map(([id, label]) => {
       const r = row(label, null, select([["visible", "Visible"], ["hidden", "Hidden"], ["always", "Always hidden"]], () => sysAt(id), (to) => {
         H.system_items = H.system_items.filter((x) => x !== id); H.system_always_hidden = H.system_always_hidden.filter((x) => x !== id);
         if (to === "visible") H.system_items.push(id); else if (to === "always") H.system_always_hidden.push(id);
@@ -5005,19 +5011,22 @@
       return r;
     })));
     H.when_battery ||= ""; H.when_wifi ||= ""; H.show_on ||= []; H.live_activities ??= true;
-    out.push(group("When it matters", note("A hidden icon comes back by itself while it has something to say, and hides again after."),
+    out.push(back);
+    // The rest is for later: one line each, open where something is set.
+    out.push(fold(group("When it matters", note("A hidden icon comes back by itself while it has something to say, and hides again after."),
       row("Battery", null, choose([["", "Stays hidden"], ["battery", "On battery power"], ["below20", "Below 20 %"], ["below30", "Below 30 %"], ["below40", "Below 40 %"], ["charging", "While charging"], ["charging_or_low", "Charging, or below 20 %"]], H, "when_battery")),
       row("Wi-Fi", null, choose([["", "Stays hidden"], ["off_network", "When the network is gone"], ["off_network_or_hotspot", "Network gone, or on a phone's hotspot"]], H, "when_wifi")),
-      row("Live Activities", "macOS cannot show them while one of its own items is hidden. On: those items come back for as long as an activity runs", onoff(H, "live_activities"))));
-    out.push(whenGroup(H, apps || []));
-    out.push(orderGroup(), iconGroup(H, apps || []));
-    if (folderEditor) out.push(group("Folders & layouts", folderEditor));
+      row("Live Activities", "macOS cannot show them while one of its own items is hidden. On: those items come back for as long as an activity runs", onoff(H, "live_activities"))), !!(H.when_battery || H.when_wifi), "Show the battery when it is low, or Wi-Fi when it is gone"));
+    out.push(fold(whenGroup(H, apps || []), !!Object.keys(H.icon_when || {}).length, "Show any hidden icon while something you choose is true"));
+    out.push(fold(orderGroup(), false, "Move icons left or right"));
+    out.push(fold(iconGroup(H, apps || []), !!(Object.keys(H.icon_names || {}).length || Object.keys(H.icon_keys || {}).length), "A short name or a keyboard shortcut for one icon"));
+    if (folderEditor) out.push(fold(group("Folders & layouts", folderEditor), !!((S.layouts?.folders || []).length || Object.keys(S.layouts?.snapshots || {}).length), "Put apps in a folder, or save the menu bar for work and travel"));
     // Per-display bar (#265): AppKit has no per-screen status item, so Top Frame shows the item
     // list of the display hosting the menu bar. Everything here is the global `bar` unless a
     // display is named below.
     const MINIMAL_BAR = ["cpu", "mem", "clock"]; // what "minimal" means; the global bar is the rest
     const dispRows = el("div"), dispHide = el("div");
-    out.push(group("Hiding per display", dispHide, note("The display your pointer is on decides for all of them, because macOS shows the same icons on each.")));
+    out.push(fold(group("Hiding per display", dispHide, note("The display your pointer is on decides for all of them, because macOS shows the same icons on each.")), !!H.show_on.length, "Show every icon on a large display"));
     const displays = group("Bar per display",
       dispRows,
       note("macOS shows one menu bar item across displays, so Top Frame follows the display you are on. A display left off follows the full bar."));
@@ -5039,8 +5048,13 @@
         return row(d.name + (d.active ? " (this one)" : ""), null, box);
       }));
     })();
-    out.push(displays);
-    // The quick actions come first: they are what you open this page for most often.
+    out.push(fold(displays, !!Object.keys(S.bar_displays || {}).length, "Fewer of Top Frame's own readings on one display"));
+    out.push(fold(group("More about hiding",
+      row("Keep other apps visible", "Off: every app that is not in Visible hides, new ones too", showNew),
+      row("Hide only what I pick", "Lets Top Frame use macOS's own switch for each app. One click in the window that opens", wrapEl("pill", access, allow)),
+      row("Clicks on the clock", "While other macOS items are hidden, the clock ignores clicks. On: Top Frame passes them on, so Notification Center opens. Needs Accessibility and Input Monitoring", axSwitch(H, "clock_click"))),
+    H.show_new === false || !!H.clock_click, "New apps, macOS's permission, clicks on the clock"));
+    // The switch and the quick actions come first: they are what you open this page for most often.
     const now = el("div", "pill");
     [["hidden", "Hide now"], ["revealed", "Reveal"], ["all", "Reveal all"]].forEach(([m, label]) => now.append(btn(label, async () => {
       const picked = (H.hidden || []).length + H.always_hidden.length + (S.layouts?.folders || []).flatMap((f) => f.apps).length;
@@ -5048,7 +5062,10 @@
       if (ok(r)) { drawState(r); await pull(); afterSave(); } // the first hide switches hiding on
       flash(!ok(r) ? errText(r) : r.problem ? "Did not work as it should" : m === "hidden" && !picked && H.show_new !== false && H.system_items.length === SYS.length ? "Nothing is picked to hide yet" : "Done");
     })));
-    out.unshift(group(null, row("Right now", null, now), trouble, denied, goneToo));
+    out.unshift(group(null,
+      row("Hide menu bar icons", "Turn it on, then pick the icons below. Quitting Top Frame brings every icon back", hideOn),
+      row("Right now", "Reveal leaves out what is Always hidden", now), trouble, denied, goneToo,
+      note("Experimental: a hidden app can show for a moment when it starts, and a macOS update can break hiding.")));
     return out;
   }
 
