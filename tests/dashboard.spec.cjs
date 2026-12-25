@@ -1033,35 +1033,76 @@ test("Settings names the icons macOS takes away along with a system item, and sa
   await expect(page.getByText("macOS refused to hide icons: not permitted")).toBeVisible();
 });
 
-test("without Full Disk Access Settings says which icons go along and opens the pane that keeps them", async ({ page }) => {
+test("a pick waits for one click on Allow instead of taking other icons along", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.evaluate(() => {
     const invoke = window.__TAURI__.core.invoke;
-    window.asked = [];
+    window.allowed = false; window.asked = 0;
     window.__TAURI__.core.invoke = async (name, args) => {
-      if (args?.cmd === "open_privacy_pane") { window.asked.push(args.args.pane); return null; }
-      const r = await invoke(name, args);
-      return args?.cmd === "hide_status" ? { ...r, disk_access: false, gone_too: ["Sketchy", "Tiny Tool"] } : r;
+      const cmd = args?.cmd;
+      if (cmd === "hide_access") { window.asked++; setTimeout(() => { window.allowed = true; }, 200); }
+      const r = await invoke(name, cmd === "hide_access" ? { ...args, cmd: "hide_status" } : args);
+      const waits = { switch_access: false, disk_access: false, asks: true, gone_too: ["Sketchy", "Tiny Tool"] };
+      return cmd === "hide_status" || cmd === "hide_access" ? { ...r, ...(window.allowed ? { switch_access: true, asks: false, gone_too: [] } : waits) } : r;
     };
   });
   await page.getByRole("button", { name: "Hide icons" }).click();
-  const row = page.locator(".set", { has: page.getByText("Full Disk Access", { exact: true }) }).filter({ hasText: "Optional" }); // General has one too
   await page.getByRole("button", { name: "Turn on hiding" }).click(); // asks macOS again
-  await expect(row).toContainText("Not granted");
-  // The clock and Control Center are hidden in the sample settings: those take the others along with any permission.
-  await expect(page.getByText("Hidden by macOS as well now: Sketchy, Tiny Tool.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open Full Disk Access" })).toHaveCount(0);
-  for (const item of ["Clock", "Control Center"]) await page.locator(".sysrow", { hasText: item }).getByRole("combobox").selectOption("visible");
-  await page.getByRole("button", { name: "Open Full Disk Access" }).click();
-  await row.getByRole("button", { name: "Open System Settings" }).click();
-  await expect.poll(() => page.evaluate(() => window.asked)).toEqual(["disk", "disk"]);
-  // When macOS refuses the other way too, the same button is the way out.
+  const row = page.locator(".set", { has: page.getByText("Hide only what I pick", { exact: true }) });
+  await expect(row).toContainText("Not allowed");
+  const hint = page.locator(".perm-hint", { hasText: "macOS would also hide Sketchy, Tiny Tool" });
+  await expect(hint.getByRole("button", { name: "Allow" })).toBeVisible();
+  // The question comes with the next change, once, and "Continue" opens macOS's panel.
+  await page.locator(".sysrow", { hasText: "Clock" }).getByRole("combobox").selectOption("visible");
+  const dialog = page.getByRole("dialog", { name: "Hide only the icons you pick?" });
+  await expect(dialog).toContainText("click Allow");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect.poll(() => page.evaluate(() => window.asked)).toBe(1);
+  await expect(row).toContainText("Allowed");
+  await expect(row.getByRole("button", { name: "Allow" })).toBeHidden();
+  await expect(hint).toHaveCount(0);
+  await page.locator(".sysrow", { hasText: "Wi-Fi" }).getByRole("combobox").selectOption("hidden");
+  await page.waitForTimeout(1500);
+  await expect(dialog).toHaveCount(0);
+});
+
+test("a copy outside the Applications folder offers to move itself before macOS takes its icons along", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
   await page.evaluate(() => {
     const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async (name, args) => (args?.cmd === "hide_mode" ? { supported: true, mode: "hidden", disk_access: false, gone_too: [], problem: "macOS refused to hide icons: no" } : invoke(name, args));
+    window.moved = 0;
+    window.__TAURI__.core.invoke = async (name, args) => {
+      if (args?.cmd === "move_to_applications") { window.moved++; return null; }
+      const r = await invoke(name, args);
+      return args?.cmd === "hide_status" ? { ...r, misplaced: true, gone_too: [], problem: "Top Frame does not run from the Applications folder" } : r;
+    };
+  });
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Turn on hiding" }).click();
+  await page.locator(".perm-hint", { hasText: "does not run from the Applications folder" }).getByRole("button", { name: "Move to Applications" }).click();
+  await expect.poll(() => page.evaluate(() => window.moved)).toBe(1);
+  await page.locator(".sysrow", { hasText: "Wi-Fi" }).getByRole("combobox").selectOption("hidden");
+  const dialog = page.getByRole("dialog", { name: "Move Top Frame to Applications?" });
+  await expect(dialog).toContainText("The old copy goes to the Trash");
+  await dialog.getByRole("button", { name: "Move and reopen" }).click();
+  await expect.poll(() => page.evaluate(() => window.moved)).toBe(2);
+});
+
+test("when macOS refuses the other way too, Settings offers the switches", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "Turn on hiding" }).click();
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.asked = 0;
+    window.__TAURI__.core.invoke = async (name, args) => {
+      if (args?.cmd === "hide_access") { window.asked++; return invoke(name, { ...args, cmd: "hide_status" }); }
+      return args?.cmd === "hide_mode" ? { supported: true, mode: "hidden", switch_access: false, gone_too: [], problem: "macOS refused to hide icons: no" } : invoke(name, args);
+    };
   });
   await page.getByRole("button", { name: "Hide now" }).click();
-  await expect(page.locator(".perm-hint", { hasText: "macOS refused to hide icons: no" }).getByRole("button", { name: "Open Full Disk Access" })).toBeVisible();
+  await page.locator(".perm-hint", { hasText: "macOS refused to hide icons: no" }).getByRole("button", { name: "Allow" }).click();
+  await expect.poll(() => page.evaluate(() => window.asked)).toBe(1);
 });
 
 test("folder and snapshot names use in-app dialogs without browser prompts", async ({ page }) => {

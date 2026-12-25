@@ -226,14 +226,6 @@ mod imp {
         window_list().into_iter().map(|(layer, _, rect)| (layer, rect)).collect()
     }
 
-    /// How many of Top Frame's own status-item windows macOS has placed (status level, some
-    /// width). Other apps' status items do not count: the hide setup waits for ours (#74).
-    pub fn own_status_items_placed() -> usize {
-        let me = i64::from(std::process::id());
-        // An unplaced item sits at the bottom of the screen with no height (see `bar::unplaced`).
-        window_list().iter().filter(|(layer, pid, [_, _, w, h])| *layer == STATUS_LEVEL && *pid == me && *w > 0.0 && *h > 0.0).count()
-    }
-
     /// Whether Input Monitoring is granted. Without it the global monitor is installed but never
     /// called, so hover and click-away silently do nothing (#114).
     pub fn input_monitoring() -> bool {
@@ -406,9 +398,6 @@ mod imp {
     pub fn windows() -> Vec<(i64, [f64; 4])> {
         vec![]
     }
-    pub fn own_status_items_placed() -> usize {
-        0
-    }
     pub fn input_monitoring() -> bool {
         false
     }
@@ -426,10 +415,7 @@ mod imp {
     }
 }
 
-pub use imp::{
-    fullscreen_frontmost, input_monitoring, install, live, own_status_items_placed, request_input_monitoring, screen_frames, uninstall,
-    windows,
-};
+pub use imp::{fullscreen_frontmost, input_monitoring, install, live, request_input_monitoring, screen_frames, uninstall, windows};
 
 #[cfg(test)]
 mod tests {

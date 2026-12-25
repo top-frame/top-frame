@@ -1031,6 +1031,21 @@ struct Item {
 #[derive(Default)]
 pub struct Bar {
     items: Vec<Item>,
+    /// `update` drew them since they were made. Before that an item can seem to have nothing to show.
+    updated: bool,
+    /// When the last status item was made.
+    made: Option<Instant>,
+}
+
+impl Bar {
+    pub fn updated(&self) -> bool {
+        self.updated
+    }
+
+    /// Whether a status item was made within the last 3 s, so macOS may still be about to place it.
+    pub fn fresh(&self) -> bool {
+        self.made.is_some_and(|at| at.elapsed() < Duration::from_secs(3))
+    }
 }
 
 #[cfg(any(test, target_os = "macos"))]
@@ -1128,6 +1143,7 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
     for it in bar.items.drain(..) {
         app.remove_tray_by_id(it.tray.id().as_ref());
     }
+    (bar.updated, bar.made) = (false, Some(Instant::now()));
     let modules = item_modules(cfg);
     let (snap, view, ctx) = (
         Snapshot::default(),
@@ -1188,9 +1204,11 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
 
 /// Pushes fresh widgets. Main thread (AppKit drawing and status item calls). Only touches an
 /// item when its picture changed. `paused`: only the items that show no measurement are fresh, the
-/// others read `paused`.
+/// others read `paused`. Returns whether an item came back that had nothing to show: that is a new status item.
 #[cfg(target_os = "macos")]
-pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx, paused: bool) {
+pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx, paused: bool) -> bool {
+    let mut came = false;
+    bar.updated = true;
     // Status-item updates share one AppKit composition pass.
     let transaction = objc2::runtime::AnyClass::get(c"CATransaction");
     // SAFETY: CATransaction is a system class, on the main thread with a paired commit below.
@@ -1207,6 +1225,10 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
         let f = face_for(&it.module, cfg, s, v, ctx);
         if f.parts.is_empty() != it.parts.is_empty() {
             let _ = it.tray.set_visible(!f.parts.is_empty());
+            if !f.parts.is_empty() {
+                came = true;
+                bar.made = Some(Instant::now());
+            }
         }
         if f.parts.is_empty() {
             it.parts = f.parts;
@@ -1245,6 +1267,7 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
             let _: () = objc2::msg_send![class, commit];
         }
     }
+    came
 }
 
 /// Whether the menu bar is dark where this item sits. macOS decides by the wallpaper, not only by Dark Mode, and
@@ -1296,6 +1319,7 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>
     for it in bar.items.drain(..) {
         app.remove_tray_by_id(it.tray.id().as_ref());
     }
+    (bar.updated, bar.made) = (false, Some(Instant::now()));
     let mut builder = TrayIconBuilder::with_id(format!("bar-{MAIN}"))
         .show_menu_on_left_click(false)
         .on_tray_icon_event(click_handler(MAIN.to_string()))
@@ -1319,8 +1343,9 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>
 
 /// Windows and Linux: refreshes the tooltip with the bar's text, throttled like macOS's tips.
 #[cfg(not(target_os = "macos"))]
-pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx, paused: bool) {
-    let Some(it) = bar.items.first_mut() else { return };
+pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx, paused: bool) -> bool {
+    bar.updated = true;
+    let Some(it) = bar.items.first_mut() else { return false };
     let f = if paused { Face { parts: Vec::new(), tip: "Top Frame: monitoring is paused".into() } } else { face_for(MAIN, cfg, s, v, ctx) };
     if tip_due(&it.tip, &f.tip, it.tip_at.elapsed()) {
         // Windows caps a tooltip at 127 characters.
@@ -1329,6 +1354,7 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
         it.tip = f.tip;
         it.tip_at = Instant::now();
     }
+    false
 }
 
 /// Screen rectangle of the leftmost status item macOS placed, to anchor the dashboard when it is
@@ -1354,7 +1380,12 @@ fn draws(it: &Item) -> bool {
 /// Whether macOS actually placed this item: a placed item has a real frame with height, never the
 /// bottom-of-screen `x = 0` a dropped item gets. An unknown rect variant counts as placed.
 fn placed(it: &Item) -> bool {
-    it.tray.rect().ok().flatten().is_some_and(|r| {
+    tray_placed(&it.tray)
+}
+
+/// See `placed`.
+pub fn tray_placed(tray: &TrayIcon) -> bool {
+    tray.rect().ok().flatten().is_some_and(|r| {
         let (h, x) = match (r.size, r.position) {
             (tauri::Size::Physical(s), tauri::Position::Physical(p)) => (s.height as f64, p.x as f64),
             (tauri::Size::Logical(s), tauri::Position::Logical(p)) => (s.height, p.x),

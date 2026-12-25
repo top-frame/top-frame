@@ -196,6 +196,12 @@ mod tray {
         });
     }
 
+    /// The folders whose status item macOS has not placed (see `bar::unplaced_modules`). Main thread only.
+    pub fn unplaced() -> Vec<String> {
+        let missing = |t: &&TrayIcon| !crate::bar::tray_placed(t);
+        TRAYS.with(|trays| trays.borrow().iter().filter(missing).map(|t| t.id().as_ref().to_owned()).collect())
+    }
+
     /// Menu items represent apps by bundle id. No private status-item handles cross this boundary.
     pub fn sync_tray(app: &AppHandle, config: &Layouts, show: bool) -> tauri::Result<()> {
         TRAYS.with(|trays| {
@@ -273,7 +279,12 @@ mod tray {
 }
 
 #[cfg(target_os = "macos")]
-pub use tray::sync_tray;
+pub use tray::{sync_tray, unplaced};
+
+#[cfg(not(target_os = "macos"))]
+pub fn unplaced() -> Vec<String> {
+    vec![]
+}
 
 /// Windows and Linux: folders are a macOS menu bar feature for now, so none are shown.
 #[cfg(not(target_os = "macos"))]

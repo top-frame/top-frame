@@ -957,6 +957,60 @@ pub fn restore_interrupted_update(bundle: &std::path::Path) -> bool {
     std::fs::rename(&old, &dest).is_ok()
 }
 
+/// Copies the app at `bundle` into `folder` as `Top Frame.app` and returns its new place. macOS treats an app that runs
+/// from elsewhere differently (see `hide::own_goes`). An older copy of Top Frame there is replaced, a newer one is used
+/// as it is, and another app is left alone. The copy it was made from stays: see `trash`.
+pub fn copy_to_applications(bundle: &std::path::Path, folder: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    use std::fs;
+    if UPDATING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("an update is in progress, try again in a minute".into());
+    }
+    let _guard = UpdateGuard;
+    let ok = |cmd: &str, args: &[&std::ffi::OsStr]| quiet(Command::new(cmd).args(args)).status().is_ok_and(|s| s.success());
+    let info = |app: &std::path::Path, key: &str| plist_value(&app.join("Contents/Info.plist"), key);
+    let (target, staged, old) = (folder.join("Top Frame.app"), folder.join(".TopFrame-move.app"), folder.join(".TopFrame-previous.app"));
+    let there = target.symlink_metadata().is_ok();
+    if there {
+        if info(&target, "CFBundleIdentifier") != info(bundle, "CFBundleIdentifier") {
+            return Err(format!("{} is another app", target.display()));
+        }
+        let version = |app| info(app, "CFBundleShortVersionString").unwrap_or_default();
+        if is_newer(&version(&target), &version(bundle)) {
+            return Ok(target);
+        }
+    }
+    let _ = fs::remove_dir_all(&staged);
+    let copied = ok("/usr/bin/ditto", &["--noqtn".as_ref(), bundle.as_os_str(), staged.as_os_str()])
+        && ok("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), staged.as_os_str()]);
+    if !copied {
+        let _ = fs::remove_dir_all(&staged);
+        return Err(format!("could not copy Top Frame to {}. Drag it there in the Finder", folder.display()));
+    }
+    if there {
+        let _ = fs::remove_dir_all(&old);
+        fs::rename(&target, &old).map_err(|e| e.to_string())?;
+    }
+    if let Err(e) = fs::rename(&staged, &target) {
+        let _ = fs::rename(&old, &target);
+        let _ = fs::remove_dir_all(&staged);
+        return Err(e.to_string());
+    }
+    if there {
+        let _ = fs::remove_dir_all(&old);
+    }
+    Ok(target)
+}
+
+/// Puts a file or folder into the Trash. False when macOS does not let it, as on a disk image.
+#[cfg(target_os = "macos")]
+pub fn trash(path: &std::path::Path) -> bool {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    crate::platform::proc::autorelease(|| {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+        NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, None).is_ok()
+    })
+}
+
 /// Opens `bundle` again once this process has exited (after an update).
 pub fn relaunch_after_exit(bundle: &std::path::Path) {
     let _ = quiet(

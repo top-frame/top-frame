@@ -453,7 +453,8 @@ Top Frame works without any of these. macOS asks when you turn on the feature th
 | Input Monitoring | Showing hidden icons on hover or middle click, hiding them when you click elsewhere |
 | Location Services | The name of your Wi-Fi network. macOS ties the two together; your location is never read |
 | Calendars, Reminders *(5.0)* | The Next meeting and Reminders readings. Read only |
-| Full Disk Access *(5.0)* | Hiding only the icons you pick, and the Focus reading. Without it, macOS also hides Focus, AirDrop and apps outside the Applications folder while something is hidden |
+| Menu bar switches *(5.0.6)* | Hiding only the icons you pick. Top Frame opens the window for it: one click on **Allow** |
+| Full Disk Access *(5.0)* | The Focus reading |
 | Your password, once | Installing the **power helper**: closed lid, Lid action, Scheduled power, Low Power Mode. Changing DNS asks every time |
 
 The power helper is a small background service that runs as administrator and accepts only a
@@ -490,7 +491,7 @@ How the pieces fit together, and what each process is allowed to do: **[docs/SEC
 
 ## Transparency and limits
 
-- **Icon hiding is experimental.** It works per app and needs macOS 27. With Full Disk Access, apps you pick go by macOS's own switch under System Settings › Menu Bar, which Top Frame puts back when it quits. Without it, and always for the clock, the other system items and *Keep other apps visible* off, hiding goes by a private API (`MenuBarClientCore`, the same mechanism Dimble relies on), which also takes away Focus, AirDrop and apps that run from outside the Applications folder. Apple may change either in any point release. Hotkeys, `topframe reveal` and `topframe://reveal-all` always work, even if the icons are gone.
+- **Icon hiding is experimental.** It works per app and needs macOS 27. Apps you pick go by macOS's own switch under System Settings › Menu Bar, which Top Frame puts back when it quits. macOS wants one click on **Allow** for that. Until then a pick that would take other icons along stays visible. The clock, the other system items and *Keep other apps visible* off go by a private API (`MenuBarClientCore`, the same mechanism Dimble relies on), which also takes away Focus, AirDrop and apps that run from outside the Applications folder. Apple may change either in any point release. Hotkeys, `topframe reveal` and `topframe://reveal-all` always work, even if the icons are gone.
 - **Not notarized.** The build is ad-hoc signed; see the Gatekeeper note above.
 - **Apple silicon first.** Release builds are universal but have only been tested on arm64.
 - **macOS first; Windows and Linux are previews.** Since 2.0 each release ships a Windows installer (`setup.exe`, `msi`) and Linux packages (`deb`, `AppImage`). They are built and tested in CI but not yet tried by hand, and they have one tray icon, no icon hiding, no Wi-Fi details, no charge control and no plugins; temperatures and fans are read on Linux only. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md).

@@ -1990,15 +1990,12 @@ pub fn remove_one(app: &AppHandle, id: &str) -> bool {
 
 /// Create (or re-create) one plugin's status item and nothing else. Call after `remove_one`
 /// and a short pause, so macOS sees one item go and one item arrive rather than a burst.
-///
-/// An item created while icon hiding is asserted is never placed (it has no window), so the
-/// hiding is lifted for the moment the item is made and put back once it is on the bar.
 pub fn place_one(app: &AppHandle, list: &Value, id: &str) -> tauri::Result<bool> {
     let visible = bar_plugins(list);
     let order: Vec<&str> = visible.iter().filter_map(|p| p["id"].as_str()).collect();
     let Some(plugin) = visible.iter().find(|p| p["id"].as_str() == Some(id)) else { return Ok(false) };
     let Some(parts) = tray_parts(app, id, plugin)? else { return Ok(false) };
-    with_icons_shown(app, || {
+    placing(app, || {
         let shown = PluginTray { id: id.to_string(), tray: build_tray(app, id, parts)?, shows: plugin.clone() };
         PLUGIN_TRAYS.with(|trays| {
             let mut trays = trays.borrow_mut();
@@ -2012,18 +2009,11 @@ pub fn place_one(app: &AppHandle, list: &Value, id: &str) -> tauri::Result<bool>
     })
 }
 
-/// Runs `make`, which creates status items. macOS never places an item that is created while the allow-list
-/// is held, so that is lifted meanwhile and put back once the items are on the bar, also when `make` fails.
-fn with_icons_shown<T>(app: &AppHandle, make: impl FnOnce() -> tauri::Result<T>) -> tauri::Result<T> {
-    let mode = crate::hide::mode();
-    let lifted = crate::hide::is_active();
-    if lifted {
-        crate::hide::lift();
-    }
+/// Runs `make`, which creates status items, and sees to it that macOS places them when an allow-list is held.
+fn placing<T>(app: &AppHandle, make: impl FnOnce() -> tauri::Result<T>) -> tauri::Result<T> {
     let made = make();
-    // In Mode::All only a meeting holds a list, and gets its bare bar back the same way.
-    if lifted {
-        crate::app::hide_after_placed(app, mode);
+    if crate::hide::is_active() {
+        crate::app::hide_after_placed(app, crate::hide::mode());
     }
     made
 }
@@ -2054,7 +2044,7 @@ pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
             Ok(())
         });
     }
-    with_icons_shown(app, || {
+    placing(app, || {
         reset_trays(app);
         let mut built = Vec::new();
         let made = visible.iter().zip(&ids).rev().try_for_each(|(plugin, id)| {
@@ -2085,6 +2075,11 @@ fn set_face(tray: &TrayIcon, face: crate::widget::Img) {
 /// Where macOS put each plugin status item, for diagnostics (`topframe plugin_rects`).
 pub fn rects() -> Vec<Value> {
     PLUGIN_TRAYS.with(|trays| trays.borrow().iter().map(|t| json!({"id": t.id, "rect": t.tray.rect().ok().flatten()})).collect())
+}
+
+/// The plugins whose status item macOS has not placed (see `bar::unplaced_modules`). Main thread only.
+pub fn unplaced() -> Vec<String> {
+    PLUGIN_TRAYS.with(|trays| trays.borrow().iter().filter(|t| !crate::bar::tray_placed(&t.tray)).map(|t| t.id.clone()).collect())
 }
 
 /// Resolve only links validated during the latest tray synchronization.

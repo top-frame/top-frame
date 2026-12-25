@@ -5,6 +5,30 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.0.6
+
+**Hiding one icon hides that icon and nothing else.** Hiding was measured again on a real macOS 27 menu bar, next to how
+Dimble does it, and three things were wrong.
+
+### Fixed
+
+- **Hiding the clock no longer takes CPU, RAM and the rest of Top Frame along.** macOS did that to every copy that runs from
+  outside the Applications folder. Such a copy now leaves the clock alone and offers to move itself to Applications. One
+  click, and it opens again with the clock hidden and its own icons in place.
+- **A pick never takes other icons along.** macOS wants your permission before an app may switch off single icons. Until now
+  that meant Full Disk Access, and without it other icons went as well. Now it is one click: Top Frame opens a window, you
+  click **Allow**. Until then a pick that would take others along stays visible, and Settings says so.
+- **No more flashing.** Each change to what is hidden showed every hidden icon for half a second, and adding a module or a
+  plugin showed them for about three. Now only the icon you change moves.
+- Hiding starts right after Top Frame does, not three seconds later, and waits for all of its icons instead of the first.
+- An icon that macOS can only hide together with others stays, and Settings names it.
+
+### Good to know
+
+- After an update macOS can forget the permission. Top Frame then asks again, and icons you picked show until you allow it.
+- Hiding one of macOS's own items, such as the clock, still takes along Focus, AirDrop and other apps that run from outside
+  the Applications folder. macOS offers no way around that. Settings names those apps.
+
 ## 5.0.5
 
 - **Readable on a dark menu bar:** a coloured part, such as the ping status dot or an emoji icon, made the text and charts
