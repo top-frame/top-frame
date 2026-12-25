@@ -4410,20 +4410,26 @@
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     // What macOS makes of the settings: whether it refuses to hide, and which icons it takes away on top.
-    const trouble = el("div"), goneToo = el("div");
+    const trouble = el("div"), goneToo = el("div", "also"), disk = el("span", "chip");
+    const openDisk = () => call("open_privacy_pane", { pane: "disk" }).then(failToast);
     const drawState = (status) => {
       Object.assign(hide, status);
       trouble.replaceChildren(...(hide.problem ? [note(hide.problem, true)] : []));
-      goneToo.replaceChildren(...(hide.gone_too?.length ? [note("Hidden by macOS as well now: " + hide.gone_too.join(", ") + ".")] : []));
+      disk.className = "chip" + (hide.disk_access ? "" : " warn"); disk.textContent = hide.disk_access ? "Granted" : "Not granted";
+      const names = (hide.gone_too || []).join(", "), also = `Hidden by macOS as well now: ${names}.`;
+      // Hiding a system item or everything that is not in Visible takes the others along with any permission.
+      const helps = !hide.disk_access && H.show_new !== false && H.system_items.length === SYS.length;
+      goneToo.replaceChildren(...(!names ? [] : !helps ? [note(also)] : [wrapEl("perm-hint", note(also + " With Full Disk Access, only the icons you pick go. Or move these apps to the Applications folder."), btn("Open Full Disk Access", openDisk, "primary"))]));
     };
     drawState({});
     afterSave = () => setTimeout(async () => { if (!goneToo.isConnected) return; const s = await call("hide_status"); if (ok(s)) drawState(s); }, 1000);
     const showNew = onoff(H, "show_new"), hideOn = onoff(H, "enabled");
     for (const c of [showNew, hideOn]) c.addEventListener("change", () => redrawLanes());
     const out = [group("Hiding",
-      note("Experimental (macOS 27). Top Frame hides an app you pick with that app's own switch in System Settings › Menu Bar, so no other icon goes with it. It can show for a moment when that app starts. Quitting Top Frame brings every icon back."),
+      note("Experimental (macOS 27). A hidden app can show for a moment when it starts. Quitting Top Frame brings every icon back."),
       row("Hide menu bar icons", "Pick the apps under Layout below. Hidden ones come back on reveal.", hideOn),
       row("Keep other apps visible", "Off: every app that is not in Visible hides", showNew),
+      row("Full Disk Access", "Optional. With it, only the icons you pick go. Without it, macOS also hides Focus, AirDrop and apps that run from outside the Applications folder", wrapEl("pill", disk, btn("Open System Settings", openDisk, "mini"))),
       row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
     // Hover, click-away and middle click need a global mouse monitor, which macOS only delivers with
@@ -4501,7 +4507,7 @@
     // could not be read.
     H.system_always_hidden ||= [];
     const sysAt = (id) => (H.system_items.includes(id) ? "visible" : H.system_always_hidden.includes(id) ? "always" : "hidden");
-    out.push(group("System items", note("Always hidden items only come back with Reveal all. While one of these is hidden, macOS also takes away what it cannot keep: Focus, AirDrop, and apps that run from outside the Applications folder."), goneToo, ...SYS.map(([id, label]) => {
+    out.push(group("System items", note("Always hidden items only come back with Reveal all. While one of these is hidden, macOS also takes away what it cannot keep: Focus, AirDrop, and apps that run from outside the Applications folder."), ...SYS.map(([id, label]) => {
       const r = row(label, null, select([["visible", "Visible"], ["hidden", "Hidden"], ["always", "Always hidden"]], () => sysAt(id), (to) => {
         H.system_items = H.system_items.filter((x) => x !== id); H.system_always_hidden = H.system_always_hidden.filter((x) => x !== id);
         if (to === "visible") H.system_items.push(id); else if (to === "always") H.system_always_hidden.push(id);
@@ -4542,7 +4548,7 @@
       if (ok(r)) { drawState(r); await pull(); afterSave(); } // the first hide switches hiding on
       flash(!ok(r) ? errText(r) : r.problem ? "Did not work as it should" : m === "hidden" && !picked && H.show_new !== false && H.system_items.length === SYS.length ? "Nothing is picked to hide yet" : "Done");
     })));
-    out.unshift(group(null, row("Right now", null, now), trouble));
+    out.unshift(group(null, row("Right now", null, now), trouble, goneToo));
     return out;
   }
 
@@ -4923,13 +4929,16 @@
     const paint = (chip, granted, text) => { chip.className = "chip" + (granted ? "" : " warn"); chip.textContent = text; };
     const im = ok(ctxData.hide) ? ctxData.hide.input_monitoring === true : null;
     const imChip = el("span", "chip"); paint(imChip, im === true, im == null ? "Unknown" : im ? "Granted" : "Not granted");
+    const disk = ok(ctxData.hide) ? ctxData.hide.disk_access : null, diskChip = el("span", "chip");
+    paint(diskChip, disk === true, disk == null ? "Unknown" : disk ? "Granted" : "Not granted");
     const locChip = el("span", "chip warn", "Checking…");
     const locText = { allowed: ["Granted", true], ask: ["Not asked yet", false], denied: ["Not granted", false], off: ["Location Services off", false] };
     call("location_status").then((s) => { const [text, granted] = locText[s] || ["Unknown", false]; paint(locChip, granted, text); });
     const g = group("Permissions",
       row("Input Monitoring", "Hover, middle click and click-away in the menu bar", wrapEl("pill", imChip, btn("Open System Settings", () => call("open_privacy_pane", { pane: "input" }).then(failToast), "mini"))),
       row("Location Services", "Only for the Wi-Fi network name. Top Frame never reads where you are", wrapEl("pill", locChip, btn("Open System Settings", () => call("open_privacy_pane", { pane: "location" }).then(failToast), "mini"))),
-      note("Full Disk Access is not requested. Top Frame's Time Machine status reads do not need it."));
+      row("Full Disk Access", "Hiding only the icons you pick, and the Focus reading", wrapEl("pill", diskChip, btn("Open System Settings", () => call("open_privacy_pane", { pane: "disk" }).then(failToast), "mini"))),
+      note("All of these are optional."));
     g.id = "permissions";
     return g;
   }

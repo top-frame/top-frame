@@ -727,6 +727,7 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .plugin-env-fields label { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
 .plugin-env-clear { display: inline-flex; gap: 4px; align-items: center; color: var(--fg2); font-size: 11px; }
 .perm-hint { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.also > .perm-hint { padding-bottom: 10px; } /* the last thing in its card */
 
 /* A portable build hides the controls that need macOS (see platformNote in app.js). */
 .portable [data-mac] { display: none !important; }

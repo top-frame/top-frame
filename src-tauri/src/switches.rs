@@ -21,6 +21,9 @@
 //! are added in the same moment, so that takes two steps. And an icon that macOS takes from behind a switch that is off
 //! stays hidden, so it has to be put back before the switch goes on.
 //!
+//! macOS keeps this list from apps without Full Disk Access, and since macOS 27 it does not even ask. Without that the
+//! allow-list has to do for everything.
+//!
 //! The switches outlive Top Frame, unlike an allow-list. So every app it switches off is written to a file
 //! first, and switched on again when Top Frame quits or, after a crash, when it starts the next time.
 
@@ -359,9 +362,9 @@ pub fn holding() -> bool {
     !lock(&LEDGER).off.is_empty()
 }
 
-pub use imp::gone_with_a_list;
 #[cfg(target_os = "macos")]
 pub use imp::usable;
+pub use imp::{gone_with_a_list, no_access};
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -426,6 +429,18 @@ mod imp {
         calls().is_some()
     }
 
+    /// For the end-to-end test: behaves like a Mac that refuses. CI Macs run without that protection.
+    fn refused() -> bool {
+        std::env::var_os("TOPFRAME_NO_DISK_ACCESS").is_some()
+    }
+
+    /// Whether Top Frame has no Full Disk Access. No call tells, so this opens a file that takes it. The list itself is
+    /// only tried on macOS 27: older ones ask the user about it, and wait for the answer.
+    pub fn no_access() -> bool {
+        let open = || std::fs::File::open("/Library/Application Support/com.apple.TCC/TCC.db").is_ok();
+        refused() || !open() && !(crate::hide::supported() && raw().is_ok())
+    }
+
     fn container() -> Result<CFString, String> {
         let home = crate::platform::proc::home().ok_or("no home folder")?;
         Ok(CFString::new(&home.join("Library/Group Containers").join(DOMAIN).to_string_lossy()))
@@ -433,7 +448,7 @@ mod imp {
 
     /// The list, in containers that can be changed, and the format it is stored in.
     fn raw() -> Result<(CFType, CFPropertyListFormat), String> {
-        let (copy, _, synchronize) = calls().ok_or("this macOS does not let its list of menu bar apps be read")?;
+        let (copy, _, synchronize) = calls().filter(|_| !refused()).ok_or("this macOS does not let its list of menu bar apps be read")?;
         let (domain, key, group) = (CFString::from_static_string(DOMAIN), CFString::from_static_string(KEY), container()?);
         // SAFETY: live strings and Apple's own constants; the value is ours under the create rule.
         let value = unsafe {
@@ -572,7 +587,12 @@ mod imp {
 
     /// The running programs whose icons go as soon as an allow-list is held, whatever it says: (bundle id, name).
     pub fn gone_with_a_list() -> Vec<(Option<String>, String)> {
-        let Ok(bar) = Os.read() else { return vec![] };
+        let Ok(bar) = Os.read() else {
+            // macOS keeps the list to itself. The ones it knows by path are still easy to tell, but not who has an icon.
+            let by_path = |(path, id, _): Running| id.filter(|id| matches!(icon_of(&path, id), Place::Path(_)));
+            let ids: Vec<String> = running().into_iter().filter_map(by_path).collect();
+            return crate::hide::accessory_names(&ids).into_iter().map(|(id, name)| (Some(id), name)).collect();
+        };
         let icons = bar.entries.iter().filter(|e| e.allowed).flat_map(|e| &e.icons);
         let programs: Vec<&String> = icons.filter_map(|i| if let Place::Path(path) = &i.place { Some(path) } else { None }).collect();
         running().into_iter().filter(|(path, ..)| programs.contains(&path)).map(|(_, id, name)| (id, name)).collect()
@@ -594,6 +614,9 @@ mod imp {
     }
     pub fn gone_with_a_list() -> Vec<(Option<String>, String)> {
         vec![]
+    }
+    pub fn no_access() -> bool {
+        true
     }
 }
 

@@ -71,8 +71,10 @@ pub struct Status {
     pub counts: Counts,
     /// Why hiding does not work as it should (see `problem`).
     pub problem: Option<String>,
-    /// Apps whose icons macOS takes away too, because these settings need the allow-list.
+    /// Apps whose icons macOS takes away too, because the allow-list is held.
     pub gone_too: Vec<String>,
+    /// Whether Top Frame has Full Disk Access. Without it only the allow-list can hide an app.
+    pub disk_access: bool,
 }
 
 /// The allow-list is needed right now, whether or not macOS holds it.
@@ -341,7 +343,16 @@ fn switch_off(off: &HashSet<String>) -> (Vec<String>, bool) {
         Ok(left) if left == switches::Left::default() => (false, vec![]),
         Ok(left) => without_switch(left, &running_ids(), imp::is_regular),
         Err(e) => {
-            eprintln!("topframe: hide: {e}");
+            // Without Full Disk Access that is how it is, and Settings says so. It only matters for icons that are
+            // still off from when Top Frame had it.
+            if !switches::no_access() {
+                eprintln!("topframe: hide: {e}");
+            } else if switches::holding() {
+                let how = "Top Frame no longer has Full Disk Access. Allow it again, or switch them on in System Settings › Menu Bar";
+                *lock(&UNSWITCHED) = Some(how.into());
+            } else {
+                *lock(&UNSWITCHED) = None;
+            }
             (false, running_ids().into_iter().filter(|id| off.contains(id)).collect())
         }
     };
@@ -507,6 +518,7 @@ pub fn status(cfg: &HideSettings) -> Status {
         input_monitoring: crate::mouse::input_monitoring(),
         problem: problem(),
         gone_too: if listed { unasked(cfg, switches::gone_with_a_list()) } else { vec![] },
+        disk_access: !switches::no_access(),
     }
 }
 

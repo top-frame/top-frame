@@ -183,6 +183,23 @@ echo "== an app that is nothing but its icon lives on"
 bundle /Applications/IconI.app test.icon.i extra "$(colour i)"; open -n -g /Applications/IconI.app; TRIES=24 soon swiftui i+; before=$(pgrep -f IconI.app)
 only test.icon.i; soon swiftui-pick a+ b+ c+ d+ e+ i-; sleep 3; topframe reveal; soon swiftui-reveal i+; topframe hide; soon swiftui-hide i-; stop; soon swiftui-stopped i+
 [ -n "$before" ] && [ "$(pgrep -f IconI.app)" = "$before" ] && echo "PASS it still runs" || result "FAIL it ran as '$before' and runs as '$(pgrep -f IconI.app)' now"
+echo "== a Mac that keeps its list of switches to itself, as each one does without Full Disk Access: the allow-list hides instead"
+# macOS then takes along what runs from outside the Applications folder: c, d and e.
+pkill -f IconI.app; export TOPFRAME_NO_DISK_ACCESS=1
+settings 5 '{"enabled":true,"hidden":["test.icon.a"],"auto_rehide_s":3,"click_away":false}'; start
+soon list-pick a- b+ c- d- e- time+; still list-pick-stays a- b+ c- d- e- time+; own
+state=$(ask hide_status); case $state in *'"problem":null'*'"gone_too":['*IconC*IconD*'"disk_access":false'*) echo "PASS names them and how to keep them";; *) result "FAIL status: $state";; esac
+topframe reveal; soon list-reveal a+ b+ c+ d+ e+; soon list-again a- b+ c- d- e-
+topframe reveal-all; soon list-reveal-all a+ b+ c+ d+ e+; topframe move test.icon.b hidden; soon list-second-pick a- b- time+
+topframe move test.icon.a visible; soon list-first-visible a+ b-; topframe move test.icon.b always-hidden; topframe reveal; soon list-reveal-keeps-always a+ b-
+topframe reveal-all; soon list-reveal-all-always a+ b+ c+ d+ e+; topframe hide; soon list-hide a+ b-
+topframe mode meeting; soon list-meeting a- b- c- d- e- time+; topframe mode off; soon list-after-meeting a+ b-; own
+pkill -f IconA.app; sleep 1; launch /Applications/IconA.app/Contents/MacOS/icon; soon list-app-starts a+ b-
+stop; soon list-stopped a+ b+ c+ d+ e+
+settings 5 '{"enabled":false,"hidden":["test.icon.a"]}'; start; soon list-not-yet a+ b+ c+ d+ e+
+topframe toggle; soon list-first-use a- b+; own; topframe toggle; soon list-toggled a+ b+ c+ d+ e+
+topframe hide; soon list-before-crash a- b+; kill -9 "$pid"; soon list-crashed a+ b+ c+ d+ e+
+unset TOPFRAME_NO_DISK_ACCESS
 [ "$fails" = 0 ] && echo "All right." || { echo "$fails wrong. What Top Frame said:"; grep -v '^chevron\|^cpu\|status items' app.txt | tail -60; }
 pkill -f 'Icon[A-J]2*.app'; pkill -f "$work/icon"
 exit $((fails > 0))

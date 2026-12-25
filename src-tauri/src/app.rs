@@ -5196,6 +5196,9 @@ fn watch_apps(app: &AppHandle) {
             if mode == hide::Mode::All || !hide::is_active() && hide::settling() {
                 return;
             }
+            if mode == hide::Mode::Hidden {
+                announce_access(&st, &rules);
+            }
             let unfinished = hide::unfinished();
             let (fresh, again) = WATCH.with(|w| {
                 let mut w = w.borrow_mut();
@@ -5232,6 +5235,40 @@ fn announce_problem() {
         if !TOLD.swap(true, Relaxed) {
             alerts::notify("Hide icons", &why);
         }
+    }
+}
+
+/// Says when macOS takes other icons away with the picked ones, because Top Frame has no Full Disk Access: the first
+/// time that happens, and when it had access before. macOS ties that to one build of an app without a developer's
+/// signature, so an update can end it. Looked at once per run.
+fn announce_access(st: &AppState, rules: &HideSettings) {
+    static LOOKED: AtomicBool = AtomicBool::new(false);
+    if LOOKED.swap(true, Relaxed) {
+        return;
+    }
+    let file = st.data_dir.join("full-disk-access");
+    let before = std::fs::read_to_string(&file).unwrap_or_default();
+    let status = hide::status(rules);
+    let now = match status.disk_access {
+        true => "yes",
+        false if before == "yes" || !status.gone_too.is_empty() => "no",
+        false => return,
+    };
+    if before == now || std::fs::write(&file, now).is_err() || status.disk_access {
+        return;
+    }
+    if before == "yes" {
+        alerts::notify(
+            "Top Frame lost Full Disk Access",
+            "Other icons can go with the ones you pick now. An update can cause this: switch Top Frame off and on again in \
+             System Settings › Privacy & Security › Full Disk Access.",
+        );
+    } else {
+        let mut names = status.gone_too;
+        let more = names.split_off(names.len().min(3)).len();
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        let text = format!("macOS also hides {}{more}. Settings › Hide icons says how to keep them.", names.join(", "));
+        alerts::notify("Other icons are hidden too", &text);
     }
 }
 
@@ -7663,6 +7700,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         // The System Settings panes the Permissions group opens: a fixed list, never a free-form address.
         "open_privacy_pane" => match str_arg(&args, "pane")? {
             "input" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"),
+            "disk" => open_with_system("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"),
             "location" => open_with_system(wifi::location::SETTINGS_URL),
             "calendars" => open_with_system(personal::CALENDAR_SETTINGS),
             "reminders" => open_with_system(personal::REMINDERS_SETTINGS),

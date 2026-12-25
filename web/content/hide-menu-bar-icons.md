@@ -46,7 +46,7 @@ All of these remove the icon for good. You cannot look at it for a moment and ha
 - **It needs macOS 27.** On macOS 12 to 26 Top Frame runs, but cannot hide other apps' icons.
 - **It is experimental.** It uses interfaces Apple does not document, so a macOS update can break it. Quitting Top Frame always brings every icon back.
 - **It works per app.** Two icons of the same app go together.
-- **Hiding one of macOS's own items hides more.** If you hide the clock or Wi-Fi, macOS also takes away Focus, AirDrop and the icons of apps that run from outside the Applications folder. Hiding apps does not do that.
+- **Some other icons can go too.** While something is hidden, macOS also takes away Focus, AirDrop and the icons of apps that run from outside the Applications folder. Turn on **Full Disk Access** for Top Frame in System Settings › Privacy & Security, and an app you hide goes alone. Hiding one of macOS's own items, such as the clock, takes the others along in any case.
 - An app you just started can flash its icon for a moment.
 
 On an older macOS, a dedicated app is the better choice: [Ice](https://github.com/jordanbaird/Ice) is free and needs macOS 14, and Bartender 7 supports macOS 26 and 27.
