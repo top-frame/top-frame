@@ -42,7 +42,7 @@ macOS 27 only. There are two ways to hide an icon, because each does what the ot
 Four things change what the rules say, each only while its setting is on:
 
 - `moments.rs` brings Battery and Wi-Fi back while they matter, shows one icon alone for a few seconds, and lets a display show everything (`follow_displays` looks three times a second which display the pointer is on).
-- `when.rs` holds the conditions of your own, for icons and for switching layouts. The decisions are pure: `needs` tells the sampler what to read for the conditions in use, `when_tick` hands the readings in, and an answer has to last five seconds before something goes away or the layout changes.
+- `when.rs` holds the conditions of your own, for icons and for switching layouts and modes. The decisions are pure: `needs` tells the sampler what to read for the conditions in use, `when_tick` hands the readings in, and an answer has to last five seconds before something goes away or the layout changes.
 - `liveact.rs` lets go of the allow-list while a Live Activity runs, because macOS draws none as long as a list is held. macOS tells about them only in its log, so `log stream` runs with a narrow filter, and only while a list is wanted.
 - `axbar.rs` finds real icons through the Accessibility tree of MenuBarAgent, and clicks them or moves them with a ⌘-drag. It asks for Accessibility the first time it is needed and does nothing until then.
 

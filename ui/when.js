@@ -1,4 +1,4 @@
-/* The conditions that bring a hidden icon back or switch the menu bar layout. Edits a `When` of the tray (when.rs) in place. */
+/* The conditions that bring a hidden icon back, or switch the menu bar layout or the mode. Edits a `When` of the tray (when.rs) in place. */
 (() => {
   const DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [0, "Sun"]];
   const make = (tag, text, cls) => {
@@ -36,8 +36,8 @@
     return node;
   }
 
-  /** The form for one `When`. `what` names it for screen readers; `change` runs after every edit. */
-  function editor(when, { apps = [], what, change }) {
+  /** The form for one `When`. `what` names it for screen readers; `change` runs after every edit; kinds in `without` are not offered. */
+  function editor(when, { apps = [], what, change, without = [] }) {
     const view = make("div", "", "when"), rows = make("div", "", "when-rows");
     // Kinds just added that hold no value yet (an app still to be picked), so their row stays.
     const open = new Set();
@@ -61,7 +61,7 @@
         // macOS's own extras always run, so they are no condition.
         const list = apps.filter((a) => a.id !== "com.apple.systemuiserver");
         const known = when.app && !list.some((a) => a.id === when.app) ? [...list, { id: when.app, name: when.app }] : list;
-        return [make("span", "While this app runs"), select([["", "Choose an open app…"], ...known.map((a) => [a.id, a.name])], when.app || "", named("App"), (v) => { when.app = v; if (v) open.delete("app"); else open.add("app"); change(); })];
+        return [make("span", "This app runs"), select([["", "Choose an open app…"], ...known.map((a) => [a.id, a.name])], when.app || "", named("App"), (v) => { when.app = v; if (v) open.delete("app"); else open.add("app"); change(); })];
       },
       time: () => {
         const days = make("div", "", "mods");
@@ -87,7 +87,7 @@
         line.append(...controls[kind](), gone); line.dataset.kind = kind;
         return line;
       });
-      const left = Object.entries(KINDS).filter(([k]) => !shown.includes(k));
+      const left = Object.entries(KINDS).filter(([k]) => !shown.includes(k) && !without.includes(k));
       const add = select([["", shown.length ? "And…" : "Add a condition…"], ...left.map(([k, v]) => [k, v.label])], "", named("Add a condition"), (kind) => {
         if (!kind) return;
         KINDS[kind].set(when); open.add(kind); draw(kind); change();
@@ -100,5 +100,24 @@
     view.append(rows);
     return view;
   }
-  window.TopFrameWhen = { editor, text };
+  /**
+   * Rules in order, of which the first that holds wins: what to use, and the form for when. `key` is the field of a rule that
+   * holds the choice, `options` its [value, label] pairs. `change` saves and draws again, `removed(rule, i)` runs after a delete.
+   */
+  function rules(list, { key, options, label, apps, without, save, change, removed }) {
+    const button = (text, name, run) => { const b = make("button", text, "btn"); b.type = "button"; if (name) b.setAttribute("aria-label", name); b.addEventListener("click", run); return b; };
+    const rows = list.map((rule, i) => {
+      rule.when ??= {};
+      const row = make("div", "", "layout-rule"), head = make("div", "", "pill"), what = `rule ${i + 1}`;
+      head.append(make("span", "Use"), select(options, rule[key], `${label} of ${what}`, (value) => { rule[key] = value; save(); }), make("span", "while"));
+      if (i) head.append(button("Move up", `Move ${what} up`, () => { list.splice(i - 1, 0, ...list.splice(i, 1)); change(); }));
+      head.append(button("Delete", `Delete ${what}`, () => { list.splice(i, 1); change(); removed?.(rule, i); }));
+      row.append(head, editor(rule.when, { apps, what, change: save, without }));
+      return row;
+    });
+    const add = button("Add a rule", "", () => { list.push({ [key]: options[0][0], when: {} }); change(); });
+    add.disabled = !options.length || list.length >= 24;
+    return [...rows, add];
+  }
+  window.TopFrameWhen = { editor, text, rules };
 })();

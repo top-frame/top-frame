@@ -939,7 +939,7 @@
     lid: ["close the lid", "closing the lid", "poweroff restart when the lid closes"],
     schedule: ["scheduled poweroff", "restart at a set time", "sleep timer"],
     ping: ["ping hosts", "packet loss", "dns servers", "internet connection", "public ip address", "data usage cap", "metered wifi", "vpn location", "monthly data plan limit allowance hotspot tethering"],
-    alerts: ["notifications", "quiet hours", "disk space", "low battery", "cpu temperature", "webhook", "automation rules", "weekly summary"],
+    alerts: ["notifications", "quiet hours", "disk space", "low battery", "cpu temperature", "webhook", "automation rules", "weekly summary", "automatic modes", "switch to gaming work meeting mode automatically while an app runs"],
     dvr: ["system history", "recording", "timeline replay", "incident report", "memory leak"],
     plugins: ["plugin store", "add-ons extensions widgets"],
     about: ["version", "release notes", "changelog", "backup restore", "export import settings", "reset all settings", "diagnostics", "command line terminal"],
@@ -4430,11 +4430,21 @@
         row("Time", "Sent on the first look after this time, even if the Mac was asleep", hourSel(A, "weekly_hour")))),
       fold(group("Repeat time per alert", note("Minutes before the same alert may show again. 0 = use the quiet time above."),
         ...[["cpu", "High CPU load"], ["mem", "Memory pressure"], ["disk", "Disk almost full"], ["batt_low", "Battery low"], ["batt_full", "Battery full"], ["temp", "Mac running hot"], ["ping", "Slow network"], ["loss", "Packet loss"], ["outage", "Network down"], ["outage_end", "Network back"], ["captive", "Captive portal"], ["swap", "Heavy swapping"], ["charged", "Battery charged"], ["wifi", "Wi-Fi changed"], ["vpn", "VPN changed"], ["thermal", "Thermal throttling"], ["bluetooth_low", "Bluetooth battery"], ["data", "Data limit"]].map(([k, title]) => row(title, null, amount(A.rule_cooldown, k, 0, 1440, "min"))))),
-      fold(group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active" + (ok(ctxData.hide) && ctxData.hide?.supported ? ". Hides the other apps' menu bar icons meanwhile" : ""), onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal")))),
+      fold(group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active" + (ok(ctxData.hide) && ctxData.hide?.supported ? ". Hides the other apps' menu bar icons meanwhile" : ""), onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal")), modeRules())),
       fold(group("Notices per mode", note("Which kinds of notice still show in each mode. Held notices follow the same rule. Work shows everything."), ...modeAlertRows(A))),
       fold(rulesGroup()),
       fold(webhooksGroup(webhookRow(A))),
     ];
+  }
+
+  /** Modes that switch on by conditions of your own (when.rs). */
+  function modeRules() {
+    const list = (S.mode_when ||= []), native = ctxData.platform?.native !== false, box = el("div", "set col"), title = el("div", "t", "Your own rules"), rows = el("div", "when-modes");
+    title.append(el("small", "", "The first rule that fits wins. Cooldown and Meeting above come first, Battery Saver above comes last. The mode ends a few seconds after its rule does"));
+    const draw = () => rebuild(rows, () => window.TopFrameWhen.rules(list, { key: "mode", options: ALERT_MODES, label: "Mode", save, change: () => { save(); draw(); },
+      // Running apps, the camera and the name of the Wi-Fi are read on a Mac only.
+      apps: ctxData.running || [], without: native ? [] : ["app", "call", "wifi"] }));
+    draw(); box.append(title, rows); return box;
   }
 
   // Rules engine (#287): a metric crossing a threshold for a while runs an action. The global command
@@ -5744,7 +5754,7 @@
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles", "paused_until", "screenshot_clipboard", "speed_every_h"], plugins: ["plugins_ov", "plugins_tools"], dashboard: ["ui_keep_s", "insights"], dvr: ["dvr_enabled", "timeline_enabled", "dvr_keep_days", "agent_history", "leak_hours"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "bar_only_active", "menu_order", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
-    alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi", "data_plan"],
+    alerts: ["alerts", "mode_auto", "mode_when", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi", "data_plan"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
   };
   const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp", "animation"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme"] };
@@ -6369,7 +6379,7 @@
     const [defs, auto, hide, dash, hotkeys, appsR] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default"), call("running_apps_light")]);
     DEFAULTS = ok(defs) ? defs : null;
     const apps = ok(hide) && hide.supported && ok(appsR) ? appsR : null;
-    ctxData = { auto, hide, apps, hotkeys: ok(hotkeys) ? hotkeys : [], version: ok(dash) ? dash.version : "", badNote: ok(dash) && dash.settings_bad ? dash.settings_bad : null, helper: ok(dash) ? dash.power_helper : null, platform: ok(dash) ? dash.platform : null };
+    ctxData = { auto, hide, apps, running: ok(appsR) ? appsR : null, hotkeys: ok(hotkeys) ? hotkeys : [], version: ok(dash) ? dash.version : "", badNote: ok(dash) && dash.settings_bad ? dash.settings_bad : null, helper: ok(dash) ? dash.power_helper : null, platform: ok(dash) ? dash.platform : null };
     // Focus theme rule applies here too: the whole window follows the same rule as the dashboard.
     lastDash = ok(dash) ? dash : null;
     applyTheme();

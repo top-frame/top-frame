@@ -24,7 +24,9 @@ ping. Reduced monitoring is also used on Wi-Fi networks you marked as metered (S
 speed tests wait too.
 
 **Automatic modes.** Meeting (camera or microphone in use), Battery Saver and Thermal Cooldown can switch on by
-themselves. This is off until you turn it on in Settings › Alerts, under *Automatic modes*. Top Frame tells you before it
+themselves. **Your own rules** can switch on any mode: Gaming while a game runs, Work on the office Wi-Fi on weekdays, Battery Saver
+below 30%. The first rule that fits wins, and its mode ends a few seconds after the rule does. Cooldown and Meeting come before
+your rules, Battery Saver after them. All of this is off until you turn it on in Settings › Alerts, under *Automatic modes*. Top Frame tells you before it
 switches. **Modes › Undo automatic switch** or `topframe mode undo` cancels it until the cause is gone.
 
 A web link can only choose the harmless ones: `topframe://mode?name=work` and `off`.

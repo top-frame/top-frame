@@ -2778,3 +2778,25 @@ test("the data plan is set in Settings and shown with what is left, on the Netwo
   await expect(page.getByRole("combobox", { name: "Data usage time range" })).toBeVisible();
   await expect(box).toBeHidden();
 });
+
+test("modes can switch on by rules of your own, in the order you set", async ({ page }) => {
+  page.setDefaultTimeout(5000);
+  const saved = () => page.evaluate(async () => (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).mode_when);
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Automatic modes" }).click();
+  const add = page.getByRole("button", { name: "Add a rule", exact: true });
+  await add.click();
+  await page.getByRole("combobox", { name: "Add a condition for rule 1" }).selectOption({ label: "App running" });
+  await page.getByRole("combobox", { name: "App for rule 1" }).selectOption({ label: "Safari" });
+  await expect(page.getByRole("combobox", { name: "App for rule 1" })).toHaveValue("com.apple.Safari");
+  await add.click();
+  await page.getByRole("combobox", { name: "Mode of rule 2" }).selectOption({ label: "Work" });
+  await page.getByRole("combobox", { name: "Add a condition for rule 2" }).selectOption({ label: "Days and hours" });
+  await expect.poll(async () => (await saved()).map((r) => r.mode)).toEqual(["gaming", "work"]);
+  expect((await saved())[0].when.app).toBe("com.apple.Safari");
+  await page.getByRole("button", { name: "Move rule 2 up" }).click();
+  await expect.poll(async () => (await saved()).map((r) => r.mode)).toEqual(["work", "gaming"]);
+  await page.getByRole("button", { name: "Delete rule 1" }).click();
+  await expect.poll(async () => (await saved()).map((r) => r.mode)).toEqual(["gaming"]);
+});

@@ -3472,7 +3472,7 @@ fn spawn_sampler(app: AppHandle) {
                         }
                         (t, d, b, w)
                     };
-                    let when = when::needs(&cfg.layouts, &cfg.hide, hide::supported());
+                    let when = when::needs(&cfg, hide::supported());
                     let plan_metered = cfg.data_plan.gb > 0 && cfg.data_plan.only_metered;
                     let want = stats::Want {
                         plan: cfg.data_plan,
@@ -3640,12 +3640,15 @@ fn spawn_sampler(app: AppHandle) {
                     } else {
                         (false, false)
                     };
+                    let ruled = when_tick(&a, &cfg, &snap, when, privacy.0 || privacy.1);
                     let candidate = if powerbank || lock(&st.lid).armed {
                         None
                     } else if cfg.mode_auto.thermal && snap.thermal >= 2 {
                         Some(modes::Mode::Cooldown)
                     } else if cfg.mode_auto.meeting && (privacy.0 || privacy.1) {
                         Some(modes::Mode::Meeting)
+                    } else if ruled.is_some() {
+                        ruled
                     } else if cfg.mode_auto.battery && on_battery {
                         Some(modes::Mode::BatterySaver)
                     } else {
@@ -3947,7 +3950,6 @@ fn spawn_sampler(app: AppHandle) {
                         lock(&st.wifi_roam).observe(w.ssid.as_deref(), w.bssid.as_deref(), now);
                     }
                     personal_tick(&a, &st, &cfg);
-                    when_tick(&a, &cfg, &snap, when, privacy.0 || privacy.1);
                     moments_tick(&a, &cfg.hide, &snap);
                     if !dark {
                         // Only the chevron's tooltip shows this count, and it lists every running app.
@@ -5339,8 +5341,8 @@ fn moments_tick(app: &AppHandle, cfg: &HideSettings, snap: &stats::Snapshot) {
 }
 
 /// Layouts that switch by themselves and icons with a condition of their own (`when`). Runs with every tick;
-/// `needs` is what the sampler was asked to read for them.
-fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: when::Needs, call: bool) {
+/// `needs` is what the sampler was asked to read for them. Returns the mode the rules ask for.
+fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: when::Needs, call: bool) -> Option<modes::Mode> {
     /// Looking through every running app is not for each tick.
     static RUNNING: Mutex<(Option<Instant>, Vec<String>)> = Mutex::new((None, Vec::new()));
     let st = app.state::<AppState>();
@@ -5360,10 +5362,10 @@ fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: whe
         now: history::unix_now(),
     };
     let before = layout_in_use(&st, cfg);
-    let icons = {
-        let mut rt = lock(&st.when);
-        rt.observe_layout(&cfg.layouts.auto, &facts, Instant::now());
-        rt.observe_icons(&cfg.hide, hide::supported(), &facts, Instant::now())
+    let (icons, mode) = {
+        let (mut rt, at) = (lock(&st.when), Instant::now());
+        rt.observe_layout(&cfg.layouts.auto, &facts, at);
+        (rt.observe_icons(&cfg.hide, hide::supported(), &facts, at), rt.observe_mode(&cfg.mode_when, &facts, at))
     };
     let icons_changed = moments::matter(icons);
     let after = layout_in_use(&st, cfg);
@@ -5373,6 +5375,7 @@ fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: whe
     } else if icons_changed {
         rehide(app);
     }
+    mode
 }
 
 /// Looks which display the pointer is on while one of them keeps every icon (`hide.show_on`): reveals there, and
@@ -6476,7 +6479,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
             })
         });
     }
-    let names_wifi = |s: &Settings| !s.awake.wifi.is_empty() || when::names_wifi(&s.layouts, &s.hide);
+    let names_wifi = |s: &Settings| !s.awake.wifi.is_empty() || when::names_wifi(s);
     if !names_wifi(&old) && names_wifi(&new) {
         let a = app.clone();
         thread::spawn(move || {

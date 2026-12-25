@@ -5,6 +5,13 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+### Added
+
+- **Modes that switch on by your own rules:** Gaming while a game runs, Work on the office Wi-Fi on weekdays, Battery Saver below 30%. The
+  first rule that fits wins, Top Frame tells you three seconds before it switches, and Undo cancels it. Settings › Alerts › Automatic modes.
+
 ## 5.1.2
 
 **The menu bar changes with what you are doing, and many repairs.** Conditions and layouts are off until you add one, and Top Frame

@@ -452,6 +452,8 @@ body.settings-body { background: var(--panel); }
 .when-row input[type=text] { width: 170px; min-width: 0; }
 .when-rows select { max-width: 100%; }
 .layout-rule { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: calc(12px * var(--sq)); border: 1px solid var(--edge); }
+.when-modes { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.when-modes > .btn { align-self: flex-start; }
 .layout-rule > .pill { margin-top: 0; }
 .layout-rule > .pill select { flex: 0 1 auto; }
 .layout-rule > .pill > .grow { flex: 1; min-width: 0; }

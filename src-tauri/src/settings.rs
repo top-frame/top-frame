@@ -852,6 +852,8 @@ pub struct Settings {
     /// The timer plays a sound when it ends.
     pub timer_sound: bool,
     pub mode_auto: crate::modes::SettingsAuto,
+    /// Modes that switch on by conditions of your own; the first rule that holds wins.
+    pub mode_when: Vec<crate::when::ModeRule>,
     pub dvr_enabled: bool,
     /// How many days of DVR recordings to keep, today included (#B6): 1-30, default 2 (48 h).
     pub dvr_keep_days: u32,
@@ -1010,6 +1012,7 @@ impl Default for Settings {
             clock_12h: false,
             timer_sound: true,
             mode_auto: crate::modes::SettingsAuto::default(),
+            mode_when: Vec::new(),
             dvr_enabled: false,
             dvr_keep_days: 2,
             agent_history: false,
@@ -1450,6 +1453,7 @@ impl Settings {
         a.rule_cooldown.values_mut().for_each(|v| *v = (*v).clamp(1, 1440));
 
         self.layouts.sanitize();
+        crate::when::sanitize_modes(&mut self.mode_when);
         // A folder's shortcut must not repeat a `HOTKEYS` shortcut (as the user set it) or another folder's.
         let mut used: Vec<String> =
             HOTKEYS.iter().map(|(id, default, _)| self.hotkeys.get(*id).cloned().unwrap_or_else(|| default.to_string())).collect();
