@@ -338,22 +338,8 @@ fn reading(rule: &Rule, snap: &Snapshot, view: &ping::View) -> Option<f64> {
 /// True when the rule's optional conditions all pass at `now` on this sample. Unset conditions
 /// always pass; time and days use the Mac's local clock.
 fn allowed_now(rule: &Rule, now: u64, snap: &Snapshot, external_displays: u32) -> bool {
-    if !rule.days.is_empty() || rule.from_min != rule.to_min {
-        use chrono::{Datelike, TimeZone, Timelike};
-        let Some(local) = chrono::Local.timestamp_opt(now as i64, 0).single() else {
-            return false;
-        };
-        if !rule.days.is_empty() && !rule.days.contains(&(local.weekday().num_days_from_sunday() as u8)) {
-            return false;
-        }
-        if rule.from_min != rule.to_min {
-            let minutes = (local.hour() * 60 + local.minute()) as u16;
-            let (from, to) = (rule.from_min, rule.to_min);
-            let inside = if from < to { minutes >= from && minutes < to } else { minutes >= from || minutes < to };
-            if !inside {
-                return false;
-            }
-        }
+    if !crate::when::in_window(&rule.days, rule.from_min, rule.to_min, now) {
+        return false;
     }
     if let Some(want_ac) = rule.on_ac {
         match snap.battery.as_ref() {

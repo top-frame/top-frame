@@ -32,9 +32,10 @@
     return node;
   };
 
-  function editor(settings, installed, save, onChange = () => {}) {
+  function editor(settings, installed, save, onChange = () => {}, call = null) {
     const view = make("div", "", "set col"), folders = make("div", "", "lanes"), profiles = make("div", "", "set col");
-    const layout = settings.layouts ??= { folders: [], snapshots: {}, internal: "", external: "" };
+    const layout = settings.layouts ??= { folders: [], snapshots: {}, internal: "", external: "", auto: [] };
+    layout.auto ??= [];
     const status = make("p", "", "mut small");
     status.setAttribute("role", "status");
     const name = async (label, used, initial = "") => {
@@ -165,7 +166,9 @@
       }));
       for (const title of names) {
         const row = make("div", "", "pill");
-        row.append(make("span", title), button("Restore", () => {
+        const use = button("Use", () => useLayout(title));
+        use.title = "Switches to it now. Your settings stay as they are"; use.setAttribute("aria-label", "Use " + title);
+        row.append(make("span", title), ...(call ? [use] : []), button("Restore", () => {
           const snap = layout.snapshots[title];
           settings.bar = [...snap.bar];
           settings.hide.visible = [...snap.visible];
@@ -175,14 +178,16 @@
           change();
           status.textContent = "Restored " + title + ".";
         }), button("Delete", () => {
-          // Deleting a snapshot also clears any display rule that pointed at it; undo puts those back too.
-          const snap = layout.snapshots[title], cleared = ["internal", "external"].filter((key) => layout[key] === title);
+          // Deleting a snapshot also clears any rule that pointed at it; undo puts those back too.
+          const snap = layout.snapshots[title], cleared = ["internal", "external"].filter((key) => layout[key] === title), rules = [...layout.auto];
+          layout.auto = layout.auto.filter((rule) => rule.layout !== title);
           delete layout.snapshots[title];
           for (const key of cleared) layout[key] = "";
           change();
           offerUndo(`Deleted snapshot ${title}.`, () => {
             Object.defineProperty(layout.snapshots, title, { enumerable: true, configurable: true, writable: true, value: snap });
             for (const key of cleared) layout[key] = title;
+            layout.auto = rules;
           });
         }));
         profiles.append(row);
@@ -191,14 +196,58 @@
       for (const [key, label] of [["internal", "Built-in display only"], ["external", "External display connected"]]) {
         profiles.append(field(label, select(opts, layout[key], label, (value) => { layout[key] = value; save(); })));
       }
+      if (window.TopFrameWhen) profiles.append(rulesView(names));
+      void drawNow();
     }
+    // Layouts that switch by themselves: the first rule whose conditions all hold wins, before the display's layout.
+    function rulesView(names) {
+      const box = make("div", "", "set col"), title = make("div", "Switch by itself", "t");
+      title.append(make("small", "The first rule that fits wins, before the two displays above. Several conditions in one rule all have to be true. Your settings come back when no rule fits"));
+      box.append(title);
+      layout.auto.forEach((rule, i) => {
+        rule.when ??= {};
+        const row = make("div", "", "layout-rule"), head = make("div", "", "pill"), what = `rule ${i + 1}`;
+        head.append(make("span", "Use"), select(names.map((n) => [n, n]), rule.layout, `Layout of ${what}`, (value) => { rule.layout = value; save(); }), make("span", "while"));
+        if (i) {
+          const up = button("Move up", () => { layout.auto.splice(i - 1, 0, ...layout.auto.splice(i, 1)); change(); });
+          up.setAttribute("aria-label", `Move ${what} up`); head.append(up);
+        }
+        const gone = button("Delete", () => { layout.auto.splice(i, 1); change(); offerUndo("Deleted the rule.", () => layout.auto.splice(i, 0, rule)); });
+        gone.setAttribute("aria-label", `Delete ${what}`); head.append(gone);
+        row.append(head, window.TopFrameWhen.editor(rule.when, { apps: installed, what, change: save }));
+        box.append(row);
+      });
+      const add = button("Add a rule", () => { layout.auto.push({ layout: names[0], when: {} }); change(); });
+      add.disabled = !names.length || layout.auto.length >= 24;
+      box.append(add);
+      if (!names.length) box.append(make("small", "Save a layout first, then pick when to use it.", "mut small"));
+      return box;
+    }
+    // Which layout the menu bar has right now, and who picked it. Read again while the page is open.
+    const now = make("p", "", "mut small layout-now"), WHO = { hand: "picked by you", rule: "picked by a rule", display: "picked by the display" };
+    let shownNow = null;
+    async function drawNow() {
+      if (!call || !Object.keys(layout.snapshots).length) { shownNow = null; now.replaceChildren(); return; }
+      const r = await call("layout_now"), key = JSON.stringify(r);
+      if (!r || r.__error || typeof r.by !== "string" || key === shownNow) return;
+      shownNow = key;
+      now.replaceChildren(make("span", r.name ? `In use now: ${r.name}, ${WHO[r.by] || r.by}. ` : "In use now: your settings. "),
+        ...(r.by === "hand" ? [button("Choose automatically", () => useLayout(null))] : []));
+    }
+    async function useLayout(name) {
+      const r = await call("layout_use", { name });
+      if (r?.__error) { status.textContent = r.__error; return; }
+      status.textContent = name ? `Using ${name} until you choose automatically or quit Top Frame.` : "The layout is chosen automatically again.";
+      void drawNow();
+    }
+    if (call) { const timer = setInterval(() => { if (!view.isConnected) clearInterval(timer); else void drawNow(); }, 3000); }
     view.append(button("New folder", async () => {
       if (layout.folders.length >= 12) { status.textContent = "Up to 12 folders are supported."; return; }
       const value = await name("Folder name", layout.folders.map((f) => f.name));
       if (!value) return;
       layout.folders.push({ name: value, style: "pill", symbol: "▤", peek_ms: 0, apps: [] });
       change();
-    }), status, folders, profiles);
+    }), status, folders, now, profiles);
     draw();
     return view;
   }

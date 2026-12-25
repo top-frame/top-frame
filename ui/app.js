@@ -4562,11 +4562,38 @@
     return group("Single icons", w);
   }
 
+  /** Conditions that bring any hidden icon back: on battery, on another Wi-Fi, while an app runs… */
+  function whenGroup(H, apps) {
+    H.icon_when ||= {};
+    const box = el("div", "mods2"), pick = el("select"), known = [...SYS.map(([n, name]) => ({ id: "sys:" + n, name })), ...apps];
+    pick.setAttribute("aria-label", "Icon that comes back");
+    const nameOf = (id) => known.find((a) => a.id === id)?.name || id;
+    const isHidden = (id) => { const n = id.startsWith("sys:") ? Number(id.slice(4)) : null; return n == null ? SECTION_OF(H, id) !== "visible" : !H.system_items.includes(n); };
+    const draw = () => {
+      const ids = Object.keys(H.icon_when);
+      rebuild(box, () => ids.map((id) => {
+        const name = nameOf(id), line = el("div", "layout-rule"), head = el("div", "pill"), sum = el("small", "grow mut"), when = H.icon_when[id];
+        const words = () => { const t = window.TopFrameWhen.text(when, apps); sum.textContent = !t ? "Pick at least one condition" : isHidden(id) ? `Comes back while: ${t}` : "In Visible, so it never hides"; };
+        const gone = btn("×", () => { delete H.icon_when[id]; save(); draw(); }, "mini"); gone.setAttribute("aria-label", `Remove the conditions of ${name}`);
+        head.append(el("b", "", name), sum, gone); words();
+        line.append(head, window.TopFrameWhen.editor(when, { apps, what: name, change: () => { words(); save(); } }));
+        return line;
+      }));
+      pick.replaceChildren(el("option", "", "Add an icon…"), ...known.filter((a) => !ids.includes(a.id)).map((a) => new Option(a.name, a.id)));
+    };
+    pick.addEventListener("change", () => { if (pick.value && known.some((a) => a.id === pick.value)) { H.icon_when[pick.value] = {}; draw(); } });
+    draw();
+    const w = el("div", "set col"), t = el("div", "t", "Show an icon when…");
+    t.append(el("small", "", "Any hidden icon can come back on your conditions, such as the VPN app away from your home Wi-Fi. All conditions of an icon have to be true"));
+    w.append(t, box, pick);
+    return group("Your own conditions", w);
+  }
+
   function hideGroups() {
     const { hide, apps } = ctxData, H = S.hide;
     let redrawLanes = () => {};
     // Folders are drawn only in the macOS menu bar; elsewhere the editor would save folders nothing shows.
-    const folderEditor = ctxData.platform?.native === false ? null : window.TopFrameLayouts?.editor(S, apps || [], save, () => redrawLanes());
+    const folderEditor = ctxData.platform?.native === false ? null : window.TopFrameLayouts?.editor(S, apps || [], save, () => redrawLanes(), call);
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     // What macOS makes of the settings: whether it refuses to hide, and which icons it takes away on top.
@@ -4692,6 +4719,7 @@
       row("Battery", null, choose([["", "Stays hidden"], ["battery", "On battery power"], ["below20", "Below 20 %"], ["below30", "Below 30 %"], ["below40", "Below 40 %"], ["charging", "While charging"], ["charging_or_low", "Charging, or below 20 %"]], H, "when_battery")),
       row("Wi-Fi", null, choose([["", "Stays hidden"], ["off_network", "When the network is gone"], ["off_network_or_hotspot", "Network gone, or on a phone's hotspot"]], H, "when_wifi")),
       row("Live Activities", "macOS cannot show them while one of its own items is hidden. On: those items come back for as long as an activity runs", onoff(H, "live_activities"))));
+    out.push(whenGroup(H, apps || []));
     out.push(orderGroup(), iconGroup(H, apps || []));
     if (folderEditor) out.push(group("Folders & layouts", folderEditor));
     // Per-display bar (#265): AppKit has no per-screen status item, so Top Frame shows the item

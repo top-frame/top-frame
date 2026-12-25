@@ -42,7 +42,7 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Panel or row with hidden icons, type to find | 🟡 the chevron can list them in a menu (5.1), and the finder opens an icon's real menu; no floating panel |
 | Search the menu bar (⌥⌘K) | ✅ ⌥⌘K, a few letters, Return: the icon's real menu opens, hidden or not (5.1, needs Accessibility). Short names, most used first, a shortcut per icon |
 | Order the real icons | 🟡 from Settings or `topframe move A after B` (5.1, needs Accessibility); not put back by itself when macOS shifts one |
-| Icons that come back when they matter | ✅ Battery and Wi-Fi rules (5.1) |
+| Icons that come back when they matter | ✅ Battery and Wi-Fi rules (5.1), and conditions of your own for any icon |
 | Keep Live Activities | ✅ 5.1: macOS shows them next to the clock while they run, with its own items (needs an administrator account) |
 | Shortcuts actions, `dimble://` links | ✅ thirteen Shortcuts actions (5.1), a command line and `topframe://` links: layout get / set, move (also next to another icon), separators, show or open an icon, search |
 | Per-display behavior | ✅ readings per display in 5.0; a display can show every icon in 5.1 |
@@ -51,6 +51,19 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Menu bar icon styles | ✅ twelve chevron styles |
 | Tighter icon spacing | ✅ a slider from 1 to 28 px (5.1), or one-click Tight / Compact / Roomy / default, with a "Restart menu bar" button to apply it to the system's icons |
 | Update checks | ✅ every 6 hours, installs by itself (can be switched off), plus a one-line installer |
+
+## Bartender
+
+| Bartender feature | Top Frame |
+| --- | --- |
+| Show an item on a condition (triggers) | ✅ any icon, on macOS 27: power, battery level, Wi-Fi network, VPN, external display, camera or microphone, a running app, days and hours. No location or image triggers |
+| Profiles: whole menu bar presets, switched by hand or by a trigger | ✅ saved layouts, switched with a click, `topframe snapshot use` or the same conditions |
+| Search and open any item from the keyboard | ✅ ⌥⌘K (needs Accessibility) |
+| Tighter item spacing | ✅ |
+| Your own menu bar items from scripts | ✅ plugins |
+| A second bar for hidden items | 🟡 the chevron can list them in a menu |
+| Menu bar colors, gradients and outlines | ❌ |
+| macOS before 27 | ❌ hiding needs macOS 27 |
 
 ## PingBar
 
