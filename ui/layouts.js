@@ -177,10 +177,10 @@
         change();
       }));
       for (const title of names) {
-        const row = make("div", "", "pill");
+        const row = make("div", "", "pill layout-saved"), acts = make("div", "", "pill");
         const use = button("Use", () => useLayout(title));
         use.title = "Switches to it now. Your settings stay as they are"; use.setAttribute("aria-label", "Use " + title);
-        row.append(make("span", title), ...(call ? [use] : []), button("Restore", () => {
+        acts.append(...(call ? [use] : []), button("Restore", () => {
           const snap = layout.snapshots[title];
           settings.bar = [...snap.bar];
           settings.hide.visible = [...snap.visible];
@@ -202,6 +202,7 @@
             layout.auto = rules;
           });
         }));
+        row.append(make("span", title, "grow"), acts);
         profiles.append(row);
       }
       const opts = [["", "Current layout"], ...names.map((n) => [n, n])];

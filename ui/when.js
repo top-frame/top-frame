@@ -75,7 +75,8 @@
           input.addEventListener("change", () => { const [h, m] = input.value.split(":").map(Number); if (!input.value || !Number.isFinite(h)) { input.value = hhmm(when[key] || 0); return; } when[key] = h * 60 + (m || 0); open.add("time"); change(); });
           return input;
         };
-        return [days, make("span", "from"), time("from_min", "From"), make("span", "to"), time("to_min", "To")];
+        const until = make("span", "", "when-to"); until.append(make("span", "to"), time("to_min", "To"));
+        return [days, make("span", "from"), time("from_min", "From"), until];
       },
     };
     const draw = (focus) => {

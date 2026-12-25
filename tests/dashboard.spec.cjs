@@ -663,7 +663,7 @@ test("system history power card has an icon", async ({ page }) => {
 test("quiet hours can end at midnight", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts" }).click();
-  await expect(page.locator("select option", { hasText: "24:00 (midnight)" })).toHaveCount(1);
+  await expect(page.locator("select option", { hasText: /^24:00$/ })).toHaveCount(1);
 });
 
 test("settings search does not build live sections per keystroke", async ({ page }) => {
@@ -2711,7 +2711,7 @@ test("a history with one sample draws no lone bar or dot", async ({ page }) => {
   await answer(page, { dvr: [{ ts: 1793520000, cpu: 20, mem: 1e9, read: 0, write: 0, down: 0, up: 0, battery: 80, temp: 50, system_watts: 18 }], battery_history: [{ date: "2026-01-01", health: 96, cycles: 420 }] });
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "System history" }).click();
-  await expect(page.getByText("2026-01-01 · 96% · 420 cycles")).toBeVisible();
+  await expect(page.getByText("Jan 1, 2026 · 96% · 420 cycles")).toBeVisible();
   await expect(page.locator(".dvr-track")).toBeHidden();
   await expect(page.locator(".card", { hasText: "Battery health" }).last().locator(".history-chart")).toBeHidden();
 });
@@ -2764,12 +2764,11 @@ test("the apps of a section fill its rows from the left", async ({ page }) => {
   expect(secondRow[0][0]).toBe(boxes[0][0]);
 });
 
-test("a system item in the icon finder keeps its small square tile", async ({ page }) => {
+test("a system item in the icon finder is as wide as an app icon, so the names line up", async ({ page }) => {
   await page.goto("/index.html#mock-tools");
-  const tile = page.locator(".approw .sysico").first();
-  await expect(tile).toBeVisible();
-  const box = await tile.boundingBox();
-  expect(Math.round(box.width)).toBe(28);
+  const width = async (sel) => Math.round((await page.locator(".approw " + sel).first().boundingBox()).width);
+  await expect(page.locator(".approw .sysico").first()).toBeVisible();
+  expect(await width(".sysico")).toBe(await width(".appico"));
 });
 
 test("a dragged app lights up another folder and moves into it, and × takes it out again", async ({ page }) => {
@@ -2894,4 +2893,121 @@ test("modes can switch on by rules of your own, in the order you set", async ({ 
   await expect.poll(async () => (await saved()).map((r) => r.mode)).toEqual(["work", "gaming"]);
   await page.getByRole("button", { name: "Delete rule 1" }).click();
   await expect.poll(async () => (await saved()).map((r) => r.mode)).toEqual(["gaming"]);
+});
+
+test("the smallest Settings window keeps every control inside its box and off the names", async ({ page }) => {
+  await page.setViewportSize({ width: 660, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("bw-adv", "1"));
+  await page.goto("/index.html#mock-settings");
+  await expect(page.locator(".nav[data-id=menubar]")).toBeVisible();
+  const ids = await page.locator(".nav[data-id]").evaluateAll((all) => all.map((n) => n.dataset.id));
+  const bad = [];
+  for (const id of ids) {
+    await page.locator(`.nav[data-id="${id}"]`).click();
+    await expect(page.locator(`.nav[data-id="${id}"]`)).toHaveClass(/\bon\b/);
+    bad.push(...(await page.evaluate((section) => {
+      document.querySelectorAll(".content .fold:not(.open) .fold-b").forEach((b) => b.click());
+      const out = [], shown = (n) => n.getClientRects().length > 0;
+      for (const group of document.querySelectorAll(".content .group")) {
+        const right = group.getBoundingClientRect().right;
+        for (const n of group.querySelectorAll("button, select, input, .numwrap")) if (shown(n) && n.getBoundingClientRect().right > right) out.push(`${section}: "${n.textContent || n.className}" runs out of its box`);
+      }
+      for (const row of document.querySelectorAll(".content .modrow")) {
+        const name = row.querySelector(".grow"); if (!name || !shown(name) || !name.textContent) continue;
+        const range = document.createRange(); range.selectNodeContents(name);
+        const a = range.getBoundingClientRect();
+        for (const n of row.querySelectorAll("button, select, input")) {
+          const b = n.getBoundingClientRect();
+          if (shown(n) && b.left < a.right - 1 && b.right > a.left + 1 && b.top < a.bottom - 1 && b.bottom > a.top + 1) out.push(`${section}: a control covers "${name.textContent}"`);
+        }
+      }
+      return out;
+    }, id)));
+  }
+  expect(bad).toEqual([]);
+});
+
+test("the narrowest dashboard keeps each tab's words inside the tab, and shows health notes whole", async ({ page }) => {
+  await page.setViewportSize({ width: 380, height: 700 });
+  await page.addInitScript(() => localStorage.setItem("bw-view", "detailed"));
+  await page.goto("/index.html#mock");
+  await expect(page.locator(".hrow b").first()).toBeVisible();
+  expect(await page.locator(".seg button").evaluateAll((all) => all.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent))).toEqual([]);
+  expect(await page.locator(".hrow b, .hrow small").evaluateAll((all) => all.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent))).toEqual([]);
+});
+
+test("a finished speed test is not followed by a line that says there are no results", async ({ page }) => {
+  await answer(page, { speed_log: [] });
+  await page.goto("/index.html#mock-net");
+  const card = page.locator(".card", { has: page.getByRole("button", { name: "Run speed test" }) });
+  await expect(card.getByText("No results yet")).toBeVisible();
+  await card.getByRole("button", { name: "Run speed test" }).click();
+  await expect(card.getByText("Recent results")).toBeVisible();
+  await expect(card.getByText("No results yet")).toBeHidden();
+});
+
+test("dates in Battery are written out, and Presets shows only when there are any", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=battery]").click();
+  const tracked = page.locator(".kv > span", { hasText: /days, since/ });
+  await expect(tracked).toBeVisible();
+  await expect(tracked).not.toHaveText(/\d{4}-\d\d-\d\d/);
+  await expect(page.getByRole("button", { name: "Full by 05:30" })).toBeVisible();
+  await answer(page, { charge_status: { state: "off", presets: [] } });
+  await page.reload();
+  await page.locator(".nav[data-id=battery]").click();
+  await expect(page.getByText("Don't charge a hot pack")).toBeVisible();
+  await expect(page.getByText("Presets", { exact: true })).toBeHidden();
+});
+
+test("the accent picker starts at the accent in use", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-theme", "nord"));
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=appearance]").click();
+  await expect(page.getByLabel("Pick any accent colour")).toHaveValue("#88c0d0");
+});
+
+test("a narrow dashboard with larger text keeps health notes and Tools rows readable", async ({ page }) => {
+  await page.setViewportSize({ width: 380, height: 700 });
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "detailed"); localStorage.setItem("bw-textsize", "125"); });
+  await page.goto("/index.html#mock");
+  await expect(page.locator(".hrow b").first()).toBeVisible();
+  for (const note of await page.locator(".hrow .grow").all()) expect((await note.boundingBox()).width).toBeGreaterThan(95); // room for whole words
+  await page.goto("about:blank"); await page.goto("/index.html#mock-tools");
+  const name = page.locator(".list .li > span:first-child", { hasText: "Claude Code · thermal throttling" });
+  await expect(name).toBeVisible();
+  expect(await name.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+});
+
+test("at the largest text a system item's icon and name still start on the left", async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("bw-textsize", "200"));
+  await page.goto("/index.html#mock-tools");
+  const item = page.locator("#p-tools .list .li", { has: page.locator(".sysico") }).first();
+  await expect(item).toBeVisible();
+  // The icon's box is as wide as an app's, so the name beside it starts where the other names do.
+  const [icon, name] = [await item.locator(".sysico").boundingBox(), await item.locator(".sysico + span").boundingBox()];
+  expect(icon.width).toBeLessThan(40);
+  expect(name.x - icon.x).toBeLessThan(60);
+});
+
+test("a long alert text leaves the alert's name in view in the smallest Settings window", async ({ page }) => {
+  await page.setViewportSize({ width: 660, height: 900 });
+  await answer(page, { alert_history: [{ at: Math.floor(Date.now() / 1000), key: "cpu", title: "High CPU load", outcome: "blocked_by_mode", reason: "Gaming mode hides other notices until the game is over. ".repeat(3) }] });
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=alerts]").click();
+  const name = page.locator(".content .list .li > span:first-child", { hasText: "High CPU load" }).first();
+  await expect(name).toBeAttached();
+  await page.evaluate(() => document.querySelectorAll(".content .fold:not(.open) .fold-b").forEach((b) => b.click()));
+  await expect(name).toBeVisible();
+  expect(await name.evaluate((n) => n.clientWidth > 0 && n.scrollWidth <= n.clientWidth)).toBe(true);
+});
+
+test("a wide dashboard shows the connection banner across every column", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await answers(page, () => { window.__own = { dash: async (a, next) => { const d = await next(); d.ping.captive = { state: "offline", url: null }; return d; } }; });
+  await page.goto("/index.html#mock-net");
+  const banner = page.locator("#p-net .banner");
+  await expect(banner).toBeVisible();
+  expect((await banner.boundingBox()).width).toBeGreaterThan(700);
 });

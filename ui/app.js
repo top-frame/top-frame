@@ -273,6 +273,8 @@
   /** A KeyboardEvent.code Top Frame can bind (the tray checks the same list). */
   const bindable = (c) => /^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|20))$/.test(c) || c in KEYSYM;
   // Local date, not UTC: an export made at 19:00 in California is still the 9th, not the 10th.
+  /** "2026-10-25" as this Mac writes a date, such as "Oct 25, 2026". Anything else stays as it is. */
+  const niceDay = (day) => (/^\d{4}-\d\d-\d\d$/.test(day) ? new Date(day + "T12:00").toLocaleDateString([], { dateStyle: "medium" }).replace(/ /g, "\u00a0") : day); // never cut in two at the end of a line
   const isoDay = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   async function exportUsage() {
     const h = await call("usage_history"); if (!ok(h)) return h;
@@ -614,7 +616,7 @@
         if (GO[f.go]) row.append(btn(GO[f.go][0], GO[f.go][1], "mini"));
         return row;
       }));
-      set(r.peaks, `Peaks since open · CPU ${pct(peaks.cpu)} · Mem ${pct(peaks.mem)} · ↓ ${rate(peaks.down)}/s${peaks.temp ? " · " + tmp(peaks.temp) : ""}`);
+      set(r.peaks, `Peaks · CPU ${pct(peaks.cpu)} · Mem ${pct(peaks.mem)} · ↓ ${rate(peaks.down)}/s${peaks.temp ? " · " + tmp(peaks.temp) : ""}`);
     };
     return c;
   }
@@ -1442,7 +1444,7 @@
         const key = JSON.stringify([cur, st.rows.map((r) => r[0]), extra.map((r) => r[0])]);
         swap(bodyEl, key, () => [
           ...(st.rows.length ? [kvEl(st.rows)] : []),
-          ...(extra.length ? [el("div", "sub", "Details"), listEl(extra)] : []),
+          ...(extra.length ? [el("div", "sub pop-more", "Details"), listEl(extra)] : []),
           ...(vals.length ? [] : [el("div", "sub", "No further readings for this module right now.")]),
         ]);
         if (bodyEl.dataset.k === key) $$(".kv > :nth-child(even), .li > :last-child", bodyEl).forEach((n, i) => set(n, vals[i]));
@@ -2660,7 +2662,8 @@
     const left = p.limit - p.used, frac = p.used / Math.max(1, p.limit), over = p.pace != null && p.pace > p.limit;
     const month = (new Date(p.resets + "T12:00") - new Date(p.from + "T12:00")) / 864e5, gone = Math.min(1, Math.max(0, 1 - p.days_left / Math.max(1, month)));
     swap(box, JSON.stringify([size(p.used), p.limit, p.resets, p.days_left, p.since, p.pace && size(p.pace), p.level, p.only_metered]), () => {
-      const line = bar(frac, p.level === 100 ? "--bad" : p.level === 80 || over ? "--warn" : ""), mark = el("b", "dplan-now"), words = `${size(p.used)} of ${Math.round(p.limit / 1073741824)} GB used`;
+      const line = bar(frac, p.level === 100 ? "--bad" : p.level === 80 || over ? "--warn" : ""), mark = el("b", "dplan-now"), gbs = (n) => `${Math.round(n / 1073741824)} GB`,
+        words = `${p.used >= 1099511627776 ? gbs(p.used) : size(p.used)} of ${gbs(p.limit)} used`; // both in GB, as the plan is set
       line.setAttribute("role", "meter"); line.setAttribute("aria-label", "Data plan"); line.setAttribute("aria-valuemin", "0"); line.setAttribute("aria-valuemax", "100");
       line.setAttribute("aria-valuenow", String(Math.min(100, Math.round(frac * 100)))); line.setAttribute("aria-valuetext", words);
       mark.style.left = gone * 100 + "%"; mark.title = "Today, if you spread the plan evenly";
@@ -2949,7 +2952,7 @@
     // Cards are cheap to add and hard to find. Five labelled clusters beat a 16-card column.
     const sec = (title, one) => { const s = el("section", "tsec" + (one ? " one" : "")); s.append(el("h2", "", title)); p.append(s); return s; };
     tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents"), plugins: sec("Plugins") };
-    const speed = card("Speed test", "gauge"), sRow = el("div", "pill"), sRes = el("div");
+    const speed = card("Speed test", "gauge"), sRow = el("div", "pill"), sRes = el("div", "speed-res");
     const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and reports throughput and latency under load. About 30–60 s; fast lines use 1 GB or more.");
     const lat = (v) => (v == null ? "—" : ms(v));
     const mbps = (v) => (Number.isFinite(v) ? `${v.toFixed(0)} Mbit/s` : "—");
@@ -3003,7 +3006,8 @@
       logged = rows.length; drawSpeed();
       barChart(week, rows, (x) => x.down, (x) => `${new Date(x.t * 1000).toLocaleString()}: ↓ ${x.down.toFixed(0)} Mbit/s`);
       const low = Math.min(...rows.map((x) => x.down)).toFixed(0), high = Math.max(...rows.map((x) => x.down)).toFixed(0);
-      weekMsg.textContent = rows.length ? `Last 7 days: ${rows.length} result${rows.length === 1 ? "" : "s"}, ↓ ${low === high ? high : `${low}–${high}`} Mbit/s` : "Last 7 days: no results yet. Run a test, or schedule one in Settings.";
+      weekMsg.textContent = rows.length ? `Last 7 days: ${rows.length} result${rows.length === 1 ? "" : "s"}, ↓ ${low === high ? high : `${low}–${high}`} Mbit/s` : "No results yet. Run a test, or schedule one in Settings.";
+      hide(weekMsg, !rows.length && histGet().length > 0); // older results are listed above
     };
     hide(week, true);
     speed.append(sRow, sOut, sRes, speedHist, week, weekRow);
@@ -3058,7 +3062,7 @@
     tools.awakeLog = el("div", "list");
     aRow.append(tools.awakeMore, tools.awakeStop);
     const aMin = el("input"), aCustom = el("div", "pill");
-    aMin.type = "text"; aMin.placeholder = "Minutes (45), or a time (6:30 pm)"; aMin.style.flex = "1";
+    aMin.type = "text"; aMin.placeholder = "Minutes or 6:30 pm"; aMin.style.flex = "1";
     const startCustom = async () => {
       const m = minutesFrom(aMin.value);
       if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)", true); return; }
@@ -3101,7 +3105,7 @@
     tools.timerMore = btn("+5 min", () => { const left = (lastDash && lastDash.timer && lastDash.timer[0]) || 0; call("timer_start", { secs: left + 300 }).then(failToast); });
     tools.timerStop = btn("Stop", async () => { const r = await call("timer_stop"); if (!done(r)) toast(errText(r), true); }, "danger");
     tRow.append(tools.timerMore, tools.timerStop);
-    const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes (45), or a time (6:30 pm)"; tIn.style.flex = "1";
+    const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes or 6:30 pm"; tIn.style.flex = "1";
     const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45), 1h 30m or a time (6:30 pm or 18:30)", true); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r, "start the timer"), !ok(r)); };
     tIn.addEventListener("keydown", (e) => { if (e.key === "Enter") startTimer(); });
     tCustom.append(tIn, btn("Start", startTimer));
@@ -3368,7 +3372,7 @@
     barChart(chart, values, (x) => x[field], (x) => `${x.date || new Date(x.ts * 1000).toLocaleTimeString()} · ${num(x[field])}${unit}`);
     c.querySelectorAll(".history-detail").forEach((n) => n.remove());
     if (!values.length) { chart.after(el("div", "sub history-detail", "No history yet")); return; }
-    const last = at(values, -1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date || "Latest"} · ${num(last[field])}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
+    const last = at(values, -1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date ? niceDay(last.date) : "Latest"} · ${num(last[field])}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
     chart.after(detail);
   }
   /** NVMe health the disk history stores (spare, critical warning, media errors), from the latest row that has them. */
@@ -3505,7 +3509,7 @@
       const df = r.disk_forecast;
       if (df) {
         out.push(kvEl([["Free", `${size(df.free)} of ${size(df.total)}${df.used_pct != null ? " (" + Math.round(df.used_pct) + "% used)" : ""}`],
-          ["Trend", df.days_left != null ? `${size(df.per_day)}/day · full in ${Math.round(df.days_left)} days (${df.full_by})` : (df.note || "not shrinking")]]));
+          ["Trend", df.days_left != null ? `${size(df.per_day)}/day · full in ${Math.round(df.days_left)} days (${niceDay(df.full_by)})` : (df.note || "not shrinking")]]));
       } else out.push(el("div", "sub", "—"));
       out.push(el("div", "sub", "Disk health (SMART)"));
       if (r.smart) {
@@ -3527,7 +3531,7 @@
       out.push(el("div", "sub", "Crash digest"));
       const cd = r.crash_digest;
       if (cd) {
-        if ((cd.groups || []).length) out.push(listEl(cd.groups.map((g) => [g.app, `${g.count} crash${g.count === 1 ? "" : "es"} · last ${String(g.last || "").slice(0, 16)}`])));
+        if ((cd.groups || []).length) out.push(listEl(cd.groups.map((g) => [g.app, `${g.count} crash${g.count === 1 ? "" : "es"} · last ${niceDay(String(g.last || "").slice(0, 10))}`])));
         if (cd.note) out.push(el("div", "sub", cd.note));
         else if (!(cd.groups || []).length) out.push(el("div", "sub", "No crashes in the scanned reports."));
       } else out.push(el("div", "sub", "—"));
@@ -3749,7 +3753,7 @@
       swap(tools.awakeAgents, agKey, () => ag.map((x) => liRow(x.name, x.working ? "working" : "idle")));
       // The newest 20 finished sessions, from the local keep-awake log.
       const log = (d.awake_log || []).filter((x) => x.secs >= 60), logKey = JSON.stringify(log);
-      swap(tools.awakeLog, logKey, () => (log.length ? log.map((x) => liRow(`${new Date(x.start * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} · ${dur(x.secs)}`, `${x.reason} · ${x.ended}`)) : [liRow("No finished sessions yet", "")]));
+      swap(tools.awakeLog, logKey, () => (log.length ? log.map((x) => liRow(`${new Date(x.start * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} · ${dur(x.secs)}`, `${x.reason} · ${x.ended}`)) : [el("div", "sub", "No finished sessions yet")]));
       set(tools.awakeInfo, (d.awake ? (d.awake_trigger ? (d.awake_why ? d.awake_why + ": keeping the Mac awake. " : "Started by a trigger. ") : d.awake_left != null ? "Stays awake until the time is up. " : "Stays awake until you stop it. ") : "Keeps the Mac from sleeping. Pick how long. ") + (n ? `${n} session${n > 1 ? "s" : ""}, ${dur(total)} awake since launch.` : ""));
       if (tools.powerbankBtn) {
         const on = !!d.powerbank;
@@ -3960,7 +3964,7 @@
     const isChangedPref = control?._prefKey && pref(control._prefKey, control._prefDefault) !== control._prefDefault;
     r.append(t); if (control) { r.append(control); labelRow(control, name.id, subEl && subEl.id); }
     if (isChangedSetting || isChangedPref) {
-      r.classList.add("modified"); name.after(el("span", "modified-mark", "Modified")); // beside the title: under the description it made the row taller
+      r.classList.add("modified"); name.after(" ", el("span", "modified-mark", "Modified")); // beside the title: under the description it made the row taller
       const reset = btn("Reset", () => resetRow(control), "mini"); reset.setAttribute("aria-label", "Reset to its default value"); reset.title = `Reset ${title} to its default`; r.append(reset);
     }
     return r;
@@ -3991,7 +3995,7 @@
   function number(get, setv, min, max, suffix, floor = 0) {
     const w = el("span", "numwrap"), i = el("input"); i.type = "number"; i.min = min; i.max = max; i.value = get() ?? 0;
     // Clamped and whole: the tray stores these as unsigned integers and refuses anything else. A nonzero value under `floor` is raised to it, as the tray does.
-    i.addEventListener("change", () => { let v = Math.round(Math.min(max, Math.max(min, Number(i.value) || 0))); if (v && v < floor) v = floor; i.value = v; setv(v); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", (suffix === "%" ? "" : " ") + suffix)); return w;
+    i.addEventListener("change", () => { let v = Math.round(Math.min(max, Math.max(min, Number(i.value) || 0))); if (v && v < floor) v = floor; i.value = v; setv(v); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", suffix)); return w;
   }
   // Bind a control to obj[key]: the setting key names are the ones the tray process stores.
   const onoff = (o, k) => { const c = toggle(() => o[k], (v) => (o[k] = v)); c._settingPath = settingPath(o, k); return c; };
@@ -4162,7 +4166,7 @@
           });
         }
         // The arrows stay enabled at both ends: a disabled one would drop the keyboard focus on arrival.
-        r.append(el("span", "grow", name), ...(iconIn ? [iconIn] : []), sel, wrapEl("updown", up, dn), rm); return r;
+        r.append(el("span", "grow", name), ...(iconIn ? [iconIn] : []), sel, wrapEl("updown", up, dn, rm)); return r;
       }));
       const placed = MOD_KINDS.flatMap(([, ids]) => ids);
       rebuild(addWrap, () => MOD_KINDS.map(([kind, ids], k) => {
@@ -4204,7 +4208,7 @@
           label.addEventListener("change", () => { c.label = label.value.trim(); save(); });
           date.type = "date"; date.value = c.date || ""; date.setAttribute("aria-label", "Countdown date");
           date.addEventListener("change", () => { c.date = date.value; save(); });
-          r.append(btn("Remove", () => { S.countdowns.splice(i, 1); save(); draw(); }, "mini"), label, date);
+          r.append(label, date, btn("Remove", () => { S.countdowns.splice(i, 1); save(); draw(); }, "mini"));
           return r;
         });
         const addBtn = btn("Add countdown", () => {
@@ -4351,7 +4355,7 @@
   }
 
   // "to" may be 24 (midnight at the end of the day); the backend accepts 0-23 for "from" and 0-24 for "to" (#89).
-  const hourSel = (o, k, end) => choose(Array.from({ length: end ? 25 : 24 }, (_, h) => [h, h === 24 ? "24:00 (midnight)" : String(h).padStart(2, "0") + ":00"]), o, k);
+  const hourSel = (o, k, end) => choose(Array.from({ length: end ? 25 : 24 }, (_, h) => [h, h === 24 ? "24:00" : String(h).padStart(2, "0") + ":00"]), o, k);
   // One row per mode: which alert kinds it still shows (settings `alerts.mode_groups`, keyed by mode).
   const ALERT_MODES = [["gaming", "Gaming"], ["work", "Work"], ["meeting", "Meeting"], ["battery_saver", "Battery Saver"], ["cooldown", "Cooldown"]];
   const ALERT_KINDS = [["battery", "Battery"], ["thermal", "Thermal"], ["network", "Network"], ["other", "Other"]];
@@ -5633,8 +5637,10 @@
     const galRow = el("div", "set col"); galRow.append(el("div", "t", "Theme"), gal, wrapEl("pill", moreBtn));
     const pick = el("input"), sw = el("div", "swatches");
     pick.type = "color"; pick.title = "Any colour"; pick.setAttribute("aria-label", "Pick any accent colour");
+    // "Any colour" starts at the accent in use, not at black.
+    const accentHex = () => { const n = el("i"); n.style.color = "var(--accent)"; document.body.append(n); const c = getComputedStyle(n).color.match(/\d+/g) || []; n.remove(); return "#" + c.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join(""); };
     const drawSw = () => {
-      const a = pref("accent", ""); if (a) pick.value = a;
+      const a = pref("accent", ""); pick.value = a || accentHex();
       sw.replaceChildren(...["", ...ACCENTS].map((c) => {
         const b = el("button", c ? "" : "auto"); b.style.setProperty("--c", c || "transparent"); b.title = c ? c : "The theme's own accent"; b.setAttribute("aria-label", c ? "Accent " + c : "Theme accent");
         b.classList.toggle("on", a === c); b.setAttribute("aria-pressed", String(a === c)); b.addEventListener("click", () => { setPref("accent", c); applyTheme(); drawSw(); flash("Saved"); }); return b;
@@ -5901,24 +5907,26 @@
     const byIn = el("input"); byIn.type = "time"; byIn.value = hhmm(S.charge_full_by ?? 420);
     byIn._settingPath = settingPath(S, "charge_full_by");
     byIn.addEventListener("change", () => { const [h, m] = byIn.value.split(":").map(Number); if (byIn.value && Number.isFinite(h)) { S.charge_full_by = h * 60 + (m || 0); save(); } });
+    const presetRow = row("Presets", null, smartPill); presetRow.hidden = true;
     const smart = macOnly(group("Smart charging",
       row("Hold, then top up by a time", "Holds the limit above, reaches 100% by the time you set, then goes back to the limit", onoff(S, "charge_smart")),
       row("Full by", "Local, 24-hour. The top-up starts about 45 minutes before this", byIn),
       row("Don't charge a hot pack", "Pauses the top-up above 35 \u00b0C and resumes once the pack cools", onoff(S, "charge_hot_pause")),
-      row("Presets", null, smartPill),
+      presetRow,
       smartMsg,
       note("macOS only accepts limits of 80, 85, 90, 95 or 100, so 80% is the floor: Top Frame can add a top-up or hold at 80-100, never hold below 80%.")));
     const drawSmart = (st) => {
       if (!ok(st)) { say(smartMsg, st); swap(smartPill, "", () => []); return; }
       smartMsg.className = "msg";
-      const presets = st.presets || [];
+      const presets = st.presets || []; presetRow.hidden = !presets.length;
       swap(smartPill, JSON.stringify(presets), () => presets.map(([id, label]) => btn(label, async (b) => {
         b.disabled = true; const q = await call("charge_preset", { preset: id }); b.disabled = false;
         if (!ok(q)) { say(smartMsg, q); return; }
         toast(label); await pull(); redrawSettings(); // the preset changed the settings above and the limit
       })));
       const what = { off: "Off: holding at the limit only", holding: "Holding at the limit", topping: "Topping up to 100%", paused: "Paused: the pack is hot" }[st.state] || "";
-      smartMsg.textContent = [what, st.next ? "next top-up " + st.next : "", st.temp != null ? "pack " + tmp(st.temp) : ""].filter(Boolean).join(" \u00b7 ") + ".";
+      const line = [what, st.next ? "next top-up " + st.next : "", st.temp != null ? "pack " + tmp(st.temp) : ""].filter(Boolean).join(" \u00b7 ");
+      smartMsg.textContent = line && line + ".";
     };
     const smartTimer = setInterval(async () => { if (!smart.isConnected) return clearInterval(smartTimer); drawSmart(await call("charge_status")); }, 2000);
     call("charge_status").then(drawSmart);
@@ -5953,7 +5961,7 @@
       const r = await call("calibration");
       if (!ok(r)) { say(calMsg, r); return; }
       calRows.replaceChildren(...kvEl([
-        ["Last calibrated", r.last ? r.last.date + (r.last.manual ? " (by hand)" : "") : "never"],
+        ["Last calibrated", r.last ? niceDay(r.last.date) + (r.last.manual ? " (by hand)" : "") : "never"],
         ["Reminder", r.days > 0 ? (r.due ? "due now" : "not due") : "off"],
         ["Logged cycles", String(r.entries.length)],
       ]).childNodes);
@@ -6030,7 +6038,7 @@
         measured ? ["At this rate", `≈${cyc(c.per_30d, 0)} net cycles saved per 30 days`] : null,
       ]);
       saveNote.textContent = c
-        ? "Estimated from this Mac's counters since " + c.since + ". The band is the spread the model supports, and the figure is net: sitting at a high charge costs calendar wear, so a negative saving is a real result, not a bug."
+        ? "Estimated from this Mac's counters since " + niceDay(c.since) + ". The band is the spread the model supports, and the figure is net: sitting at a high charge costs calendar wear, so a negative saving is a real result, not a bug."
         : "No history yet: these need a few hours of samples on this Mac.";
 
       kvs(acRows, [
@@ -6039,7 +6047,7 @@
         c ? ["Daily average on AC", `${c.ac_hours_per_day.toFixed(1)} h`] : null,
         c ? ["Average AC power", `${c.avg_ac_w.toFixed(1)} W`] : null,
         c ? ["Energy on AC", `${c.energy_wh.toFixed(1)} Wh`] : null,
-        c ? ["Tracked", `${Math.round(c.tracked_days)} days, since ${c.since}`] : null,
+        c ? ["Tracked", `${Math.round(c.tracked_days)} days, since ${niceDay(c.since)}`] : null,
         c ? ["Samples", `${Number(c.samples).toLocaleString()} (${c.reset_gaps} counter reset${c.reset_gaps === 1 ? "" : "s"})`] : null,
       ]);
       acNote.textContent = c

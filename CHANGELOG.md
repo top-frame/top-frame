@@ -45,6 +45,21 @@ features of its own.**
 - With a data plan for metered networks, monitoring no longer stops for good after the Mac's clock was once set too far ahead.
 - A layout that switches by itself does so within seconds, also in Battery Saver, where it took up to two minutes.
 - Weather just below zero reads 0° instead of -0°, and the chevron says “1 icon hidden” for a single icon.
+- **The smallest Settings window:** in Menu bar, the style menu and the icon field no longer cover a reading's name, and Remove, the
+  arrows and the icon spacing choices stay inside their box.
+- **The narrowest dashboard:** the tab names no longer touch the next tab, and health notes are shown whole, not cut off. With larger text,
+  long names in Tools stay readable and the hints in the time fields fit.
+- **Alerts:** a long text in Recent alerts no longer pushes out the alert's name, and each switch stays beside its name in a small window.
+- **Network:** "No connection" and the sign-in notice go across the whole width of a wide dashboard, and a data plan of 1000 GB or more is
+  counted in GB on both sides.
+- **Largest text sizes:** system icons in the icon list line up with the others.
+- **Speed test:** the card no longer says there are no results right under the result of the test you just ran.
+- **Battery:** dates are written the way your Mac writes them and no longer break in two, Presets hides when there are none, and the
+  buttons no longer touch the edge of their box.
+- Accent colour: the picker starts at the accent in use instead of black, and the theme's own accent shows when it is selected.
+- In a wide dashboard, the cards in Tools are no longer stretched to the height of the one beside them.
+- Spacing and alignment in Folders & layouts, icon conditions, Countdowns, Backup, Quiet hours, Plugins, the details of a tile and the
+  list of keyboard shortcuts.
 
 ## 5.1.2
 
