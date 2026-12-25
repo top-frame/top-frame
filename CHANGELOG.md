@@ -5,10 +5,9 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
-## 5.2.0
+## 5.1.1
 
-**Settings that are easier to find, and repairs to the dashboard and the plugins.** No new background work. This includes everything
-planned for 5.1.1, which was never published.
+**Settings that are easier to find, and repairs to the dashboard and the plugins.** No new background work.
 
 ### Added
 
