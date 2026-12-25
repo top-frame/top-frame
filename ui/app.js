@@ -3936,7 +3936,8 @@
     // A stored value that is not one of the steps (an import, an edited file) is still shown, not left blank.
     if (!opts.some(([v]) => String(v) === cur)) { opts = [...opts, [typeof opts[0][0] === "number" ? Number(cur) : cur, cur]]; if (typeof opts[0][0] === "number") opts.sort((a, b) => a[0] - b[0]); }
     opts.forEach(([v, l]) => { const o = el("option", "", l); o.value = v; s.append(o); });
-    s.value = cur; s.addEventListener("change", () => { setv(typeof opts[0][0] === "number" ? Number(s.value) : s.value); save(); }); return s;
+    s.value = cur; // The option's own value, not its text in the page: a number or a yes/no sent as text is refused with the whole save.
+    s.addEventListener("change", () => { setv(opts.find(([v]) => String(v) === s.value)[0]); save(); }); return s;
   }
   function number(get, setv, min, max, suffix, floor = 0) {
     const w = el("span", "numwrap"), i = el("input"); i.type = "number"; i.min = min; i.max = max; i.value = get() ?? 0;
@@ -5699,7 +5700,7 @@
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles", "paused_until", "screenshot_clipboard", "speed_every_h"], plugins: ["plugins_ov", "plugins_tools"], dashboard: ["ui_keep_s", "insights"], dvr: ["dvr_enabled", "timeline_enabled", "dvr_keep_days", "agent_history", "leak_hours"],
-    menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
+    menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "bar_only_active", "menu_order", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
     alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
   };
@@ -5736,7 +5737,7 @@
       btn("Reset for a new battery", async (b) => {
         if (!(await window.TopFrameDialogs.confirm("Clear the energy, time and calendar totals and the day history? Health and design values stay, and the totals start again from today. This cannot be undone.", { title: "Reset battery totals?", confirmLabel: "Reset", danger: true }))) return;
         b.disabled = true; const r = await call("battery_cycles_reset"); b.disabled = false;
-        if (ok(r)) toast("Battery totals reset"); else say(batMsg, r);
+        if (done(r)) toast("Battery totals reset"); else say(batMsg, r);
       }, "danger"),
     );
     const health = group("Health", healthRows, healthNote, batActs, batMsg);
@@ -6434,7 +6435,9 @@
     document.addEventListener("keydown", (e) => { if (cmdKey(e) && e.key.toLowerCase() === "f") { e.preventDefault(); find.focus(); find.select(); } });
     const saved = el("div", "saved"); saved.id = "saved"; saved.setAttribute("role", "status"); saved.setAttribute("aria-live", "polite");
     saveStatus.setAttribute("role", "alert");
-    root.replaceChildren(shell, saved, saveStatus);
+    // Without these two, every toast() in this window went nowhere.
+    const toasts = [["toast", "status"], ["toast-alert", "alert"]].map(([id, role]) => { const n = el("div", "toast"); n.id = id; n.setAttribute("role", role); return n; });
+    root.replaceChildren(shell, saved, saveStatus, ...toasts);
     openSection = (id) => { show(id); applyAdv(); };
     let start = "general"; try { start = window.__WELCOME ? "welcome" : window.__FOCUS || sessionStorage.getItem("bw-section") || "general"; } catch (_) { /* ignore */ }
     show(start === "welcome" || sections.some((s) => s[0] === start) ? start : start === "backup" ? "about" : "general");

@@ -461,7 +461,7 @@ body.settings-body { background: var(--panel); }
 .modrow .iconin { width: 60px; flex: none; padding: 3px 6px; font-size: 12px; }
 .mods label { display: inline-flex; gap: 6px; align-items: center; padding: 5px 12px; border-radius: 99px; background: var(--well); cursor: pointer; font-size: 12px; }
 .cli { margin: 0 0 12px; padding: 11px 13px; border-radius: calc(12px * var(--sq)); background: var(--well); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
-.saved, .app > .toast { z-index: 3; padding: 8px 16px; border-radius: 99px; background: var(--bar); box-shadow: var(--pop); font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .16s, transform .18s var(--spring); }
+.saved, .toast { z-index: 3; padding: 8px 16px; border-radius: 99px; background: var(--bar); box-shadow: var(--pop); font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .16s, transform .18s var(--spring); }
 .saved { position: fixed; right: 22px; bottom: 20px; transform: translateY(8px) scale(.96); }
 .saved.on { opacity: 1; transform: none; }
 
@@ -473,6 +473,9 @@ body.settings-body { background: var(--panel); }
 .qb.armed { background: var(--bad); color: #fff; }
 .app > .toast { position: absolute; left: 50%; bottom: 60px; transform: translate(-50%, 8px) scale(.96); font-size: 12px; }
 .app > .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+/* Settings: above the "Saved" note, so both can be read. */
+.shell ~ .toast { position: fixed; right: 22px; bottom: 62px; max-width: calc(100% - 44px); transform: translateY(8px) scale(.96); }
+.shell ~ .toast.on { opacity: 1; transform: none; pointer-events: auto; }
 
 [hidden] { display: none !important; }
 

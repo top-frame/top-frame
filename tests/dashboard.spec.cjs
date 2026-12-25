@@ -2682,3 +2682,47 @@ test("a dragged app lights up another folder and moves into it, and × takes it 
   await page.getByRole("button", { name: "Remove Tailscale" }).click();
   await expect(boxes.nth(0).getByText("Tailscale")).toBeVisible();
 });
+
+/** What the page sent with its last save. */
+const lastSaved = (page) => page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }));
+
+test("the chevron position is saved as a yes or no, not as text", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByText("Show advanced settings").click();
+  await page.getByRole("combobox", { name: "Chevron position" }).selectOption({ label: "Right end" });
+  await expect.poll(async () => (await lastSaved(page)).hide.chevron_right).toBe(true);
+});
+
+test("resetting the menu bar section also resets the menu order and the items shown only while active", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Menu bar", exact: true }).click();
+  await page.getByRole("button", { name: "Show only while active" }).click();
+  await page.getByRole("button", { name: "Right-click menu" }).click();
+  const active = page.locator(".group", { hasText: "Show only while active" });
+  await active.getByRole("checkbox", { name: "VPN" }).setChecked(true);
+  await page.getByRole("button", { name: "Move Stats rows down" }).click();
+  await expect.poll(async () => (await lastSaved(page)).bar_only_active).toContain("vpn");
+  await expect.poll(async () => (await lastSaved(page)).menu_order[1]).toBe("stats");
+  await page.getByRole("button", { name: "Reset section" }).click();
+  await expect.poll(async () => { const s = await lastSaved(page); return [s.bar_only_active, s.menu_order]; }).toEqual([[], []]);
+});
+
+test("a battery reset that worked is not shown as failed", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=battery]").click();
+  await page.getByRole("button", { name: "Reset for a new battery" }).click();
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(page.locator("#toast")).toHaveText("Battery totals reset");
+  await expect(page.locator("#toast")).toHaveClass(/on/);
+});
+
+test("a temperature alert below the lowest one the app keeps is raised to it on the page", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Enable alerts" }).setChecked(true);
+  const temp = page.getByRole("spinbutton", { name: "CPU temperature above" });
+  await temp.fill("30");
+  await temp.press("Tab");
+  await expect(temp).toHaveValue("40");
+});

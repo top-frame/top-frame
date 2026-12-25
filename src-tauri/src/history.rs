@@ -172,6 +172,12 @@ fn fold_apps(apps: &BTreeMap<String, (u64, u64)>, n: usize) -> BTreeMap<String, 
     out
 }
 
+/// How many days the date `a` is after `b`; 0 when either is not a date.
+fn days_ahead(a: &str, b: &str) -> i64 {
+    let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+    day(a).zip(day(b)).map_or(0, |(a, b)| (a - b).num_days())
+}
+
 impl Usage {
     pub fn load(path: &Path) -> Self {
         load_json(path)
@@ -184,6 +190,14 @@ impl Usage {
     pub fn add(&mut self, today: &str, down: u64, up: u64) -> bool {
         // Dates are `YYYY-MM-DD`: a clock or time zone going back a day stays on the current day
         // instead of filing it twice or out of order.
+        // A date further ahead was a wrong clock: left alone, every day until then would count as one.
+        // A clock before 2026 is the wrong one itself (it was reset), and must not clear the days.
+        if today >= "2026" && days_ahead(&self.date, today) > 1 {
+            self.days.retain(|d| d.0.as_str() < today);
+            self.app_days.retain(|d| d.0.as_str() < today);
+            self.apps.clear();
+            self.date.clear();
+        }
         let new_day = today > self.date.as_str();
         if new_day {
             let apps = std::mem::take(&mut self.apps);
@@ -597,6 +611,27 @@ mod tests {
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
         assert!(!tmp.exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_in_the_future_does_not_stop_the_days() {
+        let mut u = Usage::default();
+        u.add("2026-12-20", 10, 1);
+        u.add("2026-12-21", 20, 2);
+        u.add("2030-01-01", 5, 0); // the clock was wrong for a moment
+        u.apps.insert("Safari".into(), (5, 0));
+        assert!(u.add("2026-12-22", 7, 1), "the corrected clock starts a day of its own");
+        assert_eq!((u.date.as_str(), u.down, u.up), ("2026-12-22", 7, 1));
+        assert!(u.apps.is_empty());
+        assert!(u.days.iter().all(|d| d.0.as_str() < "2026-12-22"), "no rows from the future: {:?}", u.days);
+        assert!(u.add("2026-12-23", 3, 0));
+        assert_eq!(u.days.last(), Some(&("2026-12-22".to_string(), 7, 1)));
+        // A clock reset to the past is the wrong one: the current day goes on.
+        assert!(!u.add("2001-01-01", 0, 0));
+        assert_eq!(u.days.last(), Some(&("2026-12-22".to_string(), 7, 1)));
+        // A time zone that goes back a day is not that: the current day goes on.
+        assert!(!u.add("2026-12-22", 1, 0));
+        assert_eq!((u.date.as_str(), u.down), ("2026-12-23", 4));
     }
 
     #[test]
