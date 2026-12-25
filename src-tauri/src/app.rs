@@ -5969,7 +5969,8 @@ fn pass_clock_click(app: &AppHandle, x: f64, y: f64) {
                 all.iter().any(|i| axbar::system_number(&i.item) == Some(CLOCK_ITEM) && here(i))
             })
         });
-        if hit.await.unwrap_or(false) && !mouse::notifications_open() {
+        // Also while a notification is on the screen. With the panel open no list is held, and this is not reached.
+        if hit.await.unwrap_or(false) {
             open_notifications(&a);
         }
     });
