@@ -5,7 +5,7 @@ The apps of this test print when their menu opens, so a menu that only seems to 
 `barwatch`, the pictures go to FOLDER. For a CI Mac, like run.sh: it puts apps into /Applications, clicks, and gives
 Top Frame Accessibility in macOS's own list, because nobody can click Allow there.
 """
-import json, os, pathlib, plistlib, shutil, socket, subprocess, sys, tempfile, time
+import json, os, pathlib, plistlib, shutil, socket, struct, subprocess, sys, tempfile, time
 
 if not os.environ.get("CI"):
     sys.exit("This writes to /Applications and takes over the mouse. Set CI=1 to run it anyway.")
@@ -79,6 +79,32 @@ def change(**hide):
     ask("settings_set", {"settings": s})
 
 
+def pixels(bmp):
+    """The pixels of a picture below the menu bar, from the top."""
+    start, (width, height), bits = int.from_bytes(bmp[10:14], "little"), struct.unpack("<ii", bmp[18:26]), int.from_bytes(bmp[28:30], "little")
+    size = (width * bits + 31) // 32 * 4
+    rows = [bmp[start + i * size:start + (i + 1) * size] for i in range(abs(height))]
+    return b"".join((rows[::-1] if height > 0 else rows)[40:])
+
+
+def screen():
+    sh("screencapture", "-x", work / "screen.png")
+    sh("sips", "-s", "format", "bmp", work / "screen.png", "--out", work / "screen.bmp")
+    return pixels((work / "screen.bmp").read_bytes())
+
+
+def same(a, b):
+    """Whether two pictures show the same, but for a badge in the Dock. The open panel changes at least 3 in 1000."""
+    return len(a) == len(b) and sum(x != y for x, y in zip(a, b)) < len(a) / 1000
+
+
+def center(what, opens):
+    """Clicks the clock through Top Frame. Its word alone does not count: a notification has the window the panel has."""
+    said = topframe("notification-center").strip('"')
+    good = soon(lambda: same(screen(), closed) != opens, 4)
+    check(good and said in ("Opened" if opens else "Closed", "Clicked"), what, said)
+
+
 def close_menu():
     sh("osascript", "-e", 'tell application "System Events" to key code 53')
     time.sleep(.5)
@@ -96,14 +122,10 @@ grant = ("INSERT OR REPLACE INTO access (service,client,client_type,auth_value,a
 sh("sudo", "sqlite3", "/Library/Application Support/com.apple.TCC/TCC.db", grant)
 app = bundle(pathlib.Path("/Applications/Top Frame.app"), BUNDLE, program)
 # GitHub's Macs have Notification Center switched off.
-center, me = "com.apple.notificationcenterui", f"gui/{os.getuid()}"
-sh("launchctl", "enable", f"{me}/{center}.agent")
-sh("launchctl", "bootstrap", me, f"/System/Library/LaunchAgents/{center}.plist")
-sh("launchctl", "kickstart", f"{me}/{center}.agent")
-# It starts with a notification about a program of GitHub's, which has the same window as the open panel. Started again
-# it has nothing to tell.
-time.sleep(8)
-sh("launchctl", "kickstart", "-k", f"{me}/{center}.agent")
+agent, me = "com.apple.notificationcenterui.agent", f"gui/{os.getuid()}"
+sh("launchctl", "enable", f"{me}/{agent}")
+sh("launchctl", "bootstrap", me, "/System/Library/LaunchAgents/com.apple.notificationcenterui.plist")
+sh("launchctl", "kickstart", f"{me}/{agent}")
 logs, started = {}, []
 for name, colour in {"A": "ff0000", "B": "00c800", "C": "0050ff"}.items():
     binary = bundle(pathlib.Path(f"/Applications/Menu{name}.app"), f"test.menu.{name.lower()}", work / "menu")
@@ -135,18 +157,19 @@ for side, wanted in (("after", mine[::-1]), ("before", mine)):
     said = topframe("move", mine[0], side, mine[1])
     check(soon(lambda: [i for i in icons() if i in mine] == wanted, 4), f"an icon moves {side} another one", said)
 
-said = topframe("notification-center")
-check(said.strip('"') == "Opened", "Notification Center opens", said)
-said = topframe("notification-center")
-check(said.strip('"') == "Closed", "and closes", said)
+closed = screen()
+center("Notification Center opens", True)
+center("and closes", False)
 change(system_items=NOT_THE_CLOCK)
 check(soon(lambda: icons() and CLOCK not in icons()), "the clock is hidden", icons())
 opens("A", "a hidden icon opens while the clock is hidden")
 close_menu()
 soon(lambda: icons() and CLOCK not in icons() and "test.menu.a" not in icons())
-said = topframe("notification-center")
-check(said.strip('"') == "Opened", "Notification Center opens while the clock is hidden", said)
-topframe("notification-center")
+closed = screen()
+center("Notification Center opens while the clock is hidden", True)
+time.sleep(4)
+check(not same(screen(), closed), "and stays open")
+center("and closes, too", False)
 check(soon(lambda: icons() and CLOCK not in icons()), "the clock hides again after", icons())
 
 for p in started[::-1]:
