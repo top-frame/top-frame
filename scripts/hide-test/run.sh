@@ -155,7 +155,7 @@ settings 5 '{"enabled":true,"hidden":["test.icon.a"],"always_hidden":["test.icon
 topframe reveal; soon mixed-reveal a+ b+ c- d+ e+ time+; still mixed-reveal-stays a+ b+ c- d+ e+ time+; topframe hide; soon mixed-hide a- b+ c- time-
 topframe move test.icon.b hidden; soon mixed-pick a- b- c- time-
 change 's["hide"]["system_items"] = list(range(9))'; soon mixed-clock-back a- b- c- d+ e+ time+; still mixed-clock-back-stays a- b- c- d+ e+ time+
-for i in 1 2 3; do # an icon comes back in the very moment the list goes up, and has to be there when the list goes
+for i in 1 2 3; do # an icon comes back in the very moment the list goes up
   change 's["hide"]["system_items"] = [0,1,3,4,5,6,7,8]; s["hide"]["hidden"] = []'; soon "swap-$i" a+ b+ c- time-
   change 's["hide"]["system_items"] = list(range(9))'; soon "swap-back-$i" a+ b+ c- d+ e+ time+
   change 's["hide"]["hidden"] = ["test.icon.a", "test.icon.b"]'; soon "swap-again-$i" a- b- c- d+ e+ time+
