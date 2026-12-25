@@ -2500,11 +2500,11 @@
     p.firstChild.style.display = "contents"; p.firstChild.id = "net-live";
     // Data usage: today live, earlier days from the saved daily totals.
     const du = card("Data usage", "activity", "");
-    tools.usage = { cv: du.cv, bars: el("div", "ubars"), kv: el("div"), key: "", apps: el("div", "list"), akey: "" };
+    tools.usage = { cv: du.cv, plan: el("div", "dplan"), bars: el("div", "ubars"), kv: el("div"), key: "", apps: el("div", "list"), akey: "" };
     const range = select([["1", "Today"], ["7", "7 days"], ["30", "30 days"]], () => pref("usage-range", "1"), (v) => { setPref("usage-range", v); tools.usage.akey = ""; if (lastDash) drawUsage(lastDash.snap); });
     range.setAttribute("aria-label", "Data usage time range");
     const head = el("div", "pill"); range.style.flex = "none"; range.style.width = "auto"; head.append(macOnly(el("div", "sub grow", "Apps")), range); tools.usage.range = range; macOnly(tools.usage.apps);
-    du.append(tools.usage.bars, tools.usage.kv, head, tools.usage.apps); p.append(du);
+    du.append(tools.usage.plan, tools.usage.bars, tools.usage.kv, head, tools.usage.apps); p.append(du);
     // Live per-app bandwidth (#290): the tray keeps a rolling nettop window, so a poll is a rate,
     // not a cumulative total. Sortable: tap a header to rank by total, download, upload or name.
     // This only measures; blocking an app needs the Network Extension from #262, so there is no
@@ -2587,8 +2587,27 @@
     const key = n + JSON.stringify(rows); if (u.akey === key) return; u.akey = key;
     u.apps.replaceChildren(...(rows.length ? rows.map(([a, b]) => liRow(a, b)) : [liRow(lastDash && lastDash.snap && (s.apps_total || [0, 0])[0] === 0 ? "Counting… (Settings › Network turns it on or off)" : "No traffic yet", "")]));
   }
+  /** The monthly data plan: a meter with a mark for today, what is left, and where the month is heading. */
+  function drawPlan(p) {
+    const box = tools.usage.plan; box.hidden = !p; if (!p) return;
+    const day = (iso) => new Date(iso + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" });
+    const left = p.limit - p.used, frac = p.used / Math.max(1, p.limit), over = p.pace != null && p.pace > p.limit;
+    const month = (new Date(p.resets + "T12:00") - new Date(p.from + "T12:00")) / 864e5, gone = Math.min(1, Math.max(0, 1 - p.days_left / Math.max(1, month)));
+    swap(box, JSON.stringify([size(p.used), p.limit, p.resets, p.days_left, p.since, p.pace && size(p.pace), p.level, p.only_metered]), () => {
+      const line = bar(frac, p.level === 100 ? "--bad" : p.level === 80 || over ? "--warn" : ""), mark = el("b", "dplan-now"), words = `${size(p.used)} of ${Math.round(p.limit / 1073741824)} GB used`;
+      line.setAttribute("role", "meter"); line.setAttribute("aria-label", "Data plan"); line.setAttribute("aria-valuemin", "0"); line.setAttribute("aria-valuemax", "100");
+      line.setAttribute("aria-valuenow", String(Math.min(100, Math.round(frac * 100)))); line.setAttribute("aria-valuetext", words);
+      mark.style.left = gone * 100 + "%"; mark.title = "Today, if you spread the plan evenly";
+      const head = wrapEl("dplan-head", el("b", "", "Data plan"), el("span", "mut small", p.only_metered ? "Hotspots and metered Wi-Fi" : "All networks"), el("span", "dplan-used", words));
+      const rows = [[left >= 0 ? "Left" : "Over the plan", size(Math.abs(left)) + (left > 0 && p.days_left > 1 ? ` · ${size(left / p.days_left)} a day` : "")], ["Starts again", `${day(p.resets)} · ${p.days_left === 1 ? "tomorrow" : `in ${p.days_left} days`}`]];
+      if (p.pace != null) rows.push(["At this pace", size(p.pace) + (over ? ", more than the plan" : "")]);
+      if (p.since) rows.push(["Counted since", day(p.since)]);
+      return [head, wrapEl("dplan-bar", line, mark), kvEl(rows)];
+    });
+  }
   function drawUsage(s) {
     const u = tools.usage; if (!u) return;
+    drawPlan(s.plan);
     if (Date.now() - usageAt > 60000) { usageAt = Date.now(); call("usage_history").then((h) => { if (ok(h)) { usageDays = Array.isArray(h) ? h : h.days || []; appDays = h.app_days || []; u.key = ""; u.akey = ""; } }); }
     drawApps(s);
     // One bar per day of the chosen range; a day with no saved total is an empty bar, not a missing one.
@@ -4487,6 +4506,11 @@
       list, add, msg);
   }
 
+  /** What the data plan counts. A select, because the off state needs a name too. */
+  const planScope = () => {
+    const c = select([["all", "All networks"], ["metered", "Hotspots and metered Wi-Fi"]], () => (S.data_plan.only_metered ? "metered" : "all"), (v) => (S.data_plan.only_metered = v === "metered"));
+    c._settingPath = settingPath(S.data_plan, "only_metered"); return c;
+  };
   function pingGroups() {
     // The list is cleaned by the backend (bad entries dropped, four kept). After a save, say what was left out.
     const hostsNote = el("div", "msg"), hostsIn = el("input");
@@ -4534,6 +4558,11 @@
         macOnly(row("Data usage per app", "Read every 5 s while traffic flows. Very short connections count as Other", onoff(S, "net_apps"))),
         macOnly(row("Per-app bandwidth history", "Keeps 7 days, one sample a minute while the Network tab is open", onoff(S, "net_apps_history"))),
         row("Metered Wi-Fi", "Network names, comma separated. On these, monitoring slows down, and updates and scheduled speed tests wait", text(() => (S.metered_wifi || []).join(", "), (v) => (S.metered_wifi = v.split(",").map((x) => x.trim()).filter(Boolean)), "iPhone, Hotel Wi-Fi"))),
+      group("Data plan",
+        row("Data per month", "0 = no plan. Shown under Network › Data usage, with a notice at 80% and at the limit if alerts are on", amount(S.data_plan, "gb", 0, 100000, "GB")),
+        row("Starts on day", "Of the month. In a shorter month, its last day", amount(S.data_plan, "reset_day", 1, 31)),
+        row("Count", null, planScope()),
+        note("Counts what this Mac moves while Top Frame runs. What your phone uses itself is not in it, so your provider can count more.")),
     ];
   }
 
@@ -5539,7 +5568,7 @@
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles", "paused_until", "screenshot_clipboard", "speed_every_h"], plugins: ["plugins_ov", "plugins_tools"], dashboard: ["ui_keep_s", "insights"], dvr: ["dvr_enabled", "timeline_enabled", "dvr_keep_days", "agent_history", "leak_hours"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
-    alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi"],
+    alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi", "data_plan"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
   };
   const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp", "animation"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme"] };
@@ -6155,6 +6184,7 @@
     S.clocks = S.clocks || []; S.widgets = S.widgets || {}; S.mode_auto = S.mode_auto || { meeting: false, battery: false, thermal: false }; S.layouts = S.layouts || { folders: [], snapshots: {}, internal: "", external: "" };
     S.weather = S.weather || { location: "", unit: "C", refresh_min: 15, air_quality: false, air_refresh_min: 30 };
     S.timemachine = S.timemachine || { stale_hours: 24 };
+    S.data_plan = S.data_plan || { gb: 0, reset_day: 1, only_metered: false };
     S.battery = S.battery || { power_log: false, eol_pct: 80, graph_minutes: 720 };
     S.countdowns = Array.isArray(S.countdowns) ? S.countdowns : []; S.bar_icons = S.bar_icons || {}; S.bar_priority = Array.isArray(S.bar_priority) ? S.bar_priority : [];
     S.insights = S.insights || { enabled: false, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 };

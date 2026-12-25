@@ -19,11 +19,15 @@ what your conditions ask for.
   choose one. The first rule that fits wins; when none fits, your settings are back. Settings › Hide icons › Folders & layouts.
 - **Use a layout with one click**, without changing your settings, or with `topframe snapshot use Work`. `topframe snapshot use auto` lets
   the rules choose again. Settings and `topframe status` say which layout is in use and why.
+- **A monthly data plan.** Set the GB you have and the day it starts again. The Network tab shows what is used, what is left per
+  day and where the month is heading, and a notice comes at 80% and at the limit. It counts every network, or only phone hotspots
+  and the Wi-Fi you marked as metered. Settings › Network › Data plan. It is off until you set it.
 
 ### Good to know
 
 - An icon or a layout goes away a few seconds after its condition ends, so a short drop of Wi-Fi changes nothing.
 - Hours past midnight belong to the day they started on: Friday 23:00 to 06:00 lasts until Saturday morning.
+- The data plan counts what this Mac moves while Top Frame runs. What the phone uses itself is not in it.
 - macOS tells the name of a Wi-Fi network only with Location Services. Top Frame asks once, when a condition first names one.
 
 ## 5.1.1

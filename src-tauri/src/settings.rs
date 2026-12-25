@@ -864,6 +864,8 @@ pub struct Settings {
     pub bar_thresholds: bool,
     pub alert_sounds: BTreeMap<String, String>,
     pub metered_wifi: Vec<String>,
+    /// Monthly data plan. `gb` 0 = none.
+    pub data_plan: crate::plan::DataPlan,
     pub app_quotas_mb: BTreeMap<String, u64>,
     /// Smart charging: hold at the macOS limit and add one top-up so the pack is full by
     /// `charge_full_by`. Off by default: the macOS limit alone is the gentle default.
@@ -1019,6 +1021,7 @@ impl Default for Settings {
             bar_thresholds: false,
             alert_sounds: BTreeMap::new(),
             metered_wifi: Vec::new(),
+            data_plan: crate::plan::DataPlan::default(),
             app_quotas_mb: BTreeMap::new(),
             charge_smart: false,
             charge_full_by: 7 * 60,
@@ -1484,6 +1487,7 @@ impl Settings {
         self.metered_wifi.retain(|s| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| !c.is_control()));
         dedupe(&mut self.metered_wifi);
         self.metered_wifi.truncate(32);
+        self.data_plan.sanitize();
         self.dns_custom = match self.dns_custom.trim().parse::<std::net::IpAddr>() {
             Ok(ip) if !ip.is_loopback() && !ip.is_unspecified() => ip.to_string(),
             _ => String::new(),

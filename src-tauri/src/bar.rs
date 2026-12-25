@@ -179,6 +179,14 @@ fn tip_due(shown: &str, new: &str, since: Duration) -> bool {
     shown != new && (since >= TIP_EVERY || !same_shape(shown, new))
 }
 
+/// The data plan, as one more line under today's traffic.
+fn plan_tip(s: &Snapshot) -> String {
+    s.plan.as_ref().map_or_else(String::new, |p| {
+        let days = if p.days_left == 1 { "1 day".into() } else { format!("{} days", p.days_left) };
+        format!("\nData plan: {} of {}, {days} left", fmt::gb(p.used), crate::plan::whole_gb(p.limit))
+    })
+}
+
 fn power_tip(s: &Snapshot, w: f32, full: u32) -> String {
     let mut t = format!("Mac power draw {w:.1} W (gauge full at {full} W)");
     if let Some(x) = &s.sensors {
@@ -595,7 +603,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
             let total = s.today_down + s.today_up;
             Face {
                 parts: vec![block(cfg, label, short_size(total), "99.9G")],
-                tip: format!("Today: ↓ {} ↑ {}", fmt::gb(s.today_down), fmt::gb(s.today_up)),
+                tip: format!("Today: ↓ {} ↑ {}{}", fmt::gb(s.today_down), fmt::gb(s.today_up), plan_tip(s)),
             }
         }
         "load" => {

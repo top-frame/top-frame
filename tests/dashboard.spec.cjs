@@ -2418,3 +2418,39 @@ test("Increase Contrast strengthens a theme, a custom theme too, and gives every
   await field.focus();
   await expect(field).not.toHaveCSS("box-shadow", edge); // the focus ring still wins
 });
+
+test("the data plan is set in Settings and shown with what is left, on the Network tab", async ({ page }) => {
+  page.setDefaultTimeout(5000);
+  const rpc = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI__.core.invoke("rpc", { cmd: c, args: a }), [cmd, args]);
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Network", exact: true }).click();
+  await page.getByRole("spinbutton", { name: "Data per month" }).fill("50");
+  await page.getByRole("spinbutton", { name: "Data per month" }).press("Tab");
+  await page.getByRole("spinbutton", { name: "Starts on day" }).fill("40"); // no month has 40 days
+  await page.getByRole("spinbutton", { name: "Starts on day" }).press("Tab");
+  await page.getByRole("combobox", { name: "Count" }).selectOption("metered");
+  await expect.poll(async () => (await rpc("settings_get")).data_plan).toEqual({ gb: 50, reset_day: 31, only_metered: true });
+
+  const open = async (plan) => {
+    await page.addInitScript((p) => {
+      let t; Object.defineProperty(window, "__TAURI__", { configurable: true, get: () => t, set: (v) => { t = v; v.core.invoke("rpc", { cmd: "settings_get" }).then((s) => v.core.invoke("rpc", { cmd: "settings_set", args: { settings: { ...s, data_plan: p } } })); } });
+    }, plan);
+    await page.goto("about:blank"); await page.goto("/index.html#mock-net");
+  };
+  await open({ gb: 100, reset_day: 7, only_metered: false });
+  const box = page.locator(".dplan"), meter = box.getByRole("meter", { name: "Data plan" });
+  await expect(box).toContainText("42.1 GB of 100 GB used");
+  await expect(box).toContainText("in 12 days");
+  await expect(box).toContainText("At this pace");
+  await expect(box).not.toContainText("more than the plan");
+  await expect(meter).toHaveAttribute("aria-valuenow", "42");
+  await open({ gb: 50, reset_day: 7, only_metered: true });
+  await expect(box).toContainText("Hotspots and metered Wi-Fi");
+  await expect(box).toContainText("more than the plan");
+  await open({ gb: 40, reset_day: 7, only_metered: false });
+  await expect(box).toContainText("Over the plan");
+  await expect(meter).toHaveAttribute("aria-valuenow", "100");
+  await open({ gb: 0, reset_day: 7, only_metered: false });
+  await expect(page.locator(".ubars").first()).toBeVisible();
+  await expect(box).toBeHidden();
+});

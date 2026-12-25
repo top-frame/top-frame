@@ -7,9 +7,9 @@
 
 use crate::{
     agents, alerts, audio, axbar, bar, battins, btbatt, calibration, charge, clipboard, cycles, dns, dvr, energy, fmt, hide, history,
-    insights, iokit, itemmenu, layouts, lid, liveact, mcp, modes, moments, mouse, nethist, netmon, network_tools, personal, ping,
+    hotspot, insights, iokit, itemmenu, layouts, lid, liveact, mcp, modes, moments, mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
-    plugins, profiles, rpc, rules, schedule, scratchpad,
+    plan, plugins, profiles, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
     stats, switches, system, timeline, timemachine, tools, ui, vpn, weather, webhook, when, wifi,
 };
@@ -3288,6 +3288,9 @@ fn spawn_sampler(app: AppHandle) {
             let mut recorder = dvr::Recorder::default();
             let mut bluetooth_at: Option<Instant> = None;
             let mut quota_at: Option<Instant> = None;
+            let mut plan_told = plan::Told::at(&st.data_dir.join("plan-alerts.json"));
+            // On a phone's hotspot or a metered Wi-Fi at the last tick, for the data plan.
+            let mut on_metered = false;
             let mut recorded_procs: Option<stats::Procs> = None;
             let mut processes_at: Option<Instant> = None;
             let mut energy_at: Option<Instant> = None;
@@ -3427,7 +3430,10 @@ fn spawn_sampler(app: AppHandle) {
                         (t, d, b, w)
                     };
                     let when = when::needs(&cfg.layouts, &cfg.hide, hide::supported());
+                    let plan_metered = cfg.data_plan.gb > 0 && cfg.data_plan.only_metered;
                     let want = stats::Want {
+                        plan: cfg.data_plan,
+                        metered: on_metered,
                         charts: [chart("cpu"), chart("mem"), chart("gpu"), chart("net"), false],
                         quiet,
                         gpu: has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
@@ -3464,6 +3470,7 @@ fn spawn_sampler(app: AppHandle) {
                         // The Wi-Fi module itself, the network trigger (which needs the name) or its alert.
                         wifi: rule_wifi
                             || when.wifi
+                            || plan_metered && !cfg.metered_wifi.is_empty()
                             || !quiet
                                 && (has("wifi")
                                     || has("hotspot")
@@ -3477,6 +3484,7 @@ fn spawn_sampler(app: AppHandle) {
                         // was not read looks like one that is down.
                         ifaces: !quiet
                             || when.vpn
+                            || plan_metered
                             || ui
                             || cfg.bar.iter().any(|b| b == "vpn")
                             || cfg.alerts.enabled && cfg.alerts.vpn
@@ -3568,12 +3576,11 @@ fn spawn_sampler(app: AppHandle) {
                         // app is shown as under-ranked rather than invisible (#B4).
                         energy.set_gpu(snap.gpu);
                     }
-                    if !quiet {
-                        let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
-                        if st.metered.swap(metered, Relaxed) != metered {
-                            let base = lock(&st.cfg).clone();
-                            restart_ping(&st, &base);
-                        }
+                    let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
+                    on_metered = metered || snap.ifaces.iter().any(|i| i.ips.iter().any(|ip| hotspot::is_hotspot_ip(ip)));
+                    if !quiet && st.metered.swap(metered, Relaxed) != metered {
+                        let base = lock(&st.cfg).clone();
+                        restart_ping(&st, &base);
                     }
                     let view = lock(&st.ping).view();
                     let today = history::local_date(now);
@@ -3756,6 +3763,10 @@ fn spawn_sampler(app: AppHandle) {
                                         &format!("{} used {} of {} today.", quota.app, fmt::gb(quota.used), fmt::gb(quota.limit)),
                                         "",
                                     );
+                                }
+                                let plan = snap.plan.as_ref().filter(|_| mode_allows(&cfg.alerts.mode_groups, mode, "network"));
+                                if let Some((title, body)) = plan.and_then(|p| plan_told.check(p)) {
+                                    show_alert(&st, &cfg, now, "data_plan", &title, &body, "");
                                 }
                                 if pending_ssd_wear.swap(false, Relaxed) {
                                     show_alert(
@@ -6780,6 +6791,7 @@ fn snapshot_json(s: &stats::Snapshot) -> Value {
         "net_up": s.net_up,
         "today_down": s.today_down,
         "today_up": s.today_up,
+        "data_plan": s.plan,
         "gpu": s.gpu,
         "cpu_temp": s.cpu_temp,
         "thermal": s.thermal,

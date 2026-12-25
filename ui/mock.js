@@ -30,6 +30,11 @@
   };
   if (["net", "proc", "tools", "dvr", "plugins"].includes(h)) window.__TAB = h;
   const T0 = Math.floor(Date.now() / 1000);
+  // Nineteen days into a month of the plan: 42.1 GB gone, twelve days to go.
+  const mockPlan = () => {
+    const p = settings.data_plan, day = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString("sv"), used = 42.1 * GB, limit = p.gb * GB;
+    return p.gb ? { used, limit, from: day(-19), resets: day(12), days_left: 12, since: null, pace: 68.7 * GB, only_metered: p.only_metered, level: used >= limit ? 100 : used >= limit * 0.8 ? 80 : 0 } : null;
+  };
   let t = 0, cpu = 22, down = 4e5, up = 6e4;
   const H = { cpu: [], mem: [], gpu: [], down: [], up: [], p1: [], p2: [] };
   const push = (a, v) => { a.push(v); if (a.length > 90) a.shift(); };
@@ -61,7 +66,7 @@
     schedule: { enabled: false, at: 1380, action: "poweroff", repeat: "daily", warn_s: 60, notify: true, dry_run: false },
     hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], hidden: ["com.getdropbox.dropbox"], show_new: true, always_hidden: ["com.spotify.client"], system_items: [0, 1, 3, 4, 5, 6, 7], system_always_hidden: [8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, empty_right_click: false, hover_width: 45, meeting_visible: [], click_away: true, chevron: true, chevron_style: "chevron", reveal_as: "bar", chevron_right: false, middle_click_all: false, empty_double: false, clock_click: false, when_battery: "", when_wifi: "", show_on: [], live_activities: true, icon_names: {}, icon_keys: {}, icon_when: {} },
     dvr_enabled: false, dvr_keep_days: 2, agent_history: false, leak_hours: 6, net_apps_history: false, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "", auto: [] }, theme_install: null, profiles: { auto: false }, rules_allow_commands: false, timeline_enabled: false, bar_displays: {}, hot_pack_hold: false, full_by: "",
-    vpn_geo: true, paused_until: 0, net_apps: true, mcp_writes: false, bar_templates: {}, bar_thresholds: false, alert_sounds: {}, metered_wifi: [], app_quotas_mb: {}, charge_smart: false, charge_full_by: 420, charge_hot_pause: true, charge_limit: 0,
+    vpn_geo: true, paused_until: 0, net_apps: true, mcp_writes: false, bar_templates: {}, bar_thresholds: false, alert_sounds: {}, metered_wifi: [], data_plan: { gb: 0, reset_day: 1, only_metered: false }, app_quotas_mb: {}, charge_smart: false, charge_full_by: 420, charge_hot_pause: true, charge_limit: 0,
     battery: { power_log: false, eol_pct: 80, graph_minutes: 720 }, screenshot_clipboard: false, speed_every_h: 0, dns_custom: "", plan_down_mbps: 0, plan_up_mbps: 0, ptr_lookups: false, schema: 0, ping_loss_in_bar: false, power_full_w: 150, temp_full_c: 110, bar_history: {}, slow_probes_on_battery: true,
     insights: { enabled: true, disk_forecast: true, smart: true, thermal_history: true, memory_leaks: true, crash_digest: true, ports: true, forecast_days: 30, crash_days: 7, leak_floor_mb: 200 },
     weather: { location: "Berlin", unit: "C", refresh_min: 15, air_quality: true, air_refresh_min: 30 }, timemachine: { stale_hours: 24 },
@@ -120,7 +125,7 @@
       swap_used: 1.2 * GB, swap_total: 3 * GB, mem_pressure: 1, mem_hist: [...H.mem],
       gpu: at(H.gpu, -1), gpu_name: "Apple M3 Max", gpu_hist: [...H.gpu], gpu_temp: null, cpu_temp: 67.5, disk_used: 288 * GB, disk_total: 994 * GB, disk_read: 1.2e6, disk_write: 340e3, disk_read_all: 3.1e6, disk_write_all: 340e3,
       disks: [{ name: "Macintosh HD", mount: "/", used: 288 * GB, total: 994 * GB, removable: false }, { name: "Backup SSD", mount: "/Volumes/Backup", used: 410 * GB, total: 931 * GB, removable: true }],
-      net_down: down, net_up: up, down_hist: [...H.down], up_hist: [...H.up], session_down: 3.2 * GB, session_up: 0.4 * GB, today_down: 8.9 * GB, today_up: 1.1 * GB, apps_today: [["Google Chrome", 4.1 * GB, 0.3 * GB], ["Claude", 1.2 * GB, 0.2 * GB], ["Steam", 2.0 * GB, 0.01 * GB], ["Safari", 0.4 * GB, 0.05 * GB]], apps_total: [7.7 * GB, 0.56 * GB],
+      net_down: down, net_up: up, down_hist: [...H.down], up_hist: [...H.up], session_down: 3.2 * GB, session_up: 0.4 * GB, today_down: 8.9 * GB, today_up: 1.1 * GB, plan: mockPlan(), apps_today: [["Google Chrome", 4.1 * GB, 0.3 * GB], ["Claude", 1.2 * GB, 0.2 * GB], ["Steam", 2.0 * GB, 0.01 * GB], ["Safari", 0.4 * GB, 0.05 * GB]], apps_total: [7.7 * GB, 0.56 * GB],
       ifaces: [{ name: "en0", ips: ["192.168.1.24", "2a02:8109::24"] }],
       wifi: { on: true, ssid: null, rssi: -63, noise: -93, tx_rate: 288, channel: 44, band: 5, name_access: "ask", bssid: "aa:bb:cc:dd:ee:ff", phy: "802.11ax" },
       hotspot: { iface: "en0", ip: "172.20.10.2", since: Math.floor(Date.now() / 1000) - 3725, down: 1094713344, up: 251658240, rate_down: 2.2 * 1024 * 1024, rate_up: 80 * 1024, drain_w: 6.4 },

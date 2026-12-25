@@ -494,6 +494,13 @@ input.find { width: 100%; margin-top: 10px; }
 .applist .approw .grow { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: var(--well); color: var(--fg2); flex: none; }
 
+/* the monthly data plan */
+.dplan { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: calc(10px * var(--sq)); }
+.dplan-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.dplan-used { margin-left: auto; }
+.dplan-bar { position: relative; margin: 8px 0; }
+.dplan-now { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--fg); }
+
 /* data usage bars */
 .ubars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 86px; margin: 10px 0 6px; align-items: end; }
 .ub { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
