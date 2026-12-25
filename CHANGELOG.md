@@ -13,6 +13,8 @@ features of its own.**
   networks. Linux also shows the link speed and has the on/off switch. Alerts, rules and the keep-awake trigger for a network by name
   work with it. Windows asks for Location only if you press Scan; the card does without.
 
+- **The tray icon can be a live number** on Windows and Linux: CPU load, memory in use or the battery level. It turns red at 90%, or at
+  20% battery. Settings › Menu bar › Tray icon.
 - **Linux: the readings you pick for the menu bar stand beside the tray icon**, on desktops that show a label there (GNOME with the
   AppIndicator extension, for example). Before, they showed up nowhere.
 

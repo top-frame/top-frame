@@ -3432,6 +3432,7 @@ fn spawn_sampler(app: AppHandle) {
                             || cfg.mode_auto.battery
                             || cfg.alerts.enabled && cfg.alerts.battery_low > 0
                             || has("batt")
+                            || cfg!(not(target_os = "macos")) && cfg.tray_number == "batt"
                             || aw.low_battery > 0
                             || aw.on_power
                             || aw.battery_above > 0

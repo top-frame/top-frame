@@ -2,6 +2,8 @@
 //! compact widget image (see `widget`): a two-line label and value, plus an optional mini
 //! chart, ring or capsule. Nothing here creates a window or web view.
 
+#[cfg(not(target_os = "macos"))]
+use crate::platform::tray_number;
 use crate::{
     app, fmt, hide, ping,
     settings::Settings,
@@ -15,7 +17,6 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-#[cfg(target_os = "macos")]
 use tauri::image::Image;
 use tauri::{
     menu::Menu,
@@ -1077,6 +1078,9 @@ struct Item {
     dark: bool,
     tip: String,
     tip_at: Instant,
+    /// The number drawn as the icon, `None` for the logo.
+    #[cfg(not(target_os = "macos"))]
+    number: Option<(u8, bool)>,
 }
 
 #[derive(Default)]
@@ -1439,6 +1443,7 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>
         dark: false,
         tip: "Top Frame".into(),
         tip_at: Instant::now(),
+        number: None,
     });
     Ok(())
 }
@@ -1471,6 +1476,17 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
         let _ = it.tray.set_tooltip(Some(tip.as_str()));
         it.tip = f.tip;
         it.tip_at = Instant::now();
+    }
+    let number = if paused { None } else { tray_number::reading(cfg, s) };
+    if number != it.number {
+        let side = tray_number::SIDE as u32;
+        let icon = match number {
+            Some(n) => Some(Image::new_owned(tray_number::draw(n), side, side)),
+            None => it.tray.app_handle().default_window_icon().cloned(),
+        };
+        if it.tray.set_icon(icon).is_ok() {
+            it.number = number;
+        }
     }
     #[cfg(target_os = "linux")]
     if f.parts != it.parts {

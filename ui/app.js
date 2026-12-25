@@ -4215,6 +4215,7 @@
       group("In your menu bar", modsRow, fitWarn, addMods, macOnly(adv(note("Type an SF Symbols name (like bolt.fill) or one emoji in an Icon box to replace that reading's look. Leave it empty for the normal face.")))),
       group("Look",
         portable() ? note(trayNote()) : null,
+        portable() ? row("Tray icon", "The logo, or a live percentage that turns red when it needs attention", choose([["", "Logo"], ["cpu", "CPU load"], ["mem", "Memory in use"], ["batt", "Battery level"]], S, "tray_number", "")) : null,
         macOnly(row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); }))),
         row("Show labels", "A small CPU / MEM label above each value", onoff(S, "bar_labels")),
         row("12-hour clock", "For the Clock module", onoff(S, "clock_12h")),
@@ -5640,7 +5641,7 @@
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks", "profiles", "paused_until", "screenshot_clipboard", "speed_every_h"], plugins: ["plugins_ov", "plugins_tools"], dashboard: ["ui_keep_s", "insights"], dvr: ["dvr_enabled", "timeline_enabled", "dvr_keep_days", "agent_history", "leak_hours"],
-    menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
+    menubar: ["bar", "bar_mode", "tray_number", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds", "bar_icons", "bar_overflow", "bar_priority", "countdowns", "weather", "timemachine", "bt_device", "bt_interval_s", "audio_interval_s", "battery", "ping_loss_in_bar", "power_full_w", "temp_full_c"],
     alerts: ["alerts", "mode_auto", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
   };

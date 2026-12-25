@@ -2241,6 +2241,8 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   await expect(page.getByText("when you point at the tray icon")).toBeVisible();
   for (const text of ["Numbers only", "One item per module", "Separator strength"]) await expect(page.locator(".set", { hasText: text }).filter({ visible: true })).toHaveCount(0);
   await expect(page.getByLabel("CPU style")).toBeHidden();
+  await page.getByLabel("Tray icon").selectOption("cpu");
+  await expect.poll(async () => (await rpcIn(page)("settings_get")).tray_number).toBe("cpu");
   await expect.poll(() => page.evaluate(() => window.__cmds.includes("bar_fit"))).toBe(true);
   await expect(page.getByText("No room right now")).toBeHidden();
   await page.locator(".nav", { hasText: "Dashboard" }).click();

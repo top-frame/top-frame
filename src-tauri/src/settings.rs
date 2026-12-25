@@ -931,6 +931,8 @@ pub struct Settings {
     /// Layout version of this file, see `SCHEMA_VERSION`. Missing reads as 0.
     #[serde(default)]
     pub schema: u32,
+    /// Windows and Linux: a live percentage in place of the tray icon's logo: `cpu`, `mem`, `batt`, or empty for the logo.
+    pub tray_number: String,
     /// Packet loss after the latency in the ping menu bar item, when it is above zero.
     pub ping_loss_in_bar: bool,
     /// Full scale of the power gauge, in watts (50-1000).
@@ -1046,6 +1048,7 @@ impl Default for Settings {
             plan_up_mbps: 0.0,
             ptr_lookups: false,
             schema: 0,
+            tray_number: String::new(),
             ping_loss_in_bar: false,
             power_full_w: 150,
             temp_full_c: 110,
@@ -1348,6 +1351,7 @@ impl Settings {
             list.truncate(24);
         }
         one_of(&mut self.bar_mode, &["items", "single"], "items");
+        one_of(&mut self.tray_number, &["", "cpu", "mem", "batt"], "");
         self.awake.sanitize();
         self.powerbank.min_battery = self.powerbank.min_battery.min(90);
         // The same "off, or 50-110 °C" as the keep-awake limit. Without the floor, a value from the
