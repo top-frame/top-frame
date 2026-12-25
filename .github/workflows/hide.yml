@@ -1,15 +1,17 @@
 name: Hide icons
 
 # Hiding, on a real macOS 27 menu bar: puts small apps with coloured icons next to Top Frame and checks on
-# screenshots which icons macOS draws (scripts/hide-test/run.sh). The Macs of macos.yml run macOS 26, which
-# cannot hide icons. macOS 27 runners are scarce as well: a job can wait 15 minutes and then be dropped. So
-# this runs only when a change can affect hiding. When a job was dropped, run it by hand:
+# screenshots which icons macOS draws (scripts/hide-test/run.sh), then opens, shows and moves icons (open.py).
+# The Macs of macos.yml run macOS 26, which cannot hide icons. macOS 27 runners are scarce as well: a job can
+# wait 15 minutes and then be dropped. So this runs only when a change can affect hiding. When a job was dropped,
+# run it by hand:
 # `gh workflow run hide.yml --ref BRANCH`. With `-f version=5.0.4` it tests that published version instead.
 
 on:
   pull_request:
     paths:
       - src-tauri/src/app.rs
+      - src-tauri/src/axbar.rs
       - src-tauri/src/bar.rs
       - src-tauri/src/hide.rs
       - src-tauri/src/layouts.rs
@@ -50,7 +52,7 @@ jobs:
           workspaces: src-tauri
       - name: The test programs are fine
         run: |
-          for file in icon look; do swiftc -typecheck "scripts/hide-test/$file.swift"; done
+          for file in icon look menu; do swiftc -typecheck "scripts/hide-test/$file.swift"; done
           swiftc -typecheck -parse-as-library scripts/hide-test/extra.swift
       # The optimised build, because that is the one people get.
       - name: Build
@@ -70,6 +72,10 @@ jobs:
         run: |
           ./barwatch --version
           scripts/hide-test/run.sh barwatch pictures
+      # Published versions before 5.1.0 cannot do this.
+      - name: Open, show and move icons
+        if: ${{ !cancelled() && !inputs.version }}
+        run: python3 scripts/hide-test/open.py barwatch pictures
       - name: Keep the pictures
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
