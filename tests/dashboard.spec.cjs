@@ -2166,12 +2166,21 @@ test("the rule form asks only for what the action needs", async ({ page }) => {
   await arg.fill("say hello");
   // Another action does not keep the command or its permission.
   await action.selectOption("charge_limit");
-  await expect(arg).toHaveValue(""); await expect(allow).toBeHidden();
-  await action.selectOption("command"); await expect(allow).not.toBeChecked();
+  const pick = page.getByRole("combobox", { name: "Rule choice" });
+  await expect(arg).toBeHidden(); await expect(allow).toBeHidden();
+  await action.selectOption("command"); await expect(allow).not.toBeChecked(); await expect(arg).toHaveValue(""); await expect(pick).toBeHidden();
   await action.selectOption("charge_limit");
-  await arg.fill("80");
+  await pick.selectOption("80");
   await page.getByRole("button", { name: "Add rule" }).click();
-  await expect(page.getByText("When CPU use is above 90% for 60 s: set the charge limit (80)")).toBeVisible();
+  await expect(page.getByText("When CPU use is above 90% for 60 s: set the charge limit (80%)")).toBeVisible();
+  // Each reading starts from a sensible number, and one that was typed stays.
+  const metric = page.getByRole("combobox", { name: "Rule metric" }), value = page.getByRole("spinbutton", { name: "Rule value" });
+  await metric.selectOption("battery"); await expect(value).toHaveValue("20"); await expect(page.getByRole("combobox", { name: "Comparison" })).toHaveValue("<");
+  await metric.selectOption("swap"); await expect(value).toHaveValue("4");
+  await value.fill("1.5"); await metric.selectOption("down"); await expect(value).toHaveValue("1.5");
+  await action.selectOption("mode"); await pick.selectOption({ label: "Battery Saver" });
+  await page.getByRole("button", { name: "Add rule" }).click();
+  await expect(page.getByText("When download speed is above 1.5 MB/s for 60 s: switch the mode (Battery Saver)")).toBeVisible();
 });
 
 test("the rule form says what is missing", async ({ page }) => {

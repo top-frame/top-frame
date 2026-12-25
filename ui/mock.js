@@ -146,7 +146,9 @@
     profile_set: ({ name }) => { const off = name === "restore" || name === "off" || name === "none"; return { outcome: { profile: off ? null : name, failed: [] }, status: { manual: off ? null : name, active: off ? null : name, applied: [], auto: !!settings.profiles.auto, available: ["performance", "silent", "battery"] } }; },
     profile_restore: () => ({ outcome: { profile: null, failed: [] }, status: { manual: null, active: null, applied: [], auto: !!settings.profiles.auto, available: ["performance", "silent", "battery"] } }),
     // Rules engine (#287).
-    rules: () => ({ rules: ruleList(), allow_commands: !!settings.rules_allow_commands, metrics: ["cpu", "mem", "temp", "disk", "battery", "ping"], actions: ["notify", "command", "charge_limit", "dns"], templates: mockTemplates.map((t) => ({ ...t })) }),
+    rules: () => ({ rules: ruleList(), allow_commands: !!settings.rules_allow_commands, metrics: ["cpu", "gpu", "mem", "swap", "temp", "disk", "battery", "ping", "loss", "down", "up", "plan"], actions: ["notify", "command", "charge_limit", "dns", "mode"],
+      choices: { mode: [["gaming", "Gaming"], ["work", "Work"], ["meeting", "Meeting"], ["battery_saver", "Battery Saver"], ["cooldown", "Cooldown"], ["off", "Off (your own settings)"]], charge_limit: ["80", "85", "90", "95", "100"].map((l) => [l, l + "%"]), dns: [["default", "Automatic (from the router)"], ["cloudflare", "Cloudflare"], ["google", "Google"], ["quad9", "Quad9"]] },
+      templates: mockTemplates.map((t) => ({ ...t })) }),
     rules_add: ({ rule }) => { const r = { id: "r" + (++ruleSeq), enabled: true, allow_command: false, ...rule }; mockRules.push(r); return { rule: { ...r }, rules: ruleList() }; },
     rules_delete: ({ id }) => { const i = mockRules.findIndex((r) => r.id === id); const removed = i >= 0; if (removed) mockRules.splice(i, 1); return { removed, rules: ruleList() }; },
     rules_toggle: ({ id, enabled }) => { const r = mockRules.find((x) => x.id === id); if (r) r.enabled = !!enabled; return { found: !!r, rules: ruleList() }; },

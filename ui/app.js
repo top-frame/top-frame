@@ -4498,15 +4498,17 @@
       return parts.length ? " · only " + parts.join(", ") : "";
     };
 
-    const METRIC = { cpu: ["CPU use", "%"], mem: ["memory use", "%"], temp: ["CPU temperature", " °C"], disk: ["free disk space", "%"], battery: ["battery level", "%"], ping: ["ping", " ms"] };
+    const METRIC = { cpu: ["CPU use", "%"], gpu: ["GPU use", "%"], mem: ["memory use", "%"], swap: ["swap in use", " GB"], temp: ["CPU temperature", " °C"], disk: ["free disk space", "%"], battery: ["battery level", "%"], ping: ["ping", " ms"], loss: ["packet loss", "%"], down: ["download speed", " MB/s"], up: ["upload speed", " MB/s"], plan: ["data plan used", "%"] };
     const CMP = { ">": "is above", "<": "is below", ">=": "is at least", "<=": "is at most" };
-    const ACTION = { notify: ["notify me"], command: ["run a command", "Shell command"], charge_limit: ["set the charge limit", "80, 85, 90, 95 or 100"], dns: ["switch DNS", "DNS preset, such as cloudflare"] };
+    const ACTION = { notify: ["notify me"], command: ["run a command", "Shell command"], charge_limit: ["set the charge limit"], dns: ["switch DNS"], mode: ["switch the mode"] };
+    let choices = {}; // action -> [value, name], from the tray
+    const argName = (r) => (choices[r.action] || []).find(([v]) => v === r.arg)?.[1] || r.arg;
     const inWords = (r) => `${(METRIC[r.metric] || [r.metric])[0]} ${CMP[r.cmp] || r.cmp} ${r.value}${(METRIC[r.metric] || [])[1] || ""}`;
 
     // One row per rule: name + condition, an on/off switch, and a delete button.
     const ruleRow = (r) => {
       const label = r.name || inWords(r).replace(/^./, (c) => c.toUpperCase());
-      const desc = `When ${inWords(r)}${r.hold_s ? ` for ${r.hold_s} s` : ""}: ${(ACTION[r.action] || [r.action])[0]}${r.arg ? ` (${r.arg})` : ""}${condDesc(r)}` +
+      const desc = `When ${inWords(r)}${r.hold_s ? ` for ${r.hold_s} s` : ""}: ${(ACTION[r.action] || [r.action])[0]}${r.arg ? ` (${argName(r)})` : ""}${condDesc(r)}` +
         (r.action === "command" && !r.allow_command ? " · blocked: this rule may not run commands" : "");
       const on = checkbox("sw", r.enabled);
       on.setAttribute("aria-label", "Rule enabled");
@@ -4525,14 +4527,18 @@
     // The add form: metric / cmp / value / hold / action / arg, plus the per-rule command opt-in.
     const newRule = () => {
       const metric = el("select"), cmp = el("select"), action = el("select");
-      metric.replaceChildren(...["cpu", "mem", "temp", "disk", "battery", "ping"].map((m) => new Option(METRIC[m][0] + " (" + METRIC[m][1].trim() + ")", m)));
+      metric.replaceChildren(...Object.keys(METRIC).map((m) => new Option(METRIC[m][0] + " (" + METRIC[m][1].trim() + ")", m)));
       cmp.replaceChildren(...[">", "<", ">=", "<="].map((c) => new Option(CMP[c], c)));
-      action.replaceChildren(...["notify", "command", "charge_limit", "dns"].map((a) => new Option(ACTION[a][0], a)));
+      action.replaceChildren(...Object.keys(ACTION).map((a) => new Option(ACTION[a][0], a)));
       metric.setAttribute("aria-label", "Rule metric"); cmp.setAttribute("aria-label", "Comparison"); action.setAttribute("aria-label", "Rule action");
-      const value = el("input"); value.type = "number"; value.value = "90"; value.style.width = "6em"; value.setAttribute("aria-label", "Rule value");
+      const value = el("input"); value.type = "number"; value.step = "any"; value.value = "90"; value.style.width = "6em"; value.setAttribute("aria-label", "Rule value");
+      // A sensible start for each reading, until a number is typed.
+      let typed = false; value.addEventListener("input", () => { typed = true; });
+      metric.addEventListener("change", () => { if (typed) return; const low = { disk: 10, battery: 20 }[metric.value]; value.value = low || { swap: 4, ping: 200, loss: 5, down: 10, up: 10, plan: 80 }[metric.value] || 90; cmp.value = low ? "<" : ">"; });
       const hold = el("input"); hold.type = "number"; hold.value = "60"; hold.style.width = "6em"; hold.setAttribute("aria-label", "Seconds the condition must hold");
       const name = el("input"); name.placeholder = "Name (optional)"; name.setAttribute("aria-label", "Rule name");
       const arg = el("input"); arg.setAttribute("aria-label", "Rule argument");
+      const pick = el("select"); pick.setAttribute("aria-label", "Rule choice");
       const allow = checkbox("sw", false); allow.setAttribute("aria-label", "Allow this rule to run a command");
       // F36/F41 conditions: any of them may be left unset; the rule then applies always.
       const pickedDays = new Set();
@@ -4552,7 +4558,7 @@
         const q = await call("rules_add", { rule: {
           name: name.value, metric: metric.value, cmp: cmp.value,
           value: valueNum, hold_s: holdNum,
-          action: action.value, arg: arg.value, allow_command: allow.checked,
+          action: action.value, arg: pick.hidden ? arg.value : pick.value, allow_command: allow.checked,
           days: [...pickedDays].sort(), from_min: minsOf(from.value), to_min: minsOf(to.value),
           on_ac: power.value === "ac" ? true : power.value === "battery" ? false : null,
           ssid: ssid.value.trim(),
@@ -4564,14 +4570,14 @@
       const allowLabel = el("label", "chk");
       allowLabel.append(allow, document.createTextNode(" Allow command"));
       // Only an action that needs more asks for it.
-      const drawArg = () => { const ph = ACTION[action.value][1]; arg.hidden = !ph; arg.placeholder = ph || ""; if (!ph) arg.value = ""; allowLabel.hidden = action.value !== "command"; if (allowLabel.hidden) allow.checked = false; };
+      const drawArg = () => { const ph = ACTION[action.value][1], list = choices[action.value]; pick.hidden = !list; pick.replaceChildren(...(list || []).map(([v, name]) => new Option(name, v))); arg.hidden = !ph; arg.placeholder = ph || ""; if (!ph) arg.value = ""; allowLabel.hidden = action.value !== "command"; if (allowLabel.hidden) allow.checked = false; };
       action.addEventListener("change", () => { arg.value = ""; drawArg(); }); drawArg();
       const only = el("details", "rule-only"); only.append(el("summary", "", "Only on some days, times or places…"),
         wrapEl("pill", daysBox), wrapEl("pill", el("span", "mut small", "from"), from, el("span", "mut small", "to"), to), wrapEl("pill", power, ssid, disp));
       const word = (t) => el("span", "mut small", t), head = el("div", "t", "New rule");
       return wrapEl("set col rule-new", head,
         wrapEl("pill", word("When"), metric, cmp, value),
-        wrapEl("pill", word("for"), hold, word("seconds:"), action, arg, allowLabel),
+        wrapEl("pill", word("for"), hold, word("seconds:"), action, pick, arg, allowLabel),
         only, wrapEl("pill", name, add));
     };
 
@@ -4599,7 +4605,7 @@
     const drawRules = async () => {
       const q = await call("rules");
       if (!ok(q)) return say(rulesMsg, q);
-      templates = q.templates || [];
+      templates = q.templates || []; choices = q.choices || {};
       tplSel.replaceChildren(new Option("Choose a template…", ""), ...templates.map((t, i) => new Option(t.name, String(i))));
       ruleList.replaceChildren(...(q.rules || []).map(ruleRow));
       if (!(q.rules || []).length) ruleList.textContent = "No rules yet.";
@@ -4610,7 +4616,7 @@
       row("Allow commands", "Lets a rule you allow run a shell command or Shortcut. Blocked rules still notify", onoff(S, "rules_allow_commands")),
       ruleList, row("Templates", "Start from a ready-made rule", wrapEl("pill", tplSel, addTpl)), newRule(),
       row("Test", "Show what would fire against the latest sample — nothing is run", checkNow), rulesMsg,
-      note("A rule fires once each time its condition starts to hold. Ping is the one of your best host. Days and times use this Mac's clock."));
+      note("A rule fires once each time its condition starts to hold. Ping and packet loss are those of your best host. The data plan is the one under Network. Days and times use this Mac's clock."));
   }
 
   // Outgoing webhooks (F39). The list lives in S.webhooks and is saved with the rest of the settings;

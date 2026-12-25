@@ -7,6 +7,11 @@ features of its own.**
 
 ## Unreleased
 
+### Added
+
+- **Automation rules watch more:** GPU, swap, packet loss, download and upload speed, and how much of your data plan is used. A rule can
+  also **switch the mode**, such as Battery Saver below 30%, or turn it off again. Two new templates show how.
+
 ### Changed
 
 - **Settings › Keep awake has a button to start and stop it, and says why it is on.** The common reasons to stay awake by itself come
@@ -15,6 +20,8 @@ features of its own.**
   are one line each until you open them.
 - **Settings › Network lists what Top Frame looks up online in one place,** with who is asked. The details of a data plan show once
   you set one.
+- **The form for a new rule** offers the charge limits, DNS services and modes to pick from. Before, a DNS name with a typo became Cloudflare.
+  It starts each reading from a sensible number.
 
 ## 5.1.3
 

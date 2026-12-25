@@ -276,6 +276,8 @@ pub struct Want {
     pub hotspot: bool,
     /// The monthly data plan. With one, traffic is counted in the quiet modes too.
     pub plan: crate::plan::DataPlan,
+    /// An automation rule watches the network speed, so it is measured in the quiet modes too.
+    pub traffic: bool,
     /// The Mac was on a phone's hotspot or a metered Wi-Fi at the last tick.
     pub metered: bool,
 }
@@ -814,7 +816,7 @@ impl Sampler {
             self.sys.refresh_cpu_usage();
         }
 
-        let uncounted = want.quiet && want.plan.gb == 0;
+        let uncounted = want.quiet && want.plan.gb == 0 && !want.traffic;
         let (down, up) = if uncounted {
             if !self.net_quiet {
                 self.net_bytes = mach::NetBytes::default();
