@@ -1,0 +1,16 @@
+# Temporary, for this branch only: can an extension signed ad hoc bring actions into the Shortcuts app? Removed before merging.
+name: Shortcuts probe
+on:
+  push:
+    branches: [claude/blissful-cerf-8ou4ci]
+    paths: [.github/workflows/shortcuts-probe.yml, .github/shortcuts-probe/**]
+permissions:
+  contents: read
+jobs:
+  shortcuts:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: bash .github/shortcuts-probe/try.sh

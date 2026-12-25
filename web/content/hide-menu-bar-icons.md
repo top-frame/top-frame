@@ -1,7 +1,7 @@
 +++
 title = "How to hide menu bar icons on a Mac (free)"
 description = "Three ways to hide menu bar icons on a Mac: System Settings, Command-drag, or Top Frame, a free app that tucks them away on macOS 27 until you need them."
-updated = 2026-12-24
+updated = 2026-12-25
 template = "page.html"
 [extra]
 short = "Hide menu bar icons"
@@ -38,7 +38,8 @@ All of these remove the icon for good. You cannot look at it for a moment and ha
 | Click the chevron, or press <kbd>⌥⌘,</kbd> | Shows **Hidden** |
 | Double-click the chevron, or press <kbd>⌃⌥⌘,</kbd> | Shows everything, also **Always hidden** |
 | Middle click, or rest the pointer in the menu bar | Shows **Hidden**. Needs the Input Monitoring permission |
-| Press <kbd>⌥⌘K</kbd> and type a name | Finds one app's icon |
+| Press <kbd>⌥⌘K</kbd>, type a few letters, press Return | Opens that icon's menu, hidden or not. Needs the Accessibility permission; without it, the icon comes back for a few seconds |
+| Wait until it matters | Battery can come back when it runs low, Wi-Fi when it drops |
 | `topframe reveal` | From the Terminal or a script |
 
 ## Limits you should know
@@ -47,7 +48,7 @@ All of these remove the icon for good. You cannot look at it for a moment and ha
 - **It is experimental.** It uses interfaces Apple does not document, so a macOS update can break it. Quitting Top Frame always brings every icon back.
 - **It works per app.** Two icons of the same app go together.
 - **It needs one click from you.** macOS keeps the switches for single icons to itself. Top Frame opens a window for that the first time: click **Allow**, and an app you hide goes alone.
-- **Hiding one of macOS's own items, such as the clock, can take others along.** macOS then also hides Focus, AirDrop and the icons of apps that run from outside the Applications folder. Settings names those apps.
+- **Hiding one of macOS's own items, such as the clock, can take others along.** macOS then also hides Focus, AirDrop and the icons of apps that run from outside the Applications folder. Settings names those apps. Top Frame itself has to be in the Applications folder too.
 - An app you just started can flash its icon for a moment.
 
 On an older macOS, a dedicated app is the better choice: [Ice](https://github.com/jordanbaird/Ice) is free and needs macOS 14, and Bartender 7 supports macOS 26 and 27.

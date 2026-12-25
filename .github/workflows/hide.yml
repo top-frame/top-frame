@@ -10,8 +10,11 @@ on:
   pull_request:
     paths:
       - src-tauri/src/app.rs
+      - src-tauri/src/bar.rs
       - src-tauri/src/hide.rs
       - src-tauri/src/layouts.rs
+      - src-tauri/src/liveact.rs
+      - src-tauri/src/moments.rs
       - src-tauri/src/mouse.rs
       - src-tauri/src/switches.rs
       - scripts/hide-test/**

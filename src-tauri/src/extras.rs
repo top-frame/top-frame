@@ -110,12 +110,15 @@ pub fn quick_note() {
 /// nothing when it is switched off.
 fn quick_note_keys(xml: &str) -> Option<(u16, u64)> {
     let Some((_, entry)) = xml.split_once("<key>190</key>") else { return Some((12, 0x80_0000)) };
-    let entry = entry.split("<key>191</key>").next()?;
+    // Up to the next shortcut, whose key is a number too.
+    let end = entry.match_indices("<key>").find(|(i, _)| entry[i + 5..].starts_with(|c: char| c.is_ascii_digit()));
+    let entry = &entry[..end.map_or(entry.len(), |(i, _)| i)];
     let (_, enabled) = entry.split_once("<key>enabled</key>")?;
     if !(enabled.trim_start().starts_with("<true/>") || enabled.trim_start().starts_with("<integer>1<")) {
         return None;
     }
-    let (_, list) = entry.split_once("<array>")?;
+    // Switched on, and never changed: macOS then writes down no keys.
+    let Some((_, list)) = entry.split_once("<array>") else { return Some((12, 0x80_0000)) };
     let numbers: Vec<u64> =
         list.split("</array>").next()?.split("<integer>").skip(1).filter_map(|n| n.split('<').next()?.trim().parse().ok()).collect();
     match numbers[..] {
@@ -226,6 +229,21 @@ pub fn info(app: &Path, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn quick_note_uses_its_own_shortcut() {
+        use super::quick_note_keys as keys;
+        let entry = |id: u32, body: &str| format!("<key>{id}</key>\n<dict>{body}</dict>\n");
+        let list = |a: u32, b: u32, c: u32| {
+            format!("<key>value</key><dict><key>parameters</key><array><integer>{a}</integer><integer>{b}</integer><integer>{c}</integer></array></dict>")
+        };
+        let on = "<key>enabled</key><true/>";
+        let next = entry(20, &format!("{on}{}", list(1, 2, 3)));
+        assert_eq!(keys(""), Some((12, 0x80_0000)), "fn+Q, as on a new Mac");
+        assert_eq!(keys(&(entry(190, &format!("{on}{}", list(110, 45, 1_179_648))) + &next)), Some((45, 1_179_648)));
+        assert_eq!(keys(&(entry(190, on) + &next)), Some((12, 0x80_0000)), "not the keys of the entry after it");
+        assert_eq!(keys(&(entry(190, "<key>enabled</key><false/>") + &next)), None, "switched off");
+    }
+
     #[test]
     fn reads_devices_and_icons() {
         let finder = super::app_icon("com.apple.finder", 32).expect("Finder is always installed");
