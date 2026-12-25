@@ -31,31 +31,42 @@ pub fn battery() -> Option<Battery> {
     None
 }
 
+/// The process that holds the block on Linux. GNOME's inhibitor blocks the screensaver and idle blanking
+/// as well, and takes the place of systemd-inhibit for the session (one child, so ending it ends the
+/// block). With systemd-inhibit the display may still sleep.
+#[cfg(target_os = "linux")]
+fn inhibitor(gnome: bool, secs: Option<u64>) -> std::process::Command {
+    let duration = secs.map_or_else(|| "infinity".to_string(), |s| s.to_string());
+    if gnome {
+        let mut c = std::process::Command::new("gnome-session-inhibit");
+        c.args(["--app-id=Top Frame", "--reason=Keep awake", "--inhibit=idle"]);
+        // Ending it leaves its command running: a `sleep infinity` would stay behind for good.
+        if secs.is_some() {
+            c.args(["sleep", &duration]);
+        } else {
+            c.arg("--inhibit-only");
+        }
+        return c;
+    }
+    let mut c = std::process::Command::new("systemd-inhibit");
+    c.args(["--what=idle:sleep", "--who=Top Frame", "--why=Keep awake", "--mode=block", "sleep", &duration]);
+    c
+}
+
 /// Starts a block on idle sleep for `secs` seconds (or until the child is killed). `display` is
 /// only honoured where the platform can block display sleep too.
 pub fn keep_awake_child(display: bool, secs: Option<u64>) -> io::Result<Child> {
     #[cfg(target_os = "linux")]
     {
-        let duration = secs.map_or_else(|| "infinity".to_string(), |s| s.to_string());
-        // GNOME's inhibitor blocks the screensaver and idle blanking as well. It takes the place of
-        // systemd-inhibit for this session (one child, so ending it ends the block). Without it the
-        // display may sleep, and the sleep block is the systemd one as before.
-        if display && on_path("gnome-session-inhibit") {
-            let mut c = std::process::Command::new("gnome-session-inhibit");
-            c.args(["--app-id=Top Frame", "--reason=Keep awake", "--inhibit=idle"]);
-            // Ending it leaves its command running: a `sleep infinity` would stay behind for good.
-            if secs.is_some() {
-                c.args(["sleep", &duration]);
-            } else {
-                c.arg("--inhibit-only");
-            }
-            if let Ok(child) = quiet(&mut c).spawn() {
+        // GNOME's inhibitor can be installed without a session manager to ask (KDE, Xfce): it then exits at
+        // once, and the session would end with it.
+        let gnome = display && on_path("gnome-session-inhibit") && super::tray::name_has_owner("org.gnome.SessionManager") == Some(true);
+        if gnome {
+            if let Ok(child) = quiet(&mut inhibitor(true, secs)).spawn() {
                 return Ok(child);
             }
         }
-        let mut c = std::process::Command::new("systemd-inhibit");
-        c.args(["--what=idle:sleep", "--who=Top Frame", "--why=Keep awake", "--mode=block", "sleep", &duration]);
-        quiet(&mut c).spawn()
+        quiet(&mut inhibitor(false, secs)).spawn()
     }
     #[cfg(windows)]
     {
@@ -610,5 +621,55 @@ mod win {
             .ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
         super::wear::parse(text.lines().rev().find(|l| !l.trim().is_empty())?)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod keep_awake_tests {
+    use super::{inhibitor, keep_awake_child};
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+
+    #[test]
+    fn a_session_without_an_end_leaves_no_sleep_behind() {
+        let args = |gnome, secs| inhibitor(gnome, secs).get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(args(true, None).last().unwrap(), "--inhibit-only");
+        assert_eq!(args(true, Some(60))[3..], ["sleep", "60"]);
+        assert_eq!(args(false, None)[4..], ["sleep", "infinity"]);
+    }
+
+    /// Runs only as the child of the test below, which sets PATH: that is shared by the whole process.
+    #[test]
+    #[ignore = "started by gnome_inhibitor_needs_a_session_manager"]
+    fn holder() {
+        keep_awake_child(true, Some(1)).unwrap().wait().unwrap();
+    }
+
+    /// Installed without a session manager, the real inhibitor exits at once with an error.
+    #[test]
+    fn gnome_inhibitor_needs_a_session_manager() {
+        let dir = std::env::temp_dir().join(format!("topframe-inhibit-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let used = |owner: &str| {
+            let log = dir.join(format!("used-{owner}"));
+            let script = |name: &str, body: String| {
+                let file = dir.join(name);
+                fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            };
+            script("gdbus", format!("echo '({owner},)'"));
+            for tool in ["gnome-session-inhibit", "systemd-inhibit"] {
+                script(tool, format!("echo {tool} >> '{}'", log.display()));
+            }
+            let run = Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "platform::power::keep_awake_tests::holder"])
+                .env("PATH", &dir)
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
+            fs::read_to_string(log).unwrap_or_default()
+        };
+        assert_eq!(used("false"), "systemd-inhibit\n", "no session manager: the systemd block holds the session");
+        assert_eq!(used("true"), "gnome-session-inhibit\n");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
