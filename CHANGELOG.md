@@ -23,10 +23,15 @@ features of its own.**
 - The ranked list of menu bar modules follows as soon as you add or remove one.
 - Error messages in Rules and the sound card go away once the next try works, and a dismissed notice in Settings stays away.
 - **Linux:** keep awake no longer ends at once when GNOME's tool is installed but GNOME is not running.
+- **Security:** a plugin that may read your recordings can no longer read your settings, which can hold webhook secrets. A
+  `topframe://awake` link never brings up the password dialog.
 
 ### Added
 
 - Settings › Menu bar names the modules macOS left off a full bar, and estimates whether yours fit.
+- **Increase Contrast works in every theme:** stronger secondary text, and an edge around cards, buttons, fields and switches.
+- **Settings with VoiceOver and the keyboard:** it says which section is open and how many match a search, and the first Tab stop
+  jumps past the sidebar.
 
 ## 5.1.0
 
