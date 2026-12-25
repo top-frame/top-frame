@@ -890,7 +890,7 @@ function renderStore(search = "") {
           "A plugin runs as its own small child process, " +
           "so it adds nothing to Top Frame's own memory " +
           "(each run's child process peaks between 3 and " +
-          "297 MB on its own)."
+          "44 MB on its own)."
         ),
         element(
           "p",

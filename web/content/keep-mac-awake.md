@@ -25,7 +25,7 @@ To keep a Mac awake, Top Frame's keep awake holds it for a set time, until a clo
 
 Triggers keep the Mac awake automatically: while on the power adapter, above a battery level, while the CPU is busy, while chosen apps run, on chosen Wi-Fi networks, with an external display, during a download, on a call, while audio plays, or on a weekly schedule.
 
-It can also watch **AI coding agents**. It stays awake while Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI or Aider is working, then lets the Mac sleep when the agent is done and sends a notification.
+It can also watch **AI coding agents**. It stays awake while Claude Code, Codex, Cursor Agent, Aider, OpenCode, Gemini CLI, Kilo Code, Goose, Amp, Crush or Qwen Code is working, then lets the Mac sleep when the agent is done and sends a notification.
 
 ## Lid closed and power bank mode
 
