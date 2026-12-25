@@ -14,13 +14,56 @@ pub fn parse_name_has_owner(text: &str) -> Option<bool> {
     }
 }
 
+/// Whether `name` has an owner on the session bus. `None` without a bus, or with neither tool on PATH.
+#[cfg(target_os = "linux")]
+pub fn name_has_owner(name: &str) -> Option<bool> {
+    let run = |tool: &str, args: &[&str]| {
+        std::process::Command::new(tool)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let gdbus = run(
+        "gdbus",
+        &[
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.DBus",
+            "--object-path",
+            "/org/freedesktop/DBus",
+            "--method",
+            "org.freedesktop.DBus.NameHasOwner",
+            name,
+        ],
+    );
+    gdbus
+        .or_else(|| {
+            run(
+                "dbus-send",
+                &[
+                    "--session",
+                    "--print-reply",
+                    "--dest=org.freedesktop.DBus",
+                    "/org/freedesktop/DBus",
+                    "org.freedesktop.DBus.NameHasOwner",
+                    &format!("string:{name}"),
+                ],
+            )
+        })
+        .as_deref()
+        .and_then(parse_name_has_owner)
+}
+
 /// Asks the session bus. A yes stays; a no is asked again after half a minute, because at login the app can
 /// start before the tray does. Neither tool on PATH, or no answer, counts as a host, so the behaviour stays
 /// what it was.
 #[cfg(target_os = "linux")]
 pub fn host_present() -> bool {
     use std::{
-        process::Command,
         sync::Mutex,
         time::{Duration, Instant},
     };
@@ -31,49 +74,7 @@ pub fn host_present() -> bool {
             return yes;
         }
     }
-    let yes = {
-        let run = |tool: &str, args: &[&str]| {
-            Command::new(tool)
-                .args(args)
-                .stdin(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .output()
-                .ok()
-                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        };
-        let watcher = "org.kde.StatusNotifierWatcher";
-        let gdbus = run(
-            "gdbus",
-            &[
-                "call",
-                "--session",
-                "--dest",
-                "org.freedesktop.DBus",
-                "--object-path",
-                "/org/freedesktop/DBus",
-                "--method",
-                "org.freedesktop.DBus.NameHasOwner",
-                watcher,
-            ],
-        );
-        let answer = gdbus
-            .or_else(|| {
-                run(
-                    "dbus-send",
-                    &[
-                        "--session",
-                        "--print-reply",
-                        "--dest=org.freedesktop.DBus",
-                        "/org/freedesktop/DBus",
-                        "org.freedesktop.DBus.NameHasOwner",
-                        &format!("string:{watcher}"),
-                    ],
-                )
-            })
-            .as_deref()
-            .and_then(parse_name_has_owner);
-        answer.unwrap_or(true)
-    };
+    let yes = name_has_owner("org.kde.StatusNotifierWatcher").unwrap_or(true);
     *last = Some((Instant::now(), yes));
     yes
 }
