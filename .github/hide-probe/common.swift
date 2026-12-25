@@ -9,8 +9,8 @@ func note(_ text: String) {
     try? (old + time + " " + text + "\n").write(toFile: file, atomically: true, encoding: .utf8)
 }
 
-func square() -> NSImage {
-    let hex = (Bundle.main.object(forInfoDictionaryKey: "IconColour") as? String) ?? "ff0000"
+func square(_ other: String? = nil) -> NSImage {
+    let hex = other ?? (Bundle.main.object(forInfoDictionaryKey: "IconColour") as? String) ?? "ff0000"
     let v = Int(hex, radix: 16) ?? 0xff0000
     let red = CGFloat((v >> 16) & 255) / 255
     let green = CGFloat((v >> 8) & 255) / 255

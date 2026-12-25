@@ -5,6 +5,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     var item: NSStatusItem?
     var watch: NSKeyValueObservation?
     var child: Process?
+    var others: [NSStatusItem] = []
     func applicationDidFinishLaunching(_ notification: Notification) {
         startChild()
         if Bundle.main.object(forInfoDictionaryKey: "ProbeNoIcon") != nil { return }
@@ -13,6 +14,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let raw = UInt((Bundle.main.object(forInfoDictionaryKey: "ProbeBehaviour") as? String) ?? "0") ?? 0
         if raw != 0 { it.behavior = NSStatusItem.Behavior(rawValue: raw) }
         item = it
+        // Two more icons, in other colours.
+        for hex in ((Bundle.main.object(forInfoDictionaryKey: "ProbeMore") as? String) ?? "").split(separator: " ") {
+            let more = NSStatusBar.system.statusItem(withLength: 24)
+            more.button?.image = square(String(hex))
+            others.append(more)
+        }
         note("started, behaviour \(it.behavior.rawValue), visible \(it.isVisible)")
         watch = it.observe(\.isVisible, options: [.new]) { item, _ in note("visible became \(item.isVisible)") }
     }

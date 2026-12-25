@@ -2,6 +2,8 @@
 //   prefs dump            every app in the list, with its switch
 //   prefs raw             the whole list as macOS stores it
 //   prefs set ID 0|1 [ID 0|1 …]
+//   prefs fix ID 0|1 add|only PLACE…   also puts these icons behind the switch of ID (a place is an id or a path)
+//   prefs new ID                       an entry for an app that has none
 #import <Cocoa/Cocoa.h>
 
 extern CFPropertyListRef _CFPreferencesCopyValueWithContainer(CFStringRef, CFStringRef, CFStringRef, CFStringRef, CFStringRef);
@@ -50,8 +52,29 @@ int main(int argc, char **argv) {
             }
             return 0;
         }
+        id (^place)(NSString *) = ^id(NSString *what) {
+            if ([what hasPrefix:@"/"]) return @{@"adhocBinary": @{@"_0": @{@"relative": [NSURL fileURLWithPath:what isDirectory:NO].absoluteString}}};
+            return @{@"bundle": @{@"_0": what}};
+        };
         int changed = 0;
-        for (int i = 2; i + 1 < argc; i += 2) {
+        if ([op isEqual:@"new"]) {
+            id at = place(@(argv[2]));
+            [list addObject:at];
+            [list addObject:@{@"isAllowed": @YES, @"location": at, @"menuItemLocations": @[at]}];
+            changed = 1;
+        }
+        if ([op isEqual:@"fix"]) {
+            for (id e in list) {
+                if (![e isKindOfClass:NSDictionary.class] || !e[@"isAllowed"] || !mentions(e[@"location"], @(argv[2]))) continue;
+                NSMutableArray *icons = [@(argv[4]) isEqual:@"add"] ? [[e[@"menuItemLocations"] mutableCopy] autorelease] : [NSMutableArray array];
+                for (int i = 5; i < argc; i++) [icons addObject:place(@(argv[i]))];
+                e[@"menuItemLocations"] = icons;
+                e[@"isAllowed"] = @(atoi(argv[3]) != 0);
+                changed++;
+            }
+            argc = 0;
+        }
+        for (int i = 2; [op isEqual:@"set"] && i + 1 < argc; i += 2) {
             NSString *id_ = @(argv[i]); BOOL on = atoi(argv[i + 1]); BOOL found = NO;
             for (id e in list) {
                 if (![e isKindOfClass:NSDictionary.class] || !e[@"isAllowed"] || !mentions(e[@"location"], id_)) continue;
