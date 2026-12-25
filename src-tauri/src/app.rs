@@ -3457,14 +3457,16 @@ fn spawn_sampler(app: AppHandle) {
                     // Enabled automation rules are consumers too: ask the sampler for what they
                     // measure, or a temp/disk/battery/SSID rule stops seeing fresh data once the
                     // dashboard closes (Astra A1 F9 / A2 F10).
-                    let (rule_temps, rule_disk, rule_batt, rule_wifi) = {
+                    let (rule_temps, rule_disk, rule_batt, rule_wifi, rule_gpu, rule_net) = {
                         let store = lock(&st.rules);
-                        let (mut t, mut d, mut b, mut w) = (false, false, false, false);
+                        let (mut t, mut d, mut b, mut w, mut g, mut n) = (false, false, false, false, false, false);
                         for r in store.rules().iter().filter(|r| r.enabled) {
                             match r.metric.as_str() {
                                 "temp" => t = true,
                                 "disk" => d = true,
                                 "battery" => b = true,
+                                "gpu" => g = true,
+                                "down" | "up" => n = true,
                                 _ => {}
                             }
                             if !r.ssid.is_empty() {
@@ -3474,16 +3476,17 @@ fn spawn_sampler(app: AppHandle) {
                                 b = true;
                             }
                         }
-                        (t, d, b, w)
+                        (t, d, b, w, g, n)
                     };
                     let when = when::needs(&cfg, hide::supported());
                     let plan_metered = cfg.data_plan.gb > 0 && cfg.data_plan.only_metered;
                     let want = stats::Want {
                         plan: cfg.data_plan,
+                        traffic: rule_net,
                         metered: on_metered,
                         charts: [chart("cpu"), chart("mem"), chart("gpu"), chart("net"), false],
                         quiet,
-                        gpu: has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
+                        gpu: rule_gpu || has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
                         battery: quiet
                             || cfg.dvr_enabled
                             || cfg.timeline_enabled
@@ -6669,6 +6672,11 @@ fn run_rules(app: &AppHandle, st: &AppState, snap: &stats::Snapshot, view: &ping
                     let _ = dns::set(&arg);
                 });
             }
+            "mode" => {
+                let _ = mode_action(st, &f.arg);
+                let now = modes::Mode::parse(&f.arg).map_or("The mode is off".into(), |m| format!("{} mode is on", m.label()));
+                alerts::notify(&format!("Rule: {}", f.name), &format!("{} {now}.", f.body));
+            }
             _ => alerts::notify(&format!("Rule: {}", f.name), &f.body),
         }
     }
@@ -7896,6 +7904,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 "allow_commands": allow_commands,
                 "metrics": rules::METRICS,
                 "actions": rules::ACTIONS,
+                "choices": rules::choices(),
                 "templates": rules::templates(),
             }))
         }
@@ -8861,6 +8870,13 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             }
             Ok(Value::Null)
         }
+        // The pointer rests on the dashboard's Settings button.
+        "settings_soon" => {
+            ui::warm_settings(app);
+            Ok(Value::Null)
+        }
+        // Asked by a settings window started that way: the section to open on, once the click comes.
+        "settings_wait" => to_json(ui::settings_wait().await),
         "open_welcome" => {
             ui::welcome(app);
             Ok(Value::Null)

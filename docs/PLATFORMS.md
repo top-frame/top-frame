@@ -26,6 +26,9 @@ your machine" until you have run it.
 | Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
 | Keep-awake triggers: a running app, an AI agent at work | yes | yes; an agent counts as working by its processor use only, because Windows does not say when a console got output | yes (`/proc`, and the time of the last terminal output) |
 | Keep-awake trigger: external display | yes | yes (`QueryDisplayConfig`) | yes (`/sys/class/drm`) |
+| Keep-awake trigger: during calls | yes | yes, from the list behind Windows' own microphone and camera icons | microphone only (`/proc/asound`); Bluetooth headsets are not seen |
+| Keep-awake trigger: while audio plays | yes | yes, from the default output's level meter; it holds for 30 seconds of silence | yes (`/proc/asound`); Bluetooth headphones are not seen |
+| Keep-awake trigger: full-screen app | yes | yes (`SHQueryUserNotificationState`) | no; the trigger is not offered |
 | Bluetooth devices: keep-awake trigger and battery levels | yes | no; the trigger is not offered | yes: names from `bluetoothctl`, levels from `/sys/class/power_supply` for the devices that report one there |
 | Idle time (breaks reset after idle) | yes | yes (`GetLastInputInfo`) | yes where logind reports `IdleHint` (GNOME, KDE and most desktops); otherwise 0, so breaks need a manual reset |
 | Wi-Fi name, signal, channel, nearby networks | yes | yes (WLAN API; the name through WinRT). No access point address, link speed or generation: Windows gives those only to apps allowed under Location. No on/off switch | yes with `iw` or NetworkManager installed. Scanning and the on/off switch need NetworkManager (`nmcli`) |

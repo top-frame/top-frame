@@ -1,4 +1,4 @@
-//! Windows and Linux stand-in for `system` (the macOS toolbox: camera and microphone activity,
+//! Windows and Linux stand-in for `system` (the macOS toolbox: camera and microphone activity, see `platform::av`,
 //! thermal state, the Mac toggles, Time Machine and media keys). Those read macOS services, so
 //! here they report nothing or refuse. The network tools (DNS lookup, port check, Wake-on-LAN) are
 //! portable and shared with macOS.
@@ -9,17 +9,7 @@ use serde::Serialize;
 
 const UNAVAILABLE: &str = "not available on this platform yet";
 
-pub fn mic_in_use() -> bool {
-    false
-}
-
-pub fn audio_playing() -> bool {
-    false
-}
-
-pub fn camera_in_use() -> bool {
-    false
-}
+pub use crate::platform::av::{camera as camera_in_use, microphone as mic_in_use, playing as audio_playing};
 
 /// No reader yet: the bar counts as visible, so nothing is skipped.
 pub fn display_asleep() -> bool {

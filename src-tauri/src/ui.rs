@@ -134,6 +134,68 @@ pub fn warm(app: &AppHandle) {
     }
 }
 
+/// The settings window that was started ahead of the click on the dashboard's Settings button.
+#[derive(Debug, PartialEq)]
+enum Early {
+    /// None, or it is on screen by now.
+    No,
+    /// It loads, or rests out of sight.
+    Waiting,
+    /// The click came: the section it shall open on, for "settings_wait" to collect.
+    Asked(Option<String>),
+}
+
+static EARLY: Mutex<Early> = Mutex::new(Early::No);
+static EARLY_ASKED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+impl Early {
+    /// Takes the click, if a window waits for one. A second one before it is on screen starts nothing.
+    fn ask(&mut self, focus: Option<&str>) -> bool {
+        let waits = *self != Self::No;
+        if waits {
+            *self = Self::Asked(focus.map(str::to_owned));
+        }
+        waits
+    }
+
+    /// The click, if it came: the section, "" for none.
+    fn take(&mut self) -> Option<String> {
+        match std::mem::replace(self, Self::No) {
+            Self::Asked(focus) => Some(focus.unwrap_or_default()),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+}
+
+/// The pointer rests on the dashboard's Settings button: the settings window starts loading out of sight.
+pub fn warm_settings(app: &AppHandle) {
+    let _one = lock(&STARTING);
+    let st = app.state::<AppState>();
+    let running = lock(&st.set_pid).is_some();
+    if may_warm(st.effective_cfg().ui_keep_s, app::powerbank_on(&st), running) {
+        start(app, "settings", None, false, None, true);
+    }
+}
+
+/// "settings_wait": answers when the click comes, with the section to open on, or `None` after `WARM_WAIT`.
+pub async fn settings_wait() -> Option<String> {
+    let end = tokio::time::Instant::now() + WARM_WAIT;
+    loop {
+        if let Some(section) = lock(&EARLY).take() {
+            return Some(section);
+        }
+        if tokio::time::timeout_at(end, EARLY_ASKED.notified()).await.is_err() {
+            let mut early = lock(&EARLY);
+            let late = early.take();
+            *early = Early::No; // from here on a click starts a new window
+            return late;
+        }
+    }
+}
+
 /// The dashboard closed a moment ago, by the same click that now asks for it. `closed_at` is 0 until it
 /// closed once: the dashboard that opens at launch without a tray must not be taken for such a click.
 fn just_closed(st: &AppState) -> bool {
@@ -172,6 +234,11 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
             *lock(&st.ui_req) = None;
         }
     }
+    // The settings window started ahead of the click only has to be shown.
+    if kind == "settings" && !welcome && lock(&st.set_pid).is_some() && lock(&EARLY).ask(focus) {
+        EARLY_ASKED.notify_one();
+        return;
+    }
     let slot = pid_slot(&st, kind);
     if let Some(pid) = lock(slot).take() {
         terminate(pid);
@@ -187,7 +254,7 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
     start(app, kind, anchor(), welcome, focus, false);
 }
 
-/// Starts the UI process. `warm`: the dashboard loads out of sight and waits for the click.
+/// Starts the UI process. `warm`: the window loads out of sight and waits for the click.
 fn start(app: &AppHandle, kind: &'static str, anchor: Option<[f64; 4]>, welcome: bool, focus: Option<&str>, warm: bool) {
     let st = app.state::<AppState>();
     let Ok(exe) = std::env::current_exe() else { return };
@@ -214,8 +281,10 @@ fn start(app: &AppHandle, kind: &'static str, anchor: Option<[f64; 4]>, welcome:
     if kind == "popover" {
         *lock(&st.ui_req) = None;
         st.pop_ready.store(false, Relaxed);
+    } else {
+        *lock(&EARLY) = if warm { Early::Waiting } else { Early::No };
     }
-    if warm {
+    if warm && kind == "popover" {
         st.pop_hidden.store(true, Relaxed);
     } else {
         st.ui_open.fetch_add(1, Relaxed);
@@ -250,6 +319,10 @@ fn start(app: &AppHandle, kind: &'static str, anchor: Option<[f64; 4]>, welcome:
         let missed = if hidden && current { lock(&st.ui_req).take() } else { None };
         if let Some((anchor, focus)) = missed {
             start(&app, "popover", anchor, false, focus.as_deref(), false);
+        }
+        let missed = if kind == "settings" && current { lock(&EARLY).take() } else { None };
+        if let Some(section) = missed {
+            start(&app, "settings", None, false, Some(&section).filter(|s| !s.is_empty()).map(String::as_str), false);
         }
         drop(one);
     });
@@ -322,7 +395,7 @@ static SHOWN_GEN: AtomicU64 = AtomicU64::new(0);
 static SIZE: Mutex<Option<String>> = Mutex::new(None);
 /// Dismissed and kept ready: late "show now" fallbacks must not bring it back.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
-/// Started ahead of the click (`--warm`) and not yet reported ready to the tray process.
+/// Started ahead of the click (`--warm`), and its page is not drawn yet.
 static WARM: AtomicBool = AtomicBool::new(false);
 /// Write end of the pipe the SIGUSR1 handler pokes.
 #[cfg(unix)]
@@ -511,9 +584,12 @@ fn reopen(app: &AppHandle, (anchor, focus): Reopen) {
     });
 }
 
-/// A dashboard started ahead of the click has drawn its page: it rests until the click, which may
+/// A window started ahead of the click has built its page: it rests until the click, which may
 /// have come already.
 fn rest(w: &tauri::WebviewWindow) {
+    if w.label() == "settings" {
+        return rest_settings(w.clone());
+    }
     let _ = w.eval("window.__hidden=true");
     let app = w.app_handle().clone();
     tauri::async_runtime::spawn(async move {
@@ -523,8 +599,26 @@ fn rest(w: &tauri::WebviewWindow) {
     });
 }
 
-/// The dashboard stays hidden until its first frame exists (no white flash); the page calls this
-/// once it has rendered. Idempotent, so the start-up fallback below can call it too.
+/// The settings window waits for the click, then shows the section it asks for. Without one it ends.
+fn rest_settings(w: tauri::WebviewWindow) {
+    tauri::async_runtime::spawn(async move {
+        let click = rpc::call("settings_wait", Value::Null).await.ok().and_then(|v| v.as_str().map(str::to_owned));
+        let w2 = w.clone();
+        let _ = w.run_on_main_thread(move || {
+            let Some(section) = click else {
+                let _ = w2.close();
+                return;
+            };
+            HIDDEN.store(false, Relaxed);
+            let section = Some(section).filter(|s| valid_focus(s)).unwrap_or_default();
+            // The page goes to the section, then shows the window (popover_ready); the timer is a fallback.
+            let _ = w2.eval(format!("window.__reopen && window.__reopen('{section}')"));
+            later(&w2, "bw-show", Duration::from_millis(400), popover_ready);
+        });
+    });
+}
+
+/// The window stays hidden until its page is built (no white flash); the page calls this then. Idempotent, so the start-up fallback below can call it too.
 #[tauri::command]
 fn popover_ready(w: tauri::WebviewWindow) {
     if WARM.swap(false, Relaxed) {
@@ -838,6 +932,22 @@ mod tests {
         assert_eq!(asked(serde_json::json!([[1.0, 0.0, 20.0, 24.0], "cpu"])), Some((Some([1.0, 0.0, 20.0, 24.0]), Some("cpu".into()))));
         assert_eq!(asked(serde_json::json!([null, null])), Some((None, None)));
         assert_eq!(asked(Value::Null), None, "no click yet: it stays hidden");
+    }
+
+    #[test]
+    fn a_settings_window_started_early_takes_one_click() {
+        let mut early = Early::No;
+        assert!(!early.ask(None), "none waits: the click starts one");
+        early = Early::Waiting;
+        assert_eq!(early.take(), None, "no click yet");
+        assert_eq!(early, Early::Waiting, "looking does not end the wait");
+        assert!(early.ask(Some("lid")));
+        assert!(early.ask(Some("awake")), "a second click before it is there: the last one counts");
+        assert_eq!(early.take(), Some("awake".into()));
+        assert!(!early.ask(None), "it is on screen: a click starts it again, as ever");
+        early = Early::Waiting;
+        early.ask(None);
+        assert_eq!(early.take(), Some(String::new()), "a click without a section");
     }
 
     #[test]

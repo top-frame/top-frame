@@ -1,8 +1,8 @@
 //! Rules engine (#287): "if this metric holds for that long, then do that".
 //!
 //! A rule is a trigger (a sampled metric, a comparison, a threshold and how long it must hold)
-//! plus an action. The intent is small and honest, not a framework: the six metrics the alert
-//! engine already reads, four comparisons, a sustained-condition timer, and four action kinds.
+//! plus an action. The intent is small and honest, not a framework: metrics the sampler already
+//! reads, four comparisons, a sustained-condition timer, and five action kinds.
 //!
 //! SAFETY: a `command` action only runs when BOTH the rule opted in (`allow_command`) and the
 //! global `Settings::rules_allow_commands` flag is on (default off). Everything else defaults to
@@ -15,18 +15,20 @@
 use crate::{ping, stats::Snapshot};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
 
-/// Triggers a rule may watch. The same readings the alert engine uses.
-pub const METRICS: [&str; 6] = ["cpu", "mem", "temp", "disk", "battery", "ping"];
+/// Triggers a rule may watch: percent, except °C for `temp`, ms for `ping`, GB for `swap` and MB/s for `down`
+/// and `up`. `plan` is the part of the monthly data plan that is used.
+pub const METRICS: [&str; 12] = ["cpu", "gpu", "mem", "swap", "temp", "disk", "battery", "ping", "loss", "down", "up", "plan"];
 /// Comparisons. Kept explicit so a bad value can be rejected, not silently ignored.
 pub const CMPS: [&str; 4] = [">", "<", ">=", "<="];
-/// Action kinds. `notify` is the only default; the rest are opt-in. Mode/profile actions are a
-/// TODO: they need the modes runtime and are left out of this first cut on purpose.
-pub const ACTIONS: [&str; 4] = ["notify", "command", "charge_limit", "dns"];
+/// Action kinds. `notify` is the only default; the rest are opt-in.
+pub const ACTIONS: [&str; 5] = ["notify", "command", "charge_limit", "dns", "mode"];
+/// The charge limits macOS knows.
+const LIMITS: [&str; 5] = ["80", "85", "90", "95", "100"];
 
 /// One automation. Order, ids and names are the user's; `enabled` lets a rule sleep without
 /// being deleted, and a disabled rule is never evaluated.
@@ -45,7 +47,7 @@ pub struct Rule {
     pub hold_s: u64,
     /// One of `ACTIONS`.
     pub action: String,
-    /// The action's argument: a notification body, a shell command, a charge limit or a DNS preset.
+    /// The action's argument: a notification body, a shell command, a charge limit, a DNS preset, or a mode or `off`.
     pub arg: String,
     /// Per-rule opt-in for `command`. The global settings flag must also be on; both default off.
     pub allow_command: bool,
@@ -118,6 +120,7 @@ impl Rule {
             "dns" if !crate::dns::PRESETS.iter().any(|(p, _)| *p == self.arg) => self.arg = "cloudflare".into(),
             // The macOS charge limit is 80-100%; anything else would be silently ignored by it.
             "charge_limit" if self.arg.parse::<u8>().map_or(true, |p| !(80..=100).contains(&p)) => self.arg = "80".into(),
+            "mode" => self.arg = crate::modes::Mode::parse(&self.arg).map_or("off", crate::modes::Mode::key).into(),
             _ => {}
         }
     }
@@ -126,7 +129,8 @@ impl Rule {
     fn describe(&self, value: f64) -> String {
         let (label, unit) = label(&self.metric);
         let cond = condition_text(self);
-        format!("{label} is {value:.0}{unit} ({}{:.0}{unit} for {}).{cond}", self.cmp, self.value, held_text(self.hold_s))
+        let value = if unit.contains('B') { number(value) } else { format!("{value:.0}") };
+        format!("{label} is {value}{unit} ({}{}{unit} for {}).{cond}", self.cmp, number(self.value), held_text(self.hold_s))
     }
 }
 
@@ -330,6 +334,13 @@ fn reading(rule: &Rule, snap: &Snapshot, view: &ping::View) -> Option<f64> {
         "temp" => snap.cpu_temp.map(f64::from),
         "disk" => (snap.disk_total > 0).then(|| 100.0 * snap.disk_total.saturating_sub(snap.disk_used) as f64 / snap.disk_total as f64),
         "battery" => snap.battery.as_ref().map(|b| f64::from(b.percent)),
+        "gpu" => snap.gpu.map(f64::from),
+        "swap" => Some(snap.swap_used as f64 / f64::from(1 << 30)),
+        "down" => Some(snap.net_down / f64::from(1 << 20)),
+        "up" => Some(snap.net_up / f64::from(1 << 20)),
+        "plan" => snap.plan.as_ref().map(|p| 100.0 * p.used as f64 / p.limit.max(1) as f64),
+        // The best target: one host that drops probes is not the network.
+        "loss" => view.targets.iter().filter(|t| t.samples >= 20).map(|t| f64::from(t.loss)).reduce(f64::min),
         "ping" => view.targets.iter().filter(|t| t.samples >= 5 && t.avg > 0.0).map(|t| f64::from(t.avg)).reduce(f64::min),
         _ => None,
     }
@@ -394,6 +405,30 @@ fn condition_text(rule: &Rule) -> String {
     }
 }
 
+/// A number without a needless ".0": 2, 1.5.
+fn number(v: f64) -> String {
+    let text = format!("{v:.1}");
+    text.strip_suffix(".0").map_or_else(|| text.clone(), str::to_string)
+}
+
+/// What the actions with a fixed set of arguments accept, as (value, name) for the form.
+pub fn choices() -> BTreeMap<&'static str, Vec<(&'static str, String)>> {
+    let modes = crate::modes::Mode::ALL.iter().map(|m| (m.key(), m.label().to_string()));
+    let title = |p: &str| match p {
+        "default" => "Automatic (from the router)".into(),
+        "114dns" => "114DNS".into(),
+        "nextdns" => "NextDNS".into(),
+        "adguard" => "AdGuard".into(),
+        "dnscrypt-proxy" => p.into(),
+        _ => p[..1].to_uppercase() + &p[1..],
+    };
+    BTreeMap::from([
+        ("mode", modes.chain([("off", "Off (your own settings)".to_string())]).collect()),
+        ("charge_limit", LIMITS.iter().map(|l| (*l, format!("{l}%"))).collect()),
+        ("dns", crate::dns::PRESETS.iter().map(|(p, _)| (*p, title(p))).collect()),
+    ])
+}
+
 /// Starter rules the UI offers (F36). Each is an ordinary rule: editable, switchable, deletable.
 pub fn templates() -> Vec<Rule> {
     let t = |name: &str, metric: &str, cmp: &str, value: f64, hold_s: u64, action: &str, arg: &str| Rule {
@@ -418,6 +453,8 @@ pub fn templates() -> Vec<Rule> {
         },
         Rule { ssid: "Office".into(), ..t("At the office: battery below 30%", "battery", "<", 30.0, 120, "notify", "") },
         Rule { external_display: Some(true), ..t("Docked: CPU above 85%", "cpu", ">", 85.0, 120, "notify", "") },
+        t("Data plan 90% used", "plan", ">=", 90.0, 60, "notify", ""),
+        Rule { on_ac: Some(false), ..t("Battery Saver below 30%", "battery", "<", 30.0, 60, "mode", "battery_saver") },
         Rule { from_min: 23 * 60, to_min: 6 * 60, ..t("Overnight: disk below 15%", "disk", "<", 15.0, 300, "notify", "") },
     ]
 }
@@ -440,6 +477,12 @@ fn label(metric: &str) -> (&'static str, &'static str) {
         "disk" => ("Free disk space", "%"),
         "battery" => ("Battery", "%"),
         "ping" => ("Ping", " ms"),
+        "gpu" => ("GPU", "%"),
+        "swap" => ("Swap", " GB"),
+        "loss" => ("Packet loss", "%"),
+        "down" => ("Download", " MB/s"),
+        "up" => ("Upload", " MB/s"),
+        "plan" => ("Data plan used", "%"),
         _ => ("Value", ""),
     }
 }
@@ -590,6 +633,45 @@ mod tests {
         assert!(!fires(local_ts(2027, 1, 9, 12, 0)), "outside: armed again");
         assert!(fires(local_ts(2027, 1, 9, 1, 0)), "Saturday 01:00 is Friday night");
         assert!(!fires(local_ts(2027, 1, 9, 23, 30)));
+    }
+
+    #[test]
+    fn every_metric_has_a_name_and_reads_what_it_says() {
+        const GB: u64 = 1 << 30;
+        let snap = Snapshot {
+            gpu: Some(70.0),
+            swap_used: 3 * GB / 2,
+            net_down: 2.5 * 1_048_576.0,
+            net_up: 1_048_576.0,
+            plan: Some(crate::plan::Report { used: 45 * GB, limit: 50 * GB, ..Default::default() }),
+            ..Default::default()
+        };
+        let target = |loss, samples| ping::Summary { loss, samples, ..Default::default() };
+        let view = ping::View { targets: vec![target(30.0, 40), target(5.0, 40), target(0.0, 3)], ..Default::default() };
+        let value = |metric: &str| reading(&Rule { metric: metric.into(), ..Default::default() }, &snap, &view);
+        assert_eq!(["gpu", "swap", "down", "up", "plan", "loss"].map(value), [70.0, 1.5, 2.5, 1.0, 90.0, 5.0].map(Some));
+        assert_eq!(reading(&Rule { metric: "plan".into(), ..Default::default() }, &Snapshot::default(), &view), None, "no plan is set");
+        assert!(METRICS.iter().all(|m| label(m).0 != "Value"));
+        let swap = Rule { metric: "swap".into(), cmp: ">".into(), value: 1.0, hold_s: 60, ..Default::default() };
+        assert_eq!(swap.describe(1.52), "Swap is 1.5 GB (>1 GB for 1 min).");
+    }
+
+    #[test]
+    fn a_rule_that_switches_the_mode_takes_a_mode_or_off() {
+        let arg = |a: &str| {
+            let mut r = Rule { action: "mode".into(), arg: a.into(), ..Default::default() };
+            r.sanitize();
+            r.arg
+        };
+        assert_eq!(["gaming", "battery-saver", "off", "party", ""].map(arg), ["gaming", "battery_saver", "off", "off", "off"]);
+        for (action, options) in choices() {
+            assert!(ACTIONS.contains(&action));
+            for (value, _) in options {
+                let mut r = Rule { action: action.into(), arg: value.into(), ..Default::default() };
+                r.sanitize();
+                assert_eq!(r.arg, value, "the form offers only what a rule keeps");
+            }
+        }
     }
 
     #[test]

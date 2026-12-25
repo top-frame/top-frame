@@ -61,7 +61,9 @@ pub fn base() -> Capabilities {
         lid_action: false,
         privileged_helper: false,
         bar_layout_control: false,
-        call_audio_triggers: false,
+        // Windows: its own microphone list and the level meter. Linux: ALSA, where there is a sound card.
+        call_audio_triggers: super::av::readable(),
+        fullscreen_trigger: cfg!(windows),
         // Linux: sysfs and bluetoothctl (see platform::bluetooth). Windows has no reader yet.
         bluetooth: cfg!(target_os = "linux"),
     }

@@ -29,4 +29,7 @@ below 30%. The first rule that fits wins, and its mode ends a few seconds after 
 your rules, Battery Saver after them. All of this is off until you turn it on in Settings › Alerts, under *Automatic modes*. Top Frame tells you before it
 switches. **Modes › Undo automatic switch** or `topframe mode undo` cancels it until the cause is gone.
 
+**From a rule or a script.** An automation rule (Settings › Alerts) can switch a mode on or off when a reading crosses a limit, for example
+Battery Saver below 30%. It then stays until you, another rule or `topframe mode off` changes it.
+
 A web link can only choose the harmless ones: `topframe://mode?name=work` and `off`.

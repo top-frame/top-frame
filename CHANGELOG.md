@@ -5,6 +5,48 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.1.4
+
+**Settings and Tools put first what people use, rules watch more, and Windows and Linux stay awake during calls.**
+
+### Added
+
+- **Automation rules watch more:** GPU, swap, packet loss, download and upload speed, and how much of your data plan is used. A rule can
+  also **switch the mode**, such as Battery Saver below 30%, or turn it off again. Two new templates show how.
+- **Windows and Linux: keep awake during calls and while audio plays.** On Windows also while an app fills the screen, such as a presentation
+  or a film. Meeting mode and rules that ask for a call work with it too. These switches used to be greyed out.
+
+### Changed
+
+- **Settings › Keep awake has a button to start and stop it, and says why it is on.** The common reasons to stay awake by itself come
+  first, the others are folded, and the hours of the schedule show once it is on.
+- **Settings › Battery shows the charge limit right under the charge.** Health over time, savings, time on the adapter and calibration
+  are one line each until you open them.
+- **Settings › Network lists what Top Frame looks up online in one place,** with who is asked. The details of a data plan show once
+  you set one.
+- **The form for a new rule** offers the charge limits, DNS services and modes to pick from. Before, a DNS name with a typo became Cloudflare.
+  It starts each reading from a sensible number.
+- **Settings › Appearance starts with light or dark, colour and text size,** and the themes follow. Settings › Dashboard lists only the
+  numbers or cards of the style you use.
+- **The Tools tab has a row at the top that jumps to its parts.** Mode says what each mode does, and the cards about AI agents
+  show once an agent has run.
+- **Settings opens faster from the dashboard.** It starts loading while the pointer rests on the Settings button, so the click only has to
+  show it (from about 260 to 13 thousandths of a second in a Linux test). If no click comes within 8 seconds it frees its memory again.
+- Every window shows 30 thousandths of a second earlier: it waited for a frame that a hidden window never draws.
+
+### Fixed
+
+- **Settings with the largest text in a small window:** words in buttons no longer break in the middle (“Re-mo-ve”), nothing runs out of
+  its box, and the narrower margins leave more room for the text.
+- **Hide icons:** in a small window each system item keeps its menu beside its name, and the × of every condition stands in one column
+  instead of on a line of its own. Menus that are too short for their text end in “…”.
+- **Windows and Linux:** Settings no longer lists shortcuts for hiding icons and Notification Center, the group about a full menu bar and
+  the `topframe://` links, which do nothing there.
+- **Tools:** a long name in Agent sessions and System insights is shown whole, with its value below it.
+- Battery insights and Countdowns write dates the way your computer does.
+- The Tools tab no longer ends with a “System insights” heading over nothing while the insights are off.
+- Windows and Linux: Settings › Keep awake names the shortcut with the keys of a PC keyboard.
+
 ## 5.1.3
 
 **The dashboard opens faster, modes follow your own rules, and Windows and Linux gain Wi-Fi.** Rules for modes are off until you add one.
