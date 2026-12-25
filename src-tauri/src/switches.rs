@@ -21,8 +21,9 @@
 //! are added in the same moment, so that takes two steps. And an icon that macOS takes from behind a switch that is off
 //! stays hidden, so it has to be put back before the switch goes on.
 //!
-//! macOS keeps this list from apps without Full Disk Access, and since macOS 27 it does not even ask. Without that the
-//! allow-list has to do for everything.
+//! macOS keeps this list from other apps, and since macOS 27 it does not even ask. Two things open it: Full Disk Access,
+//! or choosing its folder once in macOS's own file panel, which is one click (`ask`, the way Dimble does it). Without
+//! either the allow-list has to do for everything.
 //!
 //! The switches outlive Top Frame, unlike an allow-list. So every app it switches off is written to a file
 //! first, and switched on again when Top Frame quits or, after a crash, when it starts the next time.
@@ -128,6 +129,11 @@ fn icon_of(path: &str, id: &str) -> Place {
     } else {
         Place::Path(path.into())
     }
+}
+
+/// Whether macOS knows the icons of the program at `path` by that path, so no allow-list keeps them.
+pub fn known_by_path(path: &str) -> bool {
+    matches!(icon_of(path, ""), Place::Path(_))
 }
 
 /// The app bundle the program at `path` is the main program of, with a slash at the end.
@@ -368,11 +374,12 @@ pub fn holding() -> bool {
 
 #[cfg(target_os = "macos")]
 pub use imp::usable;
-pub use imp::{gone_with_a_list, no_access};
+pub use imp::{ask, full_disk_access, gone_with_a_list, no_access};
 
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
+    use block2::RcBlock;
     use core_foundation::{
         array::CFArray,
         base::{CFType, CFTypeRef, TCFType},
@@ -383,7 +390,9 @@ mod imp {
         string::{CFString, CFStringRef},
         url::CFURL,
     };
-    use objc2_app_kit::NSWorkspace;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSFloatingWindowLevel, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSWorkspace};
+    use objc2_foundation::{NSString, NSURL};
     use std::{
         ffi::{c_void, CStr},
         sync::OnceLock,
@@ -438,22 +447,65 @@ mod imp {
         std::env::var_os("TOPFRAME_NO_DISK_ACCESS").is_some()
     }
 
-    /// Whether Top Frame has no Full Disk Access. No call tells, so this opens a file that takes it. The list itself is
-    /// only tried on macOS 27: older ones ask the user about it, and wait for the answer.
-    pub fn no_access() -> bool {
-        let open = || std::fs::File::open("/Library/Application Support/com.apple.TCC/TCC.db").is_ok();
-        refused() || !open() && !(crate::hide::supported() && raw().is_ok())
+    /// Whether Top Frame has Full Disk Access. No call tells, so this opens a file that takes it.
+    pub fn full_disk_access() -> bool {
+        !refused() && std::fs::File::open("/Library/Application Support/com.apple.TCC/TCC.db").is_ok()
     }
 
-    fn container() -> Result<CFString, String> {
+    /// Whether macOS keeps its list from Top Frame. The file itself has to open: being able to read the list some other
+    /// way does not mean that it can be changed. Only tried on macOS 27: older ones ask the user about it, and wait for
+    /// the answer.
+    pub fn no_access() -> bool {
+        let open = || folder().is_ok_and(|f| std::fs::File::open(f.join(format!("{DOMAIN}.plist"))).is_ok());
+        !full_disk_access() && !(crate::hide::supported() && !refused() && open() && raw().is_ok())
+    }
+
+    fn container() -> Result<PathBuf, String> {
         let home = crate::platform::proc::home().ok_or("no home folder")?;
-        Ok(CFString::new(&home.join("Library/Group Containers").join(DOMAIN).to_string_lossy()))
+        Ok(home.join("Library/Group Containers").join(DOMAIN))
+    }
+
+    /// The folder with the file that keeps the list.
+    fn folder() -> Result<PathBuf, String> {
+        Ok(container()?.join("Library/Preferences"))
+    }
+
+    fn group() -> Result<CFString, String> {
+        Ok(CFString::new(&container()?.to_string_lossy()))
+    }
+
+    /// Asks for the list. macOS keeps the folder it is in from other apps and shows no question about it, but a folder
+    /// that you choose in its own file panel is open to the app from then on. So the panel opens right there, and one
+    /// click on Allow is all it takes. `then` gets the answer, `None` when the panel was cancelled. Main thread only.
+    pub fn ask(then: impl Fn(Option<bool>) + 'static) -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+        let folder = folder()?;
+        let panel = NSOpenPanel::openPanel(mtm);
+        panel.setCanChooseDirectories(true);
+        panel.setCanChooseFiles(false);
+        panel.setAllowsMultipleSelection(false);
+        panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()))));
+        // One short line: the panel grows as wide as its message.
+        panel.setMessage(Some(&NSString::from_str("Click Allow, so Top Frame can use the switches in System Settings › Menu Bar.")));
+        panel.setPrompt(Some(&NSString::from_str("Allow")));
+        let done = RcBlock::new(move |response: NSModalResponse| {
+            let allowed = !no_access();
+            crate::app::debug(&format!("hide: the panel was closed, access: {allowed}"));
+            then((allowed || response == NSModalResponseOK).then_some(allowed));
+        });
+        panel.beginWithCompletionHandler(&done);
+        // Settings is another process of ours and in front: the panel must not open behind it.
+        panel.setLevel(NSFloatingWindowLevel);
+        #[allow(deprecated)] // `activate` alone waits for the app in front to give way.
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        panel.orderFrontRegardless();
+        Ok(())
     }
 
     /// The list, in containers that can be changed, and the format it is stored in.
     fn raw() -> Result<(CFType, CFPropertyListFormat), String> {
         let (copy, _, synchronize) = calls().filter(|_| !refused()).ok_or("this macOS does not let its list of menu bar apps be read")?;
-        let (domain, key, group) = (CFString::from_static_string(DOMAIN), CFString::from_static_string(KEY), container()?);
+        let (domain, key, group) = (CFString::from_static_string(DOMAIN), CFString::from_static_string(KEY), group()?);
         // SAFETY: live strings and Apple's own constants; the value is ours under the create rule.
         let value = unsafe {
             let (user, host) = (kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
@@ -572,7 +624,7 @@ mod imp {
                 }
             }
             let data = create_data(list.as_CFTypeRef(), format).map_err(|e| e.description().to_string())?;
-            let (domain, key, group) = (CFString::from_static_string(DOMAIN), CFString::from_static_string(KEY), container()?);
+            let (domain, key, group) = (CFString::from_static_string(DOMAIN), CFString::from_static_string(KEY), group()?);
             // SAFETY: as in `raw`; the value is copied by the call.
             let saved = unsafe {
                 let (user, host) = (kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
@@ -621,6 +673,12 @@ mod imp {
     }
     pub fn no_access() -> bool {
         true
+    }
+    pub fn full_disk_access() -> bool {
+        false
+    }
+    pub fn ask(_: impl Fn(Option<bool>) + 'static) -> Result<(), String> {
+        Err("only macOS has a switch for each menu bar app".into())
     }
 }
 

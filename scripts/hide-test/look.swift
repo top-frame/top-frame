@@ -1,5 +1,6 @@
-// look FOLDER NAME [a+ b- time+ …]: takes a screenshot and checks which coloured icons are in the menu bar.
-// `a+` means a has to show, `b-` that it must not. `time+` and `time-` are about macOS's clock.
+// look FOLDER NAME [a+ b- time+ own+ …]: takes a screenshot and checks which coloured icons are in the menu bar.
+// `a+` means a has to show, `b-` that it must not. `time+` and `time-` are about macOS's clock. `own+` means that
+// something is drawn at each place in OWN="cpu:1200:60:px mem:1260:58" (name, left edge, width, in pixels or points).
 // ICONS="a=ff0000 b=00c800" names the colours. The strip of the menu bar is kept in FOLDER. Ends with 1 when
 // something is wrong and with 2 without a screenshot.
 import AppKit
@@ -63,7 +64,25 @@ func clockIsThere() -> Bool {
     return widest >= Int(36 * scale)
 }
 
+/// The items of OWN that have no dark text or picture where they should be.
+func ownMissing() -> [String] {
+    (ProcessInfo.processInfo.environment["OWN"] ?? "").split(separator: " ").compactMap { item in
+        let parts = item.split(separator: ":")
+        guard parts.count >= 3, let x = Double(parts[1]), let w = Double(parts[2]), x >= 0, w > 0 else { return String(item) }
+        let unit = parts.count > 3 ? 1 : Double(scale)
+        var dark = 0
+        for column in min(width, Int(x * unit))..<min(width, Int((x + w) * unit)) {
+            for y in Int(4 * scale)..<Int(26 * scale) {
+                let i = (y * width + column) * 4
+                if pixels[i] < 150 && pixels[i + 1] < 150 && pixels[i + 2] < 150 { dark += 1 }
+            }
+        }
+        return dark >= Int(12 * scale * scale) ? nil : String(parts[0])
+    }
+}
+
 let clockShows = clockIsThere()
+let missing = ownMissing()
 var places: [(name: String, x: Int)] = []
 for icon in icons {
     if let x = left(icon.1) { places.append((name: icon.0, x: x)) }
@@ -73,6 +92,10 @@ let order: String = places.map { $0.name }.joined()
 
 var wrong: [String] = []
 for want in wanted {
+    if want == "own+" {
+        if !missing.isEmpty { wrong.append("own icons (not there: \(missing.joined(separator: ", ")))") }
+        continue
+    }
     let shows = want.hasPrefix("time") ? clockShows : order.contains(String(want.dropLast()))
     if shows != want.hasSuffix("+") { wrong.append(want) }
 }

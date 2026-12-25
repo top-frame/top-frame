@@ -88,14 +88,15 @@ session ends, when Top Frame quits or crashes, and at every start of the helper.
 - **DNS changes and cache flushes** run through macOS's own `osascript … with administrator
   privileges` dialog. Service names and server addresses are validated before they reach a command
   string, and a bad value is refused.
-- **Hiding the icon of an app** flips that app's own switch under System Settings › Menu Bar, if you gave
-  Top Frame Full Disk Access. It never asks for that by itself, and works without it (next point). macOS keeps
-  those switches in the preferences of Control Center's group, and Top Frame reaches them through three
+- **Hiding the icon of an app** flips that app's own switch under System Settings › Menu Bar. macOS keeps
+  those switches in the preferences of Control Center's group and lets Top Frame at them only after you clicked
+  Allow in macOS's own file panel, which Top Frame opens at that folder when a pick needs it. Full Disk Access
+  covers it as well, but Top Frame does not ask for that. It reaches the switches through three
   private `CFPreferences` calls, looked up by name. It changes `isAllowed` of the apps you picked, and when macOS
   has lost the icon of such an app, it adds that icon to `menuItemLocations` of an entry that is there already. It
   adds and removes no entries, and a list that looks different than expected is left alone. Which apps it switched off is kept in
   `menu-bar-off.json`, so they are switched on again when it quits, or when it starts after a crash.
-- **Hiding macOS's own items**, every app that is not in Visible, or any app without Full Disk Access uses a
+- **Hiding macOS's own items**, every app that is not in Visible, or an app that has no switch of its own uses a
   **private macOS 27 API**
   (`MenuBarClientCore` assessment mode) loaded with `dlopen` through the Objective-C runtime. Every selector
   is checked before it is sent. The assertion belongs to the tray process, so it ends with it.

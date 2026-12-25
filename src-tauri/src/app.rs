@@ -383,7 +383,10 @@ fn refresh(app: &AppHandle, st: &AppState, cfg: &Arc<Settings>, s: Arc<stats::Sn
             }
             // Checked live, not from `cfg`: a refresh queued before a pause must not paint numbers over it (#116).
             let paused = lock(&st.cfg).paused;
-            bar::update(&mut lock(&st.bar), &cfg, &s, &v, &ctx, paused);
+            let came = bar::update(&mut lock(&st.bar), &cfg, &s, &v, &ctx, paused);
+            if came && hide::is_active() {
+                hide_after_placed(&a, hide::mode()); // sees to it that macOS places the new one
+            }
         })
     });
 }
@@ -3208,7 +3211,7 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     restart_ping(st, cfg);
     rebuild_bar(app);
     // Entering Meeting needs nothing more: `rebuild_bar` above puts the meeting bar in place once
-    // Top Frame's items are placed (an assertion made before that would swallow them).
+    // Top Frame's items are placed.
     if previous == Some(modes::Mode::Meeting) && next != Some(modes::Mode::Meeting) && hide::supported() {
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
@@ -3216,7 +3219,6 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
                 let st = a.state::<AppState>();
                 let cfg = lock(&st.cfg).clone();
                 if cfg.hide.enabled {
-                    hide::lift();
                     hide_after_placed(&a, hide::Mode::Hidden);
                 } else {
                     hide::deactivate();
@@ -4046,6 +4048,28 @@ async fn update_now(app: &AppHandle) -> Result<Option<String>, String> {
         app.exit(0);
     }
     Ok(installed)
+}
+
+/// Moves Top Frame to the Applications folder and restarts it there, because hiding the clock takes its own icons along
+/// from anywhere else (`hide::own_goes`).
+#[cfg(target_os = "macos")]
+async fn move_to_applications(app: &AppHandle) -> Result<(), String> {
+    if !hide::own_goes() {
+        return Err("Top Frame is in the Applications folder already".into());
+    }
+    let bundle = tools::own_bundle().ok_or("Top Frame is not running from an app bundle")?;
+    let target = blocking(move || {
+        let target = tools::copy_to_applications(&bundle, std::path::Path::new("/Applications"))?;
+        // Two copies would be a trap: opened from the old place, everything is as before.
+        if !tools::trash(&bundle) {
+            eprintln!("topframe: the old copy stays at {}", bundle.display());
+        }
+        Ok::<_, String>(target)
+    })
+    .await??;
+    tools::relaunch_after_exit(&target);
+    app.exit(0);
+    Ok(())
 }
 
 /// Menu: asks GitHub for the newest release and says what it found. It installs nothing: that
@@ -4992,15 +5016,10 @@ fn rebuild_bar(app: &AppHandle) {
         crate::platform::proc::autorelease(|| {
             let st = a.state::<AppState>();
             let cfg = st.effective_cfg();
-            // Items created while the allow-list is held are never placed by macOS (Top Frame's own
-            // included): let go of it, rebuild, and hide again once they are on the bar. The same for a
-            // meeting, whose bare bar needs the list.
+            // An allow-list stays in place meanwhile: Top Frame is on it, so macOS places the new items all the same,
+            // and no hidden icon shows for a moment. `hide_after_placed` looks whether they did arrive.
             let mode = hide::mode();
             let meeting = active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported();
-            let listed = hide::is_active() || meeting || hide::needs_list(&hide_rules(&st, &cfg.hide), mode, &[]);
-            if listed {
-                hide::lift();
-            }
             if let Some(m) = st.menu.get() {
                 if let Err(e) = bar::rebuild(&a, &mut lock(&st.bar), &cfg, &m.menu) {
                     eprintln!("topframe: menu bar items: {e}");
@@ -5012,9 +5031,8 @@ fn rebuild_bar(app: &AppHandle) {
             match mode {
                 // The list was a meeting's that is over: `sync_mode` hides again.
                 hide::Mode::All if !meeting => {}
-                _ if listed => hide_after_placed(&a, mode),
-                // Nothing to wait for, but the new settings may pick other apps (a folder, another layout).
-                _ => hide_post(&a, mode),
+                // The new settings may also pick other apps (a folder, another layout).
+                _ => hide_after_placed(&a, mode),
             }
             st.wake();
         })
@@ -5032,9 +5050,9 @@ pub(crate) fn rebuild_own_bar(app: &AppHandle) {
     }
 }
 
-/// Hides (or reveals) once macOS has placed Top Frame's own status items: an assertion made
-/// before that swallows them for good, so the app looks like it never started. Waits for our
-/// windows only (#74), up to 3 s. Any hide change in the meantime cancels this (#119).
+/// Hides (or reveals) once macOS has placed Top Frame's own status items, every one of them: an assertion swallows
+/// those it finds unplaced for good, so CPU and memory would be gone with the clock. Should one not arrive while a list
+/// is held, that is let go for a moment. Any hide change in the meantime cancels this (#119).
 pub(crate) fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
     let a = app.clone();
     let gen = app.state::<AppState>().hide_gen.load(Relaxed);
@@ -5042,8 +5060,18 @@ pub(crate) fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
     // items that are about to go for the new ones.
     let _ = app.run_on_main_thread(move || {
         tauri::async_runtime::spawn(async move {
-            let started = Instant::now();
-            while mouse::own_status_items_placed() == 0 && started.elapsed() < Duration::from_secs(3) {
+            let mut wait = PlaceWait::new(Instant::now());
+            loop {
+                let b = a.clone();
+                let missing = on_main(&a, move || unplaced_items(&b)).await.unwrap_or_default();
+                if wait.over(missing.len(), Instant::now()) {
+                    if missing.is_empty() || !hide::is_active() || !may_lift() {
+                        break;
+                    }
+                    debug(&format!("menu bar: not placed, letting go of the allow-list: {}", missing.join(", ")));
+                    on_main(&a, hide::lift).await;
+                    wait = PlaceWait::new(Instant::now());
+                }
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
                     return;
@@ -5054,11 +5082,64 @@ pub(crate) fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
             tokio::time::sleep(Duration::from_millis(300)).await;
             // Back to Mode::All means back to a meeting's bare bar: if the meeting is over, `sync_mode` hides again.
             let meeting = active_mode(&a.state::<AppState>()) == Some(modes::Mode::Meeting);
-            if hide::mode() == hide::Mode::All && (mode != hide::Mode::All || meeting) {
-                hide_post_as(&a, mode, gen);
+            if mode != hide::Mode::All || meeting {
+                hide_post_as(&a, mode, gen, false);
             }
         });
     });
+}
+
+/// What Top Frame's own items still miss, by name: the modules, plugins and folders macOS has not placed, and the first
+/// numbers, which decide whether some items show at all. Main thread only.
+fn unplaced_items(app: &AppHandle) -> Vec<String> {
+    let st = app.state::<AppState>();
+    let bar = lock(&st.bar);
+    let mut out = bar::unplaced_modules(&bar);
+    if !bar.updated() {
+        out.push("the first numbers".into());
+    }
+    drop(bar);
+    out.extend(plugins::unplaced());
+    out.extend(layouts::unplaced());
+    out
+}
+
+/// Whether the allow-list may be let go to get an item placed: every 10 minutes at most, because it shows every hidden
+/// icon and does not help when the bar is full.
+fn may_lift() -> bool {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = lock(&LAST);
+    let may = last.is_none_or(|at| at.elapsed() >= Duration::from_secs(600));
+    if may {
+        *last = Some(Instant::now());
+    }
+    may
+}
+
+/// How long `hide_after_placed` waits. An item can stay out for good, because the bar is full: waiting ends when no
+/// other one came in for a moment, and after 3 s in any case.
+struct PlaceWait {
+    since: Instant,
+    /// The number of missing items, and when it last changed.
+    missing: Option<(usize, Instant)>,
+}
+
+impl PlaceWait {
+    fn new(now: Instant) -> Self {
+        Self { since: now, missing: None }
+    }
+
+    fn over(&mut self, missing: usize, now: Instant) -> bool {
+        if now.saturating_duration_since(self.since) >= Duration::from_secs(3) {
+            return true;
+        }
+        let at = match self.missing {
+            Some((n, at)) if n == missing => at,
+            _ => now,
+        };
+        self.missing = Some((missing, at));
+        missing == 0 || now.saturating_duration_since(at) >= Duration::from_millis(1200)
+    }
 }
 
 /// What `watch_apps` remembers between its checks. Main thread only.
@@ -5197,7 +5278,7 @@ fn watch_apps(app: &AppHandle) {
                 return;
             }
             if mode == hide::Mode::Hidden {
-                announce_access(&st, &rules);
+                announce_access(&a, &rules);
             }
             let unfinished = hide::unfinished();
             let (fresh, again) = WATCH.with(|w| {
@@ -5238,38 +5319,65 @@ fn announce_problem() {
     }
 }
 
-/// Says when macOS takes other icons away with the picked ones, because Top Frame has no Full Disk Access: the first
-/// time that happens, and when it had access before. macOS ties that to one build of an app without a developer's
-/// signature, so an update can end it. Looked at once per run, and not while the settings take other icons away anyway.
-fn announce_access(st: &AppState, rules: &HideSettings) {
-    static LOOKED: AtomicBool = AtomicBool::new(false);
-    if hide::needs_list(rules, hide::Mode::Hidden, &[]) || LOOKED.swap(true, Relaxed) {
+/// Asks for macOS's switches when picked apps wait for them (`hide::asks`): the first time ever with the Settings window,
+/// where one click allows it, later with a notice, and also when Top Frame had access before. macOS can tie that to one
+/// build of an app without a developer's signature, so an update can end it. Once per run.
+fn announce_access(app: &AppHandle, rules: &HideSettings) {
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    static NOTED: AtomicBool = AtomicBool::new(false);
+    let st = app.state::<AppState>();
+    if hide::misplaced() {
+        // The clock was to go and stays: said once per run, and the first time ever with the button that changes it.
+        announce_problem();
+        let told = st.data_dir.join("misplaced");
+        if !told.exists() && std::fs::write(&told, "").is_ok() && st.ui_open.load(Relaxed) == 0 {
+            ui::open_section(app, "hide");
+        }
+    }
+    let file = st.data_dir.join("switch-access");
+    if !hide::asks() {
+        if !NOTED.swap(true, Relaxed) && !switches::no_access() {
+            let _ = std::fs::write(&file, "yes");
+        }
         return;
     }
-    let file = st.data_dir.join("full-disk-access");
+    if ASKED.swap(true, Relaxed) {
+        return;
+    }
     let before = std::fs::read_to_string(&file).unwrap_or_default();
-    let status = hide::status(rules);
-    let now = match status.disk_access {
-        true => "yes",
-        false if before == "yes" || !status.gone_too.is_empty() => "no",
-        false => return,
-    };
-    if before == now || std::fs::write(&file, now).is_err() || status.disk_access {
-        return;
+    let mut names = hide::status(rules).gone_too;
+    let more = names.split_off(names.len().min(3)).len();
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    let title = if before == "yes" { "Allow Top Frame to hide icons again" } else { "One click before Top Frame can hide icons" };
+    alerts::notify(
+        title,
+        &format!(
+            "Without it macOS would also hide {}{more}. Click Allow in Settings › Hide icons, and only the icons you pick go.",
+            names.join(", ")
+        ),
+    );
+    // Someone who is in Settings already is asked there.
+    if std::fs::write(&file, "no").is_ok() && before != "no" && st.ui_open.load(Relaxed) == 0 {
+        ui::open_section(app, "hide");
     }
-    if before == "yes" {
-        alerts::notify(
-            "Top Frame lost Full Disk Access",
-            "Other icons can go with the ones you pick now. An update can cause this: switch Top Frame off and on again in \
-             System Settings › Privacy & Security › Full Disk Access.",
-        );
-    } else {
-        let mut names = status.gone_too;
-        let more = names.split_off(names.len().min(3)).len();
-        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-        let text = format!("macOS also hides {}{more}. Settings › Hide icons says how to keep them.", names.join(", "));
-        alerts::notify("Other icons are hidden too", &text);
-    }
+}
+
+/// Opens macOS's panel that gives access to its switches, and hides the picked apps with them once it is allowed.
+/// Main thread only.
+fn ask_access(app: &AppHandle) -> Result<(), String> {
+    let a = app.clone();
+    switches::ask(move |answer| {
+        let st = a.state::<AppState>();
+        let cfg = st.effective_cfg().hide.clone();
+        hide::DENIED.store(answer == Some(false), Relaxed);
+        // In "Reveal all" there is nothing to hide now, and the next hide finds the access.
+        if answer == Some(true) && cfg.enabled && hide::mode() != hide::Mode::All {
+            if let Err(e) = do_hide(&a, hide::mode(), &cfg, false) {
+                eprintln!("topframe: hide: {e}");
+            }
+        }
+        st.wake();
+    })
 }
 
 /// Says that settings from before 5.0.4 changed (see `settings::ONLY_PICKS_NOW`), once `saved` made the change last.
@@ -5401,6 +5509,12 @@ fn watch_icons(app: &AppHandle) {
 /// `force` puts a fresh assertion in place even when the allow-list did not change (a hide you asked for).
 fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, force: bool) -> Result<(), String> {
     let st = app.state::<AppState>();
+    // Not while macOS is still placing Top Frame's own icons: an allow-list would keep them off the bar.
+    let fresh = lock(&st.bar).fresh();
+    if fresh && mode != hide::Mode::All && !hide::is_active() && !unplaced_items(app).is_empty() {
+        hide_after_placed(app, mode);
+        return Ok(());
+    }
     let cfg = hide_rules(&st, settings);
     // Meeting mode's bare bar wins over every hide action until the meeting ends; before, a
     // rebuild or a re-hide put the normal hiding back in the middle of it.
@@ -5417,13 +5531,13 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, force: bo
 
 /// Fire-and-forget hide of `mode`, for callers that are not delayed.
 fn hide_post(app: &AppHandle, mode: hide::Mode) {
-    hide_post_as(app, mode, app.state::<AppState>().hide_gen.load(Relaxed));
+    hide_post_as(app, mode, app.state::<AppState>().hide_gen.load(Relaxed), true);
 }
 
 /// Hides to `mode` on the main thread, unless a newer hide action bumped `hide_gen` after `gen` was
 /// taken. The check runs on the main thread, where hide actions are serialised, so a stale timer
-/// cannot land after a later reveal or hide and undo it.
-fn hide_post_as(app: &AppHandle, mode: hide::Mode, gen: u64) {
+/// cannot land after a later reveal or hide and undo it. `force`: see `do_hide`.
+fn hide_post_as(app: &AppHandle, mode: hide::Mode, gen: u64, force: bool) {
     let cfg = app.state::<AppState>().effective_cfg().hide.clone();
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -5431,7 +5545,7 @@ fn hide_post_as(app: &AppHandle, mode: hide::Mode, gen: u64) {
             if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
                 return;
             }
-            if let Err(e) = do_hide(&a, mode, &cfg, true) {
+            if let Err(e) = do_hide(&a, mode, &cfg, force) {
                 eprintln!("topframe: hide: {e}");
             }
         })
@@ -5452,7 +5566,7 @@ fn schedule_rehide(app: &AppHandle, gen: u64, secs: u32) {
         while Instant::now() < until && a.state::<AppState>().hide_gen.load(Relaxed) == gen && mouse::menu_open(&mouse::windows()) {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
-        hide_post_as(&a, hide::Mode::Hidden, gen);
+        hide_post_as(&a, hide::Mode::Hidden, gen, true);
     });
 }
 
@@ -5731,7 +5845,7 @@ struct VpnDash {
 }
 
 /// `TOPFRAME_DEBUG=1` logs UI calls, which is how a headless run proves the web view loaded.
-fn debug(msg: &str) {
+pub(crate) fn debug(msg: &str) {
     if std::env::var_os("TOPFRAME_DEBUG").is_some() {
         eprintln!("topframe ui: {msg}");
     }
@@ -7756,6 +7870,25 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             on_main(app, mouse::request_input_monitoring).await.ok_or("timed out talking to the menu bar")?;
             to_json(hide::status(&st.effective_cfg().hide))
         }
+        // Opens macOS's own panel for the switches in System Settings › Menu Bar and answers at once: whether it was
+        // allowed is read back from `hide_status.switch_access`.
+        "hide_access" => {
+            if !hide::supported() {
+                return Err(hide::status(&st.effective_cfg().hide).note);
+            }
+            let a = app.clone();
+            on_main(app, move || ask_access(&a)).await.ok_or("timed out talking to the menu bar")??;
+            to_json(hide::status(&st.effective_cfg().hide))
+        }
+        "move_to_applications" => {
+            #[cfg(target_os = "macos")]
+            {
+                move_to_applications(app).await?;
+                Ok(Value::Null)
+            }
+            #[cfg(not(target_os = "macos"))]
+            Err("only macOS needs this".into())
+        }
         "hide_mode" => {
             if !hide::supported() {
                 return Err(hide::status(&st.effective_cfg().hide).note);
@@ -8564,6 +8697,25 @@ mod tests {
         ] {
             assert!(url_allowed(action, arg), "{action} {arg}");
         }
+    }
+
+    #[test]
+    fn hiding_waits_for_every_own_item_but_not_for_one_that_does_not_fit() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert!(PlaceWait::new(start).over(0, at(0)), "nothing to wait for");
+        let mut wait = PlaceWait::new(start);
+        assert!(!wait.over(3, at(50)), "the first item is there, CPU and memory are not");
+        assert!(!wait.over(2, at(1200)), "one more came in");
+        assert!(!wait.over(1, at(2300)));
+        assert!(wait.over(0, at(2350)), "all are there");
+        let mut full = PlaceWait::new(start);
+        assert!(!full.over(2, at(0)));
+        assert!(!full.over(2, at(1100)));
+        assert!(full.over(2, at(1200)), "the bar is full: the rest does not come");
+        let mut slow = PlaceWait::new(start);
+        assert!(!slow.over(4, at(1000)) && !slow.over(3, at(2000)));
+        assert!(slow.over(2, at(3000)), "never longer than 3 s");
     }
 
     #[test]

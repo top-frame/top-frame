@@ -72,7 +72,8 @@ None of these is needed to start. macOS asks when you turn on the feature.
 | Input Monitoring | Showing icons on hover and middle click, hiding them when you click elsewhere |
 | Location Services | The name of your Wi-Fi network. macOS ties the two together; Top Frame never reads where you are |
 | Calendars, Reminders (5.0) | The next meeting and open reminders. Read only |
-| Full Disk Access (5.0) | Hiding only the icons you pick, and the Focus reading. Optional |
+| Menu bar switches (5.0.6) | Hiding only the icons you pick. One click on Allow in the window Top Frame opens |
+| Full Disk Access (5.0) | The Focus reading. Optional |
 | Your password | Installing the helper for a closed lid, shutting down and Low Power Mode, once. Changing DNS servers, each time |
 
 ## The Mac app updates itself. How do I stop that? {#updates}
