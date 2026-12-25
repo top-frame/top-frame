@@ -15,7 +15,11 @@
 //! Older macOS versions have no such mechanism and the old "push icons off screen with a huge status item"
 //! trick no longer works on macOS 27, so `supported()` is false there.
 
-use crate::{ping::lock, settings::HideSettings, switches};
+use crate::{
+    ping::lock,
+    settings::HideSettings,
+    switches::{self, Cover},
+};
 use serde::Serialize;
 use std::{
     collections::HashSet,
@@ -91,7 +95,8 @@ pub struct Status {
 static LISTED: AtomicBool = AtomicBool::new(false);
 /// A picked app that runs has no switch yet: macOS lists an app once it has shown an icon.
 static WAITING: AtomicBool = AtomicBool::new(false);
-/// A switch is only half way (`switches::Left::soon`): another call in a moment does the rest.
+/// A switch is only half way (`switches::Left::soon`) or waits for the allow-list (`held`): another call in a moment does
+/// the rest.
 static HALF_WAY: AtomicBool = AtomicBool::new(false);
 /// Picked apps show for now: Top Frame may not use macOS's switches, and an allow-list would take along icons that
 /// nobody picked.
@@ -282,6 +287,25 @@ pub fn lets_back(old: &(Vec<i32>, Vec<String>), new: &(Vec<i32>, Vec<String>)) -
 thread_local! {
     /// When the assertion was last let go: hiding again must wait for the icons to come back.
     static RELEASED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    /// When macOS was last given an allow-list.
+    static PUT_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether an allow-list keeps `ids` hidden, whatever their switches say. `live` are the apps on the list that is held, if
+/// any, and `put` is how long ago it was given to macOS, which needs `SETTLE` to follow it. A list that was refused is
+/// not waited for a second time.
+fn cover(live: Option<&[String]>, put: Option<Duration>, ids: &[String]) -> Cover {
+    match (live, put) {
+        (Some(live), Some(put)) if put >= SETTLE && !ids.iter().any(|id| live.contains(id)) => Cover::Held,
+        (None, Some(put)) if (SETTLE..SETTLE * 4).contains(&put) => Cover::Never,
+        _ => Cover::Later,
+    }
+}
+
+/// See `cover`. Main thread only.
+fn covered(ids: &[String]) -> Cover {
+    let live = if imp::is_active() { imp::applied() } else { None };
+    cover(live.as_ref().map(|l| l.1.as_slice()), PUT_AT.with(|p| p.get()).map(|t| t.elapsed()), ids)
 }
 
 /// Lets go of the allow-list, if one is held, and remembers when: `put` waits for the icons to come back before it
@@ -329,6 +353,7 @@ fn put(list: (Vec<i32>, Vec<String>), force: bool) -> Result<Applied, String> {
     if !force && live.is_some_and(|live| same_list(&list, &live)) {
         return Ok(Applied::Done);
     }
+    PUT_AT.with(|p| p.set(Some(Instant::now())));
     activate(&list.0, &list.1).map(|_| Applied::Done)
 }
 
@@ -372,11 +397,16 @@ fn without_switch(left: switches::Left, running: &[String], regular: impl Fn(&st
 }
 
 /// Switches off the apps in `off`, and on again what an earlier call switched off. Returns the running ones it could
-/// not do, which only the allow-list can hide. Main thread only.
-fn switch_off(off: &HashSet<String>) -> Vec<String> {
-    let done = switches::hold(off);
+/// not do, which only the allow-list can hide, and whether it waits for that list (`switches::Left::held`). Main thread
+/// only.
+fn switch_off(off: &HashSet<String>, cover: impl Fn(&[String]) -> Cover) -> (Vec<String>, bool) {
+    let done = switches::hold(off, cover);
     *lock(&UNSWITCHED) = done.as_ref().err().cloned();
-    HALF_WAY.store(done.as_ref().is_ok_and(|left| left.soon), Relaxed);
+    let held = done.as_ref().is_ok_and(|left| left.held);
+    if let Some(left) = done.as_ref().ok().filter(|left| left.held || left.soon) {
+        crate::app::debug(&format!("{} switches: {left:?}", chrono::Local::now().format("%H:%M:%S%.3f")));
+    }
+    HALF_WAY.store(held || done.as_ref().is_ok_and(|left| left.soon), Relaxed);
     let (waiting, rest) = match done {
         Ok(left) if left == switches::Left::default() => (false, vec![]),
         Ok(left) => without_switch(left, &running_ids(), imp::is_regular),
@@ -395,7 +425,7 @@ fn switch_off(off: &HashSet<String>) -> Vec<String> {
         }
     };
     WAITING.store(waiting, Relaxed);
-    rest
+    (rest, held)
 }
 
 /// See `HALF_WAY`.
@@ -413,7 +443,7 @@ pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, Str
     set_mode(mode);
     LIFTED.store(false, Relaxed);
     // The switches first: letting go of a list before them would show the picked icons for a moment.
-    let mut rest = switch_off(&picks(cfg, mode));
+    let (mut rest, held) = switch_off(&picks(cfg, mode), covered);
     let (mut asks, mut not_alone) = (false, vec![]);
     if spares_others(cfg, mode, &rest) && (own_goes() || !also_gone(cfg, mode).is_empty()) {
         asks = switches::no_access();
@@ -423,7 +453,11 @@ pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, Str
     ASKS.store(asks, Relaxed);
     *lock(&NOT_ALONE) = not_alone;
     let listed = may_list(needs_list(cfg, mode, &rest));
-    if half_way() && !imp::is_active() {
+    if held && !listed {
+        // No list will come that hides them, so there is nothing to wait for.
+        switch_off(&picks(cfg, mode), |_| Cover::Never);
+    }
+    if half_way() && !(held && listed) && !imp::is_active() {
         // A new list makes the menu bar look at every switch, also at one that is the wrong way round for now.
         return Ok(Applied::Released);
     }
@@ -460,7 +494,7 @@ pub fn meeting(cfg: &HideSettings) -> Result<Applied, String> {
     // Picked apps stay off, except the ones the meeting shows: `Hidden` is also what follows it.
     let mut off = if cfg.enabled { picks(cfg, Mode::Hidden) } else { HashSet::new() };
     off.retain(|id| !cfg.meeting_visible.contains(id));
-    switch_off(&off);
+    switch_off(&off, |_| Cover::Never);
     if !may_list(true) {
         let_go();
         return Ok(Applied::Done);
@@ -738,7 +772,7 @@ pub use imp::{accessory_names, activate, is_active, running, running_apps, suppo
 pub fn deactivate() -> bool {
     lift();
     LIFTED.store(false, Relaxed);
-    switch_off(&HashSet::new());
+    switch_off(&HashSet::new(), |_| Cover::Never);
     half_way()
 }
 
@@ -1232,7 +1266,7 @@ mod tests {
         let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let running = ids(&["com.new", "com.shared", SYSTEM_UI_SERVER, "com.apple.Safari"]);
         let rest = |unlisted: &[&str], shared: &[&str]| {
-            let left = switches::Left { unlisted: ids(unlisted), shared: ids(shared), soon: false };
+            let left = switches::Left { unlisted: ids(unlisted), shared: ids(shared), ..Default::default() };
             without_switch(left, &running, |id| id == "com.apple.Safari")
         };
         assert_eq!(rest(&["com.new"], &[]), (true, vec![]), "it may show its icon later");
@@ -1242,6 +1276,18 @@ mod tests {
         assert_eq!(rest(&["com.new"], &["com.shared"]), (true, ids(&["com.shared"])), "its switch would take another icon along");
         let left = switches::Left { soon: true, ..Default::default() };
         assert_eq!(without_switch(left, &running, |_| false), (true, vec![]), "its switch goes off with the next try");
+    }
+
+    #[test]
+    fn a_switch_goes_on_only_once_the_allow_list_hides_its_app() {
+        let (list, a) = (vec![OWN_ID.to_string(), "b".into()], ["a".to_string()]);
+        let ms = |n| Some(Duration::from_millis(n));
+        assert_eq!(cover(None, None, &a), Cover::Later, "no list yet");
+        assert_eq!(cover(Some(&list), ms(200), &a), Cover::Later, "macOS is still taking the icon away");
+        assert_eq!([700, 3_600_000].map(|n| cover(Some(&list), ms(n), &a)), [Cover::Held; 2]);
+        assert_eq!(cover(Some(&list), ms(3_600_000), &["b".to_string()]), Cover::Later, "the list lets this one show");
+        assert_eq!(cover(None, ms(700), &a), Cover::Never, "macOS refused the list: do not wait again and again");
+        assert_eq!(cover(None, ms(3_600_000), &a), Cover::Later, "that was another list, long ago");
     }
 
     #[cfg(target_os = "macos")]
