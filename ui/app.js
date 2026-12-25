@@ -51,8 +51,13 @@
   // View preferences live in web storage, shared by the dashboard and the settings window.
   const pref = (k, d) => { try { return localStorage.getItem("bw-" + k) || d; } catch (_) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem("bw-" + k, v); } catch (_) { /* private mode */ } };
-  /** "HH:MM" -> minutes after midnight, or null. */
-  const hhmmMin = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || "").trim()); return m ? Math.min(1439, Number(m[1]) * 60 + Math.min(59, Number(m[2]))) : null; };
+  /** "HH:MM" -> minutes after midnight, or null when the saved value is not a real clock time. */
+  const hhmmMin = (v) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || "").trim());
+    if (!m) return null;
+    const h = Number(m[1]), min = Number(m[2]);
+    return h < 24 && min < 60 ? h * 60 + min : null;
+  };
   /** "dark" or "light" for the schedule appearance: dark from schedule-dark until schedule-light. */
   const scheduleMode = (now = new Date()) => {
     const d0 = hhmmMin(pref("schedule-dark", "20:00")), d1 = hhmmMin(pref("schedule-light", "07:00"));
@@ -225,7 +230,9 @@
     Object.entries(vars).forEach(([k, v]) => st.setProperty(k, v));
     if (/^#[0-9a-f]{6}$/i.test(acc)) st.setProperty("--accent", acc);
     const textScale = Math.min(2, Math.max(0.9, Number(zoom) / 100 || 1));
-    h.classList.toggle("large-text", textScale >= 1.5);
+    // Any enlargement needs the responsive rows: CSS zoom also shrinks the available layout width.
+    // Waiting until 150% leaves 110–125% text overflowing in narrow dashboard windows.
+    h.classList.toggle("large-text", textScale > 1);
     if (textScale !== 1) st.setProperty("--zoom", textScale);
     // A light or dark theme sets the window's appearance, so the stylesheet's dark-mode rules follow it.
     const scheme = th.scheme !== "auto" ? th.scheme : mode === "auto" ? "" : mode;

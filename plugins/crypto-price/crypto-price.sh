@@ -9,7 +9,9 @@ command -v jq >/dev/null 2>&1 || say 'Crypto ?' 'jq is missing. On macOS 14 and 
 
 url='https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true'
 cache="${TOPFRAME_CACHE:-$HOME}/crypto-price.json"
-good() { jq -e '.bitcoin.usd and .ethereum.usd' >/dev/null 2>&1; }
+# `jq -e` exits successfully when its input is empty. Compare its output instead so an empty
+# response cannot overwrite a good cache and leave the plugin without a menu-bar title.
+good() { [ "$(jq -r '.bitcoin.usd and .ethereum.usd' 2>/dev/null)" = true ]; }
 
 old=""
 json=$(/usr/bin/curl -q -sS -f -A 'top-frame-plugin' --connect-timeout 3 --max-time 8 "$url" 2>/dev/null) || json=""

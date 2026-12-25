@@ -387,7 +387,7 @@ const sticksOut = (page, root = ".pane.on, .content") => page.evaluate((PAGE) =>
   return { looked, out: [...out] };
 }, root);
 // 440 px is the dashboard's usual width, 380 px its smallest, 900 px the Settings window. With large text rows wrap or stack instead.
-for (const size of [100, 125, 150, 200]) for (const [view, width] of [["dashboard", 440], ["dashboard", 380], ["Settings", 900]]) {
+for (const size of [100, 110, 125, 150, 200]) for (const [view, width] of [["dashboard", 440], ["dashboard", 380], ["Settings", 900]]) {
   test(`with text at ${size}% nothing sticks out of its box in the ${width} px ${view}`, async ({ page }) => {
     await page.clock.install();
     await page.emulateMedia({ reducedMotion: "reduce" }); // a page that is left is gone at once
@@ -421,7 +421,7 @@ for (const size of [100, 125, 150, 200]) for (const [view, width] of [["dashboar
 }
 
 // What the demo's Mac does not have: an Ultra chip's 32 cores and full IPv6 addresses. And the figures behind the Ping tile.
-for (const size of [100, 150, 200]) for (const width of [440, 380]) test(`with text at ${size}% many cores, IPv6 addresses and ping figures fit in ${width} px`, async ({ page }) => {
+for (const size of [100, 110, 150, 200]) for (const width of [440, 380]) test(`with text at ${size}% many cores, IPv6 addresses and ping figures fit in ${width} px`, async ({ page }) => {
   await answers(page, () => {
     window.__own = { dash: async (_, next) => { const d = await next();
       Object.assign(d.snap, { cores: Array.from({ length: 32 }, (_, i) => 3 * i), pcores: 24, ecores: 8, ifaces: [{ name: "en0", ips: ["192.168.178.124", "2001:db8:8a40:1f00:1c5a:88f1:9d3b:4f2e", "2001:db8:8a40:1f00:55aa:10c4:7e2b:90d1"] }] });
@@ -884,6 +884,18 @@ test("scheduled appearance flips light/dark by the two times", async ({ page }) 
   await from.blur();
   await expect(from).toHaveValue("23:58");
   expect(await page.evaluate(() => localStorage.getItem("bw-schedule-dark"))).toBe("23:58");
+});
+
+test("invalid saved schedule times fall back to light instead of being clamped", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-25T13:00:00Z") });
+  await page.addInitScript(() => {
+    localStorage.setItem("bw-theme", "graphite");
+    localStorage.setItem("bw-appearance", "schedule");
+    localStorage.setItem("bw-schedule-dark", "12:99");
+    localStorage.setItem("bw-schedule-light", "07:00");
+  });
+  await page.goto("/index.html#mock-settings");
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.colorScheme)).toBe("light");
 });
 
 test("Focus theme switches to the chosen theme while a Focus is on", async ({ page }) => {

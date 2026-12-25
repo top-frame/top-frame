@@ -11,7 +11,10 @@ command -v jq >/dev/null 2>&1 || say 'GitHub ?' 'jq is missing. On macOS 14 and 
 [ -n "${GITHUB_TOKEN:-}" ] || say 'Set up GitHub' 'Set GITHUB_TOKEN in Settings › Plugins' \
   'It needs a classic token with the notifications scope | href=https://github.com/settings/tokens'
 
-resp=$(printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" |
+# @json quotes the token for curl's config parser; a token cannot add another request option.
+auth=$(jq -r -n --arg t "$GITHUB_TOKEN" '$t | gsub("[\\r\\n]"; " ") | "Authorization: Bearer " + . | @json | "header = " + .' 2>/dev/null) ||
+  say 'GitHub ?' 'GITHUB_TOKEN could not be encoded safely'
+resp=$(printf '%s\n' "$auth" |
   /usr/bin/curl -q -sS --connect-timeout 3 --max-time 8 -w '\n%{http_code}' -A top-frame-plugin \
     -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -K - \
     'https://api.github.com/notifications?per_page=50' 2>/dev/null)
@@ -23,7 +26,12 @@ case "$code" in
   '' | 000) say 'GitHub offline' 'GitHub did not answer' ;;
   *) say 'GitHub ?' "GitHub answered with error $code" ;;
 esac
-printf '%s' "$resp" | sed '$d' | jq -r '
+body=$(printf '%s' "$resp" | sed '$d')
+case "$body" in
+  *[![:space:]]*) ;;
+  *) say 'GitHub offline' 'GitHub did not answer' ;;
+esac
+printf '%s' "$body" | jq -r '
   def flat: tostring | gsub("[[:cntrl:]]"; " ") | gsub(" [|] "; " · ");
   (if length == 0 then "GitHub 0", "---", "Nothing unread"
    else "GitHub \(length)\(if length == 50 then "+" else "" end)", "---",

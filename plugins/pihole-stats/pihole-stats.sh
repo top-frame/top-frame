@@ -10,19 +10,29 @@ set -u
 say() { printf '%s\n---\n' "$1"; shift; printf '%s\n' "$@"; exit 0; }
 command -v jq >/dev/null 2>&1 || say 'Pi-hole ?' 'jq is missing. On macOS 14 and older run: brew install jq'
 
+# Quote values for curl's config parser, and flatten values before they enter plugin rows.
+quote() { jq -r -n --arg v "$1" '$v | gsub("[\\r\\n]"; " ") | @json' 2>/dev/null; }
+flat() { jq -r -n --arg v "$1" '$v | gsub("[[:cntrl:]]"; " ") | gsub(" [|] "; " / ")' 2>/dev/null || printf '(unprintable value)'; }
+
 url=${PIHOLE_URL:-}
 token=${PIHOLE_TOKEN:-}
 [ -n "$url" ] || say 'Set up Pi-hole' 'Set PIHOLE_URL in Settings › Plugins, for example http://pi.hole'
 case "$url" in http://* | https://*) ;; *) say 'Pi-hole ?' 'PIHOLE_URL must start with http:// or https://' ;; esac
 url=${url%/}
 url=${url%/admin}
+url_out=$(flat "$url")
 api() { /usr/bin/curl -q -g -sS --connect-timeout 2 --max-time 3 "$@" 2>/dev/null; }
 
 sid=""
 auth=""
 [ -n "$token" ] && auth=$(TOKEN="$token" jq -n '{password: env.TOKEN}' | api -H 'Content-Type: application/json' --data-binary @- "$url/api/auth")
 [ -n "$auth" ] && sid=$(printf '%s' "$auth" | jq -r '.session.sid // empty' 2>/dev/null)
-get() { if [ -n "$sid" ]; then printf 'header = "X-FTL-SID: %s"\n' "$sid" | api -K - "$@"; else api "$@"; fi; }
+sid_header=""
+if [ -n "$sid" ]; then
+  sid_header=$(jq -r -n --arg s "$sid" '$s | gsub("[\\r\\n]"; " ") | "X-FTL-SID: " + . | @json | "header = " + .' 2>/dev/null) ||
+    say 'Pi-hole ?' 'Pi-hole sent an unsafe session identifier'
+fi
+get() { if [ -n "$sid_header" ]; then printf '%s\n' "$sid_header" | api -K - "$@"; else api "$@"; fi; }
 
 stats=$(get "$url/api/stats/summary")
 row=$(printf '%s' "$stats" | jq -r '.queries | select(.blocked != null) | "\(.blocked) \(.total) \(.percent_blocked)"' 2>/dev/null)
@@ -30,12 +40,14 @@ if [ -n "$row" ]; then
   state=$(get "$url/api/dns/blocking" | jq -r '.blocking // empty' 2>/dev/null)
   [ -n "$sid" ] && get -X DELETE "$url/api/auth" >/dev/null
 else
-  old=$(printf 'url = "%s/admin/api.php?summaryRaw&auth=%s"\n' "$url" "$(printf '%s' "$token" | tr -cd 'A-Za-z0-9')" | api -K -)
+  old_token=$(printf '%s' "$token" | tr -cd 'A-Za-z0-9')
+  old_url=$(quote "$url/admin/api.php?summaryRaw&auth=$old_token") || say 'Pi-hole ?' 'PIHOLE_URL could not be encoded safely'
+  old=$(printf 'url = %s\n' "$old_url" | api -K -)
   row=$(printf '%s' "$old" | jq -r 'select(.ads_blocked_today != null) | "\(.ads_blocked_today) \(.dns_queries_today) \(.ads_percentage_today)"' 2>/dev/null)
   state=$(printf '%s' "$old" | jq -r '.status? // empty' 2>/dev/null)
 fi
 if [ -z "$row" ]; then
-  [ -z "$stats$auth$old" ] && say 'Pi-hole offline' "No answer from $url"
+  [ -z "$stats$auth$old" ] && say 'Pi-hole offline' "No answer from $url_out"
   [ -n "$token" ] && say 'Pi-hole ?' 'Pi-hole refused PIHOLE_TOKEN' 'Pi-hole 6: your password or an app password' 'Pi-hole 5: the API token'
   say 'Pi-hole ?' 'It needs a password: set PIHOLE_TOKEN in Settings › Plugins'
 fi
@@ -48,5 +60,5 @@ case "$state" in
   '') ;;
   *) printf 'Blocking is off | color=red\n' ;;
 esac
-printf 'Open Pi-hole | href=%s/admin/\n' "$url"
+printf 'Open Pi-hole | href=%s/admin/\n' "$url_out"
 exit 0
