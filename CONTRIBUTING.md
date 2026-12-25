@@ -92,6 +92,11 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, and
 - `for f in ui/*.js; do node --check "$f" || break; done` (every UI script).
 - `npm run test:ui` runs the dashboard and website tests in a browser (`npx playwright install` once), and
   `python3 -m unittest discover -s scripts -p 'test_*.py'` tests the scripts and the bundled plugins.
+- **The UI runs on WebKit 15.0**, the one macOS 12.0 ships (`minimumSystemVersion` in
+  `src-tauri/tauri.conf.json`). `structuredClone`, `Object.hasOwn` and `Array.prototype.at` only arrived in
+  15.4, so a Mac at 12.0–12.2 has no such method and a call throws: use the `clone`/`hasOwn`/`at` helpers at
+  the top of `ui/app.js`. CSS from a later WebKit (`color-mix()`, `:focus-visible`) needs a fallback in
+  `ui/style.css`. `scripts/test_ui_webkit_compat.py` checks both.
 
 ## Making a change
 

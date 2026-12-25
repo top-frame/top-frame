@@ -26,4 +26,5 @@ URL: http://sensor.local/state.json
 
 - Network: only the address you set, every 2 minutes.
 - A name and password in the address, and everything after `?`, are hidden in the menu, in case they hold a key.
+- JSON `null` is shown as `null`; only a path that does not exist gets the “no value” marker. Values, units, paths and display URLs are flattened so they cannot add rows.
 - It cannot send headers, sign in, or read keys that contain a dot. For more than that, copy this folder and edit the script: see the [plugin guide](../../docs/PLUGINS.md).

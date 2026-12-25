@@ -38,6 +38,13 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual([r["powerbank"] for r in rows], [True, True, False])
         self.assertEqual(len(out.getvalue().splitlines()), 3)
 
+    def test_rejects_non_positive_interval_and_hours(self):
+        for args in (["pb-watch.py", "--interval", "0"], ["pb-watch.py", "--interval", "-5"], ["pb-watch.py", "--hours", "0"]):
+            with mock.patch("sys.argv", args), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    pb_watch.main()
+                self.assertEqual(cm.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
