@@ -188,9 +188,12 @@ mod imp {
     }
 
     pub fn memory() -> Option<Breakdown> {
-        // SAFETY: zeroed POD struct filled by the kernel; count matches the struct size.
+        // Only the first part, which every macOS knows and which holds all that is read here. Asked for the whole struct of a
+        // newer macOS, an older one writes an error into its log each time.
+        const COUNT: usize = std::mem::offset_of!(libc::vm_statistics64, swapped_count) / size_of::<libc::integer_t>();
+        // SAFETY: zeroed POD struct, whose first part the kernel fills; count is smaller than the struct.
         let mut vm: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
-        let mut count = libc::HOST_VM_INFO64_COUNT;
+        let mut count = COUNT as libc::mach_msg_type_number_t;
         let r =
             unsafe { libc::host_statistics64(host(), libc::HOST_VM_INFO64, (&mut vm as *mut libc::vm_statistics64).cast(), &mut count) };
         if r != 0 {

@@ -374,6 +374,22 @@ mod tests {
     }
 
     #[test]
+    fn shortcuts_actions_use_commands_that_exist() {
+        let swift = include_str!("../actions/Actions.swift");
+        assert_eq!(swift.matches(": AppIntent {").count(), 13, "README, CHANGELOG and the website say how many there are");
+        // Every word in quotes on a line that asks the app, up to its first argument.
+        let asked: Vec<&str> = swift
+            .lines()
+            .filter_map(|l| l.split_once("topframe(").map(|(_, call)| call))
+            .flat_map(|call| call.split(',').next().unwrap_or_default().split('"').skip(1).step_by(2))
+            .collect();
+        assert_eq!(asked.len(), 14, "one each, and two for Show Hidden Icons: {asked:?}");
+        for action in asked {
+            assert!(is_cli_command(action), "{action} is not a command");
+        }
+    }
+
+    #[test]
     fn mistyped_commands_are_not_app_launches() {
         assert!(is_unknown_command("toggel"));
         assert!(!is_unknown_command("toggle"));

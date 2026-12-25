@@ -32,6 +32,10 @@ and Settings › Menu bar. Nothing new runs in the background unless you switch 
 - **Commands and links:** `open-icon`, `show-icon`, `icons`, `notification-center`, `reveal-always`, `reveal-on`,
   `move … before|after …`, and `separator add after …`.
 
+### Fixed
+
+- On macOS 26 every reading of the memory left an error in macOS's own log. Top Frame now asks only for the numbers it shows.
+
 ### Good to know
 
 - Opening menus, moving icons and Notification Center need **Accessibility**, because Top Frame clicks for you. It asks when you
