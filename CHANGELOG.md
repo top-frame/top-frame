@@ -5,6 +5,29 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+### Changed
+
+- **Plugin settings have names:** “Server” and “Port” with a line on what goes in, instead of `CHECK_HOST`. Saving them runs the plugin at
+  once; before, a new setting could take six hours to show.
+- **GitHub Actions counts every workflow of the newest commit.** One that passed could hide another that failed. It can also follow one branch.
+- **Crypto price** shows up to eight coins of your choice, in your currency. **Certificate expiry** watches up to five servers, on any port.
+- **JSON value** can send an access token, so it works with Home Assistant and other services that need one.
+- **Daylight** works out the sun on your Mac and needs the network once, instead of 96 times a day. **Moon phase** is right to a few minutes; its
+  dates could be off by half a day.
+- **Docker** names containers that are failing, **Stocks** keeps the last prices while offline, a GitHub notification opens what it is about, and
+  Server check takes a pasted web address.
+
+### Added
+
+- **Three plugins:** Service status (GitHub, Claude, Cloudflare, npm and more), Website check, and Exchange rates.
+
+### Fixed
+
+- Plugin rows that need attention are red on the dashboard, as their descriptions said.
+- **Security:** addresses and tokens a plugin uses no longer show up in the list of running processes.
+
 ## 5.1.1
 
 **Settings that are easier to find, and repairs to the dashboard and the plugins.** No new background work.
@@ -24,24 +47,6 @@ features of its own.**
   their setting, the section about it comes first, and Battery, Lid action and Scheduled power are found by what they do.
 - **The command palette (⌘K) leads to the right Settings section** for the same words, and opens Power bank and Scheduled power too.
 - **The welcome page is a short setup:** pick the readings for your menu bar, switch on Launch at login, and go on from there.
-- **Plugin settings have names:** “Server” and “Port” with a line on what goes in, instead of `CHECK_HOST`. Saving them runs the plugin at
-  once; before, a new setting could take six hours to show.
-- **GitHub Actions counts every workflow of the newest commit.** One that passed could hide another that failed. It can also follow one branch.
-- **Crypto price** shows up to eight coins of your choice, in your currency. **Certificate expiry** watches up to five servers, on any port.
-- **JSON value** can send an access token, so it works with Home Assistant and other services that need one.
-- **Daylight** works out the sun on your Mac and needs the network once, instead of 96 times a day. **Moon phase** is right to a few minutes; its
-  dates could be off by half a day.
-- **Docker** names containers that are failing, **Stocks** keeps the last prices while offline, a GitHub notification opens what it is about, and
-  Server check takes a pasted web address.
-
-### Added
-
-- **Three plugins:** Service status (GitHub, Claude, Cloudflare, npm and more), Website check, and Exchange rates.
-
-### Fixed
-
-- Plugin rows that need attention are red on the dashboard, as their descriptions said.
-- **Security:** addresses and tokens a plugin uses no longer show up in the list of running processes.
 
 ### Fixed
 
