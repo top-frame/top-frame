@@ -960,6 +960,7 @@ pub fn restore_interrupted_update(bundle: &std::path::Path) -> bool {
 /// Copies the app at `bundle` into `folder` as `Top Frame.app` and returns its new place. macOS treats an app that runs
 /// from elsewhere differently (see `hide::own_goes`). An older copy of Top Frame there is replaced, a newer one is used
 /// as it is, and another app is left alone. The copy it was made from stays: see `trash`.
+#[cfg(target_os = "macos")]
 pub fn copy_to_applications(bundle: &std::path::Path, folder: &std::path::Path) -> Result<std::path::PathBuf, String> {
     use std::fs;
     if UPDATING.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -1733,6 +1734,37 @@ mod tests {
     }
 
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn moving_to_applications_replaces_an_older_copy_and_no_other_app() {
+        use std::path::Path;
+        let dir = std::env::temp_dir().join(format!("topframe-move-{}", std::process::id()));
+        let app = |place: &Path, id: &str, version: &str| {
+            std::fs::create_dir_all(place.join("Contents/MacOS")).unwrap();
+            std::fs::copy("/usr/bin/true", place.join("Contents/MacOS/x")).unwrap();
+            let info = format!("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string><key>CFBundleExecutable</key><string>x</string><key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>");
+            std::fs::write(place.join("Contents/Info.plist"), info).unwrap();
+            assert!(quiet(Command::new("/usr/bin/codesign").args(["-f", "-s", "-"]).arg(place)).status().unwrap().success());
+        };
+        let (from, folder) = (dir.join("from.app"), dir.join("Applications"));
+        let there = folder.join("Top Frame.app");
+        let version = || plist_value(&there.join("Contents/Info.plist"), "CFBundleShortVersionString").unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        app(&from, "test.topframe", "2.0.0");
+        assert_eq!(copy_to_applications(&from, &folder).unwrap(), there);
+        assert_eq!(version(), "2.0.0");
+        app(&from, "test.topframe", "2.0.1");
+        copy_to_applications(&from, &folder).unwrap();
+        assert_eq!(version(), "2.0.1", "an older copy is replaced");
+        app(&from, "test.topframe", "1.9.0");
+        copy_to_applications(&from, &folder).unwrap();
+        assert_eq!(version(), "2.0.1", "a newer copy is used as it is");
+        app(&from, "test.other", "3.0.0");
+        assert!(copy_to_applications(&from, &folder).unwrap_err().contains("another app"));
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "nothing half done stays");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn release_checksums_are_matched_by_name() {
