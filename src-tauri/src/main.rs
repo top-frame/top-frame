@@ -69,6 +69,7 @@ mod netmon;
 mod network_tools;
 mod personal;
 mod ping;
+mod plan;
 mod platform;
 mod plugins;
 mod profiles;
@@ -94,6 +95,7 @@ mod ui;
 mod vpn;
 mod weather;
 mod webhook;
+mod when;
 mod widget;
 mod wifi;
 
@@ -158,6 +160,9 @@ Usage: topframe [COMMAND]
   folder [list|cycle|open NAME]  inspect or open a menu bar folder
   snapshot [list|save NAME|restore NAME|delete NAME]
                       manage menu bar layout snapshots
+  snapshot use NAME|auto|status
+                      switch to a layout without changing your settings, go
+                      back to the automatic choice, or show the one in use
   doctor              inspect live sampler and config diagnostics
   plugin [list|install SOURCE|enable ID|disable ID|run ID|remove ID]
                       manage sandboxed local plugins; SOURCE is an app code

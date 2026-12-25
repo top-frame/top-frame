@@ -10,7 +10,7 @@ need macOS.
 
 ## The store
 
-**Settings › Plugins** lists the 35 plugins that ship with Top Frame 5.0. Click **Install**, fill in the
+**Settings › Plugins** lists the 38 plugins that ship with Top Frame. Click **Install**, fill in the
 settings if it has any, and switch it on. It starts switched off.
 
 Each one is checked before a release: the manifest is valid, it runs inside the sandbox, its output can
@@ -34,18 +34,21 @@ Frame's own memory.
 | **Network** | |
 | Local IP address, Public IP address * | Addresses, router, VPN |
 | Server check * | Whether a server answers on a port, and how fast |
+| Website check * | Whether your websites answer without an error, and since when one is down |
 | Tailscale * | Connected or not, devices online |
 | **Developer** | |
-| GitHub Actions *, GitHub notifications * | Latest run, unread notifications |
-| Docker containers * | What is running |
+| GitHub Actions *, GitHub notifications * | The runs of the newest commit, unread notifications |
+| Service status * | Whether GitHub, Claude, Cloudflare, npm and others report a problem |
+| Docker containers * | What is running, and what is failing |
 | Homebrew updates * | Outdated formulae |
 | JSON value * | One value from any JSON address |
 | **Security** | |
 | Firewall, System protection | Whether macOS's protections are on |
-| Certificate expiry * | Days left on a website's certificate |
+| Certificate expiry * | Days left on the certificates of your servers |
 | Pi-hole * | Blocked today |
 | **Data and more** | |
 | Stocks *, Crypto price * | Prices and today's change |
+| Exchange rates * | What your currency is worth in others |
 | News feed (RSS) *, Hacker News * | New items |
 | Daylight *, Moon phase | Sunrise, sunset, the moon |
 | Backup age | Time since your last backup |
@@ -56,6 +59,7 @@ Frame's own memory.
 
 **Settings of a plugin.** Tokens and passwords are kept in a file only your user can read, and are cut
 out of anything the plugin prints. They are never shown again after you save them.
+A plugin that is on runs again as soon as you save.
 
 **Updates.** When Top Frame brings a newer version of a plugin, its row offers the update. Your settings
 stay. If the new version needs a permission the old one did not have, it is switched off until you switch
@@ -111,7 +115,8 @@ also why there are no plugins on Windows and Linux.
 - **Read:** system folders, Homebrew's folders and its own folder. Not your home folder.
 - **Write:** only its own cache, 16 MiB at most.
 - **Network:** only if it says so (`permissions.network`). This includes programs on your own Mac.
-- **Your recordings and settings:** only if it says so (`permissions.data`), and read only.
+- **Your recordings:** only if it says so (`permissions.data`), and read only. Never your settings, which can hold webhook
+  secrets, your clipboard history or your scratchpad.
 - **Click targets:** web links, or the one app it names. Never a command.
 
 ## For maintainers: the gallery

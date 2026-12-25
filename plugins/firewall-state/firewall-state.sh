@@ -35,7 +35,7 @@ else
   printf 'Firewall n/a\n'
 fi
 printf -- '---\n'
-if [ "$state" = on ]; then printf 'Firewall: on\n'; elif [ "$state" = off ]; then printf 'Firewall: off\n'; else printf 'Firewall: not reported\n'; fi
+if [ "$state" = on ]; then printf 'Firewall: on\n'; elif [ "$state" = off ]; then printf 'Firewall: off | color=red\nTurn it on in System Settings › Network › Firewall\n'; else printf 'Firewall: not reported\n'; fi
 if [ "$st" = on ]; then printf 'Stealth mode: on\n'; elif [ "$st" = off ]; then printf 'Stealth mode: off\n'; else printf 'Stealth mode: not reported\n'; fi
 if [ "$bl" = on ]; then printf 'Block all incoming: on\n'; elif [ "$bl" = off ]; then printf 'Block all incoming: off\n'; else printf 'Block all incoming: not reported\n'; fi
 exit 0

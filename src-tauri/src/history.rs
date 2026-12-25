@@ -129,6 +129,10 @@ pub struct Usage {
     pub apps: BTreeMap<String, (u64, u64)>,
     /// Earlier days' top apps, oldest first: (date, [(app, down, up)]).
     pub app_days: Vec<(String, Vec<AppBytes>)>,
+    /// Every day of the last two months, today included, for the data plan.
+    pub plan_days: crate::plan::DayBytes,
+    /// First day a plan for metered networks only was set. Before it nobody looked which network it was.
+    pub metered_since: String,
 }
 
 /// Days of history kept.
@@ -172,18 +176,51 @@ fn fold_apps(apps: &BTreeMap<String, (u64, u64)>, n: usize) -> BTreeMap<String, 
     out
 }
 
+/// How many days the date `a` is after `b`; 0 when either is not a date.
+fn days_ahead(a: &str, b: &str) -> i64 {
+    let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+    day(a).zip(day(b)).map_or(0, |(a, b)| (a - b).num_days())
+}
+
 impl Usage {
     pub fn load(path: &Path) -> Self {
-        load_json(path)
+        let mut usage: Self = load_json(path);
+        if usage.plan_days.is_empty() {
+            // Written before there was a data plan: the days are known, on which network is not.
+            let today = (usage.date.clone(), usage.down, usage.up);
+            let known = usage.days.iter().cloned().chain([today]).filter(|(date, _, _)| !date.is_empty());
+            usage.plan_days = known.map(|(date, down, up)| (date, (down + up, 0))).collect();
+        }
+        usage
     }
     pub fn save(&self, path: &Path) -> io::Result<()> {
         write_json(path, self)
+    }
+    /// Counts traffic for the data plan (call after `add`, which handles the day change).
+    pub fn add_plan(&mut self, plan: crate::plan::DataPlan, bytes: u64, metered: bool) {
+        if plan.gb > 0 && plan.only_metered && self.metered_since.is_empty() {
+            self.metered_since.clone_from(&self.date);
+        }
+        if !self.plan_days.contains_key(&self.date) {
+            crate::plan::prune(&mut self.plan_days, &self.date);
+        }
+        let day = self.plan_days.entry(self.date.clone()).or_default();
+        day.0 += bytes;
+        day.1 += if metered { bytes } else { 0 };
     }
     /// Adds traffic; a new local day files the old one away and starts from zero. Returns
     /// whether a new day began (the caller saves then).
     pub fn add(&mut self, today: &str, down: u64, up: u64) -> bool {
         // Dates are `YYYY-MM-DD`: a clock or time zone going back a day stays on the current day
         // instead of filing it twice or out of order.
+        // A date further ahead was a wrong clock: left alone, every day until then would count as one.
+        // A clock before 2026 is the wrong one itself (it was reset), and must not clear the days.
+        if today >= "2026" && days_ahead(&self.date, today) > 1 {
+            self.days.retain(|d| d.0.as_str() < today);
+            self.app_days.retain(|d| d.0.as_str() < today);
+            self.apps.clear();
+            self.date.clear();
+        }
         let new_day = today > self.date.as_str();
         if new_day {
             let apps = std::mem::take(&mut self.apps);
@@ -418,6 +455,24 @@ mod tests {
         assert!(old.days.is_empty(), "files from older versions still load");
     }
 
+    #[test]
+    fn the_data_plan_starts_with_the_days_already_known() {
+        let path = std::env::temp_dir().join(format!("topframe-usage-plan-{}.json", std::process::id()));
+        fs::write(&path, r#"{"date":"2026-12-25","down":4,"up":1,"days":[["2026-12-24",20,2]]}"#).unwrap();
+        let mut u = Usage::load(&path);
+        let plan = crate::plan::DataPlan { gb: 10, only_metered: true, ..Default::default() };
+        u.add("2026-12-25", 6, 0);
+        u.add_plan(plan, 6, true);
+        u.add("2026-12-26", 3, 0);
+        u.add_plan(plan, 3, false);
+        u.save(&path).unwrap();
+        let Usage { plan_days: days, metered_since, .. } = Usage::load(&path);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(metered_since, "2026-12-25", "the days before are not known to be metered or not");
+        let is = |d: &str, all, metered| (d.to_string(), (all, metered));
+        assert_eq!(days.into_iter().collect::<Vec<_>>(), [is("2026-12-24", 22, 0), is("2026-12-25", 11, 6), is("2026-12-26", 3, 0)]);
+    }
+
     fn view(hist: &[Option<f32>]) -> ping::View {
         ping::View {
             targets: vec![ping::Summary {
@@ -455,6 +510,8 @@ mod tests {
             days: vec![("2026-03-31".into(), 8, 1)],
             apps: [("Safari".into(), (6, 1))].into_iter().collect(),
             app_days: Vec::new(),
+            plan_days: Default::default(),
+            metered_since: String::new(),
         };
         assert!(usage.add("2026-04-02", 1, 1));
         assert_eq!(usage.app_days, vec![("2026-04-01".into(), vec![("Safari".into(), 6, 1)])]);
@@ -597,6 +654,27 @@ mod tests {
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
         assert!(!tmp.exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_in_the_future_does_not_stop_the_days() {
+        let mut u = Usage::default();
+        u.add("2026-12-20", 10, 1);
+        u.add("2026-12-21", 20, 2);
+        u.add("2030-01-01", 5, 0); // the clock was wrong for a moment
+        u.apps.insert("Safari".into(), (5, 0));
+        assert!(u.add("2026-12-22", 7, 1), "the corrected clock starts a day of its own");
+        assert_eq!((u.date.as_str(), u.down, u.up), ("2026-12-22", 7, 1));
+        assert!(u.apps.is_empty());
+        assert!(u.days.iter().all(|d| d.0.as_str() < "2026-12-22"), "no rows from the future: {:?}", u.days);
+        assert!(u.add("2026-12-23", 3, 0));
+        assert_eq!(u.days.last(), Some(&("2026-12-22".to_string(), 7, 1)));
+        // A clock reset to the past is the wrong one: the current day goes on.
+        assert!(!u.add("2001-01-01", 0, 0));
+        assert_eq!(u.days.last(), Some(&("2026-12-22".to_string(), 7, 1)));
+        // A time zone that goes back a day is not that: the current day goes on.
+        assert!(!u.add("2026-12-22", 1, 0));
+        assert_eq!((u.date.as_str(), u.down), ("2026-12-23", 4));
     }
 
     #[test]

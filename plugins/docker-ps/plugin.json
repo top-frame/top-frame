@@ -1,7 +1,7 @@
 {
   "id": "docker-ps",
   "name": "Docker containers",
-  "description": "Running Docker containers and how long they have been up. Works with Docker Desktop, OrbStack, Colima and Rancher Desktop.",
+  "description": "Running Docker containers, how long they have been up and which ones are failing. Works with Docker Desktop, OrbStack, Colima and Rancher Desktop.",
   "entry": "docker-ps.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 10,
@@ -11,6 +11,12 @@
   "plainSettings": [
     "DOCKER_SOCKET"
   ],
+  "settingInfo": {
+    "DOCKER_SOCKET": {
+      "label": "Docker socket",
+      "hint": "Only if Docker is not found by itself: the full path of its socket"
+    }
+  },
   "permissions": {
     "network": true
   },

@@ -27,13 +27,17 @@ done
 if [ -z "$json" ]; then
   [ -n "$found" ] && say 'Docker off' 'Docker is installed but not running'
   say 'No Docker' 'Docker is not installed, or uses a socket this plugin cannot find' \
-    'Set its path as DOCKER_SOCKET in Settings › Plugins'
+    'Enter the path of its socket in Settings › Plugins'
 fi
 
 count=$(printf '%s' "$json" | jq -e 'if type == "array" then length else error("not array") end' 2>/dev/null) || count=""
 case "$count" in ''|*[!0-9]*) say 'Docker ?' 'Docker sent an answer this plugin does not understand' ;; esac
-printf 'Docker %s\n---\n' "$count"
+# A container whose health check fails, or that keeps starting again, comes first.
+bad=$(printf '%s' "$json" | jq 'map(select((.Status // "" | test("unhealthy")) or .State == "restarting")) | length' 2>/dev/null) || bad=0
+if [ "$bad" -gt 0 ]; then printf 'Docker %s, %s failing\n---\n' "$count" "$bad"; else printf 'Docker %s\n---\n' "$count"; fi
 [ "$count" = 0 ] && printf 'No containers are running\n'
-printf '%s' "$json" | jq -r '.[:12][] | "\(.Names[0] // "?" | ltrimstr("/")) · \(.Status // "running")" | gsub(" [|] "; " · ") | gsub("[[:cntrl:]]"; " ")'
+printf '%s' "$json" | jq -r '
+  map(. + {bad: ((.Status // "" | test("unhealthy")) or .State == "restarting")}) | sort_by(.bad | not) | .[:12][]
+  | ("\(.Names[0] // "?" | ltrimstr("/")) · \(.Status // "running")" | gsub(" [|] "; " · ") | gsub("[[:cntrl:]]"; " ")) + (if .bad then " | color=red" else "" end)'
 [ "$count" -gt 12 ] && printf 'and %s more\n' "$((count - 12))"
 exit 0

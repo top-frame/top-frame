@@ -143,7 +143,7 @@ hotspot** statistics, **35 bundled plugins**, and a dashboard that moves smoothl
 
 Create menu bar folders and display-triggered layout snapshots under **Settings › Hide icons**.
 Use **Tools › Modes** or `topframe mode` for temporary monitoring and power presets. **Settings › Plugins**
-opens with a store of **35 plugins that ship with the app**: each one is checked before a release, runs in the app's
+opens with a store of **38 plugins that ship with the app**: each one is checked before a release, runs in the app's
 sandbox and starts switched off. It also manages [plugins you add yourself](docs/PLUGINS.md), which nobody has checked
 for you. **Settings › System history**
 shows recorded system history once you turn it on.
@@ -206,6 +206,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 - **Captive portal** detection with an "Open login" button and optional DNS auto-revert; an **outage log** that survives restarts.
 - **Status dot** (PingBar-style): centre colour is latency, ring is packet loss, with amber and red loss thresholds.
 - **Speed test** (`networkQuality`): download/upload, latency under load, a bufferbloat grade and a verdict (Wi-Fi link vs internet line). **Per-app data usage** for today / 7 / 30 days, with CSV or JSON export.
+- **Monthly data plan**: GB used and left, the pace of the month, and a notice at 80% and at the limit, for all networks or only hotspots and metered Wi-Fi.
 - **Network tools**: port check, DNS lookup, Wake-on-LAN, plus the router and an active VPN.
 - **Phone hotspot** (5.0): data used, speed, time connected and the Mac's battery drain while the internet comes from an iPhone or iPad. Hidden when it does not.
 
@@ -222,7 +223,8 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 - **Hide icons** (macOS 27, experimental): pick the apps to hide; everything else stays. **Visible / Hidden / Always hidden** sections per app, like Dimble, and for the clock, Control Center and the other system items, or switch off **Keep other apps visible** to hide every app not in Visible.
 - Reveal with the **chevron** (click toggles, double-click reveals everything), **⌥⌘,**, **⌃⌥⌘,**, **hover**, middle click, or the menu. Hide again after a delay or when you click elsewhere.
 - **Find an icon and open its menu** with **⌥⌘K**: type a few letters, press Return, and the real menu opens, hidden or not. Give an icon a short name or a shortcut of its own. Needs Accessibility; without it, the icon comes back for a few seconds. The chevron can also **list the hidden icons in a menu** instead of bringing them back.
-- **Hidden until it matters**: Battery comes back when it runs low, Wi-Fi when it drops. A display can show everything while the pointer is on it. **Live Activities** stay on the bar.
+- **Hidden until it matters**: Battery comes back when it runs low, Wi-Fi when it drops, and any other icon on conditions you pick: power, battery level, Wi-Fi network, VPN, external display, camera or microphone, a running app, days and hours. A display can show everything while the pointer is on it. **Live Activities** stay on the bar.
+- **Layouts that switch by themselves**: save a layout for work and one for travel, and let the same conditions choose, or switch with one click or `topframe snapshot use Work`.
 - **Order the real icons** from Settings or with `topframe move Tailscale after Wi-Fi` (needs Accessibility).
 - **Twelve chevron styles** (line, circle, grid, panel, dots…), at the left or the right end, and **icon spacing** from 1 to 28 px, or in one click (Tight / Compact / Roomy / macOS default).
 - **Layout editor** with app icons and drag-and-drop; per-app `topframe move`. Extras: app launchers, Shortcut buttons, separators, AirDrop, Lock screen, Siri, Quick Note, Notification Center, media keys, your Shortcuts and a user switcher.
@@ -550,7 +552,7 @@ Step-by-step guides live on the website: [hide menu bar icons](https://top-frame
 | [docs/THEMES.md](docs/THEMES.md) | All 40 themes, palette by palette |
 | [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Privilege model, IPC socket and the root helper |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | macOS, Windows and Linux: what is portable, the boundary contract, and the state of the port |
-| [docs/PLUGINS.md](docs/PLUGINS.md) | The 35 plugins in the store, and adding your own |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | The 38 plugins in the store, and adding your own |
 | [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) | How to write a plugin |
 | [ASK-MY-MAC.md](ASK-MY-MAC.md) | Ask what your Mac did, answered from its own history |
 | [docs/COMPATIBLE-APPS.md](docs/COMPATIBLE-APPS.md) | Apps that work with Top Frame, and the one-word code to install each |

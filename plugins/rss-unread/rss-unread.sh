@@ -10,12 +10,14 @@ set -u
 say() { printf '%s\n---\n' "$1"; shift; printf '%s\n' "$@"; exit 0; }
 
 url=${RSS_URL:-}
-[ -n "$url" ] || say 'Set up News feed' 'Set RSS_URL to a feed address in Settings › Plugins'
-case "$url" in http://* | https://*) ;; *) say 'Feed ?' 'RSS_URL must start with http:// or https://' ;; esac
+[ -n "$url" ] || say 'Set up News feed' 'Enter a feed address in Settings › Plugins'
+case "$url" in http://* | https://*) ;; *) say 'Feed ?' 'The feed address must start with http:// or https://' ;; esac
 [ -x /usr/bin/perl ] || say 'Feed ?' 'perl is missing, so the feed cannot be read'
 
 # The program is a quoted string, not a heredoc: a heredoc needs a temp file the sandbox refuses.
-/usr/bin/curl -q -g -sS -L --compressed --connect-timeout 3 --max-time 7 --max-filesize 5000000 "$url" 2>/dev/null |
+# The address can hold a key, so curl gets it on standard input: arguments show up in the process list.
+printf 'url = "%s"\n' "$(printf '%s' "$url" | tr -d '\r\n' | sed 's/[\\"]/\\&/g')" |
+  /usr/bin/curl -q -g -sS -L --compressed --connect-timeout 3 --max-time 7 --max-filesize 5000000 -K - 2>/dev/null |
   /usr/bin/perl -CO -MTime::Local -MEncode -e '
 use strict; use utf8;
 my $raw = do { local $/; <STDIN> } // "";
@@ -57,7 +59,7 @@ sub when {
 
 my $count;
 if (my $re = $ENV{RSS_COUNT_REGEX}) {
-  $re = eval { qr/$re/ } or out("Feed ?", "RSS_COUNT_REGEX is not a valid regular expression");
+  $re = eval { qr/$re/ } or out("Feed ?", "The number to look for is not a valid regular expression");
   ($count) = ($1 // $&) =~ /(\d+)/ if $xml =~ $re;
 }
 my @items;

@@ -261,11 +261,11 @@ function setup(missing, cfg) {
   rows.length = 0;
   line("Ask My Mac !");
   sep();
-  if (missing.question) line("Set ASK_QUESTION in Settings › Plugins to the question to answer");
+  if (missing.question) line("Enter a question in Settings › Plugins");
   if (missing.backend) {
-    line("Choose a model backend: ASK_MODEL and ASK_BASE_URL are required");
-    line(`Local: ASK_PROVIDER=ollama ASK_BASE_URL=${DEFAULT_OLLAMA} ASK_MODEL=llama3.1`);
-    line("Hosted: ASK_PROVIDER=openai ASK_BASE_URL=https://api.openai.com/v1 ASK_API_KEY=…");
+    line("Choose a model in Settings › Plugins: its name, and the address of its service");
+    line(`On this Mac: service ollama, address ${DEFAULT_OLLAMA}, model llama3.1`);
+    line("Hosted: service openai, address https://api.openai.com/v1, and your API key");
   }
   if (missing.data) {
     line(`Recordings not readable ${MID} ${missing.data}`);
@@ -286,7 +286,7 @@ function answer(cfg, text, data) {
   if (result.answer) for (const w of wrap(result.answer, 78).slice(0, 12)) line(w);
   else {
     line(`No answer: ${result.error}`);
-    line("Check ASK_BASE_URL, ASK_MODEL and ASK_API_KEY in Settings › Plugins");
+    line("Check the service address, the model and the API key in Settings › Plugins");
   }
   sep();
   const ev = evidence(data);

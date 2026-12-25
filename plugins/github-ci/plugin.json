@@ -1,17 +1,33 @@
 {
   "id": "github-ci",
   "name": "GitHub Actions",
-  "description": "The latest GitHub Actions run of one repository: passed, failed or running.",
+  "description": "The GitHub Actions runs of the newest commit of a repository: passed, failed or running.",
   "entry": "github-ci.sh",
   "refreshSeconds": 300,
   "timeoutSeconds": 10,
   "environment": [
-    "GITHUB_TOKEN",
-    "GITHUB_REPO"
+    "GITHUB_REPO",
+    "GITHUB_BRANCH",
+    "GITHUB_TOKEN"
   ],
   "plainSettings": [
-    "GITHUB_REPO"
+    "GITHUB_REPO",
+    "GITHUB_BRANCH"
   ],
+  "settingInfo": {
+    "GITHUB_REPO": {
+      "label": "Repository",
+      "hint": "owner/name, for example octocat/hello-world"
+    },
+    "GITHUB_BRANCH": {
+      "label": "Branch",
+      "hint": "Optional. Empty: the newest commit on any branch"
+    },
+    "GITHUB_TOKEN": {
+      "label": "Access token",
+      "hint": "Only for private repositories: a token that may read Actions"
+    }
+  },
   "permissions": {
     "network": true
   },

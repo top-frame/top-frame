@@ -102,6 +102,13 @@ done
 
 jq -e '(.environment // []) as $env | (.plainSettings // []) | type == "array" and all(.[]; type == "string" and (. as $k | $env | index($k) != null))' \
   "$dir/plugin.json" >/dev/null || fail "plainSettings must list names that are also in environment"
+jq -e '(.environment // []) as $env | (.settingInfo // {}) | type == "object" and all(to_entries[];
+    (.key as $k | $env | index($k) != null) and (.value | type == "object"
+      and (.label | type == "string" and test("[^\\s]") and length <= 40 and (test("[[:cntrl:]]") | not))
+      and (.hint // "" | type == "string" and length <= 160 and (test("[[:cntrl:]]") | not))))' \
+  "$dir/plugin.json" >/dev/null || fail "settingInfo must give names from environment a label (at most 40 characters) and a hint (at most 160)"
+jq -e '(.environment // []) - ((.settingInfo // {}) | keys) == []' "$dir/plugin.json" >/dev/null ||
+  note "a setting has no label in settingInfo (Settings shows its bare name)"
 
 guide=$(j '.guide // empty')
 if [ -n "$guide" ]; then

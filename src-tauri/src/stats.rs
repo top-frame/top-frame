@@ -187,6 +187,8 @@ pub struct Snapshot {
     pub session_up: u64,
     pub today_down: u64,
     pub today_up: u64,
+    /// The monthly data plan, when one is set.
+    pub plan: Option<crate::plan::Report>,
     /// Today's top apps by traffic (name, down, up); only while the dashboard is open.
     pub apps_today: Vec<(String, u64, u64)>,
     /// All apps' traffic today, so the dashboard can show what no app was seen for.
@@ -272,6 +274,10 @@ pub struct Want {
     pub audio_s: u32,
     /// Phone Personal Hotspot traffic and the Mac's drain while on it (the `hotspot` module).
     pub hotspot: bool,
+    /// The monthly data plan. With one, traffic is counted in the quiet modes too.
+    pub plan: crate::plan::DataPlan,
+    /// The Mac was on a phone's hotspot or a metered Wi-Fi at the last tick.
+    pub metered: bool,
 }
 
 /// Seconds before a failed usage save is tried again.
@@ -808,7 +814,8 @@ impl Sampler {
             self.sys.refresh_cpu_usage();
         }
 
-        let (down, up) = if want.quiet {
+        let uncounted = want.quiet && want.plan.gb == 0;
+        let (down, up) = if uncounted {
             if !self.net_quiet {
                 self.net_bytes = mach::NetBytes::default();
             }
@@ -816,9 +823,10 @@ impl Sampler {
         } else {
             self.net_bytes.delta(counts_for_traffic)
         };
-        self.net_quiet = want.quiet;
+        self.net_quiet = uncounted;
         self.session = (self.session.0 + down, self.session.1 + up);
         let new_day = self.usage.add(&history::local_date(history::unix_now()), down, up);
+        self.usage.add_plan(want.plan, down + up, want.metered);
         #[cfg(target_os = "macos")]
         let mut usage_changed = new_day || down > 0 || up > 0;
         #[cfg(not(target_os = "macos"))]
@@ -991,6 +999,7 @@ impl Sampler {
             session_up: self.session.1,
             today_down: self.usage.down,
             today_up: self.usage.up,
+            plan: crate::plan::report(want.plan, &self.usage),
             apps_today: if want.detail { history::top_apps(&self.usage.apps, 8) } else { vec![] },
             apps_total: if want.detail { self.usage.apps.values().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)) } else { (0, 0) },
             ..Snapshot::default()

@@ -1301,6 +1301,71 @@ test("folder and snapshot names use in-app dialogs without browser prompts", asy
   await expect(layout.getByText("Tailscale")).toBeVisible();
 });
 
+const settingsNow = (page) => page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }));
+
+test("a hidden icon can come back on conditions of its own", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const group = page.locator(".layout-rule");
+  await page.getByRole("combobox", { name: "Icon that comes back" }).selectOption({ label: "Control Center" });
+  await expect(group).toContainText("Pick at least one condition");
+  const add = page.getByRole("combobox", { name: "Add a condition for Control Center" });
+  await add.selectOption({ label: "Wi-Fi network" });
+  await page.getByRole("combobox", { name: "Wi-Fi for Control Center" }).selectOption({ label: "On any other Wi-Fi than" });
+  await page.getByRole("textbox", { name: "Wi-Fi network name for Control Center" }).fill("Home");
+  await page.getByRole("textbox", { name: "Wi-Fi network name for Control Center" }).press("Enter");
+  await add.selectOption({ label: "VPN" });
+  await page.getByRole("combobox", { name: "VPN for Control Center" }).selectOption({ label: "VPN off" });
+  await expect(group).toContainText("Comes back while: on another Wi-Fi than Home · VPN off");
+  await expect.poll(async () => (await settingsNow(page)).hide.icon_when["sys:8"]).toMatchObject({ wifi: "other", ssid: "Home", vpn: false });
+  // Taking a condition away puts the choice back in the list.
+  await page.getByRole("button", { name: "Remove condition: VPN, Control Center" }).click();
+  await expect(group).toContainText("Comes back while: on another Wi-Fi than Home");
+  await expect(add.locator("option", { hasText: "VPN" })).toHaveCount(1);
+  // Wi-Fi is in Visible, so a condition on it does nothing, and Settings says so.
+  await page.getByRole("combobox", { name: "Icon that comes back" }).selectOption({ label: "Wi-Fi" });
+  await page.getByRole("combobox", { name: "Add a condition for Wi-Fi" }).selectOption({ label: "Power" });
+  await expect(group.last()).toContainText("In Visible, so it never hides");
+  await page.getByRole("button", { name: "Remove the conditions of Control Center" }).click();
+  await expect.poll(async () => Object.keys((await settingsNow(page)).hide.icon_when)).toEqual(["sys:6"]);
+});
+
+test("a layout can be used by hand or switch by itself", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await expect(page.getByRole("button", { name: "Add a rule" })).toBeDisabled();
+  for (const name of ["Desk", "Travel"]) {
+    await page.getByRole("button", { name: "Save current layout" }).click();
+    await page.getByRole("textbox", { name: "Snapshot name" }).fill(name);
+    await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  }
+  // By hand: no setting changes, and the page says what is in use until it is automatic again.
+  await page.getByRole("button", { name: "Use Travel" }).click();
+  await expect(page.locator(".layout-now")).toContainText("In use now: Travel, picked by you.");
+  await page.getByRole("button", { name: "Choose automatically" }).click();
+  await expect(page.locator(".layout-now")).toContainText("In use now: your settings.");
+  // By itself: two rules, with days and hours, in the order the user wants.
+  await page.getByRole("button", { name: "Add a rule" }).click();
+  await page.getByRole("combobox", { name: "Add a condition for rule 1" }).selectOption({ label: "Days and hours" });
+  await page.getByRole("textbox", { name: "To for rule 1" }).or(page.getByLabel("To for rule 1")).first().fill("18:30");
+  await page.getByRole("button", { name: "Add a rule" }).click();
+  await page.getByRole("combobox", { name: "Layout of rule 2" }).selectOption("Travel");
+  await page.getByRole("combobox", { name: "Add a condition for rule 2" }).selectOption({ label: "Battery level" });
+  await page.getByRole("spinbutton", { name: "Battery below, percent for rule 2" }).fill("400");
+  await page.getByRole("spinbutton", { name: "Battery below, percent for rule 2" }).press("Tab");
+  await page.getByRole("button", { name: "Move rule 2 up" }).click();
+  const auto = async () => (await settingsNow(page)).layouts.auto;
+  await expect.poll(auto).toMatchObject([
+    { layout: "Travel", when: { battery_below: 100 } },
+    { layout: "Desk", when: { days: [1, 2, 3, 4, 5], from_min: 540, to_min: 1110 } },
+  ]);
+  // Deleting a layout takes its rule along, and undo brings both back.
+  await page.locator(".pill", { hasText: "Travel" }).getByRole("button", { name: "Delete", exact: true }).first().click();
+  await expect.poll(auto).toHaveLength(1);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(auto).toHaveLength(2);
+});
+
 test("destructive actions use in-app confirmations without browser dialogs", async ({ page }) => {
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(10000);
@@ -1468,18 +1533,21 @@ test("every visible dashboard control has an accessible name", async ({ page }) 
 test("rule conditions show on a rule and a template adds one", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Automation rules" }).click();
   await expect(page.getByText(/only on battery, on Wi-Fi "Office"/)).toBeVisible();
   await page.getByRole("combobox", { name: "Rule template" }).selectOption({ label: "Work hours: memory above 85%" });
   await page.getByRole("button", { name: "Add template" }).click();
   await expect(page.getByText(/only Mon, Tue, Wed, Thu, Fri, 09:00–17:30/)).toBeVisible();
+  await page.getByText("Only on some days, times or places…").click();
   await page.getByRole("textbox", { name: "Rule Wi-Fi network name" }).fill("Office");
   await page.getByRole("button", { name: "Add rule" }).click();
-  await expect(page.getByText(/cpu > 90 for 60s → notify · only on Wi-Fi "Office"/)).toBeVisible();
+  await expect(page.getByText(/When CPU use is above 90% for 60 s: notify me · only on Wi-Fi "Office"/)).toBeVisible();
 });
 
 test("webhooks can be added, tested and removed from Alerts", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Webhooks" }).click();
   const url = page.getByRole("textbox", { name: "Webhook 1 URL" });
   await expect(url).toHaveValue("https://example.com/hook");
   await page.getByRole("button", { name: "Test", exact: true }).click();
@@ -1595,6 +1663,7 @@ test("the per-app network monitor starts with the Network tab, not with the dash
 test("a webhook address may carry what Power Automate needs", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Webhooks" }).click();
   const url = page.getByRole("textbox", { name: "Webhook 1 URL" }), saved = () => page.evaluate(async () => (await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" })).webhooks[0].url);
   const long = "https://prod.example.com/workflows/a(b)/run?sp=%2Ftriggers&sv=1.0&sig=$x;y'z" + "a".repeat(600);
   await url.fill(long); await url.blur();
@@ -1611,11 +1680,23 @@ test("a plugin update names what it newly asks for, and plain settings are reada
   const card = page.locator(".plugin-card", { hasText: "Humanizer" });
   await expect(card.locator(".plugin-update")).toContainText("It also asks for network access.");
   await expect(card.getByRole("button", { name: "Update", exact: true })).toBeVisible();
-  await card.getByText("Environment variables").click();
-  await expect(card.getByLabel("HUMANIZER_TONE", { exact: true })).toHaveAttribute("type", "text");
-  await expect(card.getByLabel("HUMANIZER_TONE", { exact: true })).toHaveValue("plain");
+  await card.locator(".plugin-env > summary").click();
+  // A setting the plugin gives a name and a hint shows those; one without keeps its variable name.
+  const tone = card.getByLabel("Tone", { exact: true });
+  await expect(tone).toHaveAttribute("type", "text");
+  await expect(tone).toHaveValue("plain");
+  await expect(tone).toHaveAccessibleDescription("plain, friendly or formal");
+  await expect(card.locator(".plugin-env-fields")).not.toContainText("HUMANIZER_TONE");
   await expect(card.getByLabel("HUMANIZER_KEY", { exact: true })).toHaveAttribute("type", "password");
   await expect(card.getByLabel("HUMANIZER_KEY", { exact: true })).toHaveValue("");
+});
+
+test("a plugin row marked red is red, the others are not", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const rows = page.locator(".plugin-card", { hasText: "Humanizer" }).locator(".plugin-output").first().locator("div");
+  await expect(rows.filter({ hasText: "Tone · friendly" })).toHaveClass("is-bad");
+  await expect(rows.filter({ hasText: "Draft" })).not.toHaveClass("is-bad");
 });
 
 test("the lid action stays off until it is armed, also after installing the power helper", async ({ page }) => {
@@ -1914,6 +1995,7 @@ test("the open Settings window keeps what the menu bar and the CLI changed", asy
   await page.goto("/index.html#mock-settings");
   const rpc = rpcIn(page);
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Alerts about this Mac" }).click();
   await expect(page.getByRole("checkbox", { name: "Memory pressure critical" })).toBeChecked();
   // Elsewhere: monitoring is paused, a threshold moves, a module joins the bar and a countdown goes.
   const other = await rpc("settings_get");
@@ -1929,6 +2011,7 @@ test("Settings shows a change made elsewhere when it comes back to the front", a
   await page.goto("/index.html#mock-settings");
   const rpc = rpcIn(page);
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Alerts about this Mac" }).click();
   const box = page.getByRole("checkbox", { name: "Memory pressure critical" });
   await expect(box).toBeChecked();
   const other = await rpc("settings_get"); other.alerts.mem_critical = false;
@@ -1944,6 +2027,8 @@ test("a new empty row stays while other settings are saved, although the app dro
   await page.goto("/index.html#mock-settings");
   const rpc = rpcIn(page);
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Alerts about this Mac" }).click();
+  await page.getByRole("button", { name: "Webhooks" }).click();
   await page.getByRole("button", { name: "Add webhook" }).click();
   const second = page.getByRole("textbox", { name: "Webhook 2 URL" });
   await expect(second).toHaveValue("");
@@ -1956,9 +2041,53 @@ test("a new empty row stays while other settings are saved, although the app dro
   await expect.poll(async () => (await rpc("settings_get")).webhooks.map((w) => w.url)).toEqual(["https://example.com/hook", "https://example.com/second"]);
 });
 
+test("Settings › Alerts opens the choices with the main switch, and a limit is a switch with a number", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="alerts"]').click();
+  const alerts = async () => (await rpcIn(page)("settings_get")).alerts;
+  const cpu = page.getByRole("checkbox", { name: "CPU above" }), at = page.getByRole("spinbutton", { name: "CPU above limit" });
+  await expect(page.getByText(/^Alerts are off\./)).toBeVisible();
+  await expect(cpu).toBeHidden();
+  await page.getByRole("checkbox", { name: "Enable alerts" }).check();
+  await expect(page.getByText(/^Alerts are off\./)).toBeHidden();
+  await expect(cpu).toBeChecked();
+  // Off is still stored as 0, and switching it on again brings the number back.
+  await at.fill("75"); await at.blur();
+  await expect.poll(async () => (await alerts()).cpu_pct).toBe(75);
+  await cpu.uncheck();
+  await expect(at).toBeHidden();
+  await expect.poll(async () => (await alerts()).cpu_pct).toBe(0);
+  await cpu.check();
+  await expect(at).toHaveValue("75");
+  await expect.poll(async () => (await alerts()).cpu_pct).toBe(75);
+  // One that is off by default starts from a sensible number.
+  await page.getByRole("checkbox", { name: "Average ping above" }).check();
+  await expect.poll(async () => (await alerts()).ping_ms).toBe(200);
+});
+
+test("the rule form asks only for what the action needs", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="alerts"]').click();
+  await page.getByRole("button", { name: "Automation rules" }).click();
+  const action = page.getByRole("combobox", { name: "Rule action" }), arg = page.getByRole("textbox", { name: "Rule argument" }), allow = page.getByRole("checkbox", { name: "Allow this rule to run a command" });
+  await expect(arg).toBeHidden(); await expect(allow).toBeHidden();
+  await action.selectOption("command");
+  await expect(arg).toBeVisible(); await allow.check();
+  await arg.fill("say hello");
+  // Another action does not keep the command or its permission.
+  await action.selectOption("charge_limit");
+  await expect(arg).toHaveValue(""); await expect(allow).toBeHidden();
+  await action.selectOption("command"); await expect(allow).not.toBeChecked();
+  await action.selectOption("charge_limit");
+  await arg.fill("80");
+  await page.getByRole("button", { name: "Add rule" }).click();
+  await expect(page.getByText("When CPU use is above 90% for 60 s: set the charge limit (80)")).toBeVisible();
+});
+
 test("the rule form says what is missing", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Automation rules" }).click();
   await page.getByRole("button", { name: "Add template" }).click();
   await expect(page.getByText("Choose a template first.")).toBeVisible();
   await page.getByRole("spinbutton", { name: "Rule value" }).fill("");
@@ -2111,9 +2240,9 @@ test("emptying a readable plugin field clears it, a secret left empty stays", as
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const card = page.locator(".plugin-card", { hasText: "Humanizer" });
-  await card.getByText("Environment variables").click();
-  await card.getByLabel("HUMANIZER_TONE", { exact: true }).fill("");
-  await card.getByRole("button", { name: "Save environment" }).click();
+  await card.locator(".plugin-env > summary").click();
+  await card.getByLabel("Tone", { exact: true }).fill("");
+  await card.getByRole("button", { name: "Save settings" }).click();
   await expect.poll(() => page.evaluate(() => window.testEnv)).toEqual({ id: "humanizer", values: { HUMANIZER_TONE: null } });
 });
 
@@ -2306,6 +2435,7 @@ test("a row's Reset keeps the page where it was", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 500 });
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Alerts about the network" }).click();
   const box = page.getByRole("checkbox", { name: "Captive portal", exact: false }).first();
   await box.scrollIntoViewIfNeeded(); await box.click();
   await expect.poll(async () => (await rpcIn(page)("settings_get")).alerts.captive).toBe(false);
@@ -2410,6 +2540,7 @@ test("closing Settings saves the field that is being typed in", async ({ page })
 test("an address the app cannot use is refused with a reason", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.locator('.nav[data-id="alerts"]').click();
+  await page.getByRole("button", { name: "Webhooks" }).click();
   const hook = page.getByRole("textbox", { name: "Webhook address" });
   await hook.fill("http://nas.local/hook"); await hook.press("Tab");
   await expect(page.getByText("Not saved: the address must start with https://")).toBeVisible();
@@ -2492,4 +2623,201 @@ test("Increase Contrast strengthens a theme, a custom theme too, and gives every
   const edge = await field.evaluate((n) => getComputedStyle(n).boxShadow);
   await field.focus();
   await expect(field).not.toHaveCSS("box-shadow", edge); // the focus ring still wins
+});
+
+/** Answers some commands with test data; a value is what the backend would send, a function is called for it. */
+const answer = (page, data) => page.addInitScript((replies) => {
+  let t; Object.defineProperty(window, "__TAURI__", { configurable: true, get: () => t, set: (v) => {
+    const inner = v.core.invoke;
+    v.core.invoke = async (name, a) => (a?.cmd in replies ? (replies[a.cmd] === "never" ? new Promise(() => {}) : replies[a.cmd]) : inner(name, a));
+    t = v;
+  } });
+}, data);
+const speedRow = (hoursAgo, down) => ({ t: Math.floor(Date.now() / 1000) - hoursAgo * 3600, down, up: 40 });
+
+test("one speed test result is a line of text, not a solid block", async ({ page }) => {
+  await answer(page, { speed_log: [speedRow(1, 512)] });
+  await page.goto("/index.html#mock-net");
+  const card = page.locator(".card", { has: page.getByRole("button", { name: "Run speed test" }) });
+  await expect(card.getByText("Last 7 days: 1 result, ↓ 512 Mbit/s")).toBeVisible();
+  await expect(card.locator(".history-chart")).toBeHidden();
+  await expect(card.getByRole("button", { name: "Clear history" })).toBeVisible();
+});
+
+test("a week of speed tests draws bars that fit the card, few or many", async ({ page }) => {
+  for (const n of [2, 168]) {
+    await answer(page, { speed_log: Array.from({ length: n }, (_, i) => speedRow(n - i, 300 + i)) });
+    await page.goto("/index.html#mock-net"); await page.reload();
+    const card = page.locator(".card", { has: page.getByRole("button", { name: "Run speed test" }) }), bars = card.locator(".history-mark");
+    await expect(card.getByText(`Last 7 days: ${n} results, ↓ 300–${299 + n} Mbit/s`)).toBeVisible();
+    await expect(bars).toHaveCount(Math.min(n, 120));
+    const [box, last, first] = [await card.boundingBox(), await bars.last().boundingBox(), await bars.first().boundingBox()];
+    expect(last.x + last.width).toBeLessThanOrEqual(box.x + box.width - 15);
+    expect(first.width).toBeLessThanOrEqual(26);
+  }
+});
+
+test("a history with one sample draws no lone bar or dot", async ({ page }) => {
+  await answer(page, { dvr: [{ ts: 1793520000, cpu: 20, mem: 1e9, read: 0, write: 0, down: 0, up: 0, battery: 80, temp: 50, system_watts: 18 }], battery_history: [{ date: "2026-01-01", health: 96, cycles: 420 }] });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "System history" }).click();
+  await expect(page.getByText("2026-01-01 · 96% · 420 cycles")).toBeVisible();
+  await expect(page.locator(".dvr-track")).toBeHidden();
+  await expect(page.locator(".card", { hasText: "Battery health" }).last().locator(".history-chart")).toBeHidden();
+});
+
+test("Settings opens while macOS is still drawing the app icons", async ({ page }) => {
+  await answer(page, { app_icons: "never" });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await expect(page.locator(".achip", { hasText: "Safari" }).locator("em")).toBeVisible(); // its letter meanwhile
+});
+
+test("app icons and the names of apps that are not running arrive on their own", async ({ page }) => {
+  const icon = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAACADs=";
+  await answer(page, { app_icons: { "com.apple.Safari": { name: "Safari", icon }, "com.getdropbox.dropbox": { name: "Dropbox Desktop", icon } } });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const safari = page.locator(".achip", { hasText: "Safari" });
+  await expect(safari.locator("img")).toBeVisible();
+  await expect(safari.locator("em")).toBeHidden();
+  await expect(page.locator(".achip.off .aname")).toHaveText("Dropbox Desktop"); // not "dropbox", the end of its id
+  await page.goto("/index.html#mock-tools"); await page.reload();
+  await expect(page.locator(".approw", { hasText: "Safari" }).locator("img:not(.none)")).toBeVisible();
+});
+
+test("dragging an app lights up only a section it can move to", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const lanes = page.locator(".lanes").first().locator(".lane"), chip = lanes.nth(0).locator(".achip", { hasText: "Tailscale" });
+  await chip.scrollIntoViewIfNeeded();
+  await chip.hover(); await page.mouse.down();
+  const own = await lanes.nth(0).locator(".lane-box").boundingBox(), to = await lanes.nth(1).locator(".lane-box").boundingBox();
+  await page.mouse.move(own.x + own.width - 20, own.y + 30, { steps: 5 });
+  await expect(page.locator(".lane.over")).toHaveCount(0);
+  await page.mouse.move(to.x + 200, to.y + 40, { steps: 5 });
+  await expect(lanes.nth(1)).toHaveClass(/\bover\b/);
+  await page.mouse.up();
+  await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
+  await expect(page.locator(".lane.over, .lanes.dragging, .achip.drag")).toHaveCount(0);
+});
+
+test("the apps of a section fill its rows from the left", async ({ page }) => {
+  const apps = Array.from({ length: 9 }, (_, i) => ({ id: `com.example.a${i}`, name: `Example Application ${i}` }));
+  await answer(page, { running_apps_light: apps });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const boxes = await page.locator(".lanes").first().locator(".lane").first().locator(".achip").evaluateAll((l) => l.map((n) => { const r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; }));
+  const secondRow = boxes.filter(([, y]) => y > boxes[0][1]);
+  expect(secondRow.length).toBeGreaterThan(0);
+  expect(secondRow[0][0]).toBe(boxes[0][0]);
+});
+
+test("a system item in the icon finder keeps its small square tile", async ({ page }) => {
+  await page.goto("/index.html#mock-tools");
+  const tile = page.locator(".approw .sysico").first();
+  await expect(tile).toBeVisible();
+  const box = await tile.boundingBox();
+  expect(Math.round(box.width)).toBe(28);
+});
+
+test("a dragged app lights up another folder and moves into it, and × takes it out again", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 2600 });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "New folder" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Work");
+  await page.keyboard.press("Enter");
+  const boxes = page.locator(".lane-f"), chip = boxes.nth(0).locator(".achip", { hasText: "Tailscale" });
+  await expect(boxes).toHaveCount(2);
+  await boxes.nth(1).scrollIntoViewIfNeeded();
+  await chip.hover(); await page.mouse.down();
+  const to = await boxes.nth(1).boundingBox();
+  await page.mouse.move(to.x + 300, to.y + 20, { steps: 6 });
+  await page.mouse.move(to.x + 304, to.y + 20, { steps: 3 }); // the first move into a box only enters it
+  await expect(boxes.nth(1)).toHaveClass(/\bover\b/);
+  await page.mouse.up();
+  await expect(boxes.nth(1).getByText("Tailscale")).toBeVisible();
+  await page.getByRole("button", { name: "Remove Tailscale" }).click();
+  await expect(boxes.nth(0).getByText("Tailscale")).toBeVisible();
+});
+
+/** What the page sent with its last save. */
+const lastSaved = (page) => page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }));
+
+test("the chevron position is saved as a yes or no, not as text", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByText("Show advanced settings").click();
+  await page.getByRole("combobox", { name: "Chevron position" }).selectOption({ label: "Right end" });
+  await expect.poll(async () => (await lastSaved(page)).hide.chevron_right).toBe(true);
+});
+
+test("resetting the menu bar section also resets the menu order and the items shown only while active", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Menu bar", exact: true }).click();
+  await page.getByRole("button", { name: "Show only while active" }).click();
+  await page.getByRole("button", { name: "Right-click menu" }).click();
+  const active = page.locator(".group", { hasText: "Show only while active" });
+  await active.getByRole("checkbox", { name: "VPN" }).setChecked(true);
+  await page.getByRole("button", { name: "Move Stats rows down" }).click();
+  await expect.poll(async () => (await lastSaved(page)).bar_only_active).toContain("vpn");
+  await expect.poll(async () => (await lastSaved(page)).menu_order[1]).toBe("stats");
+  await page.getByRole("button", { name: "Reset section" }).click();
+  await expect.poll(async () => { const s = await lastSaved(page); return [s.bar_only_active, s.menu_order]; }).toEqual([[], []]);
+});
+
+test("a battery reset that worked is not shown as failed", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=battery]").click();
+  await page.getByRole("button", { name: "Reset for a new battery" }).click();
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(page.locator("#toast")).toHaveText("Battery totals reset");
+  await expect(page.locator("#toast")).toHaveClass(/on/);
+});
+
+test("a temperature alert below the lowest one the app keeps is raised to it on the page", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Enable alerts" }).setChecked(true);
+  const temp = page.getByRole("spinbutton", { name: "CPU temperature above" });
+  await temp.fill("30");
+  await temp.press("Tab");
+  await expect(temp).toHaveValue("40");
+});
+
+test("the data plan is set in Settings and shown with what is left, on the Network tab", async ({ page }) => {
+  page.setDefaultTimeout(5000);
+  const rpc = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI__.core.invoke("rpc", { cmd: c, args: a }), [cmd, args]);
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Network", exact: true }).click();
+  await page.getByRole("spinbutton", { name: "Data per month" }).fill("50");
+  await page.getByRole("spinbutton", { name: "Data per month" }).press("Tab");
+  await page.getByRole("spinbutton", { name: "Starts on day" }).fill("40"); // no month has 40 days
+  await page.getByRole("spinbutton", { name: "Starts on day" }).press("Tab");
+  await page.getByRole("combobox", { name: "Count" }).selectOption("metered");
+  await expect.poll(async () => (await rpc("settings_get")).data_plan).toEqual({ gb: 50, reset_day: 31, only_metered: true });
+
+  const open = async (plan) => {
+    await page.addInitScript((p) => {
+      let t; Object.defineProperty(window, "__TAURI__", { configurable: true, get: () => t, set: (v) => { t = v; v.core.invoke("rpc", { cmd: "settings_get" }).then((s) => v.core.invoke("rpc", { cmd: "settings_set", args: { settings: { ...s, data_plan: p } } })); } });
+    }, plan);
+    await page.goto("about:blank"); await page.goto("/index.html#mock-net");
+  };
+  await open({ gb: 100, reset_day: 7, only_metered: false });
+  const box = page.locator(".dplan"), meter = box.getByRole("meter", { name: "Data plan" });
+  await expect(box).toContainText("42.1 GB of 100 GB used");
+  await expect(box).toContainText("in 12 days");
+  await expect(box).toContainText("At this pace");
+  await expect(box).not.toContainText("more than the plan");
+  await expect(meter).toHaveAttribute("aria-valuenow", "42");
+  await open({ gb: 50, reset_day: 7, only_metered: true });
+  await expect(box).toContainText("Hotspots and metered Wi-Fi");
+  await expect(box).toContainText("more than the plan");
+  await open({ gb: 40, reset_day: 7, only_metered: false });
+  await expect(box).toContainText("Over the plan");
+  await expect(meter).toHaveAttribute("aria-valuenow", "100");
+  await open({ gb: 0, reset_day: 7, only_metered: false });
+  await expect(page.getByRole("combobox", { name: "Data usage time range" })).toBeVisible();
+  await expect(box).toBeHidden();
 });

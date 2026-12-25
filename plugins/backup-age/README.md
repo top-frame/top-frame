@@ -17,8 +17,8 @@ Read from the snapshots folder of the restic repository
 
 | Setting | What it does |
 | --- | --- |
-| `RESTIC_REPOSITORY` | Full path of a local restic repository, for example `/Volumes/Backup/restic` |
-| `RSYNC_TARGET` | Or: full path of any file or folder your backup writes to |
+| Restic repository (`RESTIC_REPOSITORY`) | Path of a local restic repository, for example `/Volumes/Backup/restic` |
+| Or any file or folder (`RSYNC_TARGET`) | Or: any file or folder your backup writes to, for example `~/.last-backup` |
 
 ## Good to know
 
