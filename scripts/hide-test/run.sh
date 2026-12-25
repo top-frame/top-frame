@@ -164,39 +164,42 @@ stop; soon mixed-stopped a+ b+ c+ d+ e+ time+
 echo "== the first use, from the menu or the shortcut: it switches hiding on"
 settings 5 '{"enabled":false,"hidden":["test.icon.a"]}'; start; soon not-yet a+ b+ c+ d+ e+
 topframe toggle; soon first-use a- b+ c+ d+ e+; own; topframe toggle; soon toggled a+ b+ c+ d+ e+; topframe quit; soon quit a+ b+ c+ d+ e+
+# From here on without d and e: with more icons the menu bar of a small screen is full, and macOS leaves some out.
+pkill -f IconD.app; pkill -f "$work/icon"
 echo "== an app that ran from another folder before it was moved to Applications: macOS keeps the old path, and its switch does nothing"
 only() { settings 5 '{"enabled":true,"hidden":["'"$1"'"],"auto_rehide_s":0,"click_away":false}'; start; }
 again() { pkill -f "$(basename "$1")"; sleep 1; [ -z "${2:-}" ] || { mkdir -p "$2"; mv "$1" "$2/"; }; open -n -g "${2:-$(dirname "$1")}/$(basename "$1")"; }
 bundle "$work/IconG.app" test.icon.g icon "$(colour g)"; open -n -g "$work/IconG.app"; TRIES=24 soon outside g+; sleep 2
-only test.icon.g; soon outside-pick a+ b+ c+ d+ e+ g-
-again "$work/IconG.app" "$work/other"; sleep 4; TRIES=12 soon other-folder a+ b+ c+ d+ e+ g-; topframe reveal; soon other-folder-reveal g+; topframe hide; soon other-folder-hide g-
+only test.icon.g; soon outside-pick a+ b+ c+ g-
+again "$work/IconG.app" "$work/other"; sleep 4; TRIES=12 soon other-folder a+ b+ c+ g-; topframe reveal; soon other-folder-reveal g+; topframe hide; soon other-folder-hide g-
 stop; soon outside-stopped g+
 again "$work/other/IconG.app" /Applications; TRIES=24 soon moved g+; sleep 2
-only test.icon.g; soon moved-pick a+ b+ c+ d+ e+ g-; still moved-pick-stays a+ b+ c+ d+ e+ g-
-topframe reveal; soon moved-reveal a+ b+ c+ d+ e+ g+; topframe hide; soon moved-hide a+ b+ c+ d+ e+ g-
-again /Applications/IconG.app; sleep 3; still moved-starts-hidden a+ b+ c+ d+ e+ g-
-stop; soon moved-stopped a+ b+ c+ d+ e+ g+; pkill -f IconG.app
+only test.icon.g; soon moved-pick a+ b+ c+ g-; still moved-pick-stays a+ b+ c+ g-
+topframe reveal; soon moved-reveal a+ b+ c+ g+; topframe hide; soon moved-hide a+ b+ c+ g-
+again /Applications/IconG.app; sleep 3; still moved-starts-hidden a+ b+ c+ g-
+stop; soon moved-stopped a+ b+ c+ g+; pkill -f IconG.app
 echo "== one app starts another: macOS files the icon of the second under the switch of the first"
 bundle /Applications/IconJ.app test.icon.j icon "$(colour j)"; bundle /Applications/IconH.app test.icon.h icon "$(colour h)" /Applications/IconJ.app/Contents/MacOS/icon
 open -n -g /Applications/IconH.app; TRIES=24 soon both h+ j+; sleep 2
-only test.icon.j; soon second-only a+ b+ c+ d+ e+ h+ j-; still second-only-stays a+ b+ c+ d+ e+ h+ j-
+only test.icon.j; soon second-only a+ b+ c+ h+ j-; still second-only-stays a+ b+ c+ h+ j-
 topframe move test.icon.j visible; topframe move test.icon.h hidden; soon first-only a+ b+ h- j+; still first-only-stays a+ b+ h- j+
-gone=$(ask hide_status); case $gone in *'"gone_too":['*IconC*IconD*) echo "PASS names what the allow-list takes along";; *) result "FAIL gone_too: $gone";; esac
-topframe move test.icon.h visible; soon neither a+ b+ c+ d+ e+ h+ j+; stop; pkill -f 'Icon[HJ].app'
+gone=$(ask hide_status); case $gone in *'"gone_too":['*IconC*) echo "PASS names what the allow-list takes along";; *) result "FAIL gone_too: $gone";; esac
+topframe move test.icon.h visible; soon neither a+ b+ c+ h+ j+; stop; pkill -f 'Icon[HJ].app'
 echo "== a hidden app starts another one: macOS puts the new icon behind its switch, and the hidden one must still come back"
 bundle /Applications/IconJ2.app test.icon.j2 icon "$(colour j)"; bundle /Applications/IconH2.app test.icon.h2 icon "$(colour h)" /Applications/IconJ2.app/Contents/MacOS/icon 30
 open -n -g /Applications/IconH2.app; TRIES=16 soon starter h+ j-; sleep 2
-only test.icon.h2; soon starter-hidden a+ b+ c+ d+ e+ h- j-
+only test.icon.h2; soon starter-hidden a+ b+ c+ h- j-
 TRIES=50 soon started a+ b+ h- j+; sleep 4; still started-stays a+ b+ h- j+
-topframe reveal; soon started-reveal a+ b+ c+ d+ e+ h+ j+; topframe hide; soon started-hide a+ b+ h- j+
-stop; soon started-stopped a+ b+ c+ d+ e+ h+ j+; pkill -f 'Icon[HJ]2.app'
+topframe reveal; soon started-reveal a+ b+ c+ h+ j+; topframe hide; soon started-hide a+ b+ h- j+
+stop; soon started-stopped a+ b+ c+ h+ j+; pkill -f 'Icon[HJ]2.app'
 echo "== an app that is nothing but its icon lives on"
 bundle /Applications/IconI.app test.icon.i extra "$(colour i)"; open -n -g /Applications/IconI.app; TRIES=24 soon swiftui i+; before=$(pgrep -f IconI.app)
-only test.icon.i; soon swiftui-pick a+ b+ c+ d+ e+ i-; sleep 3; topframe reveal; soon swiftui-reveal i+; topframe hide; soon swiftui-hide i-; stop; soon swiftui-stopped i+
+only test.icon.i; soon swiftui-pick a+ b+ c+ i-; sleep 3; topframe reveal; soon swiftui-reveal i+; topframe hide; soon swiftui-hide i-; stop; soon swiftui-stopped i+
 [ -n "$before" ] && [ "$(pgrep -f IconI.app)" = "$before" ] && echo "PASS it still runs" || result "FAIL it ran as '$before' and runs as '$(pgrep -f IconI.app)' now"
 echo "== a Mac that keeps its list of switches to itself, as each one does without Full Disk Access: the allow-list hides instead"
 # macOS then takes along what runs from outside the Applications folder: c, d and e.
-pkill -f IconI.app; export TOPFRAME_NO_DISK_ACCESS=1
+pkill -f IconI.app; launch "$work/IconD.app/Contents/MacOS/icon"; ICON_COLOUR=$(colour e) launch "$work/icon"; TRIES=24 soon all-again a+ b+ c+ d+ e+
+export TOPFRAME_NO_DISK_ACCESS=1
 settings 5 '{"enabled":true,"hidden":["test.icon.a"],"auto_rehide_s":3,"click_away":false}'; start
 soon list-pick a- b+ c- d- e- time+; still list-pick-stays a- b+ c- d- e- time+; own
 state=$(ask hide_status); case $state in *'"disk_access":false'*'"gone_too":["IconC","IconD"'*'"problem":null'*) echo "PASS names them, and what would keep them";; *) result "FAIL status: $state";; esac
