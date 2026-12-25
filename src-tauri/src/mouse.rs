@@ -429,7 +429,7 @@ mod imp {
         vec![]
     }
     pub fn fullscreen_frontmost() -> bool {
-        false
+        crate::platform::av::fullscreen()
     }
 }
 

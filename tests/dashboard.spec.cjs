@@ -2453,10 +2453,34 @@ for (const os of ["windows", "linux"]) test(`the Wi-Fi card on ${os} shows the r
   await expect(page.getByText("Pick a network in the system's network menu")).toBeVisible();
 });
 
+test("Linux offers the call and audio triggers it can read, and says what it misses", async ({ page }) => {
+  await answers(page, () => {
+    sessionStorage.setItem("bw-section", "awake");
+    const platform = { native: false, os: "linux", wifi: true, bluetooth: true, icon_hiding: false, call_audio_triggers: true, fullscreen_trigger: false, charge_limit: false, lid_action: false };
+    window.__own = { dash: async (args, next) => ({ ...(await next()), platform }) };
+  });
+  await page.goto("/index.html#mock-settings");
+  await expect(page.getByText("While the microphone is in use. Bluetooth headsets are not seen")).toBeVisible();
+  await expect(page.getByText("Full screen app")).toHaveCount(0);
+  await page.locator(".set", { hasText: "While audio plays" }).locator("input").check();
+  await expect.poll(async () => (await rpcIn(page)("settings_get")).awake.audio).toBe(true);
+});
+
+test("the System insights heading shows only with its card", async ({ page }) => {
+  await answers(page, () => { window.__own = { dash: async (args, next) => ({ ...(await next()), insights: !!window.__insights }) }; });
+  await page.goto("/index.html#mock");
+  await page.getByRole("tab", { name: "Tools" }).click();
+  const heading = page.locator(".tsec > h2", { hasText: "System insights" });
+  await expect(page.locator(".tsec > h2", { hasText: "Focus" })).toBeVisible();
+  await expect(heading).toBeHidden();
+  await page.evaluate(() => { window.__insights = true; });
+  await expect(heading).toBeVisible();
+});
+
 test("Settings on Windows and Linux leaves out what needs macOS", async ({ page }) => {
   await answers(page, () => {
     localStorage.setItem("bw-adv", "1"); sessionStorage.setItem("bw-section", "hide");
-    const platform = { native: false, os: "windows", wifi: false, bluetooth: false, icon_hiding: false, call_audio_triggers: false, charge_limit: false, lid_action: false };
+    const platform = { native: false, os: "windows", wifi: false, bluetooth: false, icon_hiding: false, call_audio_triggers: false, fullscreen_trigger: false, charge_limit: false, lid_action: false };
     window.__own = { bar_fit: async (args, next) => ({ ...(await next()), unplaced: ["main"] }), dash: async (args, next) => ({ ...(await next()), platform }), update_check: () => ({ newer: true, latest: "v9.9.9", url: "https://example.com/v9.9.9" }) };
   });
   await page.goto("/index.html#mock-settings");
@@ -2474,6 +2498,9 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   // Triggers without a reader on this platform are left out, and nothing calls the computer a Mac.
   await page.locator(".nav", { hasText: "Keep awake" }).click();
   await expect(page.getByText("While these apps run")).toBeVisible();
+  for (const name of ["During calls", "While audio plays", "Full screen app"]) await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Alt+Win+A starts or stops a session")).toBeVisible();
+  await expect(page.getByText(/closed Mac/)).toHaveCount(0);
   await expect(page.getByText("On these Wi-Fi networks")).toHaveCount(0);
   await expect(page.getByText("While a Bluetooth device is connected")).toHaveCount(0);
   await expect(page.getByText("Keeps the computer awake while a coding agent")).toBeVisible();
@@ -2483,7 +2510,8 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   for (const name of ["Lid action", "Power bank mode", "Scheduled power", "Numbers only"]) await expect(page.locator(".mods2 .modrow", { hasText: name })).toHaveCount(0);
   // Readings that only a Mac has are not offered as modules or cards.
   await expect(page.getByRole("button", { name: "Add Weather" })).toHaveCount(1);
-  for (const name of ["Time Machine", "Reminders due", "Focus status", "Audio output", "Bluetooth batteries", "Camera and mic"]) await expect(page.getByRole("button", { name: "Add " + name })).toHaveCount(0);
+  for (const name of ["Time Machine", "Reminders due", "Focus status", "Audio output", "Bluetooth batteries"]) await expect(page.getByRole("button", { name: "Add " + name })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add Camera and mic" })).toHaveCount(1); // Windows has a reading for both
   await expect(page.getByText("when you point at the tray icon")).toBeVisible();
   for (const text of ["Numbers only", "One item per module", "Separator strength"]) await expect(page.locator(".set", { hasText: text }).filter({ visible: true })).toHaveCount(0);
   await expect(page.getByLabel("CPU style")).toBeHidden();

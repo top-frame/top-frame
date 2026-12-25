@@ -12,7 +12,7 @@
   try { delete window.__INITIAL_STATE__; } catch (_) { window.__INITIAL_STATE__ = null; }
   /** Off macOS there is no Mac and no Finder: the same sentence speaks of the computer. */
   const plainText = (t) => (typeof t === "string" && /Mac\b|Finder/.test(t) && portable()
-    ? t.replace(/\b(the|this|your|a) Mac\b/gi, "$1 computer").replace("Show in Finder", "Show in folder") : t);
+    ? t.replace(/\b(the|this|your|a|a closed) Mac\b/gi, "$1 computer").replace("Show in Finder", "Show in folder") : t);
   const plainTree = (root) => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, t = plainText(n.data); if (t !== n.data) n.data = t; } };
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -739,10 +739,11 @@
   /** Names a card from its title, and makes the title a heading so heading navigation reaches each card. */
   const nameCard = (c) => { const t = $(".ct", c); t.id = "ct" + ++gid; t.setAttribute("role", "heading"); t.setAttribute("aria-level", "3"); c.setAttribute("role", "group"); c.setAttribute("aria-labelledby", t.id); return c; };
   // Cards and menu bar modules that only macOS can fill; Bluetooth and temperatures depend on the platform.
-  const MAC_READINGS = ["privacy", "meeting", "reminders", "focus", "personal", "audio", "timemachine"];
+  const MAC_READINGS = ["meeting", "reminders", "focus", "personal", "audio", "timemachine"];
   const readable = ([id]) => {
     if (!portable()) return true;
     const p = (lastDash || ctxData)?.platform || {};
+    if (id === "privacy") return p.os === "windows"; // Linux has no reading for the camera
     return !(MAC_READINGS.includes(id) || (p.bluetooth === false && ["bt", "btbatt"].includes(id)) || (p.sensors === false && ["temp", "fan"].includes(id)));
   };
   const MAC_CARDS = new Set(["Charge limit", "Lid action", "Mac", "Now playing", "Starts at login", "Menu bar icons", "Speed test", "Network by app", "App bandwidth history", "Clipboard history", "Plugins"]);
@@ -3296,7 +3297,7 @@
     notesSec.append(tools.clipboard, tools.scratchpad);
     tools.refreshNotes = () => { tools.clipboard?.refresh?.(); tools.scratchpad?.refresh?.(); };
     // 5.0 system insight pack: one card of its own, hidden until the master switch is on (dash.insights).
-    const insightSec = sec("System insights", true);
+    const insightSec = tools.insightSec = sec("System insights", true); insightSec.hidden = true;
     tools.insights = buildInsightsCard(); tools.insights.hidden = true;
     insightSec.append(tools.insights);
     buildToolsPlugins();
@@ -3726,7 +3727,7 @@
     const host = $("#p-ov"); if (!host) return;
     const existing = $("#platform-note");
     if (!plat || plat.native) { existing?.remove(); return; }
-    const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "call and audio triggers": plat.call_audio_triggers, "charge limit": plat.charge_limit, "lid action": plat.lid_action, "Bluetooth devices": plat.bluetooth !== false };
+    const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "call and audio triggers": plat.call_audio_triggers, "the full-screen trigger": plat.fullscreen_trigger !== false, "charge limit": plat.charge_limit, "lid action": plat.lid_action, "Bluetooth devices": plat.bluetooth !== false };
     const missing = [...Object.keys(flags).filter((k) => !flags[k]), "plugins", "per-app network traffic"];
     if (tools.sec) set(tools.sec.bar.firstChild, "This computer");
     const tray = plat.tray_hosting === false ? "No tray icon: this desktop has no tray host. On GNOME, install the AppIndicator and KStatusNotifierItem Support extension, then log in again." : "";
@@ -3779,7 +3780,7 @@
     if (tools.pomoInfo) { const m = d.pomodoro; set(tools.pomoInfo, m ? `Pomodoro: round ${m.round} of ${m.rounds}, ${m.on_break ? "break" : "focus"}. Stop ends it.` : "Pomodoro: focus and break rounds, with a notification at each switch."); }
     if (tools.npRefresh && Date.now() - (tools.npAt || 0) > 10000) tools.npRefresh();
     if (tools.hideInfo) set(tools.hideInfo, d.hide === "hidden" ? "Icons are hidden." : d.hide === "revealed" ? "Hidden icons are revealed." : "All icons are shown.");
-    if (tools.insights) tools.insights.refresh(d.insights === true);
+    if (tools.insights) { tools.insightSec.hidden = d.insights !== true; tools.insights.refresh(d.insights === true); } // no heading over nothing
   }
 
   // ------------------------------------------------------------ settings
@@ -5129,9 +5130,9 @@
     return w;
   }
   function awakeGroups() {
-    // Call and audio triggers need readers only macOS has: shown greyed out off macOS, not offered as working.
-    const avOff = ctxData?.platform != null && ctxData.platform.call_audio_triggers === false;
-    const avRow = (title, sub, key) => { const c = onoff(S.awake, key); if (avOff) c.disabled = true; return row(title, avOff ? "Not available on this platform yet" : sub, c); };
+    // Triggers without a reader on this computer are left out, not offered as working.
+    const plat = ctxData?.platform || {};
+    const avRow = (title, sub, key, reader) => (plat[reader] === false ? null : row(title, sub, onoff(S.awake, key)));
     const A = S.awake, list = (get, setv, ph) => text(() => (get() || []).join(", "), (v) => setv(v.split(",")), ph);
     const num = (title, sub, key, max, suffix) => row(title, sub, amount(A, key, 0, max, suffix));
     const SLEEPS = portable() ? [] : [["display", "Sleep the display"], ["sleep", "Sleep the Mac"]];
@@ -5176,9 +5177,9 @@
         note("Any of these starts a session, which ends when none is true. Stopping it by hand pauses them until they clear."),
         row("On the power adapter", null, onoff(A, "on_power")),
         row("While an external display is connected", null, onoff(A, "external_display")),
-        avRow("During calls", "While the camera or the microphone is in use", "calls"),
-        avRow("While audio plays", "Music, videos, calls: anything playing sound", "audio"),
-        avRow("Full screen app", "Such as a presentation or a film. Screen sharing is not detected", "fullscreen"),
+        avRow("During calls", plat.os === "linux" ? "While the microphone is in use. Bluetooth headsets are not seen" : "While the camera or the microphone is in use", "calls", "call_audio_triggers"),
+        avRow("While audio plays", plat.os === "linux" ? "Music, videos, calls: anything playing sound. Bluetooth headphones are not seen" : "Music, videos, calls: anything playing sound", "audio", "call_audio_triggers"),
+        avRow("Full screen app", "Such as a presentation or a film. Screen sharing is not detected", "fullscreen", "fullscreen_trigger"),
         row("While these apps run", "Process names, comma separated", list(() => A.apps, (v) => (A.apps = v), portable() ? "blender, steam" : "Xcode, Zoom")),
         row("On a schedule", "On set days and hours; a window past midnight works", schedule),
         ...onlyWith(schedule, () => A.schedule, scheduleRow(A))),
@@ -5199,7 +5200,7 @@
         row("When the agents are done", "Only when nothing else keeps the Mac awake", choose([["none", "Notify only"], ...SLEEPS], A, "agent_end_action", "none")),
         macOnly(row("Keep agents working with the lid closed", "Uses the power helper, which asks for your password once. Normal sleep returns when the agents are done.", lidToggle(true))),
         adv(row("Agent commands", "Process names, upper and lower case matter", list(() => A.agent_names, (v) => (A.agent_names = v), "claude, opencode, kilo"))))),
-      adv(group("Shortcuts", note("⌥⌘A starts or stops a session · Menu bar: Keep awake for…, or add the Keep awake module (a cup you click) · Terminal: topframe awake 30 · URL: topframe://awake?minutes=30"))),
+      adv(group("Shortcuts", note(`${accelText((S.hotkeys || {}).awake ?? "Alt+Cmd+KeyA")} starts or stops a session · Menu bar: Keep awake for…, or add the Keep awake module (a cup you click) · Terminal: topframe awake 30 · URL: topframe://awake?minutes=30`))),
     ];
   }
 

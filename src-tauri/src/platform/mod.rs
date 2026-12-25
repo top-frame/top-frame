@@ -93,6 +93,8 @@ pub struct Capabilities {
     pub bar_layout_control: bool,
     /// Keep awake while a call is on or audio plays: needs the camera, microphone and audio readers.
     pub call_audio_triggers: bool,
+    /// Keep awake while an app fills the screen.
+    pub fullscreen_trigger: bool,
     /// Connected Bluetooth devices: their battery levels and the keep-awake trigger.
     pub bluetooth: bool,
 }
@@ -113,6 +115,7 @@ impl Capabilities {
             (self.privileged_helper, "power helper"),
             (self.bar_layout_control, "menu bar spacing"),
             (self.call_audio_triggers, "call and audio triggers"),
+            (self.fullscreen_trigger, "the full-screen trigger"),
             (self.bluetooth, "Bluetooth devices"),
         ] {
             if !on {
@@ -135,6 +138,8 @@ impl Capabilities {
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
+pub mod av;
 #[cfg(target_os = "linux")]
 pub mod bluetooth;
 #[cfg(any(target_os = "linux", test))]
@@ -245,7 +250,8 @@ mod tests {
             assert!(!c.native);
             assert!(c.system_stats && c.battery && c.keep_awake, "the portable core is on Windows and Linux");
             // Sensors depend on the machine on Linux (hwmon), so only the always-missing ones are checked.
-            assert!(!c.icon_hiding && !c.charge_limit && !c.bar_layout_control && !c.call_audio_triggers);
+            assert!(!c.icon_hiding && !c.charge_limit && !c.bar_layout_control);
+            assert_eq!(c.fullscreen_trigger, current() == Os::Windows);
             assert!(c.missing().contains(&"menu bar spacing"), "{:?}", c.missing());
             assert!(c.summary().contains("Not available yet"));
         }

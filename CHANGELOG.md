@@ -11,6 +11,8 @@ features of its own.**
 
 - **Automation rules watch more:** GPU, swap, packet loss, download and upload speed, and how much of your data plan is used. A rule can
   also **switch the mode**, such as Battery Saver below 30%, or turn it off again. Two new templates show how.
+- **Windows and Linux: keep awake during calls and while audio plays.** On Windows also while an app fills the screen, such as a presentation
+  or a film. Meeting mode and rules that ask for a call work with it too. These switches used to be greyed out.
 
 ### Changed
 
@@ -35,6 +37,8 @@ features of its own.**
   the `topframe://` links, which do nothing there.
 - **Tools:** a long name in Agent sessions and System insights is shown whole, with its value below it.
 - Battery insights and Countdowns write dates the way your computer does.
+- The Tools tab no longer ends with a “System insights” heading over nothing while the insights are off.
+- Windows and Linux: Settings › Keep awake names the shortcut with the keys of a PC keyboard.
 
 ## 5.1.3
 
