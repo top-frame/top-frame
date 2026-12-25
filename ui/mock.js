@@ -3,6 +3,10 @@
 // app (window.__TAURI__ exists there).
 (() => {
   if (window.__TAURI__ || !location.hash.startsWith("#mock")) return;
+  // Same shims as app.js: macOS 12.0–12.2 has WebKit 15.0–15.3, without `Array.prototype.at` or
+  // `structuredClone` (both 15.4). The website's live demo runs this file in the reader's browser.
+  const at = (list, i) => (list == null ? undefined : list[i < 0 ? list.length + i : i]);
+  const clone = (v) => (typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
   const h = location.hash.slice(6);
   window.__VIEW = h === "settings" || h === "welcome" ? "settings" : "popover";
   if (h === "welcome") window.__WELCOME = true;
@@ -33,13 +37,13 @@
   for (let i = 0; i < 90; i++) tick();
   function tick() {
     t++; cpu = walk(cpu, 3, 95, 18); down = walk(down, 0, 9e6, 1.6e6); up = walk(up, 0, 1.4e6, 3e5);
-    push(H.cpu, cpu); push(H.mem, walk(H.mem.at(-1) ?? 58, 50, 70, 2)); push(H.gpu, walk(H.gpu.at(-1) ?? 12, 0, 60, 14));
+    push(H.cpu, cpu); push(H.mem, walk(at(H.mem, -1) ?? 58, 50, 70, 2)); push(H.gpu, walk(at(H.gpu, -1) ?? 12, 0, 60, 14));
     push(H.down, down); push(H.up, up);
-    push(H.p1, t % 29 === 0 ? null : walk(H.p1.at(-1) ?? 14, 9, 40, 6)); push(H.p2, walk(H.p2.at(-1) ?? 18, 12, 60, 8));
+    push(H.p1, t % 29 === 0 ? null : walk(at(H.p1, -1) ?? 14, 9, 40, 6)); push(H.p2, walk(at(H.p2, -1) ?? 18, 12, 60, 8));
   }
   setInterval(tick, 1000);
   const sum = (host, hist) => { const ok = hist.filter(v => v != null);
-    return { host, last: hist.at(-1), min: Math.min(...ok), avg: ok.reduce((a, b) => a + b, 0) / ok.length, max: Math.max(...ok),
+    return { host, last: at(hist, -1), min: Math.min(...ok), avg: ok.reduce((a, b) => a + b, 0) / ok.length, max: Math.max(...ok),
       jitter: 2.4, loss: 100 * (hist.length - ok.length) / hist.length, samples: hist.length, hist: [...hist] }; };
   const GB = 1073741824;
   // Two demo plugins so the Settings cards and the optional dashboard surfaces have something to show.
@@ -67,7 +71,7 @@
     // The dashboard switches are settings; in the demo, a test can preset them through the old
     // web-storage keys (the mock keeps the two in step, see settings_set).
     plugins_ov: localStorage.getItem("bw-ov-plugins") === "1", plugins_tools: localStorage.getItem("bw-tools-plugins") === "1" };
-  const defaultSettings = structuredClone(settings);
+  const defaultSettings = clone(settings);
   let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";
   let mockClip = [{ text: "https://example.com/some/long/link", at: Math.floor(Date.now() / 1000) - 90, pinned: false }, { text: "ssh deploy@example.com", at: Math.floor(Date.now() / 1000) - 600, pinned: true }];
   let mockNote = "Cellar keys are in the blue tin.";
@@ -110,17 +114,16 @@
       wifi_roam: [{ ssid: "Cafe", bssid: "aa:bb:cc:dd:ee:ff", ts: Math.floor(Date.now() / 1000) - 600, event: "roamed" }, { ssid: "Cafe", bssid: "aa:bb:cc:dd:ee:01", ts: Math.floor(Date.now() / 1000) - 4000, event: "joined" }],
       outages: [{ start: T0 - 7200, end: T0 - 7100 }, { start: T0 - 86400, end: T0 - 86400 + 45 }],
       snap: {
-      host: "MacBook-Pro", os: "macOS 27.2.1", uptime: 191000, cpu: H.cpu.at(-1), cpu_user: H.cpu.at(-1) * 0.7, cpu_system: H.cpu.at(-1) * 0.3, cpu_idle: 100 - H.cpu.at(-1),
-      cores: Array.from({ length: 14 }, () => walk(H.cpu.at(-1), 1, 99, 50)), pcores: 10, ecores: 4,
+      host: "MacBook-Pro", os: "macOS 27.2.1", uptime: 191000, cpu: at(H.cpu, -1), cpu_user: at(H.cpu, -1) * 0.7, cpu_system: at(H.cpu, -1) * 0.3, cpu_idle: 100 - at(H.cpu, -1),
+      cores: Array.from({ length: 14 }, () => walk(at(H.cpu, -1), 1, 99, 50)), pcores: 10, ecores: 4,
       load: [2.31, 2.02, 1.88], thermal: 1, low_power: false, vpn: ["utun4", "100.88.12.4"], cpu_hist: [...H.cpu], mem_used: 41 * GB, mem_total: 96 * GB, mem_app: 24 * GB, mem_wired: 6 * GB, mem_compressed: 11 * GB, mem_cached: 19 * GB, mem_free: 36 * GB,
       swap_used: 1.2 * GB, swap_total: 3 * GB, mem_pressure: 1, mem_hist: [...H.mem],
-      gpu: H.gpu.at(-1), gpu_name: "Apple M3 Max", gpu_hist: [...H.gpu], gpu_temp: null, cpu_temp: 67.5, disk_used: 288 * GB, disk_total: 994 * GB, disk_read: 1.2e6, disk_write: 340e3, disk_read_all: 3.1e6, disk_write_all: 340e3,
+      gpu: at(H.gpu, -1), gpu_name: "Apple M3 Max", gpu_hist: [...H.gpu], gpu_temp: null, cpu_temp: 67.5, disk_used: 288 * GB, disk_total: 994 * GB, disk_read: 1.2e6, disk_write: 340e3, disk_read_all: 3.1e6, disk_write_all: 340e3,
       disks: [{ name: "Macintosh HD", mount: "/", used: 288 * GB, total: 994 * GB, removable: false }, { name: "Backup SSD", mount: "/Volumes/Backup", used: 410 * GB, total: 931 * GB, removable: true }],
       net_down: down, net_up: up, down_hist: [...H.down], up_hist: [...H.up], session_down: 3.2 * GB, session_up: 0.4 * GB, today_down: 8.9 * GB, today_up: 1.1 * GB, apps_today: [["Google Chrome", 4.1 * GB, 0.3 * GB], ["Claude", 1.2 * GB, 0.2 * GB], ["Steam", 2.0 * GB, 0.01 * GB], ["Safari", 0.4 * GB, 0.05 * GB]], apps_total: [7.7 * GB, 0.56 * GB],
       ifaces: [{ name: "en0", ips: ["192.168.1.24", "2a02:8109::24"] }],
       wifi: { on: true, ssid: null, rssi: -63, noise: -93, tx_rate: 288, channel: 44, band: 5, name_access: "ask", bssid: "aa:bb:cc:dd:ee:ff", phy: "802.11ax" },
       hotspot: { iface: "en0", ip: "172.20.10.2", since: Math.floor(Date.now() / 1000) - 3725, down: 1094713344, up: 251658240, rate_down: 2.2 * 1024 * 1024, rate_up: 80 * 1024, drain_w: 6.4 },
-      battery: { percent: 63, charging: false, plugged: false, on_ac: false, full: false, cycles: 497, health: 89.3, temp_c: 31.5, adapter_watts: null, watts: 6.4, minutes: 105, design_mah: 5700, design_mv: 11500, design_cycles: 1000 },
       btbatt: { on: true, devices: [{ name: "Magic Keyboard", percent: 72, connected: true }, { name: "Magic Trackpad", percent: null, connected: true }, { name: "AirPods Pro", percent: 41, connected: false }] },
       audio: { name: "MacBook Pro Speakers", volume: 42, muted: false, devices: ["MacBook Pro Speakers", "AirPods Pro"] },
       battery: { percent: 83, charging: true, plugged: true, on_ac: true, full: false, cycles: 497, health: 89.3, temp_c: 31.5, adapter_watts: 96, watts: 38.6, minutes: 47, design_mah: 5700, design_mv: 11500, design_cycles: 1000 },
@@ -156,10 +159,10 @@
     ] }),
     // Per-display bar (#265).
     displays: () => [{ name: "Built-in Retina Display", active: true, custom: !!settings.bar_displays["Built-in Retina Display"], items: settings.bar_displays["Built-in Retina Display"] || settings.bar }, { name: "DELL U2723QE", active: false, custom: !!settings.bar_displays["DELL U2723QE"], items: settings.bar_displays["DELL U2723QE"] || settings.bar }],
-    settings_get: () => structuredClone(settings), settings_defaults: () => structuredClone(defaultSettings),
+    settings_get: () => clone(settings), settings_defaults: () => clone(defaultSettings),
     settings_set: ({ settings: s }) => {
       try { localStorage.setItem("bw-ov-plugins", s.plugins_ov ? "1" : ""); localStorage.setItem("bw-tools-plugins", s.plugins_tools ? "1" : ""); } catch (_) { /* private mode */ }
-      return structuredClone((settings = s));
+      return clone((settings = s));
     },
     dvr_usage: () => 3145728, settings_clear_bad: () => null, plugin_clear_cache: ({ id }) => ({ id, cleared_bytes: 12000 }),
     mode: ({ name } = {}) => { if (name === "undo") name = ""; if (name === "off") name = ""; if (name != null) modeName = name; return { requested: modeName, effective: modeName || "normal", cost: modeName ? "reduced" : "normal", pending: false, available: ["gaming", "work", "meeting", "battery-saver", "cooldown"] }; },
@@ -167,11 +170,14 @@
     battery_history: () => Array.from({ length: 8 }, (_, i) => ({ date: `2026-${String(i + 1).padStart(2, "0")}-01`, health: 96 - i, cycles: 420 + i * 11, avoided_cycles: i * .7, charge_limit: 80 })),
     calibration: () => ({ entries: [{ date: "2026-11-01", ts: 1793520000, start_pct: 7, end_pct: 100, cycles: 420, secs: 5400, manual: false, interrupted: false }], days: 90, last: { date: "2026-11-01", ts: 1793520000, start_pct: 7, end_pct: 100, cycles: 420, secs: 5400, manual: false, interrupted: false }, due: false }),
     calibration_stamp: () => ({ stamped: true }),
-    calibration_export: () => ({ format: "json", data: "[]" }),
     calibration_full: () => ({ charge: { supported: true, limit: 100, limits: [80, 85, 90, 95, 100] } }), disk_history: () => Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, device: "APPLE SSD", status: "Verified", written: i * 4e9, written_delta: 4e9, wear_used_pct: 3 + i * .08 })),
     agent_sessions: () => ({ active: [{ name: "Codex", pid: 2012, started_at: Date.now() - 320000, duration_secs: 320, peak_cpu_pct: 34.2, peak_system_gpu_pct: 12, thermal_throttling_observed: false, working: true }], recent: [{ name: "Claude Code", pid: 4211, started_at: Date.now() - 7200000, duration_secs: 2100, peak_cpu_pct: 78.4, peak_system_gpu_pct: 22, thermal_throttling_observed: true, working: false }] }), mcp_audit: () => [{ ts: Math.floor(Date.now() / 1000) - 30, tool: "system_snapshot", success: true }],
     copy_spec: () => "MacBook-Pro · macOS 27.2.1 · Apple M3 Max · 96 GB memory", screenshot: () => "Screenshot saved to Downloads", quicklook_reset: () => "Quick Look cache cleared",
-    dvr_export: () => "/Downloads/topframe-incident.md", outages_export: () => "/Downloads/topframe-outages.csv", calibration_log: () => [{ ts: 1_797_000_000, start_pct: 100, cycles: 498, minutes: 312 }], calibration_export: () => "/Downloads/topframe-calibration.csv",
+    dvr_export: () => "/Downloads/topframe-incident.md", outages_export: () => "/Downloads/topframe-outages.csv", calibration_log: () => [{ ts: 1_797_000_000, start_pct: 100, cycles: 498, minutes: 312 }],
+    // The backend answers {format, data} and the page writes `data` through export_file.
+    calibration_export: ({ format }) => (format === "csv"
+      ? { format: "csv", data: "date,start_pct,cycles,minutes\n2026-12-14,100,498,312\n" }
+      : { format: "json", data: JSON.stringify([{ ts: 1_797_000_000, start_pct: 100, cycles: 498, minutes: 312 }]) }),
     folders_scan: ({ path }) => ({ folders: [{ path: `${path}/Projects`, bytes: 8.4e9 }, { path: `${path}/Library/Caches`, bytes: 3.1e9 }], unreadable: 2, cancelled: false }),
     folders_cancel: () => true, reveal_path: () => null,
     running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
