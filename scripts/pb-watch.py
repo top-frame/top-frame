@@ -105,6 +105,10 @@ def main():
     ap.add_argument("--hours", type=float, default=8.0)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
+    if a.interval <= 0:
+        ap.error("--interval must be a positive number of seconds")
+    if a.hours <= 0:
+        ap.error("--hours must be positive")
 
     os.makedirs(OUT_DIR, exist_ok=True)
     path = a.out or os.path.join(OUT_DIR, f"session-{datetime.datetime.now():%Y%m%d-%H%M%S}.jsonl")

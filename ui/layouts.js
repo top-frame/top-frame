@@ -158,7 +158,7 @@
       profiles.replaceChildren(make("strong", "Layout snapshots"), button("Save current layout", async () => {
         const value = await name("Snapshot name", names);
         if (!value) return;
-        if (!(value in layout.snapshots) && names.length >= 24) { status.textContent = "Up to 24 layout snapshots are supported."; return; }
+        if (!Object.prototype.hasOwnProperty.call(layout.snapshots, value) && names.length >= 24) { status.textContent = "Up to 24 layout snapshots are supported."; return; }
         Object.defineProperty(layout.snapshots, value, { enumerable: true, configurable: true, writable: true,
           value: { bar: [...settings.bar], visible: [...settings.hide.visible], always_hidden: [...settings.hide.always_hidden], hidden: [...(settings.hide.hidden || [])] } });
         change();

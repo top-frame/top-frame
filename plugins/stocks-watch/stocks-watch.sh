@@ -13,7 +13,8 @@ list=$(printf '%s' "${STOCKS_TICKERS:-AAPL,MSFT}" | tr ',' '\n' | tr -d ' \t\r' 
 # All at once. Yahoo refuses requests without a browser-like name (HTTP 429).
 json=$(for t in $list; do
   printf 'url = "https://query1.finance.yahoo.com/v8/finance/chart/%s?range=1d&interval=1d"\n' "$(printf '%s' "$t" | sed 's/\^/%5E/g; s/=/%3D/g')"
-done | /usr/bin/curl -q -sS -Z -A 'Mozilla/5.0' --connect-timeout 3 --max-time 7 -K - 2>/dev/null)
+done | /usr/bin/curl -q -sS -Z -A 'Mozilla/5.0' --connect-timeout 3 --max-time 7 -K - 2>/dev/null) # one symbol that fails must not lose the others, so the exit status is not looked at
+[ -n "$json" ] || say 'Stocks offline' 'Yahoo Finance did not answer (offline, or too many requests)'
 
 printf '%s' "$json" | jq -rs --arg list "$list" '
   def two: (. * 100 | round | fabs) as $c | (if . < 0 then "-" else "" end) + "\($c / 100 | floor)." + ("0\($c % 100)" | .[-2:]);
