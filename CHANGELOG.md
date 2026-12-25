@@ -28,7 +28,8 @@ and Settings › Menu bar. Nothing new runs in the background unless you switch 
 - **Looks:** three more chevron styles (wide, dot, small dot), the chevron at the right end, icon spacing from 1 to 28 px.
 - **The right-click menu** opens on every item, not only the first, and you choose its order.
 - **Thirteen actions in the Shortcuts app:** show or hide icons, show or open one, move one, get and set the layout, add or
-  remove a separator, search, and more. macOS starts them only while a shortcut runs.
+  remove a separator, search, and more. macOS starts them with the first shortcut that uses one. After that a
+  helper of about 4 MB waits for the next one, without using the processor.
 - **Commands and links:** `open-icon`, `show-icon`, `icons`, `notification-center`, `reveal-always`, `reveal-on`,
   `move … before|after …`, and `separator add after …`.
 

@@ -25,24 +25,20 @@ again() {
 state() { "$tf" status | python3 -c 'import json,sys; print("  Top Frame says hide =", json.load(sys.stdin)["hide"])'; }
 helper() { pgrep -f Actions.appex || echo gone; }
 make() { open "shortcuts://create-shortcut"; sleep 6; key 'keystroke "f" using {command down}' 1; key 'keystroke "a" using {command down}'; key "keystroke \"$1\"" 4; key 'key code 36' 3; }
-make "Get Menu Bar Layout"; key 'keystroke "r" using {command down}' 8; screencapture -x "$pics/ran-in-the-app.png"; key 'keystroke "w" using {command down}' 3
-make "Are Icons Shown"; key 'keystroke "r" using {command down}' 8; screencapture -x "$pics/ran-in-the-app-2.png"; key 'keystroke "w" using {command down}' 3
-make "Current Date"; screencapture -x "$pics/date.png"; key 'keystroke "w" using {command down}' 3
-make "Show Hidden Icons"; key 'keystroke "w" using {command down}' 3; shortcuts list
+cost() { ps -axo pid,state,rss,cputime,comm | grep "[A]ctions.appex" || echo "  no helper"; }
+for a in "Show Hidden Icons" "Hide Icons"; do make "$a"; key 'keystroke "w" using {command down}' 3; done; killall Shortcuts; sleep 3
 try() { # name, how
-  rm -f "$work"/out*; from=$(date +%s); bash -c "$2" > "$work/said" 2>&1 & r=$!; ( sleep 8; screencapture -x "$pics/${1// /-}.png"; sleep 7; pkill -f "shortcuts run" ) 2>/dev/null & k=$!; wait $r 2>/dev/null; code=$?; kill $k 2>/dev/null
-  echo "$([ $code = 0 ] && echo PASS || echo FAIL) $1: exit $code after $(($(date +%s) - from)) s, said '$(head -c 300 "$work/said" | tr '\n' ' ')', gave '$(cat "$work"/out* 2>/dev/null | head -c 300 | tr '\n' ' ')'"
+  from=$(date +%s); bash -c "$2" > "$work/said" 2>&1 & r=$!; ( sleep 15; pkill -f "shortcuts run" ) 2>/dev/null & k=$!; wait $r 2>/dev/null; code=$?; kill $k 2>/dev/null
+  echo "$([ $code = 0 ] && echo PASS || echo FAIL) $1: exit $code after $(($(date +%s) - from)) s, said '$(head -c 300 "$work/said" | tr '\n' ' ')'"; state; cost
 }
-state; try "show" "shortcuts run 'Show Hidden Icons'"; state
-date=$(shortcuts list | grep -i date | head -1)
-try "apples own to a file" "shortcuts run '$date' --output-path '$work/out.txt'"
-try "apples own to a pipe" "shortcuts run '$date' | cat"
-try "layout to a pipe" "shortcuts run 'Get Menu Bar Layout' | cat"
-try "layout to a text file" "shortcuts run 'Get Menu Bar Layout' --output-path '$work/out.txt'"
-try "layout as plain text" "shortcuts run 'Get Menu Bar Layout' --output-path '$work/out.txt' --output-type public.plain-text"
-try "layout without output" "shortcuts run 'Get Menu Bar Layout' > /dev/null < /dev/null"
-try "are icons shown to a pipe" "shortcuts run 'Are Icons Shown' | cat"
-echo "helper right after: $(helper)"; sleep 40; echo "helper 40 s later: $(helper)"
-try "again after the helper left" "shortcuts run 'Show Hidden Icons'"; state; killall Shortcuts; sleep 40; echo "helper 40 s later: $(helper)"
-try "again without the Shortcuts app" "shortcuts run 'Show Hidden Icons'"
-log show --last 6m --style compact --info --predicate '(process == "Actions" OR process == "linkd" OR process CONTAINS "Shortcuts" OR process == "shortcuts" OR process == "siriactionsd") AND (messageType >= 16 OR eventMessage CONTAINS[c] "privacy" OR eventMessage CONTAINS[c] "prompt" OR eventMessage CONTAINS[c] "exfiltration")' | grep "^2026" | cut -c1-330 | tail -60
+state; cost
+try "show" "shortcuts run 'Show Hidden Icons'"
+try "hide" "shortcuts run 'Hide Icons'"
+for t in 5 40 90; do sleep $t; echo "$t s later"; cost; done
+try "show after a long pause" "shortcuts run 'Show Hidden Icons'"
+try "hide after a long pause" "shortcuts run 'Hide Icons'"
+pkill -9 -f Actions.appex; sleep 5; echo "as if macOS had taken its memory:"; cost
+try "show with a new helper" "shortcuts run 'Show Hidden Icons'"
+try "hide with a new helper" "shortcuts run 'Hide Icons'"
+"$tf" quit >/dev/null 2>&1 || pkill -x barwatch; sleep 4; pgrep -x barwatch && echo "still open"
+echo "Top Frame closed, so this has to say so:"; shortcuts run 'Show Hidden Icons' 2>&1 | head -3

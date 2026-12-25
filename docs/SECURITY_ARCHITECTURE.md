@@ -48,8 +48,8 @@ window closes. It is not the source of truth for anything — it asks the tray.
   the command line are the only ways in. Disarming, skipping and cancelling are allowed because they
   only reduce risk.
 - The **command line** (`topframe …`) is a thin client that uses the same socket.
-- The **actions in the Shortcuts app** (`src-tauri/actions`) are another one: a small extension that macOS starts only
-  while a shortcut runs one of them. It is sandboxed, and the one thing it may reach outside is this socket. It offers
+- The **actions in the Shortcuts app** (`src-tauri/actions`) are another one: a small extension that macOS starts when
+  a shortcut runs one of them. It is sandboxed, and the one thing it may reach outside is this socket. It offers
   only actions about menu bar icons.
 
 ## The power helper
