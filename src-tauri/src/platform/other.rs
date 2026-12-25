@@ -53,7 +53,8 @@ pub fn base() -> Capabilities {
         system_stats: true,
         sensors: hwmon_reads(),
         battery: true,
-        wifi: false,
+        // Windows: the WLAN API. Linux: `iw` or `nmcli`, whichever is there (see platform::wifi).
+        wifi: super::wifi::readable(),
         icon_hiding: false,
         keep_awake: true,
         charge_limit: false,

@@ -573,6 +573,7 @@ fn same_volume_mount(existing: &Vol, mount: &str) -> bool {
 }
 
 /// The startup volume's name as macOS reports it; "Macintosh HD" only when that name is empty.
+#[cfg(any(target_os = "macos", test))]
 fn startup_name(root: &str) -> String {
     if root.is_empty() {
         "Macintosh HD".to_string()
@@ -592,10 +593,37 @@ fn startup_disk(disks: &Disks) -> Option<&sysinfo::Disk> {
     at(Path::new("/System/Volumes/Data")).or_else(|| at(Path::new("/")))
 }
 
+/// What a volume is called off macOS. Linux names the device (`/dev/nvme0n1p2`), so the folder it is
+/// mounted at says more; Windows gives the label, often empty and often the same for two drives.
+#[cfg(any(not(target_os = "macos"), test))]
+fn volume_name(label: &str, mount: &str, windows: bool) -> String {
+    if windows {
+        let drive = mount.trim_end_matches('\\');
+        return if label.is_empty() { drive.to_string() } else { format!("{label} ({drive})") };
+    }
+    match mount.rsplit('/').find(|part| !part.is_empty()) {
+        Some(folder) => folder.to_string(),
+        None => "System".to_string(),
+    }
+}
+
+/// The Linux boot partitions, and a device that is already listed: a btrfs system mounts one at `/`
+/// and at `/home`, and a bind mount repeats the one it shows.
+#[cfg(any(target_os = "linux", test))]
+fn linux_plumbing(device: &str, mount: &str, listed: &[(String, String)]) -> bool {
+    let boot = ["/boot", "/efi"].iter().any(|at| mount == *at || mount.strip_prefix(at).is_some_and(|rest| rest.starts_with('/')));
+    boot || device.starts_with("/dev/") && listed.iter().any(|(d, m)| d == device && m != mount)
+}
+
 fn volumes(disks: &Disks) -> Vec<Vol> {
     let mut out: Vec<Vol> = vec![];
+    #[cfg(target_os = "macos")]
     let root = disks.iter().find(|d| d.mount_point() == Path::new("/")).map(|d| d.name().to_string_lossy().into_owned());
+    #[cfg(target_os = "macos")]
     let startup = startup_name(&root.unwrap_or_default());
+    #[cfg(target_os = "linux")]
+    let mut listed: Vec<(String, String)> =
+        startup_disk(disks).map(|d| (d.name().to_string_lossy().into_owned(), "/".to_string())).into_iter().collect();
     for d in disks.iter() {
         let mount = d.mount_point().to_string_lossy().into_owned();
         // Hide the macOS system plumbing (VM, Preboot, snapshots, firmlinked duplicates of `/`).
@@ -603,10 +631,20 @@ fn volumes(disks: &Disks) -> Vec<Vol> {
         if plumbing || mount.starts_with("/private") || d.total_space() == 0 {
             continue;
         }
-        let mut name =
-            if mount == "/System/Volumes/Data" || mount == "/" { startup.clone() } else { d.name().to_string_lossy().into_owned() };
+        let label = d.name().to_string_lossy().into_owned();
+        #[cfg(target_os = "linux")]
+        {
+            if linux_plumbing(&label, &mount, &listed) {
+                continue;
+            }
+            listed.push((label.clone(), mount.clone()));
+        }
+        #[cfg(target_os = "macos")]
+        let mut name = if mount == "/System/Volumes/Data" || mount == "/" { startup.clone() } else { label };
+        #[cfg(not(target_os = "macos"))]
+        let mut name = volume_name(&label, &mount, cfg!(windows));
         if name.is_empty() {
-            name.clone_from(&mount); // a Windows drive without a label
+            name.clone_from(&mount);
         }
         // Mount paths distinguish two real volumes even when both are named "Untitled" and
         // report the same capacity. Only collapse duplicate reports of the same mount.
@@ -1452,6 +1490,30 @@ mod tests {
     fn renamed_startup_volume_keeps_its_name() {
         assert_eq!(startup_name("Work SSD"), "Work SSD");
         assert_eq!(startup_name(""), "Macintosh HD");
+    }
+
+    #[test]
+    fn volumes_off_macos_are_named_after_their_folder_or_drive() {
+        assert_eq!(volume_name("/dev/nvme0n1p2", "/", false), "System");
+        assert_eq!(volume_name("/dev/sdb1", "/media/ada/Backup", false), "Backup");
+        assert_eq!(volume_name("nas:/export/films", "/mnt/films/", false), "films");
+        assert_eq!(volume_name("Windows", "C:\\", true), "Windows (C:)");
+        assert_eq!(volume_name("", "D:\\", true), "D:");
+    }
+
+    #[test]
+    fn boot_partitions_and_repeated_devices_are_not_listed() {
+        let listed = [("/dev/nvme0n1p3".to_string(), "/".to_string())];
+        for (device, mount) in
+            [("/dev/nvme0n1p1", "/boot/efi"), ("/dev/nvme0n1p2", "/boot"), ("/dev/nvme0n1p1", "/efi"), ("/dev/nvme0n1p3", "/home")]
+        {
+            assert!(linux_plumbing(device, mount, &listed), "{mount}");
+        }
+        for (device, mount) in
+            [("/dev/nvme0n1p3", "/"), ("/dev/sdb1", "/media/ada/boot"), ("tank/data", "/tank"), ("/dev/sda1", "/bootcamp")]
+        {
+            assert!(!linux_plumbing(device, mount, &listed), "{mount}");
+        }
     }
 
     #[test]

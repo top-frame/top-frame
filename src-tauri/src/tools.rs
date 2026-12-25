@@ -507,6 +507,7 @@ pub fn smart_status() -> Option<String> {
     (a < b).then(|| rest[a..b].to_string())
 }
 
+#[cfg(any(target_os = "macos", test))]
 /// Device (`en0`) of the Wi-Fi hardware port.
 pub fn parse_wifi_device(text: &str) -> Option<String> {
     let mut lines = text.lines();
@@ -582,6 +583,17 @@ pub fn wifi_power(on: bool) -> Result<(), String> {
     wifi_switch(on)
 }
 
+#[cfg(target_os = "linux")]
+fn wifi_switch(on: bool) -> Result<(), String> {
+    crate::platform::wifi::switch(on)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn wifi_switch(_on: bool) -> Result<(), String> {
+    Err(crate::platform::unsupported("switching Wi-Fi"))
+}
+
+#[cfg(target_os = "macos")]
 fn wifi_switch(on: bool) -> Result<(), String> {
     let ports = run_timeout("/usr/sbin/networksetup", &["-listallhardwareports"], 5).ok_or("networksetup is not available")?;
     let dev = parse_wifi_device(&ports).ok_or("no Wi-Fi interface found")?;

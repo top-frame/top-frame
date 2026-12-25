@@ -2177,6 +2177,30 @@ test("Windows and Linux leave out what needs macOS and use Ctrl", async ({ page 
   for (const c of ["top_net", "net_mon", "now_playing", "dns_info", "sys_toggles", "charge_get", "lid_status"]) expect(await page.evaluate((n) => window.__cmds.includes(n), c), c).toBe(false);
 });
 
+for (const os of ["windows", "linux"]) test(`the Wi-Fi card on ${os} shows the reading and never speaks of macOS`, async ({ page }) => {
+  await page.addInitScript((os) => { window.__os = os; }, os);
+  await answers(page, () => {
+    localStorage.setItem("bw-cards", ",");
+    const platform = { native: false, os: window.__os, system_stats: true, battery: true, wifi: true, bluetooth: false, icon_hiding: false, keep_awake: true, call_audio_triggers: false, charge_limit: false, lid_action: false, scheduled_power: false };
+    const wifi = { on: true, ssid: "Home", rssi: -58, noise: 0, tx_rate: 0, channel: 44, band: 5, name_access: "allowed", bssid: null, phy: "" };
+    window.__own = {
+      dash: async (args, next) => { const d = await next(); return { ...d, platform, snap: { ...d.snap, wifi: window.__idle ? { ...wifi, ssid: null, rssi: 0, channel: 0 } : wifi } }; },
+      wifi_scan: async (args, next) => ({ ...(await next()), name_access: "allowed" }),
+    };
+  });
+  await page.goto("/index.html#mock");
+  const card = page.locator('section[data-m="wifi"]');
+  await expect(card.getByText("Home", { exact: true })).toBeVisible();
+  await expect(card.getByText(/-58 dBm .*channel 44/)).toBeVisible();
+  // Windows has no switch to offer; Linux has one.
+  if (os === "windows") await expect(page.getByText("Off for")).toBeHidden(); else await expect(page.getByText("Off for")).toBeVisible();
+  await page.getByRole("button", { name: "Scan nearby networks" }).click();
+  await expect(page.getByText(/networks? found at/)).toBeVisible();
+  await expect(card.getByText(/macOS|Location|Control Center/).filter({ visible: true })).toHaveCount(0);
+  await page.evaluate(() => { window.__idle = true; });
+  await expect(page.getByText("Pick a network in the system's network menu")).toBeVisible();
+});
+
 test("Settings on Windows and Linux leaves out what needs macOS", async ({ page }) => {
   await answers(page, () => {
     localStorage.setItem("bw-adv", "1"); sessionStorage.setItem("bw-section", "hide");

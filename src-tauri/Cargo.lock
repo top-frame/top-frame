@@ -3826,6 +3826,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-global-shortcut",
  "tokio",
+ "windows",
  "windows-sys 0.101.0",
 ]
 

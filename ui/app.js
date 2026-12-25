@@ -1228,6 +1228,7 @@
         const t = await call("wifi_timer"); if (!done(t)) return;
         set(wLeft, !t ? "" : t.error ? "Could not switch back on: " + t.error : t.left > 0 ? `Back on in ${Math.ceil(t.left / 60)} min` : "Switching back on…");
       };
+      w.sws = [sw, wOff];
       wOff.append(el("span", "sub", "Off for"), btn("30 min", offFor(30), "mini"), btn("1 h", offFor(60), "mini"), wLeft);
       w.append(wOff, scanPanel());
     }
@@ -1582,7 +1583,7 @@
       case "wifi": {
         const w = s.wifi;
         if (!w || !w.on) { set("Wi-Fi", w ? "Off" : "—", w ? "Wi-Fi is switched off" : "No Wi-Fi reading"); break; }
-        set("Wi-Fi", w.rssi ? w.rssi + " dBm" : "—", w.ssid || (w.name_access === "ask" ? "Name needs Location access" : "Not on Wi-Fi"));
+        set("Wi-Fi", w.rssi ? w.rssi + " dBm" : "—", w.ssid || (w.name_access === "ask" ? "Name needs Location access" : w.rssi ? "Connected" : "Not on Wi-Fi"));
         kv(["Network", w.ssid || "not shared"]); kv(["Signal", w.rssi ? `${w.rssi} dBm (${wifiBars(w.rssi)} of 4 bars)` : "—"]); kv(["Noise", w.noise ? w.noise + " dBm" : "—"]);
         kv(["Link rate", w.tx_rate ? w.tx_rate + " Mbit/s" : "—"]); kv(["Channel", w.channel ? `${w.channel} (${bandText(w.band)})` : "—"]); kv(["PHY", w.phy || "—"]);
         (d.wifi_roam || []).slice(0, 5).forEach((r) => extra.push(["Roam", `${r.ssid || r.to || "?"} · ${r.ts ? agoText(r.ts) : ""}`.trim()]));
@@ -2472,7 +2473,7 @@
         if (r.name_access !== "restricted") why.append(" ", nameBtn(r.name_access));
         msg.append(why);
       } else if (hidden) msg.append(el("div", "sub", "Hidden networks do not broadcast their name."));
-      list.replaceChildren(...(r.networks.length ? r.networks.map((n) => liRow(`${n.ssid || "Hidden or needs Location access"}${n.joined ? " (joined)" : ""}`, `${bandText(n.band)} · ch ${n.channel} · ${n.rssi} dBm · ${n.security}`)) : [el("div", "sub", "No networks found.")]));
+      list.replaceChildren(...(r.networks.length ? r.networks.map((n) => liRow(`${n.ssid || (r.name_access === "allowed" ? "Hidden network" : "Hidden or needs Location access")}${n.joined ? " (joined)" : ""}`, `${bandText(n.band)} · ch ${n.channel} · ${n.rssi} dBm · ${n.security}`)) : [el("div", "sub", "No networks found.")]));
       // Congestion: how many networks share each channel, and the emptiest usual channels per band.
       const least = r.least.map((c) => `${bandText(c.band)} ch ${c.channel} (${c.count})`).join(" · ");
       const perChannel = r.channels.map((c) => `${bandText(c.band)} ch ${c.channel}: ${c.count}`).join(" · ");
@@ -2497,6 +2498,8 @@
     // BSSID, so an RSSI of 0 alone must not turn the card into "Not connected" (Astra F21).
     const r = ov.wifi.r, conn = w.on && (w.rssi !== 0 || !!(w.ssid || w.bssid));
     if (!ov.wifi.sw.disabled) ov.wifi.sw.checked = w.on;
+    // Windows: the reading is there, a switch is not.
+    ov.wifi.sws.forEach((n) => { n.hidden = lastDash?.platform?.os === "windows"; });
     ov.wifi.drawBack(w.on);
     const bars = !conn ? 0 : wifiBars(w.rssi);
     [...r.sig.children].forEach((b, i) => b.classList.toggle("on", i < bars));
@@ -2506,7 +2509,7 @@
     swap(r.q, qk, () => (q ? [chip(q[0], q[1])] : []));
     swap(r.name, !w.on ? "off" : !conn ? "idle" : w.ssid ? "n:" + w.ssid : "a:" + w.name_access, () => (
       !w.on ? ["Wi-Fi is off"] : !conn ? ["Not connected"] : w.ssid ? [w.ssid] : w.name_access === "allowed" ? ["Connected"] : w.name_access === "restricted" ? [el("span", "mut", "Name hidden by a profile on this Mac")] : [el("span", "mut", "Name hidden "), nameBtn(w.name_access)]));
-    set(r.meta, conn ? `${w.rssi} dBm${w.snr ? ` · SNR ${w.snr} dB` : ""} · ${w.band ? bandText(w.band) + " · " : ""}${w.channel ? "channel " + w.channel : "channel not reported"}` : w.on ? "Pick a network in Control Center" : "Switch it on to connect");
+    set(r.meta, conn ? `${w.rssi} dBm${w.snr ? ` · SNR ${w.snr} dB` : ""} · ${w.band ? bandText(w.band) + " · " : ""}${w.channel ? "channel " + w.channel : "channel not reported"}` : w.on ? (portable() ? "Pick a network in the system's network menu" : "Pick a network in Control Center") : lastDash?.platform?.os === "windows" ? "Switch it on in Windows to connect" : "Switch it on to connect");
     // F9: the full detail (BSSID, PHY mode, band, link speed, noise) with "not reported" for anything macOS hides.
     const rows = conn ? [
       ["BSSID", w.bssid || "not reported"],

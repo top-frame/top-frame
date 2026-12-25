@@ -7,6 +7,20 @@ features of its own.**
 
 ## Unreleased
 
+### Added
+
+- **Wi-Fi on Windows and Linux.** The Wi-Fi card (Customize on the Overview) shows the name, signal and channel, and lists nearby
+  networks. Linux also shows the link speed and has the on/off switch. Alerts, rules and the keep-awake trigger for a network by name
+  work with it. Windows asks for Location only if you press Scan; the card does without.
+
+### Fixed
+
+- **Disks have readable names on Windows and Linux.** Linux shows System, Backup or films instead of `/dev/nvme0n1p2`, leaves out the boot
+  partitions and lists a disk that is mounted twice once. Windows adds the drive letter.
+- A disk with a very long name no longer pushes its size out of the card.
+
+## Unreleased
+
 **Windows and Linux previews.** Nothing here changes the Mac app.
 
 ### Added

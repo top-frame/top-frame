@@ -1,5 +1,6 @@
 //! Wi-Fi details from CoreWLAN (Stats shows the same): radio state, signal, noise, link speed,
-//! channel, band and, once Location Services allow it, the network name. macOS only.
+//! channel, band and, once Location Services allow it, the network name. Windows and Linux fill the
+//! same fields from their own readers (see platform::wifi).
 
 use serde::Serialize;
 use std::sync::Mutex;
@@ -199,12 +200,11 @@ pub fn read() -> Option<Wifi> {
 
 #[cfg(not(target_os = "macos"))]
 pub fn read() -> Option<Wifi> {
-    None
+    crate::platform::wifi::read()
 }
 
 /// One network a scan found. `ssid` is `None` when macOS withholds the name: a hidden network, or
 /// Location Services not allowed for Top Frame.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Neighbour {
     pub ssid: Option<String>,
@@ -218,7 +218,6 @@ pub struct Neighbour {
     pub joined: bool,
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Scan {
     /// Unix seconds when the scan ran.
@@ -234,7 +233,6 @@ pub struct Scan {
 }
 
 /// How many nearby networks sit on one channel of one band.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct ChannelLoad {
     pub band: u8,
@@ -243,7 +241,6 @@ pub struct ChannelLoad {
 }
 
 /// Networks per channel, ordered by band then channel. Only channels with a network are listed.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn channel_load(nets: &[Neighbour]) -> Vec<ChannelLoad> {
     let mut out: Vec<ChannelLoad> = Vec::new();
     for n in nets {
@@ -258,7 +255,6 @@ pub fn channel_load(nets: &[Neighbour]) -> Vec<ChannelLoad> {
 
 /// The `take` least crowded channels of `band`, among the ones a router is normally set to (1, 6
 /// and 11 at 2.4 GHz; the common 5 GHz ones). Fewest networks first, lower channel on a tie.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn least_crowded(nets: &[Neighbour], band: u8, take: usize) -> Vec<ChannelLoad> {
     let usual: &[u32] = match band {
         2 => &[1, 6, 11],
@@ -282,7 +278,6 @@ pub fn reusable(age: Duration) -> bool {
 }
 
 /// Strongest signal first; equal signals are ordered by name.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn sort_by_signal(nets: &mut [Neighbour]) {
     nets.sort_by(|a, b| b.rssi.cmp(&a.rssi).then_with(|| a.ssid.cmp(&b.ssid)));
 }
@@ -305,6 +300,14 @@ pub fn scan() -> Result<Scan, String> {
     Ok(s)
 }
 
+/// The scan as the dashboard shows it: strongest first, with how crowded the channels are.
+fn report(mut networks: Vec<Neighbour>) -> Scan {
+    sort_by_signal(&mut networks);
+    let channels = channel_load(&networks);
+    let least = [2, 5].into_iter().flat_map(|b| least_crowded(&networks, b, 3)).collect();
+    Scan { at: crate::history::unix_now(), name_access: location::status(), networks, channels, least }
+}
+
 #[cfg(target_os = "macos")]
 fn scan_now() -> Result<Scan, String> {
     use objc2::rc::autoreleasepool;
@@ -317,7 +320,7 @@ fn scan_now() -> Result<Scan, String> {
         }
         let joined = iface.ssid().map(|s| s.to_string());
         let found = iface.scanForNetworksWithName_error(None).map_err(|e| e.localizedDescription().to_string())?;
-        let mut networks: Vec<Neighbour> = found
+        let networks: Vec<Neighbour> = found
             .iter()
             .map(|n| {
                 let ssid = n.ssid().map(|s| s.to_string());
@@ -332,16 +335,13 @@ fn scan_now() -> Result<Scan, String> {
                 }
             })
             .collect();
-        sort_by_signal(&mut networks);
-        let channels = channel_load(&networks);
-        let least = [2, 5].into_iter().flat_map(|b| least_crowded(&networks, b, 3)).collect();
-        Ok(Scan { at: crate::history::unix_now(), name_access: location::status(), networks, channels, least })
+        Ok(report(networks))
     })
 }
 
 #[cfg(not(target_os = "macos"))]
 fn scan_now() -> Result<Scan, String> {
-    Err(crate::platform::unsupported("Wi-Fi scanning"))
+    crate::platform::wifi::scan().map(report)
 }
 
 #[cfg(target_os = "macos")]
@@ -447,9 +447,10 @@ pub mod location {
 
 #[cfg(not(target_os = "macos"))]
 pub mod location {
-    pub const SETTINGS_URL: &str = "";
+    pub const SETTINGS_URL: &str = if cfg!(windows) { "ms-settings:privacy-location" } else { "" };
+    /// The name needs no permission on Linux, and on Windows it is read a way that needs none.
     pub fn status() -> &'static str {
-        "off"
+        "allowed"
     }
     pub fn request() {}
 }
