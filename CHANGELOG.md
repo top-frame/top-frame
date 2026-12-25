@@ -16,7 +16,7 @@ features of its own.**
 - **Wi-Fi sign-in pages** that answer with the status made for them (511) are recognised.
 - VPN and Time Machine times are read in the hour that repeats when summer time ends.
 - **App data limits:** a limit you raise after its alert warns again when it is reached.
-- **Settings:** some choices, such as the side of the chevron, made macOS refuse the whole save. Messages like “Battery totals reset” show again,
+- **Settings:** some choices, such as the side of the chevron, made every later save fail. Messages like “Battery totals reset” show again,
   and Reset section in Menu bar also resets the menu order and the items shown only while active.
 - **Displays above each other:** opening an icon picks the one on the display you use, and a click on the upper menu bar no longer opens Notification Center.
 - **Keep every icon on a display** works at once for the display you are using.
