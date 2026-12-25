@@ -3808,6 +3808,7 @@ dependencies = [
  "chrono-tz",
  "core-foundation",
  "getrandom 0.4.4",
+ "glib",
  "io-kit-sys",
  "libc",
  "objc2",
@@ -3826,6 +3827,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-global-shortcut",
  "tokio",
+ "windows",
  "windows-sys 0.101.0",
 ]
 

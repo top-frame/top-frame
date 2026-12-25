@@ -3488,6 +3488,7 @@ fn spawn_sampler(app: AppHandle) {
                             || cfg.mode_auto.battery
                             || cfg.alerts.enabled && cfg.alerts.battery_low > 0
                             || has("batt")
+                            || cfg!(not(target_os = "macos")) && cfg.tray_number == "batt"
                             || aw.low_battery > 0
                             || aw.on_power
                             || aw.battery_above > 0
@@ -8920,6 +8921,8 @@ pub fn run() {
         tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("bw-async").enable_all().build().expect("tokio runtime");
     tauri::async_runtime::set(rt.handle().clone()); // `rt` lives until the process exits
 
+    #[cfg(target_os = "linux")]
+    glib::set_application_name("Top Frame");
     let app = tauri::Builder::default()
         // Preserve the existing launch-at-login registration across the app rename.
         .plugin(tauri_plugin_autostart::Builder::new().app_name("TopFrame").build())

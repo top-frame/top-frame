@@ -28,7 +28,8 @@ your machine" until you have run it.
 | Keep-awake trigger: external display | yes | yes (`QueryDisplayConfig`) | yes (`/sys/class/drm`) |
 | Bluetooth devices: keep-awake trigger and battery levels | yes | no; the trigger is not offered | yes: names from `bluetoothctl`, levels from `/sys/class/power_supply` for the devices that report one there |
 | Idle time (breaks reset after idle) | yes | yes (`GetLastInputInfo`) | yes where logind reports `IdleHint` (GNOME, KDE and most desktops); otherwise 0, so breaks need a manual reset |
-| Per-app network, Wi-Fi details | yes | no | no |
+| Wi-Fi name, signal, channel, nearby networks | yes | yes (WLAN API; the name through WinRT). No access point address, link speed or generation: Windows gives those only to apps allowed under Location. No on/off switch | yes with `iw` or NetworkManager installed. Scanning and the on/off switch need NetworkManager (`nmcli`) |
+| Per-app network | yes | no | no |
 | Temperatures and fans | yes | no (no hwmon-style reader yet) | yes, from `/sys/class/hwmon`; the card stays empty when the kernel exposes none |
 | Power rails and clocks | yes | no | no |
 | Hide and reveal menu bar icons | yes | not applicable | not applicable |
@@ -43,13 +44,14 @@ your machine" until you have run it.
 ## What the Windows and Linux builds do not have yet
 
 - **No menu bar.** Windows and Linux get one tray icon. On Windows its tooltip carries the same text the macOS
-  bar shows, and a click opens the dashboard. On Linux the tray protocol reports no clicks to Top Frame: a click
-  opens the menu. Starting Top Frame again opens the dashboard on both. Per-module tray items, folders and icon hiding are
+  bar shows, and a click opens the dashboard. On Linux the same readings stand as a
+  label beside the icon where the desktop shows one (GNOME with AppIndicator support; KDE leaves it out). The tray
+  protocol there reports no clicks to Top Frame: a click opens the menu. Settings › Menu bar › Tray icon puts the CPU
+  load, the memory in use or the battery level into the icon itself on both. Starting Top Frame again opens the dashboard on both. Per-module tray items, folders and icon hiding are
   macOS features.
-- **Sensors, Wi-Fi details, per-app network.** Power rails and clock speeds have no reader off macOS.
+- **Sensors, per-app network.** Power rails and clock speeds have no reader off macOS.
   Linux reads fans and temperatures from `/sys/class/hwmon`; Windows has no sensor reader yet. The
-  Wi-Fi name and signal and the per-app traffic table have no reader on these platforms yet. Those
-  dashboard cards stay empty.
+  per-app traffic table has no reader on these platforms yet. Those dashboard cards stay empty.
 - **Power control.** The charge limit, the lid action, scheduled power and the power helper are macOS only.
 - **Mac actions.** Dark mode, Finder toggles, Now Playing and Time Machine status are macOS only.
   The dashboard does not offer them on other platforms.
@@ -97,6 +99,11 @@ shows both.
   running (GNOME, and desktops that provide the same service); there the session is
   held by that one process instead, which blocks idle blanking but not a manual suspend. On other
   desktops the display may still sleep, and the status does not show the display block yet.
+- **Wi-Fi.** Since Windows 11 24H2 the WLAN API shares network names and nearby networks only with apps allowed under
+  Location, and the first such call makes Windows ask. The card uses the calls that need no permission; only the Scan
+  button makes the others. A channel number that exists at 2.4 or 5 GHz and at 6 GHz (1, 5, 9, 13, 149 and up) is
+  shown without a band. Linux runs `iw dev <interface> link`, at most every five seconds and only while something
+  shows or uses Wi-Fi; `nmcli` stands in where `iw` is missing, with the signal worked out from its percentage.
 - **Tray host (Linux).** The tray icon needs a StatusNotifier host on the session bus. KDE has one;
   GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension. Top Frame asks
   the bus (`gdbus`, or `dbus-send` when `gdbus` is missing), and asks again half a minute after a no, because
@@ -121,4 +128,4 @@ shows both.
 ## Helping
 
 Open an issue naming the feature and the platform. The next useful pieces are temperatures and fans on
-Windows, and Wi-Fi details on both.
+Windows, and per-app network traffic on both.

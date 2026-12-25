@@ -11,6 +11,23 @@ features of its own.**
 
 - **Modes that switch on by your own rules:** Gaming while a game runs, Work on the office Wi-Fi on weekdays, Battery Saver below 30%. The
   first rule that fits wins, Top Frame tells you three seconds before it switches, and Undo cancels it. Settings › Alerts › Automatic modes.
+- **Wi-Fi on Windows and Linux.** The Wi-Fi card (Customize on the Overview) shows the name, signal and channel, and lists nearby
+  networks. Linux also shows the link speed and has the on/off switch. Alerts, rules and the keep-awake trigger for a network by name
+  work with it. Windows asks for Location only if you press Scan; the card does without.
+- **The tray icon can be a live number** on Windows and Linux: CPU load, memory in use or the battery level. It turns red at 90%, or at
+  20% battery. Settings › Menu bar › Tray icon.
+- **Linux: the readings you pick for the menu bar stand beside the tray icon**, on desktops that show a label there (GNOME with the
+  AppIndicator extension, for example). Before, they showed up nowhere.
+
+### Fixed
+
+- **Disks have readable names on Windows and Linux.** Linux shows System, Backup or films instead of `/dev/nvme0n1p2`, leaves out the boot
+  partitions and lists a disk that is mounted twice once. Windows adds the drive letter.
+- **Linux: the Processes page lists programs, not their threads.** One browser could fill the whole memory list with rows of the same
+  size. Names longer than 15 letters are shown whole.
+- Settings and Customize no longer offer cards and modules that only a Mac can fill, such as Reminders, Focus and Time Machine,
+  and the Menu bar page no longer warns that there is “no room”.
+- A disk with a very long name no longer pushes its size out of the card.
 
 ## 5.1.2
 

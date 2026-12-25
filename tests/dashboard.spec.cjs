@@ -2306,11 +2306,41 @@ test("Windows and Linux leave out what needs macOS and use Ctrl", async ({ page 
   for (const c of ["top_net", "net_mon", "now_playing", "dns_info", "sys_toggles", "charge_get", "lid_status"]) expect(await page.evaluate((n) => window.__cmds.includes(n), c), c).toBe(false);
 });
 
+for (const os of ["windows", "linux"]) test(`the Wi-Fi card on ${os} shows the reading and never speaks of macOS`, async ({ page }) => {
+  await page.addInitScript((os) => { window.__os = os; }, os);
+  await answers(page, () => {
+    localStorage.setItem("bw-cards", ",");
+    const platform = { native: false, os: window.__os, system_stats: true, battery: true, wifi: true, bluetooth: false, icon_hiding: false, keep_awake: true, call_audio_triggers: false, charge_limit: false, lid_action: false, scheduled_power: false };
+    const wifi = { on: true, ssid: "Home", rssi: -58, noise: 0, tx_rate: 0, channel: 44, band: 5, name_access: "allowed", bssid: null, phy: "" };
+    window.__own = {
+      dash: async (args, next) => { const d = await next(); return { ...d, platform, snap: { ...d.snap, wifi: window.__idle ? { ...wifi, ssid: null, rssi: 0, channel: 0 } : wifi } }; },
+      wifi_scan: async (args, next) => ({ ...(await next()), name_access: "allowed" }),
+    };
+  });
+  await page.goto("/index.html#mock");
+  const card = page.locator('section[data-m="wifi"]');
+  await expect(card.getByText("Home", { exact: true })).toBeVisible();
+  // Customize offers what this platform can read, each with its own tick.
+  await page.getByRole("button", { name: "Customize", exact: true }).click();
+  const cards = page.locator(".ov-custom .mods").last();
+  for (const name of ["Bluetooth", "Time Machine", "Audio output"]) await expect(cards.getByLabel(name)).toBeHidden();
+  await expect(cards.getByLabel("Weather")).toBeChecked();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(card.getByText(/-58 dBm .*channel 44/)).toBeVisible();
+  // Windows has no switch to offer; Linux has one.
+  if (os === "windows") await expect(page.getByText("Off for")).toBeHidden(); else await expect(page.getByText("Off for")).toBeVisible();
+  await page.getByRole("button", { name: "Scan nearby networks" }).click();
+  await expect(page.getByText(/networks? found at/)).toBeVisible();
+  await expect(card.getByText(/macOS|Location|Control Center/).filter({ visible: true })).toHaveCount(0);
+  await page.evaluate(() => { window.__idle = true; });
+  await expect(page.getByText("Pick a network in the system's network menu")).toBeVisible();
+});
+
 test("Settings on Windows and Linux leaves out what needs macOS", async ({ page }) => {
   await answers(page, () => {
     localStorage.setItem("bw-adv", "1"); sessionStorage.setItem("bw-section", "hide");
     const platform = { native: false, os: "windows", wifi: false, bluetooth: false, icon_hiding: false, call_audio_triggers: false, charge_limit: false, lid_action: false };
-    window.__own = { dash: async (args, next) => ({ ...(await next()), platform }), update_check: () => ({ newer: true, latest: "v9.9.9", url: "https://example.com/v9.9.9" }) };
+    window.__own = { bar_fit: async (args, next) => ({ ...(await next()), unplaced: ["main"] }), dash: async (args, next) => ({ ...(await next()), platform }), update_check: () => ({ newer: true, latest: "v9.9.9", url: "https://example.com/v9.9.9" }) };
   });
   await page.goto("/index.html#mock-settings");
   await expect(page.locator(".nav", { hasText: "General" })).toBeVisible();
@@ -2334,6 +2364,19 @@ test("Settings on Windows and Linux leaves out what needs macOS", async ({ page 
   await page.locator(".nav", { hasText: "Menu bar" }).click();
   await expect(page.locator(".mods2 .modrow", { hasText: "Copy stats" })).toHaveCount(1); // folded until opened
   for (const name of ["Lid action", "Power bank mode", "Scheduled power", "Numbers only"]) await expect(page.locator(".mods2 .modrow", { hasText: name })).toHaveCount(0);
+  // Readings that only a Mac has are not offered as modules or cards.
+  await expect(page.getByRole("button", { name: "Add Weather" })).toHaveCount(1);
+  for (const name of ["Time Machine", "Reminders due", "Focus status", "Audio output", "Bluetooth batteries", "Camera and mic"]) await expect(page.getByRole("button", { name: "Add " + name })).toHaveCount(0);
+  await expect(page.getByText("when you point at the tray icon")).toBeVisible();
+  for (const text of ["Numbers only", "One item per module", "Separator strength"]) await expect(page.locator(".set", { hasText: text }).filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByLabel("CPU style")).toBeHidden();
+  await page.getByLabel("Tray icon").selectOption("cpu");
+  await expect.poll(async () => (await rpcIn(page)("settings_get")).tray_number).toBe("cpu");
+  await expect.poll(() => page.evaluate(() => window.__cmds.includes("bar_fit"))).toBe(true);
+  await expect(page.getByText("No room right now")).toBeHidden();
+  await page.locator(".nav", { hasText: "Dashboard" }).click();
+  await expect(page.getByLabel("Countdowns")).toHaveCount(1);
+  for (const name of ["Time Machine", "Calendar & Focus", "Audio output"]) await expect(page.getByLabel(name)).toHaveCount(0);
   // Updating itself needs the Mac app bundle: the download page is offered instead.
   await page.locator(".nav", { hasText: "About" }).click();
   await page.getByRole("button", { name: "Check for updates" }).click();

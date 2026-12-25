@@ -283,7 +283,9 @@ body.reordering .card, body.reordering .tile { cursor: grabbing !important; }
 .sub + .list, .msg + .list, .find + .list, .pill + .list, .ubars[hidden] + .list { margin-top: 8px; }
 .list + .mut.small, .kv + .mut.small { margin-top: 8px; }
 .vol + .vol { margin-top: 11px; }
-.vol .top { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
+.vol .top { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 13px; }
+.vol .top > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.vol .top > :last-child { flex: none; }
 /* A chip is a quiet word; it takes a colour only when something wants a look. */
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 600; background: var(--well); color: var(--fg2); }
 .chip.warn { background: var(--warn-w); color: var(--warn-t); }

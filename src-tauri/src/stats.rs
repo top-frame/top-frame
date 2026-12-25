@@ -579,6 +579,7 @@ fn same_volume_mount(existing: &Vol, mount: &str) -> bool {
 }
 
 /// The startup volume's name as macOS reports it; "Macintosh HD" only when that name is empty.
+#[cfg(any(target_os = "macos", test))]
 fn startup_name(root: &str) -> String {
     if root.is_empty() {
         "Macintosh HD".to_string()
@@ -598,10 +599,37 @@ fn startup_disk(disks: &Disks) -> Option<&sysinfo::Disk> {
     at(Path::new("/System/Volumes/Data")).or_else(|| at(Path::new("/")))
 }
 
+/// What a volume is called off macOS. Linux names the device (`/dev/nvme0n1p2`), so the folder it is
+/// mounted at says more; Windows gives the label, often empty and often the same for two drives.
+#[cfg(any(not(target_os = "macos"), test))]
+fn volume_name(label: &str, mount: &str, windows: bool) -> String {
+    if windows {
+        let drive = mount.trim_end_matches('\\');
+        return if label.is_empty() { drive.to_string() } else { format!("{label} ({drive})") };
+    }
+    match mount.rsplit('/').find(|part| !part.is_empty()) {
+        Some(folder) => folder.to_string(),
+        None => "System".to_string(),
+    }
+}
+
+/// The Linux boot partitions, and a device that is already listed: a btrfs system mounts one at `/`
+/// and at `/home`, and a bind mount repeats the one it shows.
+#[cfg(any(target_os = "linux", test))]
+fn linux_plumbing(device: &str, mount: &str, listed: &[(String, String)]) -> bool {
+    let boot = ["/boot", "/efi"].iter().any(|at| mount == *at || mount.strip_prefix(at).is_some_and(|rest| rest.starts_with('/')));
+    boot || device.starts_with("/dev/") && listed.iter().any(|(d, m)| d == device && m != mount)
+}
+
 fn volumes(disks: &Disks) -> Vec<Vol> {
     let mut out: Vec<Vol> = vec![];
+    #[cfg(target_os = "macos")]
     let root = disks.iter().find(|d| d.mount_point() == Path::new("/")).map(|d| d.name().to_string_lossy().into_owned());
+    #[cfg(target_os = "macos")]
     let startup = startup_name(&root.unwrap_or_default());
+    #[cfg(target_os = "linux")]
+    let mut listed: Vec<(String, String)> =
+        startup_disk(disks).map(|d| (d.name().to_string_lossy().into_owned(), "/".to_string())).into_iter().collect();
     for d in disks.iter() {
         let mount = d.mount_point().to_string_lossy().into_owned();
         // Hide the macOS system plumbing (VM, Preboot, snapshots, firmlinked duplicates of `/`).
@@ -609,10 +637,20 @@ fn volumes(disks: &Disks) -> Vec<Vol> {
         if plumbing || mount.starts_with("/private") || d.total_space() == 0 {
             continue;
         }
-        let mut name =
-            if mount == "/System/Volumes/Data" || mount == "/" { startup.clone() } else { d.name().to_string_lossy().into_owned() };
+        let label = d.name().to_string_lossy().into_owned();
+        #[cfg(target_os = "linux")]
+        {
+            if linux_plumbing(&label, &mount, &listed) {
+                continue;
+            }
+            listed.push((label.clone(), mount.clone()));
+        }
+        #[cfg(target_os = "macos")]
+        let mut name = if mount == "/System/Volumes/Data" || mount == "/" { startup.clone() } else { label };
+        #[cfg(not(target_os = "macos"))]
+        let mut name = volume_name(&label, &mount, cfg!(windows));
         if name.is_empty() {
-            name.clone_from(&mount); // a Windows drive without a label
+            name.clone_from(&mount);
         }
         // Mount paths distinguish two real volumes even when both are named "Untitled" and
         // report the same capacity. Only collapse duplicate reports of the same mount.
@@ -1323,11 +1361,34 @@ struct Usage<'a> {
     io: f64,
 }
 
+/// What the table reads. On Linux sysinfo lists the threads of a process as rows of their own unless told not to.
+fn table_kind() -> ProcessRefreshKind {
+    ProcessRefreshKind::nothing().with_cpu().with_disk_usage().without_tasks()
+}
+
+/// Linux cuts a process name at 15 bytes. The command line has the whole one, unless the process renamed itself.
+#[cfg(any(target_os = "linux", test))]
+fn whole_name(short: &str, cmdline: &[u8]) -> Option<String> {
+    let program = cmdline.split(|b| *b == 0).next().map(String::from_utf8_lossy)?;
+    let file = program.rsplit('/').next()?;
+    (short.len() == 15 && file.starts_with(short)).then(|| file.to_string())
+}
+
+fn process_name(p: &sysinfo::Process) -> String {
+    let name = p.name().to_string_lossy().into_owned();
+    #[cfg(target_os = "linux")]
+    if name.len() == 15 {
+        let cmdline = fs::read(format!("/proc/{}/cmdline", p.pid())).unwrap_or_default();
+        return whole_name(&name, &cmdline).unwrap_or(name);
+    }
+    name
+}
+
 impl Procs {
     pub fn new() -> Result<Self, String> {
         let mut p = Self { sys: System::new().map_err(|e| e.to_string())?, last: Instant::now() };
         // Prime once: the first real read then measures a delta, not each process's lifetime.
-        p.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_disk_usage());
+        p.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, table_kind());
         Ok(p)
     }
 
@@ -1344,7 +1405,7 @@ impl Procs {
     fn top_of(&mut self, n: usize, n_mem: usize) -> TopProcs {
         let dt = self.last.elapsed().as_secs_f64().max(0.2);
         self.last = Instant::now();
-        let kind = ProcessRefreshKind::nothing().with_cpu().with_disk_usage();
+        let kind = table_kind();
         #[cfg(not(target_os = "macos"))]
         let kind = kind.with_memory();
         self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
@@ -1369,7 +1430,6 @@ impl Procs {
 
     /// The row as shown, with the app it belongs to: its topmost ancestor below launchd.
     fn named(&self, u: &Usage) -> Proc {
-        let name = |p: &sysinfo::Process| p.name().to_string_lossy().into_owned();
         let parent = |p: &sysinfo::Process| p.parent().filter(|pp| pp.as_u32() > 1 && *pp != p.pid()).and_then(|pp| self.sys.process(pp));
         let mut group = u.process;
         for _ in 0..32 {
@@ -1378,10 +1438,10 @@ impl Procs {
         }
         Proc {
             pid: u.process.pid().as_u32(),
-            name: name(u.process),
+            name: process_name(u.process),
             parent_pid: u.process.parent().map(|pp| pp.as_u32()),
             group_pid: group.pid().as_u32(),
-            group_name: name(group),
+            group_name: process_name(group),
             start_secs: u.process.start_time(),
             cpu: u.cpu,
             mem: u.mem,
@@ -1461,6 +1521,56 @@ mod tests {
     fn renamed_startup_volume_keeps_its_name() {
         assert_eq!(startup_name("Work SSD"), "Work SSD");
         assert_eq!(startup_name(""), "Macintosh HD");
+    }
+
+    #[test]
+    fn a_name_linux_cut_short_is_restored() {
+        let whole = |short: &str, line: &[u8]| whole_name(short, line);
+        assert_eq!(whole("WebKitWebProces", b"/usr/lib/webkit/WebKitWebProcess\x007\x00").as_deref(), Some("WebKitWebProcess"));
+        assert_eq!(whole("bash", b"/bin/bash\x00"), None);
+        assert_eq!(whole("a-renamed-threa", b"/usr/bin/python3\x00x.py\x00"), None);
+        assert_eq!(whole("kworker/0:1-eve", b""), None);
+    }
+
+    /// Threads share their process's memory: listed as rows, they filled the memory list with one program.
+    #[test]
+    fn threads_are_not_listed_as_processes() {
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::Builder::new()
+            .name("not-a-process".into())
+            .spawn(move || {
+                let _ = wait.recv();
+            })
+            .expect("thread");
+        let top = Procs::new().expect("sysinfo").top_and_all_memory(5);
+        drop(stop);
+        let _ = thread.join();
+        assert!(top.mem.iter().any(|p| p.pid == std::process::id()));
+        assert!(top.mem.iter().all(|p| p.name != "not-a-process"));
+    }
+
+    #[test]
+    fn volumes_off_macos_are_named_after_their_folder_or_drive() {
+        assert_eq!(volume_name("/dev/nvme0n1p2", "/", false), "System");
+        assert_eq!(volume_name("/dev/sdb1", "/media/ada/Backup", false), "Backup");
+        assert_eq!(volume_name("nas:/export/films", "/mnt/films/", false), "films");
+        assert_eq!(volume_name("Windows", "C:\\", true), "Windows (C:)");
+        assert_eq!(volume_name("", "D:\\", true), "D:");
+    }
+
+    #[test]
+    fn boot_partitions_and_repeated_devices_are_not_listed() {
+        let listed = [("/dev/nvme0n1p3".to_string(), "/".to_string())];
+        for (device, mount) in
+            [("/dev/nvme0n1p1", "/boot/efi"), ("/dev/nvme0n1p2", "/boot"), ("/dev/nvme0n1p1", "/efi"), ("/dev/nvme0n1p3", "/home")]
+        {
+            assert!(linux_plumbing(device, mount, &listed), "{mount}");
+        }
+        for (device, mount) in
+            [("/dev/nvme0n1p3", "/"), ("/dev/sdb1", "/media/ada/boot"), ("tank/data", "/tank"), ("/dev/sda1", "/bootcamp")]
+        {
+            assert!(!linux_plumbing(device, mount, &listed), "{mount}");
+        }
     }
 
     #[test]
