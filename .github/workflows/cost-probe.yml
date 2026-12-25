@@ -1,0 +1,30 @@
+# Temporary, for this branch only: what the idle app and reading the log cost. Removed before merging.
+name: Cost probe
+on:
+  push:
+    branches: [claude/blissful-cerf-8ou4ci]
+    paths: [.github/workflows/cost-probe.yml, .github/cost-probe/**]
+permissions:
+  contents: read
+jobs:
+  log:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: swiftc -O -o noise .github/cost-probe/noise.swift && python3 .github/cost-probe/logcost.py
+  idle:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: |
+          cargo build --release --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked
+          curl -sSfL --retry 3 -o app.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/v5.0.5/Top-Frame-5.0.5-macOS.zip"
+          ditto -x -k app.zip published
+      - run: python3 .github/cost-probe/cost.py src-tauri/target/release/barwatch published/Barwatch.app/Contents/MacOS/barwatch pictures

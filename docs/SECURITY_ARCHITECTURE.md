@@ -48,6 +48,9 @@ window closes. It is not the source of truth for anything — it asks the tray.
   the command line are the only ways in. Disarming, skipping and cancelling are allowed because they
   only reduce risk.
 - The **command line** (`topframe …`) is a thin client that uses the same socket.
+- The **actions in the Shortcuts app** (`src-tauri/actions`) are another one: a small extension that macOS starts only
+  while a shortcut runs one of them. It is sandboxed, and the one thing it may reach outside is this socket. It offers
+  only actions about menu bar icons.
 
 ## The power helper
 
@@ -100,6 +103,11 @@ session ends, when Top Frame quits or crashes, and at every start of the helper.
   **private macOS 27 API**
   (`MenuBarClientCore` assessment mode) loaded with `dlopen` through the Objective-C runtime. Every selector
   is checked before it is sent. The assertion belongs to the tray process, so it ends with it.
+- **Opening an icon's menu, moving an icon and Notification Center** need **Accessibility**, which Top Frame asks for the
+  first time you use one of them. With it Top Frame reads where the icons are and clicks or ⌘-drags one icon at a time.
+  A `topframe://` link cannot open an icon, because a click can do anything that icon's app does.
+- **Live Activities** are noticed by reading one kind of message of one macOS process in its log, only while one of
+  macOS's own items is hidden and the setting is on. Nothing of it is kept.
 - **Charge limit** loads a private framework in a **short-lived child process**, never in the menu bar
   process, and only when you change the limit.
 - **The password is never stored.** Top Frame does not keep your password anywhere, and never types

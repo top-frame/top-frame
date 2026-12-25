@@ -27,6 +27,8 @@ and Settings › Menu bar. Nothing new runs in the background unless you switch 
   opens with a click where the clock was, or with a shortcut.
 - **Looks:** three more chevron styles (wide, dot, small dot), the chevron at the right end, icon spacing from 1 to 28 px.
 - **The right-click menu** opens on every item, not only the first, and you choose its order.
+- **Thirteen actions in the Shortcuts app:** show or hide icons, show or open one, move one, get and set the layout, add or
+  remove a separator, search, and more. macOS starts them only while a shortcut runs.
 - **Commands and links:** `open-icon`, `show-icon`, `icons`, `notification-center`, `reveal-always`, `reveal-on`,
   `move … before|after …`, and `separator add after …`.
 
@@ -36,8 +38,6 @@ and Settings › Menu bar. Nothing new runs in the background unless you switch 
   first use one of them. Everything else works without.
 - Not taken over: Dimble's sliding and fading animations. They are pictures drawn over the menu bar, need Screen Recording,
   and cost graphics power on every reveal.
-- Not possible here: actions of its own in the Shortcuts app, which need Apple's Swift tools and a paid signature. Use the
-  commands above with "Run Shell Script".
 
 ## 5.0.6
 

@@ -44,7 +44,7 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | Order the real icons | 🟡 from Settings or `topframe move A after B` (5.1, needs Accessibility); not put back by itself when macOS shifts one |
 | Icons that come back when they matter | ✅ Battery and Wi-Fi rules (5.1) |
 | Keep Live Activities | ✅ 5.1: macOS shows them next to the clock while they run, with its own items (needs an administrator account) |
-| Shortcuts actions, `dimble://` links | ✅ CLI and `topframe://` links for every one of them: layout get / set, move (also next to another icon), separators, show or open an icon, search (use them from Shortcuts with "Open URLs" or "Run Shell Script"); no own actions in the Shortcuts app |
+| Shortcuts actions, `dimble://` links | ✅ thirteen Shortcuts actions (5.1), a command line and `topframe://` links: layout get / set, move (also next to another icon), separators, show or open an icon, search |
 | Per-display behavior | ✅ readings per display in 5.0; a display can show every icon in 5.1 |
 | Built-in replacements (media, AirDrop, camera pill, focus…) | ✅ Siri, Quick Note, media keys, Notification Center, your Shortcuts by folder and a user switcher (5.1), AirDrop, Lock screen, Shortcut buttons, keep-awake and timer, Now Playing (Music, Spotify), a ● CAM / MIC privacy indicator (text, not a notch pill); the current Focus in 5.0 (needs Full Disk Access) |
 | Separators, app launchers | ✅ |

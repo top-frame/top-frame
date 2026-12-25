@@ -357,7 +357,7 @@ Feature-by-feature tables against **Dimble, PingBar, Stats, iStat Menus, Ampheta
 <details>
 <summary><b>Command line and <code>topframe://</code> URLs</b></summary>
 
-Everything is scriptable for Shortcuts, Raycast or BetterTouchTool:
+Thirteen actions about menu bar icons are in the Shortcuts app under **Top Frame** (macOS 14 and later). Everything else is scriptable too, also from Raycast or BetterTouchTool:
 
 ```bash
 topframe toggle | hide | reveal | reveal-all | reveal-always | open | settings

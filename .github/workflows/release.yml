@@ -161,6 +161,9 @@ jobs:
       - name: Build the universal app and sign it
         run: npx tauri build --target universal-apple-darwin --bundles app -- --locked
 
+      - name: Add the actions for the Shortcuts app
+        run: scripts/make-actions.sh "src-tauri/target/universal-apple-darwin/release/bundle/macos/$(jq -r .productName src-tauri/tauri.conf.json).app"
+
       - name: Verify the app
         run: |
           app_name="$(jq -r .productName src-tauri/tauri.conf.json)"
