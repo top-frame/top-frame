@@ -262,13 +262,15 @@ mod imp {
             (!s.is_null()).then_some(Self(s))
         }
 
-        /// `clicks`: how many in a row, 0 for a drag. The clock ignores a click that does not say it is one.
+        /// `clicks`: how many in a row, 0 to leave that to macOS: it takes no drag whose press says it is no click.
         fn mouse(&self, kind: u32, (x, y): (f64, f64), button: u32, flags: u64, clicks: i64) {
             // SAFETY: a live source; the event is posted and released once.
             unsafe {
                 let e = CGEventCreateMouseEvent(self.0, kind, Point { x, y }, button);
                 if !e.is_null() {
-                    CGEventSetIntegerValueField(e, CLICK_STATE, clicks);
+                    if clicks > 0 {
+                        CGEventSetIntegerValueField(e, CLICK_STATE, clicks);
+                    }
                     CGEventSetFlags(e, flags);
                     CGEventPost(0, e);
                     CFRelease(e);
