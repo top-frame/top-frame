@@ -1,9 +1,9 @@
 {
   "id": "daylight",
   "name": "Daylight",
-  "description": "Sunrise, sunset and the daylight left today for your city. From Open-Meteo, no key needed.",
+  "description": "Sunrise, sunset and the daylight left today for your city. Asks Open-Meteo once where it is.",
   "entry": "daylight.sh",
-  "refreshSeconds": 900,
+  "refreshSeconds": 300,
   "timeoutSeconds": 10,
   "environment": [
     "DAYLIGHT_LOCATION"
@@ -11,6 +11,12 @@
   "plainSettings": [
     "DAYLIGHT_LOCATION"
   ],
+  "settingInfo": {
+    "DAYLIGHT_LOCATION": {
+      "label": "City",
+      "hint": "For example Berlin, or Paris, Texas"
+    }
+  },
   "permissions": {
     "network": true
   },

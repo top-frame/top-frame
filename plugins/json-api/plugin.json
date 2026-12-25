@@ -8,12 +8,31 @@
   "environment": [
     "JSON_API_URL",
     "JSON_API_PATH",
-    "JSON_API_UNIT"
+    "JSON_API_UNIT",
+    "JSON_API_TOKEN"
   ],
   "plainSettings": [
     "JSON_API_PATH",
     "JSON_API_UNIT"
   ],
+  "settingInfo": {
+    "JSON_API_URL": {
+      "label": "Web address",
+      "hint": "One that answers with JSON, starting with http:// or https://"
+    },
+    "JSON_API_PATH": {
+      "label": "Where the value is",
+      "hint": "With dots, for example data.temperature or items.0.name"
+    },
+    "JSON_API_UNIT": {
+      "label": "Unit",
+      "hint": "Optional. Text after the value, for example °C"
+    },
+    "JSON_API_TOKEN": {
+      "label": "Access token",
+      "hint": "Optional. Sent as a bearer token, or write a whole header such as X-API-Key: abc123"
+    }
+  },
   "permissions": {
     "network": true
   },

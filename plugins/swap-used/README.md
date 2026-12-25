@@ -10,7 +10,7 @@ Turn it on in **Settings › Plugins**. It refreshes every 1 minute.
 Swap 1.2 GB
 ---
 1.2 GB used of 2.0 GB set aside on disk
-Written to swap since the last restart: 52311 pages
+Written to swap since the last restart: 817 MB
 ```
 
 ## Good to know

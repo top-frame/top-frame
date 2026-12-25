@@ -66,7 +66,7 @@ honours it with a closed lid only on AC power with an external display. To cover
 a display, a session you start yourself also asks the helper to switch sleep off
 (`pmset disablesleep`), if *Also with the lid closed* is on, which it is at first. The first such
 session therefore shows one password dialog. If you decline, the option is switched off and keep awake
-goes on without it. Sessions that start by themselves never show the dialog. Normal sleep returns when the
+goes on without it. Sessions that start by themselves, or from a `topframe://` link, never show the dialog. Normal sleep returns when the
 session ends, when Top Frame quits or crashes, and at every start of the helper.
 
 - **Installed once, with one administrator password.** After that, these features need no password.

@@ -47,14 +47,27 @@ pub fn system_number(item: &str) -> Option<i32> {
     SYSTEM.iter().find(|(_, names)| names.iter().any(|n| name.starts_with(n))).map(|(i, _)| *i)
 }
 
-/// The icon to use for `app` or macOS's item `system`: the one on the display at `x` if there are several.
+/// Whether an icon is on the display with these bounds. Displays can sit above each other, so the left edge alone
+/// does not tell.
+fn is_on(i: &Icon, [x, y, w, h]: [f64; 4]) -> bool {
+    i.frame[0] >= x && i.frame[0] < x + w && i.frame[1] >= y && i.frame[1] < y + h
+}
+
+/// Whether a menu bar click at `p` on `display` hit macOS's item `system`. The bar is a little higher than its icons.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn hits(icons: &[Icon], system: i32, p: (f64, f64), display: [f64; 4]) -> bool {
+    let here = |i: &Icon| p.0 >= i.frame[0] && p.0 < i.frame[0] + i.frame[2] && p.1 < i.frame[1] + i.frame[3] + 4.0;
+    icons.iter().any(|i| system_number(&i.item) == Some(system) && is_on(i, display) && here(i))
+}
+
+/// The icon to use for `app` or macOS's item `system`: the one on `display` if there are several.
 pub fn find<'a>(icons: &'a [Icon], app: &str, system: Option<i32>, display: Option<[f64; 4]>) -> Option<&'a Icon> {
     let mut all = icons.iter().filter(|i| match system {
         Some(n) => !i.item.is_empty() && system_number(&i.item) == Some(n),
         None => i.item.is_empty() && i.app == app,
     });
     let first = all.next()?;
-    let here = |i: &&Icon| display.is_some_and(|[x, _, w, _]| i.frame[0] >= x && i.frame[0] < x + w);
+    let here = |i: &&Icon| display.is_some_and(|d| is_on(i, d));
     if here(&first) {
         return Some(first);
     }
@@ -71,7 +84,7 @@ pub fn id_of(icon: &Icon) -> Option<String> {
 
 /// The icons of one display from left to right.
 pub fn in_order(icons: &[Icon], display: Option<[f64; 4]>) -> Vec<&Icon> {
-    let on = |i: &&Icon| display.is_none_or(|[x, y, w, h]| i.frame[0] >= x && i.frame[0] < x + w && i.frame[1] >= y && i.frame[1] < y + h);
+    let on = |i: &&Icon| display.is_none_or(|d| is_on(i, d));
     let mut all: Vec<&Icon> = icons.iter().filter(on).collect();
     all.sort_by(|a, b| a.frame[0].total_cmp(&b.frame[0]));
     all
@@ -473,6 +486,20 @@ mod tests {
         assert_eq!(find(&all, "", Some(6), second).unwrap().frame[0], 1000.0, "it is only on the other one");
         assert!(find(&all, "com.b", None, None).is_none());
         assert_eq!(all[0].middle(), (915.0, 12.0));
+    }
+
+    #[test]
+    fn displays_above_each_other_are_told_apart() {
+        let on =
+            |item: &str, x: f64, y: f64| Icon { frame: [x, y, 30.0, 24.0], ..icon(if item.is_empty() { "com.a" } else { "" }, item, x) };
+        let (main, above) = ([0.0, 0.0, 1500.0, 900.0], [0.0, -1000.0, 1800.0, 1000.0]);
+        let all = [on("", 900.0, 0.0), on("", 1200.0, -1000.0), on("com.apple.menuextra.clock", 1400.0, 0.0)];
+        assert_eq!(find(&all, "com.a", None, Some(above)).unwrap().frame[1], -1000.0);
+        assert_eq!(find(&all, "com.a", None, Some(main)).unwrap().frame[1], 0.0);
+        assert!(hits(&all, 2, (1410.0, 0.0), main), "the pointer pushed against the top edge");
+        assert!(hits(&all, 2, (1410.0, 26.0), main));
+        assert!(!hits(&all, 2, (1300.0, 10.0), main), "beside the clock");
+        assert!(!hits(&all, 2, (1410.0, -990.0), above), "the bar above has something else there");
     }
 
     #[test]

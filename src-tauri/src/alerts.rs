@@ -67,7 +67,9 @@ pub struct Engine {
     cpu_since: Option<u64>,
     /// Last evaluation: a long gap (paused, asleep, alerts off) restarts the sustained-CPU clock.
     last_eval: u64,
-    captive_was_portal: bool,
+    /// The notice for the current sign-in page, or stretch of throttling, went out.
+    captive_said: bool,
+    thermal_said: bool,
     /// Today's traffic was over the data limit at the last check: the alert fires once per crossing,
     /// so it comes again the day after (the counters reset at midnight), not 24 h after the last one.
     data_was_over: bool,
@@ -79,7 +81,6 @@ pub struct Engine {
     last_ssid: Option<String>,
     /// VPN up at the last look; `None` before the first.
     vpn_was: Option<bool>,
-    thermal_was: u8,
     /// Seconds since the last keyboard or mouse input, set by the caller before `evaluate`.
     pub idle_s: f64,
     /// When the current stretch at the Mac began (break reminder).
@@ -192,11 +193,11 @@ impl Engine {
             // so switching back on fires only for changes made after that.
             self.cpu_since = None;
             self.work_since = None;
-            self.captive_was_portal = v.captive.state == "portal";
+            self.captive_said = v.captive.state == "portal";
             self.data_was_over = over_data(cfg, s);
             self.last_ssid = s.wifi.as_ref().and_then(|w| w.ssid.clone());
             self.vpn_was = Some(s.vpn.is_some());
-            self.thermal_was = s.thermal;
+            self.thermal_said = s.thermal >= 2;
             self.fan_stall_run = 0;
             return out;
         }
@@ -301,10 +302,9 @@ impl Engine {
         }
         if cfg.captive {
             let portal = v.captive.state == "portal";
-            if portal && !self.captive_was_portal {
-                push(self, "captive", "Captive portal", "This network wants you to sign in.".into());
-            }
-            self.captive_was_portal = portal;
+            // Only a notice that went out counts as said: one the cooldown held back comes when it is over.
+            self.captive_said =
+                portal && (self.captive_said || push(self, "captive", "Captive portal", "This network wants you to sign in.".into()));
         }
         let data_over = over_data(cfg, s);
         let data_crossed = data_over && !self.data_was_over;
@@ -374,15 +374,15 @@ impl Engine {
         } else {
             self.vpn_was = None;
         }
-        if cfg.thermal && s.thermal >= 2 && self.thermal_was < 2 {
-            push(
-                self,
-                "thermal",
-                "Your Mac is slowing down to cool off",
-                "macOS reports a serious thermal state: performance is throttled.".into(),
-            );
-        }
-        self.thermal_was = s.thermal;
+        self.thermal_said = s.thermal >= 2
+            && (self.thermal_said
+                || !cfg.thermal
+                || push(
+                    self,
+                    "thermal",
+                    "Your Mac is slowing down to cool off",
+                    "macOS reports a serious thermal state: performance is throttled.".into(),
+                ));
         if cfg.break_min > 0 {
             if self.idle_s >= 300.0 {
                 self.work_since = None; // away for five minutes: that was a break
@@ -501,7 +501,7 @@ fn notifier(title: &str, body: &str, sound: &str) -> std::process::Command {
 }
 
 pub fn notify_named(title: &str, body: &str, sound: &str) {
-    let mut cmd = notifier(title, body, sound);
+    let mut cmd = notifier(&crate::platform::wording(title), &crate::platform::wording(body), sound);
     match crate::platform::proc::no_window(&mut cmd)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -938,6 +938,21 @@ mod tests {
         let portal = ping::View { captive: ping::Captive { state: "portal".into(), url: None }, ..Default::default() };
         assert_eq!(e.evaluate(30, &cfg, &s, &portal, None)[0].key, "captive");
         assert!(e.evaluate(31, &cfg, &s, &portal, None).is_empty()); // edge-triggered
+    }
+
+    #[test]
+    fn a_second_portal_or_throttling_waits_for_the_cooldown_and_is_not_lost() {
+        let (mut e, mut cfg) = (Engine::default(), on());
+        (cfg.captive, cfg.thermal) = (true, true);
+        let (open, cool) = (ping::View::default(), Snapshot::default());
+        let portal = ping::View { captive: ping::Captive { state: "portal".into(), url: None }, ..Default::default() };
+        let hot = Snapshot { thermal: 2, ..Default::default() };
+        assert_eq!(e_keys(&mut e, 0, &cfg, &hot, &portal), ["captive", "thermal"]);
+        assert!(e_keys(&mut e, 60, &cfg, &cool, &open).is_empty());
+        // Another network's sign-in page, and hot again, inside the ten minutes of the first notice.
+        assert!(e_keys(&mut e, 120, &cfg, &hot, &portal).is_empty());
+        assert_eq!(e_keys(&mut e, 700, &cfg, &hot, &portal), ["captive", "thermal"], "still so once the cooldown is over");
+        assert!(e_keys(&mut e, 9000, &cfg, &hot, &portal).is_empty(), "each stretch is announced once");
     }
 
     /// A Snapshot with a battery parked on AC at `percent` and a cycles report showing a stretch.

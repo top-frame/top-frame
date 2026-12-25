@@ -19,11 +19,11 @@ Up 14 ms
 
 | Setting | What it does |
 | --- | --- |
-| `CHECK_HOST` | Host name or IP address. Default `1.1.1.1` |
-| `CHECK_PORT` | Port, for example `22` for SSH or `443` for a website. Default `443` |
+| Server (`CHECK_HOST`) | Host name, IP address, or a web address you paste. Default `1.1.1.1` |
+| Port (`CHECK_PORT`) | Port, for example `22` for SSH or `443` for a website. Default: the one in the address, or `443` |
 
 ## Good to know
 
-- It opens one TCP connection per minute and closes it at once. That proves something is listening, not that the service behind it is healthy.
+- It opens one TCP connection per minute and closes it at once. That proves something is listening, not that the service behind it is healthy. For a website, Website check also sees errors.
 - The last five results are kept in the plugin's own cache.
 - For ping history with loss and jitter, use Ping in Top Frame's Network tab.

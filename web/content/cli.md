@@ -39,6 +39,7 @@ Scripts, Shortcuts and other apps do not know this name. Use the full path `"/Ap
 - `topframe reveal-on hover|click [on|off]`: whether hovering the menu bar, or a click on its empty space, brings hidden icons back. Without `on` or `off` it switches. Example: `$ topframe reveal-on hover off`.
 - `topframe folder [list|cycle|open NAME]`: inspect or open a menu bar folder. Example: `$ topframe folder list`.
 - `topframe snapshot [list|save NAME|restore NAME|delete NAME]`: manage menu bar layout snapshots. Example: `$ topframe snapshot save before-meeting`.
+- `topframe snapshot use NAME|auto|status`: switch to a saved layout without changing your settings, let your rules choose again, or print the layout in use. Example: `$ topframe snapshot use Travel`. Expected output: `{"by": "hand", "name": "Travel"}`.
 
 An `<icon>` is an app's name, its bundle id, a short name you gave it, or one of macOS's own: `battery`, `bluetooth` (or `bt`), `clock`, `displays`, `keyboard`, `sound`, `wifi`, `screen mirroring`, `control center`.
 

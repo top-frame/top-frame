@@ -29,7 +29,7 @@ printf -- '---\n'
 if [ "$sip_state" = on ]; then
   printf 'System Integrity Protection: on\n'
 elif [ "$sip_state" = off ]; then
-  printf 'System Integrity Protection: off\n'
+  printf 'System Integrity Protection: off | color=red\nTo turn it on, run csrutil enable in macOS Recovery\n'
 elif [ "$sip_state" = custom ]; then
   printf 'System Integrity Protection: custom configuration\n'
 else
@@ -38,7 +38,7 @@ fi
 if [ "$gk_state" = on ]; then
   printf 'Gatekeeper: on\n'
 elif [ "$gk_state" = off ]; then
-  printf 'Gatekeeper: off\n'
+  printf 'Gatekeeper: off | color=red\n'
 else
   printf 'Gatekeeper: not reported\n'
 fi

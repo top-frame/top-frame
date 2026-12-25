@@ -27,9 +27,11 @@ pub struct Moment {
     /// Icons shown on their own until the next hide: apps, and items of macOS by number.
     pub apps: Vec<String>,
     pub system: Vec<i32>,
+    /// Icons whose own condition holds (`hide.icon_when`), by icon id.
+    pub icons: Vec<String>,
 }
 
-static NOW: Mutex<Moment> = Mutex::new(Moment { battery: false, wifi: false, apps: vec![], system: vec![] });
+static NOW: Mutex<Moment> = Mutex::new(Moment { battery: false, wifi: false, apps: vec![], system: vec![], icons: vec![] });
 /// The pointer is on a display where every icon stays (`hide.show_on`).
 static SHOWN_HERE: AtomicBool = AtomicBool::new(false);
 
@@ -55,8 +57,22 @@ pub fn alone() -> bool {
     !now.apps.is_empty() || !now.system.is_empty()
 }
 
+/// Notes the icons whose own condition holds. True when that changes something.
+pub fn matter(icons: Vec<String>) -> bool {
+    let mut now = lock(&NOW);
+    let changed = now.icons != icons;
+    now.icons = icons;
+    changed
+}
+
 pub fn shown_here() -> bool {
     SHOWN_HERE.load(Relaxed)
+}
+
+/// Whether the pointer's display has to be looked at: it is another one than last time, or the setting names other
+/// displays now. Before, a change for the display in use did nothing until the pointer had been on another one.
+pub fn look_again(last: &Option<(u32, Vec<String>)>, at: Option<u32>, show_on: &[String]) -> bool {
+    at.is_some_and(|at| last.as_ref().is_none_or(|(id, list)| *id != at || list != show_on))
 }
 
 /// Notes the display the pointer is on. True when that changes what is shown.
@@ -110,7 +126,13 @@ pub fn look(cfg: &HideSettings, battery: Option<&Battery>, wifi: impl FnOnce() -
 
 /// The rules with the icons that matter right now moved to Visible.
 pub fn apply(mut rules: HideSettings, now: &Moment) -> HideSettings {
-    let mut system = now.system.clone();
+    let (mut system, mut apps) = (now.system.clone(), now.apps.clone());
+    for id in &now.icons {
+        match id.strip_prefix("sys:") {
+            Some(n) => system.extend(n.parse::<i32>().ok()),
+            None => apps.push(id.clone()),
+        }
+    }
     system.extend([(now.battery, BATTERY), (now.wifi, WIFI)].iter().filter(|(on, _)| *on).map(|(_, i)| *i));
     for i in system {
         rules.system_always_hidden.retain(|s| *s != i);
@@ -118,7 +140,7 @@ pub fn apply(mut rules: HideSettings, now: &Moment) -> HideSettings {
             rules.system_items.push(i);
         }
     }
-    for id in &now.apps {
+    for id in &apps {
         rules.hidden.retain(|h| h != id);
         rules.always_hidden.retain(|h| h != id);
         if !rules.visible.contains(id) {
@@ -134,6 +156,16 @@ mod tests {
 
     fn battery(percent: f32, plugged: bool, charging: bool) -> Option<Battery> {
         Some(Battery { percent, plugged, charging, ..Battery::default() })
+    }
+
+    #[test]
+    fn a_changed_setting_counts_for_the_display_in_use() {
+        let (one, two) = (vec!["Studio Display".to_string()], vec!["Studio Display".to_string(), "Built-in".to_string()]);
+        assert!(look_again(&None, Some(1), &one));
+        assert!(!look_again(&Some((1, one.clone())), Some(1), &one), "nothing changed");
+        assert!(look_again(&Some((1, one.clone())), Some(2), &one), "the pointer moved");
+        assert!(look_again(&Some((1, one.clone())), Some(1), &two), "the display in use was ticked");
+        assert!(!look_again(&Some((1, one)), None, &two), "no display under the pointer");
     }
 
     #[test]
@@ -174,11 +206,21 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(apply(rules.clone(), &Moment::default()), rules);
-        let now = Moment { battery: true, wifi: true, apps: vec!["com.b".into()], system: vec![8] };
+        let now = Moment { battery: true, wifi: true, apps: vec!["com.b".into()], system: vec![8], icons: vec![] };
         let shown = apply(rules, &now);
         assert_eq!(shown.system_items, vec![2, 8, BATTERY, WIFI]);
         assert_eq!(shown.system_always_hidden, Vec::<i32>::new());
         assert_eq!((shown.visible, shown.hidden, shown.always_hidden), (vec!["com.b".into()], vec!["com.a".into()], vec!["com.c".into()]));
+    }
+
+    #[test]
+    fn an_icon_with_its_own_condition_counts_as_visible() {
+        let rules =
+            HideSettings { hidden: vec!["com.a".into()], system_items: vec![2], system_always_hidden: vec![0], ..Default::default() };
+        let now = Moment { icons: vec!["com.a".into(), "sys:0".into()], ..Moment::default() };
+        let shown = apply(rules, &now);
+        assert_eq!((shown.visible, shown.hidden), (vec!["com.a".to_string()], vec![]));
+        assert_eq!((shown.system_items, shown.system_always_hidden), (vec![2, 0], vec![]));
     }
 
     #[test]

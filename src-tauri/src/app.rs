@@ -7,11 +7,11 @@
 
 use crate::{
     agents, alerts, audio, axbar, bar, battins, btbatt, calibration, charge, clipboard, cycles, dns, dvr, energy, fmt, hide, history,
-    insights, iokit, itemmenu, layouts, lid, liveact, mcp, modes, moments, mouse, nethist, netmon, network_tools, personal, ping,
+    hotspot, insights, iokit, itemmenu, layouts, lid, liveact, mcp, modes, moments, mouse, nethist, netmon, network_tools, personal, ping,
     ping::lock,
-    plugins, profiles, rpc, rules, schedule, scratchpad,
+    plan, plugins, profiles, rpc, rules, schedule, scratchpad,
     settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
-    stats, switches, system, timeline, timemachine, tools, ui, vpn, weather, webhook, wifi,
+    stats, switches, system, timeline, timemachine, tools, ui, vpn, weather, webhook, when, wifi,
 };
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
@@ -164,6 +164,8 @@ pub struct AppState {
     /// it every tick.
     derived_cfg: Mutex<Option<DerivedCfg>>,
     external_layout: AtomicBool,
+    /// The layout and icons the conditions ask for (`when`), and the layout picked by hand.
+    when: Mutex<when::Rt>,
     /// The display hosting the menu bar (#265), by name. Empty = no per-display rule. Written on
     /// the main thread by `watch_display`; the sampler reads it to pick the bar's item list.
     display: Mutex<String>,
@@ -227,7 +229,7 @@ struct Pomo {
 /// address again and make a stale entry look like a hit.
 struct DerivedCfg {
     base: Arc<Settings>,
-    layout: bool,
+    layout: String,
     /// The menu-bar display the answer was derived for (#265); part of the memo key.
     display: String,
     mode: Option<modes::Mode>,
@@ -679,6 +681,8 @@ struct AwakeRt {
     why: String,
     /// The password dialog was cancelled: this session runs without lid-closed mode.
     lid_refused: bool,
+    /// Started by a `topframe://` link, which any web page can open: it never brings up the password dialog.
+    from_link: bool,
     /// Why the last start failed; cleared by a successful start or when the trigger condition clears.
     start_error: Option<String>,
 }
@@ -723,13 +727,16 @@ fn sync_awake_menu(st: &AppState) {
     }
 }
 
+/// The menu's keep-awake switch.
+const AWAKE_LABEL: &str = if cfg!(target_os = "macos") { "Keep Mac awake" } else { "Keep awake" };
+
 /// "Keep Mac awake · 25 min left" while a timed session runs.
 fn sync_awake_text(st: &AppState) {
     sync_awake_clock(st);
     let Some(m) = st.menu.get() else { return };
     let text = awake_left(st).map_or_else(
-        || "Keep Mac awake".to_string(),
-        |s| format!("Keep Mac awake · {} left, until {}", span(s), (Local::now() + chrono::TimeDelta::seconds(s as i64)).format("%H:%M")),
+        || AWAKE_LABEL.to_string(),
+        |s| format!("{AWAKE_LABEL} · {} left, until {}", span(s), (Local::now() + chrono::TimeDelta::seconds(s as i64)).format("%H:%M")),
     );
     if menu_changed(&m.awake_text, &text, false) {
         let _ = m.awake.set_text(&text);
@@ -759,6 +766,12 @@ fn want_nosleep(st: &AppState) -> bool {
     // A stopped session (manual stop, low battery, too hot) must also release lid-closed
     // sleep prevention for the agent trigger (Astra A2 F5).
     !rt.lid_refused && (awake_lid && rt.active && !rt.by_trigger || agent_lid && rt.active && !rt.blocked && rt.agents.working(idle))
+}
+
+/// Whether a session may install the power helper, which shows the password dialog. Only one you started
+/// yourself does; triggers and links only use a helper that is already there.
+fn may_install_helper(awake_lid: bool, rt: &AwakeRt) -> bool {
+    awake_lid && rt.active && !rt.by_trigger && !rt.from_link
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -876,11 +889,9 @@ fn sync_nosleep(app: &AppHandle) {
         return; // installed but restarting: launchd brings it back, the next tick retries
     }
     // A session the user started with "Also with the lid closed" on installs the helper now (one
-    // password dialog); triggers never ask, they only use a helper that is already there.
-    let manual = lock(&st.cfg).awake.lid && {
-        let rt = lock(&st.awake_rt);
-        rt.active && !rt.by_trigger
-    };
+    // password dialog); triggers and links never ask, they only use a helper that is already there.
+    let awake_lid = lock(&st.cfg).awake.lid;
+    let manual = may_install_helper(awake_lid, &lock(&st.awake_rt));
     if !lock(&st.lid).armed && !manual {
         lock(&st.awake_rt).lid_refused = true;
         return;
@@ -2181,6 +2192,10 @@ fn awake_hold(st: &AppState, secs: Option<u64>, display: bool) -> Result<(), Str
 
 /// `display`: also keep the screen on. Background work (an agent, a download) lets it sleep.
 fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, display: bool) {
+    awake_begin(app, secs, by_trigger, display, false);
+}
+
+fn awake_begin(app: &AppHandle, secs: Option<u64>, by_trigger: bool, display: bool, from_link: bool) {
     let st = app.state::<AppState>();
     let notify = lock(&st.cfg).awake.notify;
     if let Err(e) = awake_hold(&st, secs, display) {
@@ -2203,6 +2218,7 @@ fn awake_start_with(app: &AppHandle, secs: Option<u64>, by_trigger: bool, displa
         }
         rt.active = true;
         rt.by_trigger = by_trigger;
+        rt.from_link = from_link;
         rt.display = display;
         rt.end = secs.map(|s| Instant::now() + Duration::from_secs(s));
         if !by_trigger {
@@ -2418,11 +2434,37 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
 /// The plain on switch uses the default session length from the settings.
 fn awake_set(app: &AppHandle, on: bool) {
     if on {
-        let m = u64::from(lock(&app.state::<AppState>().cfg).awake.default_minutes);
-        awake_start(app, (m > 0).then_some(m * 60), false);
+        awake_start(app, awake_default_secs(app), false);
     } else {
         awake_stop(app);
     }
+}
+
+/// The length of a session started without one; `None` runs until stopped.
+fn awake_default_secs(app: &AppHandle) -> Option<u64> {
+    let m = u64::from(lock(&app.state::<AppState>().cfg).awake.default_minutes);
+    (m > 0).then_some(m * 60)
+}
+
+/// `topframe://awake`: the same as the command, but the session never asks for the password.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn awake_link(app: &AppHandle, arg: &str) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    let secs = match awake_cmd(arg)? {
+        AwakeCmd::Off => {
+            awake_stop(app);
+            return Ok(());
+        }
+        AwakeCmd::Toggle if awake_on(&st) => {
+            awake_stop(app);
+            return Ok(());
+        }
+        AwakeCmd::On | AwakeCmd::Toggle => awake_default_secs(app),
+        AwakeCmd::Minutes(m) => Some(m * 60),
+    };
+    let display = lock(&st.cfg).awake.display;
+    awake_begin(app, secs, false, display, true);
+    Ok(())
 }
 
 fn agent_idle(a: &AwakeSettings) -> Duration {
@@ -3016,7 +3058,8 @@ struct ModeEffects {
     active: Option<modes::Mode>,
     previous_low_power: Option<bool>,
     display: Option<Child>,
-    resume_awake: Option<Option<Instant>>,
+    /// When it ends, and whether a link started it.
+    resume_awake: Option<(Option<Instant>, bool)>,
 }
 
 impl ModeEffects {
@@ -3039,9 +3082,9 @@ fn active_mode(st: &AppState) -> Option<modes::Mode> {
 
 /// The settings with the selected display layout, the folder-only apps and the active mode
 /// applied. Every difference is a deep clone of `Settings`, so `mode_cfg` caches the answer.
-fn derive_cfg(base: &Arc<Settings>, layout: bool, display: &str, mode: Option<modes::Mode>) -> Arc<Settings> {
+fn derive_cfg(base: &Arc<Settings>, layout: &str, display: &str, mode: Option<modes::Mode>) -> Arc<Settings> {
     let mut cfg = Arc::clone(base);
-    if let Some(snapshot) = cfg.layouts.selected(layout).cloned() {
+    if let Some(snapshot) = cfg.layouts.snapshots.get(layout).cloned() {
         snapshot.apply(Arc::make_mut(&mut cfg));
     }
     // Per-display items (#265) win over a layout snapshot: the display you are on is the specific
@@ -3064,12 +3107,12 @@ fn derive_cfg(base: &Arc<Settings>, layout: bool, display: &str, mode: Option<mo
     cfg
 }
 
-/// `derive_cfg` memoised on the three inputs it reads: the base settings, the selected external
-/// layout and the active mode. The sampler calls this on every tick (and `effective_cfg` on
+/// `derive_cfg` memoised on the inputs it reads: the base settings, the layout in use, the display
+/// and the active mode. The sampler calls this on every tick (and `effective_cfg` on
 /// every hide, hotkey and popover command), so without the cache each answer cost a full deep
 /// clone of `Settings` even when nothing about it could have changed since last tick.
 fn mode_cfg(st: &AppState, cfg: Arc<Settings>) -> Arc<Settings> {
-    let (layout, mode) = (st.external_layout.load(Relaxed), active_mode(st));
+    let (layout, mode) = (layout_in_use(st, &cfg).0, active_mode(st));
     // Only a per-display rule needs the active display; otherwise reading it every tick is waste.
     let display = if cfg.bar_displays.is_empty() { String::new() } else { lock(&st.display).clone() };
     if let Some(hit) = lock(&st.derived_cfg)
@@ -3078,9 +3121,16 @@ fn mode_cfg(st: &AppState, cfg: Arc<Settings>) -> Arc<Settings> {
     {
         return Arc::clone(&hit.cfg);
     }
-    let out = derive_cfg(&cfg, layout, &display, mode);
+    let out = derive_cfg(&cfg, &layout, &display, mode);
     *lock(&st.derived_cfg) = Some(DerivedCfg { base: cfg, layout, display, mode, cfg: Arc::clone(&out) });
     out
+}
+
+/// The layout snapshot in use (empty: the saved settings) and who picked it, see `Layouts::pick`.
+fn layout_in_use(st: &AppState, cfg: &Settings) -> (String, &'static str) {
+    let rt = lock(&st.when);
+    let (name, by) = cfg.layouts.pick(rt.by_hand.as_deref(), rt.auto(), st.external_layout.load(Relaxed));
+    (name.to_string(), by)
 }
 
 fn monitor_cost(st: &AppState, mode: Option<modes::Mode>) -> modes::Cost {
@@ -3184,17 +3234,19 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
         }
     }
     if suspended && awake_on(st) && !lock(&st.awake_rt).by_trigger {
-        effects.resume_awake = Some(lock(&st.awake_rt).end);
+        let rt = lock(&st.awake_rt);
+        effects.resume_awake = Some((rt.end, rt.from_link));
     }
     drop(effects);
     if suspended && !powerbank_on(st) && awake_on(st) {
         awake_end(st, "The active mode pauses keep-awake.", None);
     } else if !powerbank_on(st) {
+        let display = lock(&st.cfg).awake.display;
         match restore_awake {
             // A session started during the mode is the newer wish.
             _ if awake_on(st) => {}
-            Some(None) => awake_start(app, None, false),
-            Some(Some(end)) if end > Instant::now() => awake_start(app, Some(secs_until(end).max(1)), false),
+            Some((None, link)) => awake_begin(app, None, false, display, link),
+            Some((Some(end), link)) if end > Instant::now() => awake_begin(app, Some(secs_until(end).max(1)), false, display, link),
             _ => {}
         }
     }
@@ -3281,6 +3333,9 @@ fn spawn_sampler(app: AppHandle) {
             let mut recorder = dvr::Recorder::default();
             let mut bluetooth_at: Option<Instant> = None;
             let mut quota_at: Option<Instant> = None;
+            let mut plan_told = plan::Told::at(&st.data_dir.join("plan-alerts.json"));
+            // On a phone's hotspot or a metered Wi-Fi at the last tick, for the data plan.
+            let mut on_metered = false;
             let mut recorded_procs: Option<stats::Procs> = None;
             let mut processes_at: Option<Instant> = None;
             let mut energy_at: Option<Instant> = None;
@@ -3420,7 +3475,11 @@ fn spawn_sampler(app: AppHandle) {
                         }
                         (t, d, b, w)
                     };
+                    let when = when::needs(&cfg.layouts, &cfg.hide, hide::supported());
+                    let plan_metered = cfg.data_plan.gb > 0 && cfg.data_plan.only_metered;
                     let want = stats::Want {
+                        plan: cfg.data_plan,
+                        metered: on_metered,
                         charts: [chart("cpu"), chart("mem"), chart("gpu"), chart("net"), false],
                         quiet,
                         gpu: has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
@@ -3441,6 +3500,7 @@ fn spawn_sampler(app: AppHandle) {
                             || battery_day_due
                             || cfg.charge_smart
                             || rule_batt
+                            || when.battery
                             || cfg.hide.enabled && !cfg.hide.when_battery.is_empty()
                             || has("hotspot"),
                         // The "running hot" alert too: without it the alert never saw a temperature.
@@ -3455,6 +3515,8 @@ fn spawn_sampler(app: AppHandle) {
                             || rule_temps,
                         // The Wi-Fi module itself, the network trigger (which needs the name) or its alert.
                         wifi: rule_wifi
+                            || when.wifi
+                            || plan_metered && !cfg.metered_wifi.is_empty()
                             || !quiet
                                 && (has("wifi")
                                     || has("hotspot")
@@ -3467,6 +3529,8 @@ fn spawn_sampler(app: AppHandle) {
                         // is open, the VPN module is in the bar or the VPN alert is on: a tunnel that
                         // was not read looks like one that is down.
                         ifaces: !quiet
+                            || when.vpn
+                            || plan_metered
                             || ui
                             || cfg.bar.iter().any(|b| b == "vpn")
                             || cfg.alerts.enabled && cfg.alerts.vpn
@@ -3558,12 +3622,11 @@ fn spawn_sampler(app: AppHandle) {
                         // app is shown as under-ranked rather than invisible (#B4).
                         energy.set_gpu(snap.gpu);
                     }
-                    if !quiet {
-                        let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
-                        if st.metered.swap(metered, Relaxed) != metered {
-                            let base = lock(&st.cfg).clone();
-                            restart_ping(&st, &base);
-                        }
+                    let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
+                    on_metered = metered || snap.ifaces.iter().any(|i| i.ips.iter().any(|ip| hotspot::is_hotspot_ip(ip)));
+                    if !quiet && st.metered.swap(metered, Relaxed) != metered {
+                        let base = lock(&st.cfg).clone();
+                        restart_ping(&st, &base);
                     }
                     let view = lock(&st.ping).view();
                     let today = history::local_date(now);
@@ -3575,7 +3638,7 @@ fn spawn_sampler(app: AppHandle) {
                     let muted = muted_at(st.mute_until.load(Relaxed), history::unix_now());
                     let alert_allowed = notifiable(&cfg, mode, alert_hour) && !muted;
                     // Camera and microphone: two property reads, only while something shows or uses them.
-                    let privacy = if !powerbank && (cfg.mode_auto.meeting || !quiet && (has("privacy") || aw.calls)) {
+                    let privacy = if !powerbank && (cfg.mode_auto.meeting || when.call || !quiet && (has("privacy") || aw.calls)) {
                         (system::camera_in_use(), system::mic_in_use())
                     } else {
                         (false, false)
@@ -3747,6 +3810,10 @@ fn spawn_sampler(app: AppHandle) {
                                         "",
                                     );
                                 }
+                                let plan = snap.plan.as_ref().filter(|_| mode_allows(&cfg.alerts.mode_groups, mode, "network"));
+                                if let Some((title, body)) = plan.and_then(|p| plan_told.check(p)) {
+                                    show_alert(&st, &cfg, now, "data_plan", &title, &body, "");
+                                }
                                 if pending_ssd_wear.swap(false, Relaxed) {
                                     show_alert(
                                         &st,
@@ -3883,6 +3950,7 @@ fn spawn_sampler(app: AppHandle) {
                         lock(&st.wifi_roam).observe(w.ssid.as_deref(), w.bssid.as_deref(), now);
                     }
                     personal_tick(&a, &st, &cfg);
+                    when_tick(&a, &cfg, &snap, when, privacy.0 || privacy.1);
                     moments_tick(&a, &cfg.hide, &snap);
                     if !dark {
                         // Only the chevron's tooltip shows this count, and it lists every running app.
@@ -4378,7 +4446,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ],
     )?;
     let numbers = CheckMenuItem::with_id(app, "numbers", "Numbers only (no graphs)", true, cfg.bar_text_only, None::<&str>)?;
-    let awake = CheckMenuItem::with_id(app, "awake", "Keep Mac awake", true, false, None::<&str>)?;
+    let awake = CheckMenuItem::with_id(app, "awake", AWAKE_LABEL, true, false, None::<&str>)?;
     let awake_for = Submenu::with_items(
         app,
         "Keep awake for",
@@ -4523,7 +4591,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
     all.extend([
         ("awake", ck(awake.clone())),
         ("awake", sub(awake_for.clone())),
-        ("awake", ck(awake_lid.clone())),
+        ("awake_lid", ck(awake_lid.clone())),
         ("powerbank", ck(powerbank.clone())),
         ("", sub(mode_menu)),
         ("lid", sub(lid_menu.clone())),
@@ -4535,6 +4603,11 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ("", sep(&s3)),
         ("", mi(quit.clone())),
     ]);
+    // What this platform cannot do is not offered: the entry would do nothing.
+    let caps = crate::platform::capabilities();
+    all.retain(|(group, _)| in_menu(group, &caps));
+    // Its own name up to here; from here on it goes with the other keep-awake entries.
+    all.iter_mut().filter(|(group, _)| *group == "awake_lid").for_each(|(group, _)| *group = "awake");
     let menu = Menu::new(app)?;
     fill_menu(&menu, &all, cfg, false);
     Ok(MenuParts {
@@ -4572,6 +4645,17 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         mode_shown: Mutex::new((None, false)),
         all,
     })
+}
+
+/// Whether the entries of a menu group can work on this platform.
+fn in_menu(group: &str, caps: &crate::platform::Capabilities) -> bool {
+    match group {
+        "lid" => caps.lid_action,
+        "awake_lid" | "powerbank" | "schedule" => caps.privileged_helper,
+        // Graphs are drawn into menu bar items. The tray tooltip has words only.
+        "numbers" => caps.native,
+        _ => true,
+    }
 }
 
 /// Menu group of the "Show <app>" entry: shown with the hide entries, and only while `show_new`.
@@ -5257,6 +5341,43 @@ fn moments_tick(app: &AppHandle, cfg: &HideSettings, snap: &stats::Snapshot) {
     }
 }
 
+/// Layouts that switch by themselves and icons with a condition of their own (`when`). Runs with every tick;
+/// `needs` is what the sampler was asked to read for them.
+fn when_tick(app: &AppHandle, cfg: &Settings, snap: &stats::Snapshot, needs: when::Needs, call: bool) {
+    /// Looking through every running app is not for each tick.
+    static RUNNING: Mutex<(Option<Instant>, Vec<String>)> = Mutex::new((None, Vec::new()));
+    let st = app.state::<AppState>();
+    let mut running = lock(&RUNNING);
+    if !needs.apps {
+        *running = (None, Vec::new());
+    } else if running.0.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+        *running = (Some(Instant::now()), hide::running_ids());
+    }
+    let facts = when::Facts {
+        battery: snap.battery.as_ref(),
+        ssid: snap.wifi.as_ref().and_then(|w| w.ssid.as_deref()),
+        vpn: snap.vpn.is_some(),
+        external_display: needs.display && lid::external_displays() > 0,
+        call,
+        running: &running.1,
+        now: history::unix_now(),
+    };
+    let before = layout_in_use(&st, cfg);
+    let icons = {
+        let mut rt = lock(&st.when);
+        rt.observe_layout(&cfg.layouts.auto, &facts, Instant::now());
+        rt.observe_icons(&cfg.hide, hide::supported(), &facts, Instant::now())
+    };
+    let icons_changed = moments::matter(icons);
+    let after = layout_in_use(&st, cfg);
+    if after.0 != before.0 {
+        debug(&format!("menu bar layout: {:?} (by {:?})", after.0, after.1));
+        rebuild_bar(app); // also hides again, with the lists of the new layout
+    } else if icons_changed {
+        rehide(app);
+    }
+}
+
 /// Looks which display the pointer is on while one of them keeps every icon (`hide.show_on`): reveals there, and
 /// hides again on the others. Three times a second, because nobody waits for icons; ends with the setting.
 fn follow_displays(app: &AppHandle) {
@@ -5272,8 +5393,8 @@ fn follow_displays(app: &AppHandle) {
             let cfg = st.effective_cfg().hide.clone();
             let stop = cfg.show_on.is_empty() || !cfg.enabled;
             let at = if stop { None } else { mouse::pointer_display() };
-            if stop || !st.dark.load(Relaxed) && at.is_some() && at != last {
-                last = at;
+            if stop || !st.dark.load(Relaxed) && moments::look_again(&last, at, &cfg.show_on) {
+                last = at.map(|id| (id, cfg.show_on.clone()));
                 let name = match at {
                     Some(id) => on_main(&app, move || bar::display_name(id)).await.unwrap_or_default(),
                     None => String::new(),
@@ -5949,7 +6070,7 @@ fn hidden_icons(app: &AppHandle) -> Vec<itemmenu::Hidden> {
     }
     let rules = hide_rules(&st, &cfg);
     let named = |id: &str, name: String| cfg.icon_names.get(id).cloned().unwrap_or(name);
-    let apps = hide::running_apps(false).into_iter().filter(|a| a.id != hide::SYSTEM_UI_SERVER && !hide::is_shown(&rules, &a.id, None));
+    let apps = hide::running_apps().into_iter().filter(|a| a.id != hide::SYSTEM_UI_SERVER && !hide::is_shown(&rules, &a.id, None));
     let mut list: Vec<itemmenu::Hidden> = apps
         .map(|a| itemmenu::Hidden {
             png: itemmenu::picture(&a.id),
@@ -5966,18 +6087,13 @@ fn hidden_icons(app: &AppHandle) -> Vec<itemmenu::Hidden> {
 }
 
 /// A click on the clock that macOS ignored, because an allow-list is held: opens Notification Center in its place.
-fn pass_clock_click(app: &AppHandle, x: f64, y: f64) {
+fn pass_clock_click(app: &AppHandle, x: f64, y: f64, display: [f64; 4]) {
     if !hide::is_active() || !axbar::trusted() {
         return;
     }
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        let hit = blocking(move || {
-            axbar::icons().is_ok_and(|all| {
-                let here = |i: &axbar::Icon| x >= i.frame[0] && x < i.frame[0] + i.frame[2] && y < i.frame[1] + i.frame[3] + 4.0;
-                all.iter().any(|i| axbar::system_number(&i.item) == Some(CLOCK_ITEM) && here(i))
-            })
-        });
+        let hit = blocking(move || axbar::icons().is_ok_and(|all| axbar::hits(&all, CLOCK_ITEM, (x, y), display)));
         // Also while a notification is on the screen. With the panel open no list is held, and this is not reached.
         if hit.await.unwrap_or(false) {
             open_notifications(&a);
@@ -6096,7 +6212,7 @@ fn on_mouse(app: &AppHandle, ev: mouse::Event) {
         mouse::Event::MiddleClick if cfg.middle_click => hide_toggle(app),
         mouse::Event::BarClick(x, y, frame) => {
             if cfg.clock_click {
-                pass_clock_click(app, x, y);
+                pass_clock_click(app, x, y, frame);
             }
             if cfg.empty_click || cfg.empty_double {
                 toggle_on_empty_bar(app, x, y, frame, cfg.empty_click, cfg.empty_double);
@@ -6363,7 +6479,8 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
             })
         });
     }
-    if old.awake.wifi.is_empty() && !new.awake.wifi.is_empty() {
+    let names_wifi = |s: &Settings| !s.awake.wifi.is_empty() || when::names_wifi(&s.layouts, &s.hide);
+    if !names_wifi(&old) && names_wifi(&new) {
         let a = app.clone();
         thread::spawn(move || {
             if wifi::location::status() == "ask" {
@@ -6731,6 +6848,7 @@ fn snapshot_json(s: &stats::Snapshot) -> Value {
         "net_up": s.net_up,
         "today_down": s.today_down,
         "today_up": s.today_up,
+        "data_plan": s.plan,
         "gpu": s.gpu,
         "cpu_temp": s.cpu_temp,
         "thermal": s.thermal,
@@ -6832,12 +6950,38 @@ fn folder_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, Str
     to_json(folder)
 }
 
+/// The layout in use, for `topframe snapshot status`, `topframe status` and Settings. `by` says who picked it:
+/// `hand`, `rule`, `display`, or nobody (the saved settings).
+fn layout_view(st: &AppState) -> Value {
+    let cfg = lock(&st.cfg).clone();
+    let (name, by) = layout_in_use(st, &cfg);
+    json!({ "name": name, "by": by })
+}
+
+/// Switches to a layout by hand, or back to the automatic choice (`None`). No setting changes.
+fn use_layout(app: &AppHandle, st: &AppState, name: Option<&str>) -> Result<Value, String> {
+    let cfg = lock(&st.cfg).clone();
+    if name.is_some_and(|n| !cfg.layouts.snapshots.contains_key(n)) {
+        return Err("snapshot not found".into());
+    }
+    let before = layout_in_use(st, &cfg).0;
+    lock(&st.when).by_hand = name.map(str::to_owned);
+    if layout_in_use(st, &cfg).0 != before {
+        rebuild_bar(app);
+    }
+    to_json(layout_view(st))
+}
+
 fn snapshot_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, String> {
     let cfg = lock(&st.cfg).clone();
     if matches!(arg, "" | "list") {
         return to_json(&cfg.layouts.snapshots);
     }
-    let (op, name) = arg.split_once(' ').ok_or("use: topframe snapshot list|save NAME|restore NAME|delete NAME")?;
+    if matches!(arg, "auto" | "use auto" | "status") {
+        return if arg == "status" { to_json(layout_view(st)) } else { use_layout(app, st, None) };
+    }
+    let (op, name) =
+        arg.split_once(' ').ok_or("use: topframe snapshot list|save NAME|restore NAME|delete NAME|use NAME|use auto|status")?;
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 32 || name.chars().any(char::is_control) {
         return Err("snapshot name must be 1–32 characters".into());
@@ -6847,6 +6991,7 @@ fn snapshot_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, S
         "save" => {
             next.layouts.snapshots.insert(name.into(), layouts::Snapshot::capture(&cfg));
         }
+        "use" => return use_layout(app, st, Some(name)),
         "restore" => {
             let layout = cfg.layouts.snapshots.get(name).ok_or("snapshot not found")?;
             layout.apply(&mut next);
@@ -6972,7 +7117,7 @@ async fn icon_named(app: &AppHandle, st: &AppState, name: &str) -> Result<String
     if let Some((_, n)) = SYSTEM_NAMES.iter().find(|(s, _)| *s == w) {
         return Ok(format!("sys:{n}"));
     }
-    let apps = on_main(app, || hide::running_apps(false)).await.unwrap_or_default();
+    let apps = on_main(app, hide::running_apps).await.unwrap_or_default();
     let found = apps.iter().find(|a| a.id.to_lowercase() == w || a.name.to_lowercase() == w).map(|a| a.id.clone());
     found
         .or_else(|| (w.contains('.') || w.starts_with("sys:")).then(|| name.trim().to_string()))
@@ -7184,6 +7329,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "platform": crate::platform::capabilities(),
                 "hide": hide::mode(),
                 "hide_supported": hide::supported(),
+                "layout": layout_view(&st),
                 "paused": paused,
                 "awake": awake_on(&st),
                 "awake_left": awake_left(&st),
@@ -7301,7 +7447,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                     };
                 }
             }
-            let apps = on_main(app, || hide::running_apps(false)).await.unwrap_or_default();
+            let apps = on_main(app, hide::running_apps).await.unwrap_or_default();
             let w = who.to_lowercase();
             let bundle = apps
                 .iter()
@@ -7577,6 +7723,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json("asked")
         }
         "folder" => folder_action(app, &st, str_arg(&args, "action")?),
+        "layout_now" => to_json(layout_view(&st)),
+        "layout_use" => use_layout(app, &st, args["name"].as_str()),
         "snapshot" => snapshot_action(app, &st, str_arg(&args, "action")?),
         "mcp_token" => {
             if !lock(&st.cfg).mcp_writes {
@@ -8475,12 +8623,29 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             crate::extras::open_app(id)?;
             to_json("Opening app")
         }
-        "running_apps_light" => to_json(on_main(app, || hide::running_apps(false)).await.ok_or("timed out listing running apps")?),
+        "running_apps_light" => to_json(on_main(app, hide::running_apps).await.ok_or("timed out listing running apps")?),
         "bluetooth_names" => to_json(json!({ "names": bt_connected_names() })),
-        "running_apps" => {
-            let apps = blocking(|| hide::running_apps(true)).await?;
+        // Name and icon of apps, running or not. Asked for once their list is on screen, because macOS can
+        // take seconds to draw an icon; `app_icon` then falls back to the one inside the app.
+        "app_icons" => {
+            let ids = args.get("ids").and_then(Value::as_array).ok_or("missing ids")?;
+            let ids: Vec<String> = ids
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|id| crate::settings::valid_bundle_id(id))
+                .take(200)
+                .map(str::to_owned)
+                .collect();
+            let icons = blocking(move || {
+                let icon = |id: String| {
+                    let (name, png) = crate::extras::app_icon(&id, 64)?;
+                    Some((id, json!({ "name": name, "icon": format!("data:image/png;base64,{}", hide::base64(&png)) })))
+                };
+                ids.into_iter().filter_map(icon).collect::<serde_json::Map<_, _>>()
+            })
+            .await?;
             st.trim_in.store(2, Relaxed); // the icons are big, short-lived allocations
-            to_json(apps)
+            to_json(icons)
         }
         // Restarts the system's own menu bar items so a new icon spacing shows at once.
         "menubar_restart" => {
@@ -8750,8 +8915,11 @@ fn quit_on_signals(app: &AppHandle) {
 }
 
 pub fn run() {
-    // One tray process per user: a second launch just exits.
+    // One tray process per user: a second launch just exits. On Windows and Linux it opens the dashboard first:
+    // the tray icon can be tucked away there, or have no place at all (GNOME without the extension).
     if rpc::another_instance_running() {
+        #[cfg(not(target_os = "macos"))]
+        let _ = rpc::call_blocking("cli", json!({ "action": "open", "arg": "" }));
         return;
     }
     // Two workers are plenty for a handful of ping/DNS tasks and keep the thread count low.
@@ -8832,6 +9000,7 @@ pub fn run() {
                 profiles: Mutex::default(),
                 derived_cfg: Mutex::new(None),
                 external_layout: AtomicBool::new(lid::external_displays() > 0),
+                when: Mutex::default(),
                 // Read here, on the setup thread (main): AppKit will not name a screen elsewhere.
                 display: Mutex::new(bar::active_display()),
                 metered: AtomicBool::new(false),
@@ -9038,7 +9207,11 @@ pub fn run() {
                 }
                 let a = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = cli_action(&a, &action, &arg).await;
+                    if action == "awake" {
+                        let _ = awake_link(&a, &arg);
+                    } else {
+                        let _ = cli_action(&a, &action, &arg).await;
+                    }
                 });
             }
         }
@@ -9267,6 +9440,16 @@ mod tests {
         assert_eq!(quit_target(1), None);
         assert_eq!(quit_target(i64::from(std::process::id())), None);
         assert_eq!(quit_target(4242), Some(4242));
+    }
+
+    #[test]
+    fn only_a_session_you_started_yourself_may_ask_for_the_password() {
+        let mine = AwakeRt { active: true, ..Default::default() };
+        assert!(may_install_helper(true, &mine));
+        assert!(!may_install_helper(false, &mine), "the lid option is off");
+        assert!(!may_install_helper(true, &AwakeRt { from_link: true, ..mine }), "a web page may not bring up the dialog");
+        assert!(!may_install_helper(true, &AwakeRt { active: true, by_trigger: true, ..Default::default() }));
+        assert!(!may_install_helper(true, &AwakeRt::default()), "no session");
     }
 
     #[test]

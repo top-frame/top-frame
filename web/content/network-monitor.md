@@ -28,6 +28,7 @@ Top Frame shows ping latency, packet loss and DNS speed in the Mac menu bar, for
 - **Captive portal** detection with an Open login button, and an **outage log** that survives restarts.
 - A **speed test** using macOS's `networkQuality`: download and upload, latency under load, a bufferbloat grade and a verdict on whether the Wi-Fi link or the internet line is the bottleneck.
 - **Per-app data usage** for today, 7 or 30 days, with CSV or JSON export.
+- A **monthly data plan**: how much is used and left, where the month is heading, and a notice at 80% and at the limit. It counts all networks, or only phone hotspots and metered Wi-Fi. It sees what this Mac uses, not what the phone uses itself.
 - Tools: port check, DNS lookup, Wake-on-LAN, the router and an active VPN.
 
 ## Compared with PingBar

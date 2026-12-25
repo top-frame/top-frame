@@ -6,6 +6,7 @@
 #                array index, so items.0.name works too, as does jq's .items[0].name. Keys containing
 #                a dot are not addressable.
 # JSON_API_UNIT  optional, appended to the menu-bar title and the Value row
+# JSON_API_TOKEN optional, sent as "Authorization: Bearer <token>", or a whole header: "X-API-Key: abc"
 #
 # Parsing uses jq. python3 is not usable in a plugin: /usr/bin/python3 is a shim the sandbox blocks.
 set -u
@@ -13,6 +14,7 @@ set -u
 url=${JSON_API_URL:-}
 path=${JSON_API_PATH:-}
 unit=${JSON_API_UNIT:-}
+token=${JSON_API_TOKEN:-}
 
 degraded() { # title  hint
   printf '%s\n---\n' "$1"
@@ -20,18 +22,24 @@ degraded() { # title  hint
   exit 0
 }
 
-[ -n "$url" ] || degraded 'Set up JSON value' 'Set JSON_API_URL and JSON_API_PATH in Settings › Plugins'
+[ -n "$url" ] || degraded 'Set up JSON value' 'Enter a web address, and where the value is, in Settings › Plugins'
 case "$url" in
   http://*|https://*) ;;
-  *) degraded 'JSON ?' 'JSON_API_URL must start with http:// or https://' ;;
+  *) degraded 'JSON ?' 'The web address must start with http:// or https://' ;;
 esac
-[ -n "$path" ] || degraded 'Set up JSON value' 'Set JSON_API_PATH in Settings › Plugins, for example data.temperature'
+[ -n "$path" ] || degraded 'Set up JSON value' 'Enter where the value is in Settings › Plugins, for example data.temperature'
 command -v jq >/dev/null 2>&1 || degraded 'JSON ?' 'jq is missing. On macOS 14 and older run: brew install jq'
 
 # Keep user-controlled metadata from becoming plugin options or extra rows.
-flat() { jq -r -n --arg v "$1" '$v | gsub("[[:cntrl:]]"; " ") | gsub(" [|] "; " / ")' 2>/dev/null || printf '(unprintable value)'; }
+flat() { VALUE="$1" jq -r -n 'env.VALUE | gsub("[[:cntrl:]]"; " ") | gsub(" [|] "; " / ")' 2>/dev/null || printf '(unprintable value)'; }
 
-resp=$(/usr/bin/curl -q -g -sS --connect-timeout 3 --max-time 8 -w '\n%{http_code}' "$url" 2>/dev/null) || resp=""
+# The address and the token go to curl on standard input, quoted for its config parser, and to jq in the
+# environment: arguments show up in the process list. A redirect is not followed, so neither goes elsewhere.
+resp=$(URL="$url" TOKEN="$token" jq -r -n '
+  def quoted: gsub("[\\r\\n]+"; " ") | @json;
+  "url = " + (env.URL | quoted),
+  (env.TOKEN | gsub("^\\s+|\\s+$"; "") | if . == "" then empty else "header = " + (if test("^[A-Za-z0-9-]+: ") then . else "Authorization: Bearer " + . end | quoted) end)' 2>/dev/null |
+  /usr/bin/curl -q -g -sS --connect-timeout 3 --max-time 8 -w '\n%{http_code}' -H 'Accept: application/json' -K - 2>/dev/null) || resp=""
 code=$(printf '%s' "$resp" | /usr/bin/tail -n 1)
 body=$(printf '%s' "$resp" | /usr/bin/sed '$d')
 case "$code" in ''|*[!0-9]*) code=000 ;; esac

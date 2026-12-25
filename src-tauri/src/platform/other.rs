@@ -61,5 +61,7 @@ pub fn base() -> Capabilities {
         privileged_helper: false,
         bar_layout_control: false,
         call_audio_triggers: false,
+        // Linux: sysfs and bluetoothctl (see platform::bluetooth). Windows has no reader yet.
+        bluetooth: cfg!(target_os = "linux"),
     }
 }

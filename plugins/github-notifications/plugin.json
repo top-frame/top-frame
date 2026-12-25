@@ -8,6 +8,12 @@
   "environment": [
     "GITHUB_TOKEN"
   ],
+  "settingInfo": {
+    "GITHUB_TOKEN": {
+      "label": "Access token",
+      "hint": "A classic token with the notifications scope, from github.com/settings/tokens"
+    }
+  },
   "permissions": {
     "network": true
   },

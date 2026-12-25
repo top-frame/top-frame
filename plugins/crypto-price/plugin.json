@@ -1,16 +1,28 @@
 {
   "id": "crypto-price",
   "name": "Crypto price",
-  "description": "Bitcoin and Ether in US dollars with the 24-hour change. From CoinGecko, no key needed.",
+  "description": "Prices of up to eight coins with the 24-hour change, in your currency. From CoinGecko, no key needed.",
   "entry": "crypto-price.sh",
   "refreshSeconds": 300,
   "timeoutSeconds": 10,
   "environment": [
-    "CRYPTO_COIN"
+    "CRYPTO_COIN",
+    "CRYPTO_CURRENCY"
   ],
   "plainSettings": [
-    "CRYPTO_COIN"
+    "CRYPTO_COIN",
+    "CRYPTO_CURRENCY"
   ],
+  "settingInfo": {
+    "CRYPTO_COIN": {
+      "label": "Coins",
+      "hint": "Up to eight symbols, for example BTC,ETH,SOL. The first one is in the menu bar"
+    },
+    "CRYPTO_CURRENCY": {
+      "label": "Currency",
+      "hint": "For example USD, EUR or GBP. Empty: USD"
+    }
+  },
   "permissions": {
     "network": true
   },

@@ -207,9 +207,6 @@ pub fn counts(cfg: &HideSettings, own: &str, mode: Mode, active: bool, running: 
 pub struct AppInfo {
     pub id: String,
     pub name: String,
-    /// 32 px icon as a `data:` URL, for the layout editor (only when asked for).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
 }
 
 /// Standard base64 (for `data:` URLs).
@@ -1054,16 +1051,13 @@ mod imp {
         })
     }
 
-    /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also draws each
-    /// app's icon (some 60 ms: not for the main thread); without them when macOS does not deliver.
-    pub fn running_apps(icons: bool) -> Vec<AppInfo> {
-        icons
-            .then(|| crate::extras::drawn(Duration::from_secs(5), || running_apps_in_pool(true)))
-            .flatten()
-            .unwrap_or_else(|| crate::platform::proc::autorelease(|| running_apps_in_pool(false)))
+    /// Running apps that can own a menu bar item, for the "keep visible" list. Their icons are drawn
+    /// apart from it (`extras::app_icon`), because macOS can take seconds for those.
+    pub fn running_apps() -> Vec<AppInfo> {
+        crate::platform::proc::autorelease(running_apps_in_pool)
     }
 
-    fn running_apps_in_pool(icons: bool) -> Vec<AppInfo> {
+    fn running_apps_in_pool() -> Vec<AppInfo> {
         let mut out: Vec<AppInfo> = vec![];
         for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
             if app.activationPolicy() == NSApplicationActivationPolicy::Prohibited {
@@ -1075,19 +1069,10 @@ mod imp {
             if id == OWN_ID || id == SYSTEM_UI_SERVER || !listed(&id, regular) || out.iter().any(|a| a.id == id) {
                 continue;
             }
-            let icon = icons
-                .then(|| {
-                    // SAFETY: `icon` is a documented NSRunningApplication getter returning an NSImage or nil.
-                    let img: *mut AnyObject = unsafe { msg_send![&*app, icon] };
-                    // SAFETY: non-null NSImage owned by the running application object.
-                    (!img.is_null()).then(|| crate::widget::icon_png(unsafe { &*img }, 32)).flatten()
-                })
-                .flatten()
-                .map(|png| format!("data:image/png;base64,{}", base64(&png)));
-            out.push(AppInfo { id, name: name.to_string(), icon });
+            out.push(AppInfo { id, name: name.to_string() });
         }
         out.sort_by_key(|a| a.name.to_lowercase());
-        out.insert(0, AppInfo { id: SYSTEM_UI_SERVER.into(), name: "System extras (Siri, Time Machine, VPN…)".into(), icon: None });
+        out.insert(0, AppInfo { id: SYSTEM_UI_SERVER.into(), name: "System extras (Siri, Time Machine, VPN…)".into() });
         out
     }
 }
@@ -1111,7 +1096,7 @@ mod imp {
     pub fn installed_ids() -> Vec<String> {
         vec![]
     }
-    pub fn running_apps(_: bool) -> Vec<AppInfo> {
+    pub fn running_apps() -> Vec<AppInfo> {
         vec![]
     }
     pub fn running() -> Vec<(String, i32)> {
@@ -1259,13 +1244,10 @@ mod tests {
         assert_eq!(without_switch(left, &running, |_| false), (true, vec![]), "its switch goes off with the next try");
     }
 
-    /// With icons the list is made on another thread, and it is as long when macOS does not draw them.
     #[cfg(target_os = "macos")]
     #[test]
-    fn the_app_list_comes_with_or_without_icons() {
-        let apps = running_apps(true);
-        assert_eq!(apps[0].id, SYSTEM_UI_SERVER);
-        assert!(apps.iter().filter_map(|a| a.icon.as_ref()).all(|i| i.starts_with("data:image/png;base64,iVBORw0KGgo")));
+    fn the_app_list_starts_with_the_system_extras() {
+        assert_eq!(running_apps()[0].id, SYSTEM_UI_SERVER);
     }
 
     #[test]
