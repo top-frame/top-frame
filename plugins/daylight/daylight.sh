@@ -24,7 +24,7 @@ if [ -z "$at" ]; then
     | [.results[]? | select(.timezone != null)
         | . as $r | select(all($in[]; . as $w | any($r.admin1, $r.admin2, $r.country, $r.country_code; (. // "" | ascii_downcase) == $w)))][0] // empty
     | {q: $q, lat: .latitude, lon: .longitude, tz: .timezone,
-       name: ([.name, (if ($in | length) > 0 then .admin1 else null end), .country] | map(select(.)) | join(", ") | gsub("[[:cntrl:]|]"; " "))}' 2>/dev/null)
+       name: ([.name, (if ($in | length) > 0 and .admin1 != .name then .admin1 else null end), .country] | map(select(.)) | join(", ") | gsub("[[:cntrl:]|]"; " "))}' 2>/dev/null)
   [ -n "$at" ] || say 'Daylight ?' 'No place found. Try the city in English, or with its country: Paris, France'
   printf '%s\n' "$at" > "$cache" 2>/dev/null
 fi
