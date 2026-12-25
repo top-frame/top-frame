@@ -9,6 +9,9 @@ features of its own.**
 
 ### Changed
 
+- **The dashboard opens faster.** It starts loading while the pointer rests on its menu bar icon, so the click only has to show it. If no
+  click comes within 8 seconds it frees its memory again. Settings › Dashboard › “Keep the dashboard ready after closing” set to Off turns
+  this off too, and so do the modes that save power.
 - **Settings search understands everyday words.** “Start at login”, “bigger text”, “stop charging at 80”, “prevent sleep” or “wifi” now find
   their setting, the section about it comes first, and Battery, Lid action and Scheduled power are found by what they do.
 - **The command palette (⌘K) leads to the right Settings section** for the same words, and opens Power bank and Scheduled power too.

@@ -2,7 +2,12 @@
 //! (`topframe --ui popover|settings`). The tray process spawns it on demand and never loads
 //! a web view itself, so idle memory stays flat no matter how often the UI was opened.
 
-use crate::{app::AppState, bar, ping::lock, rpc};
+use crate::{
+    app::{self, AppState},
+    bar,
+    ping::lock,
+    rpc,
+};
 use serde_json::Value;
 #[cfg(unix)]
 use std::sync::atomic::AtomicI32;
@@ -77,20 +82,81 @@ fn anchor_arr(r: Rect) -> [f64; 4] {
     [p.x, p.y, s.width, s.height]
 }
 
+/// Held while a dashboard is started, woken or cleaned up, so a click and a warm start never race.
+static STARTING: Mutex<()> = Mutex::new(());
+/// Bumped when the pointer comes to a status item or leaves it, so an older warm start gives up.
+static POINTER: AtomicU64 = AtomicU64::new(0);
+/// How long the pointer rests on a status item before its dashboard is started out of sight: a pointer
+/// that only passes by starts nothing.
+const WARM_DWELL: Duration = Duration::from_millis(70);
+/// How long a dashboard started that way waits for the click before it frees its memory again.
+const WARM_WAIT: Duration = Duration::from_secs(8);
+
+/// The pointer is on a status item that opens the dashboard. WebKit needs most of the time an open
+/// takes, so it starts now, hidden, and the click only has to show the window.
+pub fn pointer_on(app: &AppHandle) {
+    warm_after(app, WARM_DWELL);
+}
+
+/// The button went down on it: the click counts when it comes up again, which leaves a little time too.
+pub fn pointer_down(app: &AppHandle) {
+    warm_after(app, Duration::ZERO);
+}
+
+fn warm_after(app: &AppHandle, wait: Duration) {
+    let turn = POINTER.fetch_add(1, Relaxed) + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(wait).await;
+        if POINTER.load(Relaxed) == turn {
+            warm(&app);
+        }
+    });
+}
+
+pub fn pointer_off() {
+    POINTER.fetch_add(1, Relaxed);
+}
+
+/// Whether a dashboard may be started before the click. "Keep the dashboard ready" set to Off, and
+/// the modes that save power, ask for no hidden window. Windows cannot wake one (no SIGUSR1).
+fn may_warm(keep_s: u32, powerbank: bool, running: bool) -> bool {
+    cfg!(unix) && keep_s > 0 && !powerbank && !running
+}
+
+/// Starts the dashboard hidden, unless one is there already.
+pub fn warm(app: &AppHandle) {
+    let _one = lock(&STARTING);
+    let st = app.state::<AppState>();
+    let running = lock(&st.pop_pid).is_some();
+    if may_warm(st.effective_cfg().ui_keep_s, app::powerbank_on(&st), running) {
+        start(app, "popover", None, false, None, true);
+    }
+}
+
 fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome: bool, focus: Option<&str>) {
+    let _one = lock(&STARTING);
     let st = app.state::<AppState>();
     rpc::check_socket();
-    // A dashboard kept ready after closing: wake it instead of starting WebKit again.
+    let anchor = || anchor.or_else(|| bar::anchor(&lock(&st.bar))).map(anchor_arr);
+    // A dashboard kept ready after closing, or started ahead of the click: wake it instead of starting WebKit again.
     let kept = kind == "popover" && st.pop_hidden.load(Relaxed);
     if kept {
         if st.now_ms().saturating_sub(st.closed_at.load(Relaxed)) < 250 {
             return;
         }
-        if let Some(pid) = *lock(&st.pop_pid) {
-            let a = anchor.or_else(|| bar::anchor(&lock(&st.bar))).map(anchor_arr);
-            *lock(&st.ui_req) = Some((a, focus.map(str::to_owned)));
+        let pid = *lock(&st.pop_pid);
+        if let Some(pid) = pid {
+            let a = anchor();
+            // Under the lock of `ui_req`, like "ui_ready": either the dashboard is ready and gets the
+            // signal, or it finds this request when it reports ready.
+            let ready = {
+                let mut req = lock(&st.ui_req);
+                *req = Some((a, focus.map(str::to_owned)));
+                st.pop_ready.load(Relaxed)
+            };
             // Windows has no SIGUSR1: the kill fails and the dashboard is started again instead.
-            if crate::platform::proc::kill(pid as i32, crate::platform::proc::SIGUSR1) == 0 {
+            if !ready || crate::platform::proc::kill(pid as i32, crate::platform::proc::SIGUSR1) == 0 {
                 return;
             }
             *lock(&st.ui_req) = None;
@@ -108,11 +174,20 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
     if kind == "popover" && st.now_ms().saturating_sub(st.closed_at.load(Relaxed)) < 250 {
         return;
     }
+    start(app, kind, anchor(), welcome, focus, false);
+}
+
+/// Starts the UI process. `warm`: the dashboard loads out of sight and waits for the click.
+fn start(app: &AppHandle, kind: &'static str, anchor: Option<[f64; 4]>, welcome: bool, focus: Option<&str>, warm: bool) {
+    let st = app.state::<AppState>();
     let Ok(exe) = std::env::current_exe() else { return };
     let mut cmd = Command::new(exe);
     cmd.arg("--ui").arg(kind).env("TOPFRAME_SOCK", rpc::socket_path()).stdin(Stdio::null()).stdout(Stdio::null());
     if welcome {
         cmd.arg("--welcome");
+    }
+    if warm {
+        cmd.arg("--warm");
     }
     if let Some(f) = focus {
         cmd.arg("--focus").arg(f);
@@ -120,36 +195,53 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
     if kind == "popover" {
         cmd.arg("--keep").arg(st.effective_cfg().ui_keep_s.to_string());
     }
-    if let Some(r) = anchor.or_else(|| bar::anchor(&lock(&st.bar))) {
-        let [x, y, w, h] = anchor_arr(r);
+    if let Some([x, y, w, h]) = anchor {
         cmd.arg("--anchor").arg(format!("{x},{y},{w},{h}"));
     }
     let Ok(mut child) = cmd.spawn() else { return };
     let pid = child.id();
-    *lock(slot) = Some(pid);
-    st.ui_open.fetch_add(1, Relaxed);
+    *lock(pid_slot(&st, kind)) = Some(pid);
+    if kind == "popover" {
+        *lock(&st.ui_req) = None;
+        st.pop_ready.store(false, Relaxed);
+    }
+    if warm {
+        st.pop_hidden.store(true, Relaxed);
+    } else {
+        st.ui_open.fetch_add(1, Relaxed);
+    }
     st.wake();
     let app = app.clone();
     let _ = thread::Builder::new().name("bw-ui-wait".into()).stack_size(128 * 1024).spawn(move || {
         let _ = child.wait();
+        let one = lock(&STARTING);
         let st = app.state::<AppState>();
+        let current = {
+            let mut g = lock(pid_slot(&st, kind));
+            let current = *g == Some(pid);
+            if current {
+                *g = None;
+            }
+            current
+        };
         // A hidden (kept ready) dashboard was already taken off the count, and its end is not a close:
         // the next click must not be taken for the one that closed it.
         let hidden = kind == "popover" && st.pop_hidden.swap(false, Relaxed);
         if !hidden {
             st.ui_open.fetch_sub(1, Relaxed);
         }
-        let mut g = lock(pid_slot(&st, kind));
-        if *g == Some(pid) {
-            *g = None;
-        }
-        drop(g);
         if kind == "popover" && !hidden {
             st.closed_at.store(st.now_ms(), Relaxed);
         }
         *lock(&st.procs) = None;
         st.trim_in.store(3, Relaxed);
         st.wake();
+        // It ended with a click still waiting for it (its time ran out at that moment): open a new one.
+        let missed = if hidden && current { lock(&st.ui_req).take() } else { None };
+        if let Some((anchor, focus)) = missed {
+            start(&app, "popover", anchor, false, focus.as_deref(), false);
+        }
+        drop(one);
     });
 }
 
@@ -220,6 +312,8 @@ static SHOWN_GEN: AtomicU64 = AtomicU64::new(0);
 static SIZE: Mutex<Option<String>> = Mutex::new(None);
 /// Dismissed and kept ready: late "show now" fallbacks must not bring it back.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
+/// Started ahead of the click (`--warm`) and not yet reported ready to the tray process.
+static WARM: AtomicBool = AtomicBool::new(false);
 /// Write end of the pipe the SIGUSR1 handler pokes.
 #[cfg(unix)]
 static WAKE_FD: AtomicI32 = AtomicI32::new(-1);
@@ -352,23 +446,44 @@ fn listen_for_reopen(app: tauri::AppHandle) {
             return;
         }
         let req = tauri::async_runtime::block_on(rpc::call("ui_take", Value::Null)).ok();
-        let (anchor, focus) = req.and_then(|v| serde_json::from_value::<Option<Reopen>>(v).ok().flatten()).unwrap_or((None, None));
-        let focus = focus.filter(|f| valid_focus(f)).unwrap_or_default();
-        let a = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            crate::platform::proc::autorelease(|| {
-                let Some(w) = a.get_webview_window("popover") else { return };
-                SHOWN_GEN.fetch_add(1, Relaxed);
-                HIDDEN.store(false, Relaxed);
-                if let Some(r) = anchor {
-                    place(&w, r);
-                }
-                tauri::async_runtime::spawn(async { rpc::call("ui_state", serde_json::json!({ "shown": true })).await });
-                // The page refreshes, then shows the window (popover_ready); the timer is a fallback.
-                let _ = w.eval(format!("window.__reopen && window.__reopen('{focus}')"));
-                later(&w, "bw-show", Duration::from_millis(400), popover_ready);
-            })
-        });
+        reopen(&app, req.and_then(asked).unwrap_or((None, None)));
+    });
+}
+
+/// The tray's answer to "ui_take" and "ui_ready": what to show, or nothing.
+fn asked(v: Value) -> Option<Reopen> {
+    serde_json::from_value::<Option<Reopen>>(v).ok().flatten()
+}
+
+/// Shows the hidden dashboard under `anchor`, on the card of `focus`.
+fn reopen(app: &AppHandle, (anchor, focus): Reopen) {
+    let focus = focus.filter(|f| valid_focus(f)).unwrap_or_default();
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        crate::platform::proc::autorelease(|| {
+            let Some(w) = a.get_webview_window("popover") else { return };
+            SHOWN_GEN.fetch_add(1, Relaxed);
+            HIDDEN.store(false, Relaxed);
+            if let Some(r) = anchor {
+                place(&w, r);
+            }
+            tauri::async_runtime::spawn(async { rpc::call("ui_state", serde_json::json!({ "shown": true })).await });
+            // The page refreshes, then shows the window (popover_ready); the timer is a fallback.
+            let _ = w.eval(format!("window.__reopen && window.__reopen('{focus}')"));
+            later(&w, "bw-show", Duration::from_millis(400), popover_ready);
+        })
+    });
+}
+
+/// A dashboard started ahead of the click has drawn its page: it rests until the click, which may
+/// have come already.
+fn rest(w: &tauri::WebviewWindow) {
+    let _ = w.eval("window.__hidden=true");
+    let app = w.app_handle().clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(req) = rpc::call("ui_ready", Value::Null).await.ok().and_then(asked) {
+            reopen(&app, req);
+        }
     });
 }
 
@@ -376,6 +491,9 @@ fn listen_for_reopen(app: tauri::AppHandle) {
 /// once it has rendered. Idempotent, so the start-up fallback below can call it too.
 #[tauri::command]
 fn popover_ready(w: tauri::WebviewWindow) {
+    if WARM.swap(false, Relaxed) {
+        return rest(&w);
+    }
     if HIDDEN.load(Relaxed) || w.is_visible().unwrap_or(true) {
         return;
     }
@@ -456,8 +574,10 @@ pub fn popover_x(anchor_x: f64, anchor_w: f64, win_w: f64, mon_x: f64, mon_w: f6
     (anchor_x + anchor_w / 2.0 - win_w / 2.0).clamp(mon_x + margin, (mon_x + mon_w - win_w - margin).max(mon_x + margin))
 }
 
-pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Option<&str>, keep_s: u64) {
+pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Option<&str>, keep_s: u64, warm: bool) {
     KEEP_S.store(keep_s.min(120), Relaxed);
+    WARM.store(warm, Relaxed);
+    HIDDEN.store(warm, Relaxed);
     let focus = focus.filter(|f| valid_focus(f)).map(str::to_owned);
     // Never outlive the tray process (it may be killed without a chance to clean up).
     let parent = crate::platform::proc::parent_pid();
@@ -484,7 +604,11 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
     });
     tauri::async_runtime::set(rt.handle().clone());
     let popover = kind == "popover";
-    let tauri_app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Started while the pointer only rests on the status item: the app in front keeps the keyboard.
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!warm);
+    let tauri_app = builder
         .invoke_handler(tauri::generate_handler![rpc, close_window, popover_ready, set_pinned, set_theme])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -572,6 +696,14 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                         dismiss(&w2);
                     }
                 });
+                if warm {
+                    // No click came: free the memory again.
+                    later(&w, "bw-warm", WARM_WAIT, |w| {
+                        if HIDDEN.load(Relaxed) && SHOWN_GEN.load(Relaxed) == 0 {
+                            let _ = w.close();
+                        }
+                    });
+                }
                 // The page shows the window once it has drawn; if it never does (script error), show it anyway.
                 later(&w, "bw-show", Duration::from_millis(2000), popover_ready);
             } else {
@@ -655,6 +787,21 @@ mod tests {
         assert_eq!(parse_anchor("1,2,3"), None);
         assert_eq!(parse_anchor("a,b,c,d"), None);
         assert_eq!(parse_anchor("1,2,3,inf"), None);
+    }
+
+    #[test]
+    fn a_warm_start_respects_the_memory_choices() {
+        assert_eq!(may_warm(5, false, false), cfg!(unix));
+        assert!(!may_warm(0, false, false), "kept ready: Off, and the power-saving modes");
+        assert!(!may_warm(5, true, false), "power bank mode");
+        assert!(!may_warm(5, false, true), "one dashboard at a time");
+    }
+
+    #[test]
+    fn the_answer_of_the_tray_is_a_request_or_nothing() {
+        assert_eq!(asked(serde_json::json!([[1.0, 0.0, 20.0, 24.0], "cpu"])), Some((Some([1.0, 0.0, 20.0, 24.0]), Some("cpu".into()))));
+        assert_eq!(asked(serde_json::json!([null, null])), Some((None, None)));
+        assert_eq!(asked(Value::Null), None, "no click yet: it stays hidden");
     }
 
     #[test]
