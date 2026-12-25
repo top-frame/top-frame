@@ -1,0 +1,59 @@
+name: Speed trial (temporary, publishes nothing)
+on:
+  push:
+    branches: [claude/project-thread-zkb5xf]
+    paths: [.github/workflows/speed-trial.yml]
+permissions:
+  contents: read
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Both at once, settings as shipped
+        run: |
+          sysctl -n hw.ncpu hw.memsize
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install --quiet dmgbuild
+          time npx tauri build --target universal-apple-darwin --bundles app -- --locked --target x86_64-apple-darwin
+          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Top Frame.app"
+          lipo -archs "$app/Contents/MacOS/barwatch"; ls -l "$app/Contents/MacOS/barwatch"
+          for t in aarch64 x86_64; do dwarfdump --uuid "src-tauri/target/$t-apple-darwin/release/barwatch.dSYM"; done
+          dwarfdump --uuid "$app/Contents/MacOS/barwatch"
+      - name: Where the disk image time goes
+        run: |
+          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Top Frame.app"
+          mkdir -p bg; time swift scripts/dmg-background.swift bg; time swift scripts/dmg-background.swift bg
+          time scripts/make-actions.sh "$app"
+          export PATH="$RUNNER_TEMP/venv/bin:$PATH"; time scripts/make-dmg.sh "$app" dist
+          ls -l dist
+      - name: Thin LTO, 16 units
+        env:
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_PACKAGE_topframe_CODEGEN_UNITS: "16"
+        run: |
+          time npx tauri build --target universal-apple-darwin --no-bundle -- --locked --target x86_64-apple-darwin
+          ls -l src-tauri/target/universal-apple-darwin/release/barwatch
+      - name: Fat LTO, 16 units
+        env:
+          CARGO_PROFILE_RELEASE_PACKAGE_topframe_CODEGEN_UNITS: "16"
+        run: |
+          time npx tauri build --target universal-apple-darwin --no-bundle -- --locked --target x86_64-apple-darwin
+          ls -l src-tauri/target/universal-apple-darwin/release/barwatch
