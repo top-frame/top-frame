@@ -1639,6 +1639,7 @@ test("battery calibration exports JSON and CSV payloads", async ({ page }) => {
   });
   await page.goto("/index.html#mock-settings");
   await page.locator('.nav[data-id="battery"]').click();
+  await page.getByRole("button", { name: "Calibration", exact: true }).click(); // folded until opened
   await page.getByRole("button", { name: "Export JSON", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__exports.length)).toBe(1);
   const json = await page.evaluate(() => window.__exports[0]);
@@ -1660,6 +1661,46 @@ test("the Battery page draws its charge limit and smart charging without errors"
   await expect(page.locator(".group > h2", { hasText: "Charge limit" })).toBeVisible();
   await expect(page.locator(".group > h2", { hasText: "Smart charging" })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("the Keep awake page starts and stops it, and says why it is on", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="awake"]').click();
+  const now = page.locator(".set", { has: page.getByText("Right now") });
+  await expect(now).toContainText("The Mac sleeps as usual");
+  await now.getByRole("button", { name: "Keep awake" }).click();
+  await expect(now).toContainText("Claude Code is working · 25m left");
+  await now.getByRole("button", { name: "Stop" }).click();
+  await expect(now).toContainText("The Mac sleeps as usual");
+});
+
+test("settings that hang on a switch show once it is on, and in search always", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="awake"]').click();
+  const sw = (name) => page.locator(".set", { has: page.getByText(name, { exact: true }) }).locator("input").first();
+  await expect(page.getByLabel("From", { exact: true })).toBeHidden();
+  await sw("On a schedule").check();
+  await expect(page.getByLabel("From", { exact: true })).toBeVisible();
+  await sw("On a schedule").uncheck();
+  await expect(page.getByLabel("From", { exact: true })).toBeHidden();
+  await page.locator('.nav[data-id="ping"]').click();
+  const day = page.getByRole("spinbutton", { name: "Starts on day" }), gb = page.getByRole("spinbutton", { name: "Data per month" });
+  await expect(day).toBeHidden();
+  await gb.fill("20"); await gb.press("Tab");
+  await expect(day).toBeVisible();
+  await gb.fill("0"); await gb.press("Tab");
+  await expect(day).toBeHidden();
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("starts on day");
+  await expect(day).toBeVisible();
+});
+
+test("the Battery page puts the charge limit right after the charge", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="battery"]').click();
+  await expect(page.locator(".content .group:visible > h2").nth(1)).toHaveText("Charge limit");
+  await expect(page.getByText("Samples", { exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "Time on AC", exact: true }).click();
+  await expect(page.getByText("Samples", { exact: true })).toBeVisible();
 });
 
 test("system items such as the clock can go to Always hidden (#657)", async ({ page }) => {
@@ -2599,6 +2640,7 @@ test("an address the app cannot use is refused with a reason", async ({ page }) 
   await expect(page.getByText("Not saved")).toHaveCount(0);
   await expect.poll(async () => (await savedSettings(page)).alerts.webhook_url).toBe("https://nas.local/hook");
   await page.locator('.nav[data-id="ping"]').click();
+  await page.getByRole("button", { name: "Speed test and DNS test", exact: true }).click(); // folded until opened
   const dns = page.getByRole("textbox", { name: "Custom resolver" });
   for (const bad of ["dns.example", "1.2.3", "1::2::3"]) {
     await dns.fill(bad); await dns.press("Tab");
@@ -2949,6 +2991,7 @@ test("a finished speed test is not followed by a line that says there are no res
 test("dates in Battery are written out, and Presets shows only when there are any", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.locator(".nav[data-id=battery]").click();
+  await page.getByRole("button", { name: "Time on AC", exact: true }).click(); // folded until opened
   const tracked = page.locator(".kv > span", { hasText: /days, since/ });
   await expect(tracked).toBeVisible();
   await expect(tracked).not.toHaveText(/\d{4}-\d\d-\d\d/);
@@ -2956,7 +2999,7 @@ test("dates in Battery are written out, and Presets shows only when there are an
   await answer(page, { charge_status: { state: "off", presets: [] } });
   await page.reload();
   await page.locator(".nav[data-id=battery]").click();
-  await expect(page.getByText("Don't charge a hot pack")).toBeVisible();
+  await expect(page.getByText("Don't charge a hot battery")).toBeVisible();
   await expect(page.getByText("Presets", { exact: true })).toBeHidden();
 });
 

@@ -5,6 +5,17 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+### Changed
+
+- **Settings › Keep awake has a button to start and stop it, and says why it is on.** The common reasons to stay awake by itself come
+  first, the others are folded, and the hours of the schedule show once it is on.
+- **Settings › Battery shows the charge limit right under the charge.** Health over time, savings, time on the adapter and calibration
+  are one line each until you open them.
+- **Settings › Network lists what Top Frame looks up online in one place,** with who is asked. The details of a data plan show once
+  you set one.
+
 ## 5.1.3
 
 **The dashboard opens faster, modes follow your own rules, and Windows and Linux gain Wi-Fi.** Rules for modes are off until you add one.

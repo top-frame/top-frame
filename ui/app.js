@@ -4127,6 +4127,13 @@
     set(openFolds.has(title) ? openFolds.get(title) : open);
     return g;
   }
+  /** Rows that only matter while `on()` is true, such as the hours of a schedule. Search results still show them.
+   *  `control`: the setting they hang on. */
+  function onlyWith(control, on, ...rows) {
+    const set = () => rows.forEach((r) => r?.classList.toggle("idle", !on()));
+    control.addEventListener("change", set); set();
+    return rows;
+  }
   /** Where a reading sits among the ones to add; one that is not listed goes to the last row. */
   const MOD_KINDS = [["This Mac", ["gpu", "disk", "batt", "cpu", "mem", "temp", "power", "fan", "load"]], ["Network", ["net", "ping", "wifi", "today", "vpn", "hotspot"]],
     ["Your day", ["clock", "date", "meeting", "reminders", "timer", "countdown", "weather"]], ["More", []]];
@@ -4705,36 +4712,45 @@
       hostsNote.textContent = parts.join(" ");
     });
     const hostsCtl = el("div", "field-col"); hostsCtl.append(hostsIn, hostsNote);
+    const plan = amount(S.data_plan, "gb", 0, 100000, "GB");
     return [
-      group("Probing",
+      group("Connection check",
+        note("Top Frame asks these addresses again and again how fast they answer. Ping, packet loss and outages come from that."),
         row("Hosts", "Up to four, comma separated: a host, tcp:host:443 where ping is blocked, or an https:// address.", hostsCtl),
         row("Ping every", null, choose(SPEEDS, S, "ping_interval_s")),
         row("Slower probes on battery", "Half as often on battery and in Low Power Mode", onoff(S, "slow_probes_on_battery")),
         row("Warn above", "Marks the menu bar item as slow", amount(S, "ping_warn_ms", 10, 5000, "ms")),
-        row("Status dot: loss warning", "The ring of the Status style turns amber above this", amount(S, "loss_warn_pct", 1, 100, "%")),
-        row("Status dot: loss alarm", "…and red above this", amount(S, "loss_bad_pct", 1, 100, "%")),
         adv(row("Loss window", "Probes used for loss, average and jitter", amount(S, "loss_window", 10, 500)))),
       adv(group("Packet loss",
         row("Measurement", "Passive uses the regular probes. Active sends short bursts.", choose([["passive", "Passive"], ["active", "Active bursts"]], S, "loss_mode")),
         row("Burst every", "Active mode only", amount(S, "active_interval_s", 5, 600, "s")),
         row("Burst size", "Active mode only", amount(S, "active_burst", 2, 20, "probes")))),
-      group("DNS and portals",
-        row("Custom resolver", "Your own DNS server, ranked in the benchmark. Use fastest never applies it. Empty = none", dnsCustom()),
-        row("Plan speed", "Download and upload in Mbit/s, to compare tests with. 0 = not set", (() => { const w = el("span"); w.append(amount(S, "plan_down_mbps", 0, 100000, "down"), " ", amount(S, "plan_up_mbps", 0, 100000, "up")); return w; })()),
-        row("Name remote addresses", "Asks your DNS server for the names, so it sees which addresses your apps use", onoff(S, "ptr_lookups")),
-        row("Probe DNS resolvers", "Latency of your resolvers and 1.1.1.1 / 8.8.8.8 / 9.9.9.9", onoff(S, "dns_probe")),
-        row("Detect captive portals", "Asks captive.apple.com once a minute", onoff(S, "captive_check")),
+      group("What Top Frame looks up online",
+        note("Each line names who is asked. Switch off what you do not want to send."),
+        row("Detect captive portals", "Notices a Wi-Fi network that wants you to log in. Asks captive.apple.com once a minute", onoff(S, "captive_check")),
         macOnly(adv(row("Revert DNS on captive portals", "Restores your DNS afterwards. Asks for your password each time.", onoff(S, "dns_auto_revert")))),
-        row("Show public IP", "Asks api.ipify.org every 10 minutes (off by default)", onoff(S, "public_ip")),
+        row("Probe DNS resolvers", "How fast your DNS servers answer, next to 1.1.1.1, 8.8.8.8 and 9.9.9.9", onoff(S, "dns_probe")),
         row("VPN exit location", "Asks ipinfo.io for the city every 15 minutes, while a VPN is on and shown", onoff(S, "vpn_geo")),
+        row("Show public IP", "Asks api.ipify.org every 10 minutes (off by default)", onoff(S, "public_ip")),
+        row("Name remote addresses", "Asks your DNS server for the names, so it sees which addresses your apps use", onoff(S, "ptr_lookups"))),
+      group("Data use",
         macOnly(row("Data usage per app", "Read every 5 s while traffic flows. Very short connections count as Other", onoff(S, "net_apps"))),
         macOnly(row("Per-app bandwidth history", "Keeps 7 days, one sample a minute while the Network tab is open", onoff(S, "net_apps_history"))),
         row("Metered Wi-Fi", "Network names, comma separated. On these, monitoring slows down, and updates and scheduled speed tests wait", text(() => (S.metered_wifi || []).join(", "), (v) => (S.metered_wifi = v.split(",").map((x) => x.trim()).filter(Boolean)), "iPhone, Hotel Wi-Fi"))),
       group("Data plan",
-        row("Data per month", "0 = no plan. Shown under Network › Data usage, with a notice at 80% and at the limit if alerts are on", amount(S.data_plan, "gb", 0, 100000, "GB")),
-        row("Starts on day", "Of the month. In a shorter month, its last day", amount(S.data_plan, "reset_day", 1, 31)),
-        row("Count", null, planScope()),
-        note("Counts what this Mac moves while Top Frame runs. What your phone uses itself is not in it, so your provider can count more.")),
+        row("Data per month", "0 = no plan. Shown under Network › Data usage, with a notice at 80% and at the limit if alerts are on", plan),
+        ...onlyWith(plan, () => S.data_plan.gb > 0,
+          row("Starts on day", "Of the month. In a shorter month, its last day", amount(S.data_plan, "reset_day", 1, 31)),
+          row("Count", null, planScope()),
+          note("Counts what this Mac moves while Top Frame runs. What your phone uses itself is not in it, so your provider can count more."))),
+      fold(group("Speed test and DNS test",
+        row("Plan speed", "Download and upload in Mbit/s, to compare tests with. 0 = not set", (() => { const w = el("span"); w.append(amount(S, "plan_down_mbps", 0, 100000, "down"), " ", amount(S, "plan_up_mbps", 0, 100000, "up")); return w; })()),
+        row("Custom resolver", "Your own DNS server, ranked in the benchmark. Use fastest never applies it. Empty = none", dnsCustom())),
+      !!(S.plan_down_mbps || S.plan_up_mbps || S.dns_custom), "The speed you pay for, and a DNS server of your own"),
+      fold(group("Status dot",
+        row("Status dot: loss warning", "The ring of the Status style turns amber above this", amount(S, "loss_warn_pct", 1, 100, "%")),
+        row("Status dot: loss alarm", "…and red above this", amount(S, "loss_bad_pct", 1, 100, "%"))),
+      false, "When its ring turns amber or red"),
     ];
   }
 
@@ -5120,41 +5136,59 @@
       });
       return i;
     };
+    // Start and stop from here too: this is where people look for it first.
+    const state = el("small", "", " "), power = btn("Keep awake", async () => {
+      power.disabled = true; const on = !power._on, r = await call("awake_set", { on }); power.disabled = false;
+      flash(!ok(r) ? errText(r) : on ? "Staying awake" : "Sleep allowed"); drawNow(await call("dash"));
+    });
+    const drawNow = (d) => {
+      if (!ok(d)) return;
+      power._on = !!d.awake; set(power, d.awake ? "Stop" : "Keep awake"); power.classList.toggle("primary", !d.awake);
+      set(state, plainText(!d.awake ? "The Mac sleeps as usual" : [d.awake_trigger && d.awake_why ? d.awake_why : "The Mac stays awake", d.awake_left != null ? dur(d.awake_left) + " left" : ""].filter(Boolean).join(" · ")));
+    };
+    const now = row("Right now", null, power); $(".t", now).append(state);
+    const tick = setInterval(async () => { if (!now.isConnected) return clearInterval(tick); drawNow(await call("dash")); }, 2000);
+    call("dash").then(drawNow);
+    const schedule = onoff(A, "schedule"), agents = onoff(A, "agents");
     return [
+      group(null, now),
       group("Sessions",
         row("Keep the display on", "Off lets the screen sleep while the Mac stays awake", onoff(A, "display")),
         macOnly(row("Also with the lid closed", "For sessions you start. Asks for your password once, to install the power helper. Normal sleep returns when the session ends", lidToggle(false))),
         row("Default session length", "Used by the menu switch, topframe awake and the launch option", choose([[0, "Until stopped"], [30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [480, "8 h"]], A, "default_minutes", 0)),
-        num("Add time adds", "Minutes added to a running timed session", "extend_minutes", 480, "min"),
+        num("Add time adds", "What the Add time button gives a running timed session", "extend_minutes", 480, "min"),
         row("When a timed session ends", null, choose([["none", "Do nothing"], ...SLEEPS], A, "end_action", "none")),
         row("Start a session when Top Frame starts", null, onoff(A, "start_at_launch")),
         row("Notify when a session starts or ends", null, onoff(A, "notify")),
         num("End on low battery", "On battery at or below this level. 0 = never", "low_battery", 90, "%"),
         adv(row("End when the CPU is hotter than", "Protects a closed Mac in a bag. 0 = never, else 50-110", amount(A, "max_temp_c", 0, 110, "°C", 50)))),
-      group("Triggers",
-        note("A session starts by itself while any trigger is true and ends when none is. Stopping it by hand pauses the triggers until they clear."),
+      group("Stay awake by itself",
+        note("Any of these starts a session, which ends when none is true. Stopping it by hand pauses them until they clear."),
         row("On the power adapter", null, onoff(A, "on_power")),
-        row("While the timer runs", null, onoff(A, "timer")),
-        adv(num("Battery at or above", "0 = off", "battery_above", 100, "%")),
-        adv(num("CPU at or above", "0 = off", "cpu_above", 100, "%")),
-        row("While these apps run", "Process names, comma separated", list(() => A.apps, (v) => (A.apps = v), portable() ? "blender, steam" : "Xcode, Zoom")),
-        ctxData?.platform?.wifi === false ? null : row("On these Wi-Fi networks", portable() ? "Names, comma separated" : "Names, comma separated. macOS asks for Location Services once; your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
         row("While an external display is connected", null, onoff(A, "external_display")),
-        avRow("Full screen app", "Such as a presentation or a film. Screen sharing is not detected", "fullscreen"),
-        ctxData?.platform?.bluetooth === false ? null : row("While a Bluetooth device is connected", "Ends a minute after the last one disconnects", btDevicePicker(A)),
         avRow("During calls", "While the camera or the microphone is in use", "calls"),
         avRow("While audio plays", "Music, videos, calls: anything playing sound", "audio"),
+        avRow("Full screen app", "Such as a presentation or a film. Screen sharing is not detected", "fullscreen"),
+        row("While these apps run", "Process names, comma separated", list(() => A.apps, (v) => (A.apps = v), portable() ? "blender, steam" : "Xcode, Zoom")),
+        row("On a schedule", "On set days and hours; a window past midnight works", schedule),
+        ...onlyWith(schedule, () => A.schedule, scheduleRow(A))),
+      fold(group("More reasons to stay awake",
+        row("While the timer runs", null, onoff(A, "timer")),
         macOnly(row("While a Time Machine backup runs", "Keeps the Mac awake until the backup finishes", onoff(A, "backup"))),
-        row("On a schedule", "On the days and between the hours below; a window past midnight works", onoff(A, "schedule")),
-        scheduleRow(A),
+        ctxData?.platform?.wifi === false ? null : row("On these Wi-Fi networks", portable() ? "Names, comma separated" : "Names, comma separated. macOS asks for Location Services once; your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
+        ctxData?.platform?.bluetooth === false ? null : row("While a Bluetooth device is connected", "Ends a minute after the last one disconnects", btDevicePicker(A)),
+        adv(num("Battery at or above", "0 = off", "battery_above", 100, "%")),
+        adv(num("CPU at or above", "0 = off", "cpu_above", 100, "%")),
         adv(num("While the network moves faster than", "Held for a minute after it slows. The screen may sleep. 0 = off", "net_kbps", 1000000, "KB/s"))),
+      !!(A.timer || A.backup || (A.wifi || []).length || (A.bluetooth_devices || []).length || A.battery_above || A.cpu_above || A.net_kbps),
+      portable() ? "The timer, a Wi-Fi network, a Bluetooth device" : "The timer, a backup, a Wi-Fi network, a Bluetooth device"),
       group("AI agents",
-        note("Keeps the Mac awake while a coding agent in a terminal works (Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider…) and lets it sleep once it is done. Working means terminal output (the spinner) or 2% CPU or more from the agent and what it started; the screen may sleep meanwhile." + (ctxData?.platform?.os === "windows" ? " Windows does not report terminal output, so here only the CPU counts." : "")),
-        row("While an AI agent works", null, onoff(A, "agents")),
-        row("Done after it is quiet for", null, choose([[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]], A, "agent_idle_min", 2)),
+        note("Keeps the Mac awake while a coding agent in a terminal works (Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider…) and lets it sleep once it is done. The screen may sleep meanwhile." + (ctxData?.platform?.os === "windows" ? " Windows does not report terminal output, so here only the CPU counts." : "")),
+        row("While an AI agent works", null, agents),
+        ...onlyWith(agents, () => A.agents, row("Done after it is quiet for", "Quiet means no terminal output (the spinner) and less than 2% CPU, from the agent and what it started", choose([[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]], A, "agent_idle_min", 2)),
         row("When the agents are done", "Only when nothing else keeps the Mac awake", choose([["none", "Notify only"], ...SLEEPS], A, "agent_end_action", "none")),
         macOnly(row("Keep agents working with the lid closed", "Uses the power helper, which asks for your password once. Normal sleep returns when the agents are done.", lidToggle(true))),
-        adv(row("Agent commands", "Process names, upper and lower case matter", list(() => A.agent_names, (v) => (A.agent_names = v), "claude, opencode, kilo")))),
+        adv(row("Agent commands", "Process names, upper and lower case matter", list(() => A.agent_names, (v) => (A.agent_names = v), "claude, opencode, kilo"))))),
       adv(group("Shortcuts", note("⌥⌘A starts or stops a session · Menu bar: Keep awake for…, or add the Keep awake module (a cup you click) · Terminal: topframe awake 30 · URL: topframe://awake?minutes=30"))),
     ];
   }
@@ -5859,9 +5893,9 @@
       const r = Math.round(days); return r + " " + (r === 1 ? "day" : "days");
     };
     const adviceText = (l) => {
-      if (!l || !l.supported) return "This pack spends real time at a high charge on the adapter. Unplug once it is full, and don't park it at 100%: if it will sit plugged in, let it fall to about 50-60% first. Top Frame cannot discharge the pack itself, so this is a habit, not a button.";
-      if (l.limit >= 100) return "This Mac can hold a charge limit, and it is off: set 80% in the Charge limit card above. A limit is the simplest way to stop the pack sitting at full, and a stretch on battery helps too. Top Frame cannot discharge the pack itself.";
-      return `A charge limit is already set to ${l.limit}%: keep it there. That is the best lever for a pack that stays plugged in (80% suits most). Top Frame cannot discharge the pack itself.`;
+      if (!l || !l.supported) return "This battery spends a lot of time nearly full on the adapter. Unplug once it is full, and don't park it at 100%: if it will sit plugged in, let it fall to about 50-60% first. Top Frame cannot discharge the battery itself, so this is a habit, not a button.";
+      if (l.limit >= 100) return "This Mac can hold a charge limit, and it is off: set 80% under Charge limit above. A limit is the simplest way to keep the battery from sitting at full, and a stretch on battery helps too.";
+      return `A charge limit is already set to ${l.limit}%: keep it there. Nothing helps a battery that stays plugged in more (80% suits most).`;
     };
     const drawAdvice = () => {
       const worth = (lastC && lastC.calendar_cycles >= 0.5) || (lastB && lastB.plugged && lastB.percent >= 95);
@@ -5873,6 +5907,7 @@
     // The same charge-limit RPC as the Tools card: macOS holds the limit after Top Frame quits.
     const limRow = el("div", "pill"), limMsg = el("div", "msg");
     const limNote = el("div", "sub", "Stops charging at the level you pick, and macOS keeps it after Top Frame quits. 80% suits a Mac that stays plugged in.");
+    limNote.style.marginTop = "10px";
     const drawLimit = (r) => {
       limitInfo = ok(r) ? r : null; drawAdvice();
       smart.hidden = !(ok(r) && r.supported); // smart charging needs a charge limit; runs after `smart` exists
@@ -5907,14 +5942,14 @@
     const byIn = el("input"); byIn.type = "time"; byIn.value = hhmm(S.charge_full_by ?? 420);
     byIn._settingPath = settingPath(S, "charge_full_by");
     byIn.addEventListener("change", () => { const [h, m] = byIn.value.split(":").map(Number); if (byIn.value && Number.isFinite(h)) { S.charge_full_by = h * 60 + (m || 0); save(); } });
-    const presetRow = row("Presets", null, smartPill); presetRow.hidden = true;
+    const smartOn = onoff(S, "charge_smart"), presetRow = row("Presets", null, smartPill); presetRow.hidden = true; // until there are some
     const smart = macOnly(group("Smart charging",
-      row("Hold, then top up by a time", "Holds the limit above, reaches 100% by the time you set, then goes back to the limit", onoff(S, "charge_smart")),
-      row("Full by", "Local, 24-hour. The top-up starts about 45 minutes before this", byIn),
-      row("Don't charge a hot pack", "Pauses the top-up above 35 \u00b0C and resumes once the pack cools", onoff(S, "charge_hot_pause")),
+      row("Hold, then top up by a time", "Holds the limit above, reaches 100% by the time you set, then goes back to the limit", smartOn),
+      ...onlyWith(smartOn, () => S.charge_smart, row("Full by", "The top-up starts about 45 minutes before this", byIn)),
+      row("Don't charge a hot battery", "Pauses the top-up above 35 \u00b0C and resumes once it cools", onoff(S, "charge_hot_pause")),
       presetRow,
       smartMsg,
-      note("macOS only accepts limits of 80, 85, 90, 95 or 100, so 80% is the floor: Top Frame can add a top-up or hold at 80-100, never hold below 80%.")));
+      note("macOS accepts no limit below 80%.")));
     const drawSmart = (st) => {
       if (!ok(st)) { say(smartMsg, st); swap(smartPill, "", () => []); return; }
       smartMsg.className = "msg";
@@ -5924,8 +5959,8 @@
         if (!ok(q)) { say(smartMsg, q); return; }
         toast(label); await pull(); redrawSettings(); // the preset changed the settings above and the limit
       })));
-      const what = { off: "Off: holding at the limit only", holding: "Holding at the limit", topping: "Topping up to 100%", paused: "Paused: the pack is hot" }[st.state] || "";
-      const line = [what, st.next ? "next top-up " + st.next : "", st.temp != null ? "pack " + tmp(st.temp) : ""].filter(Boolean).join(" \u00b7 ");
+      const what = { off: "Off: holding at the limit only", holding: "Holding at the limit", topping: "Topping up to 100%", paused: "Paused: the battery is hot" }[st.state] || "";
+      const line = [what, st.next ? "next top-up " + st.next : "", st.temp != null ? "battery " + tmp(st.temp) : ""].filter(Boolean).join(" \u00b7 ");
       smartMsg.textContent = line && line + ".";
     };
     const smartTimer = setInterval(async () => { if (!smart.isConnected) return clearInterval(smartTimer); drawSmart(await call("charge_status")); }, 2000);
@@ -6009,7 +6044,7 @@
         rateH != null && b.charging ? ["20% → 80% at this rate", hm(Math.round((60 / rateH) * 60))] : null,
         rateH != null && !b.charging ? ["Empty in (est.)", hm(Math.round((b.percent / rateH) * 60))] : null,
         b.charging && designWh ? ["To full (est.)", (((100 - b.percent) / 100) * designWh).toFixed(1) + " Wh"] : null,
-        b.temp_c != null ? ["Pack temperature", tmp(b.temp_c)] : packT ? ["Pack temperature", tmp(packT.c)] : null,
+        b.temp_c != null ? ["Battery temperature", tmp(b.temp_c)] : packT ? ["Battery temperature", tmp(packT.c)] : null,
       ]);
       hide(short, !deficit); if (deficit) set(short, `Charger rated ${deficit[0]} W, Mac drawing ${deficit[1].toFixed(0)} W, so the battery is draining.`);
       const life = !!c && c.used_pct != null;
@@ -6023,11 +6058,11 @@
         c && c.design_cycles && c.actual_cycles ? ["Cycles left", `${Math.max(0, c.design_cycles - c.actual_cycles)} of ${Number(c.design_cycles).toLocaleString()}${estCyc}`] : null,
         b.design_mah ? ["Design capacity", b.design_mah.toLocaleString() + " mAh"] : null,
         b.design_mv ? ["Rated voltage", (b.design_mv / 1000).toFixed(1) + " V"] : null,
-        c && c.design_voltage_v ? ["Voltage used", `${c.design_voltage_v.toFixed(1)} V (${c.voltage_source === "pack" ? "from the pack" : "nominal"})`] : null,
+        c && c.design_voltage_v ? ["Voltage used", `${c.design_voltage_v.toFixed(1)} V (${c.voltage_source === "pack" ? "from the battery" : "nominal"})`] : null,
       ], ...(life ? [lifeBar] : []));
       healthNote.textContent = b.health != null
-        ? "Health is the pack's full-charge capacity against its design capacity. macOS's own Maximum Capacity is smoothed against the battery when it was new and can read higher (100% on a young pack); Apple calls a battery normal at 80% or above. The bar is the rated charge cycles used so far."
-        : "This pack does not report a capacity, so health cannot be read here.";
+        ? "Health is what the battery holds now against what it was built for. Apple calls 80% or more normal. macOS smooths its own Maximum Capacity, so that can read higher. The bar shows the charge cycles used of those it is rated for."
+        : "This battery does not report a capacity, so health cannot be read here.";
 
       kvs(saveRows, [
         measured ? ["Saved on AC (est.)", band(c.saved_low, c.saved_high) + " cycles"] : null,
@@ -6071,7 +6106,7 @@
     // root. GPU and disk work is not counted, so the note says so and the ranking is honest.
     const energyRows = el("div", "list"), energyMsg = el("div", "msg"), energyNote = el("div", "sub");
     energyNote.style.marginTop = "10px";
-    const energy = group("Energy", energyRows, energyMsg, energyNote);
+    const energy = group("Battery use by app", energyRows, energyMsg, energyNote);
     const drawEnergy = (r) => {
       energyMsg.className = "msg";
       if (!ok(r)) { say(energyMsg, r); energyRows.replaceChildren(); return; }
@@ -6094,7 +6129,12 @@
       drawEnergy(await call("energy"));
     }, 5000);
     call("energy").then(drawEnergy);
-    return [charge, adviceGroup, health, trend, savings, ac, limit, smart, calibration, energy];
+    // What you can change comes right after the charge; the long tables are one line each until opened.
+    return [charge, limit, adviceGroup, smart, health, energy,
+      fold(trend, false, "How much it held, day by day"),
+      fold(savings, false, "Charge cycles spared by staying on the adapter"),
+      fold(ac, false, "Hours, power and energy on the adapter"),
+      fold(calibration, Number(S.alerts?.battery_calibration_days) > 0, "One full cycle now and then keeps the percentage accurate")];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.
