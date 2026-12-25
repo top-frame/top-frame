@@ -244,10 +244,14 @@ fn plan(bar: &Bar, off: &HashSet<String>, ledger: &Ledger) -> Plan {
         let picks: Vec<Option<&String>> =
             e.icons.iter().map(|i| i.id.as_ref().and_then(|id| off.get(id)).or(named.filter(|_| i.inside))).collect();
         let behind: Vec<&String> = picks.iter().flatten().copied().collect();
-        let new: Vec<&String> = add.iter().filter_map(|s| off.get(s.id)).collect();
-        if tired || !e.allowed && !mine {
-            if e.allowed { &mut stay } else { &mut gone }.extend(behind);
-            stay.extend(new);
+        let mut new: Vec<&String> = add.iter().filter_map(|s| off.get(s.id)).collect();
+        let theirs = !e.allowed && !mine;
+        if tired || theirs {
+            stay.extend(new.drain(..));
+            add.clear();
+        }
+        if theirs {
+            gone.extend(behind);
             continue;
         }
         let alone = e.icons.iter().zip(&picks).all(|(i, pick)| pick.is_some() || !i.running) && new.len() == add.len();
@@ -806,7 +810,7 @@ mod tests {
             assert_eq!(hide(&mac, &mut ledger, &["a"]).1, ["a"]);
         }
         assert!(mac.writes.get() <= writes + 1, "switched on again at most, and nothing over and over");
-        assert!(ledger.off.is_empty());
+        assert!(ledger.off.is_empty() && mac.listed.borrow()[0].1, "the switch is not left off");
     }
 
     /// Many days of apps that start, start each other, move and quit while the picks change.
