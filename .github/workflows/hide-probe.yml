@@ -17,5 +17,5 @@ jobs:
         with: { persist-credentials: false }
       - name: Probe
         run: >-
-          python3 .github/hide-probe/probe.py nikitabobko/tap/aerospace maccy rectangle stats keepingyouawake monitorcontrol shottr
-          itsycal steipete/tap/codexbar betterdisplay meetingbar loop boring-notch linearmouse aldente swiftbar mos
+          python3 .github/hide-probe/rules.py stats claude ollama-app dropbox raycast alfred hammerspoon jetbrains-toolbox
+          syncthing-app flux-app tunnelblick orbstack slack discord cleanshot hiddenbar caffeine

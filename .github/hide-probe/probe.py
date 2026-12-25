@@ -333,4 +333,5 @@ def main():
     say("BEGINPICTURES"); say(sh(["base64", "-b", "4000", "-i", "sheet.png"])); say("ENDPICTURES")
 
 
-main()
+if __name__ == "__main__":
+    main()
