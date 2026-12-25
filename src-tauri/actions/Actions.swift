@@ -1,5 +1,5 @@
 // Top Frame's actions in the Shortcuts app. macOS starts this small extension when a shortcut runs one of them, and keeps it
-// asleep for the next one. Ending it here would fail the action that wakes it: a timer only goes on then.
+// asleep for the next one. A timer that ended it here made the next action fail, so that is left to macOS.
 // Each one asks the running app (Connection.swift) the same way as the command line, so `topframe help` explains them all.
 import AppIntents
 import Foundation
