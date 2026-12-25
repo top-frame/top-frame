@@ -5,6 +5,14 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+### Changed
+
+- **The dashboard opens faster.** It starts loading while the pointer rests on its menu bar icon, so the click only has to show it. If no
+  click comes within 8 seconds it frees its memory again. Settings › Dashboard › “Keep the dashboard ready after closing” set to Off turns
+  this off too, and so do the modes that save power.
+
 ## 5.1.1
 
 **Settings that are easier to find, and repairs to the dashboard and the plugins.** No new background work.
@@ -18,9 +26,6 @@ features of its own.**
 
 ### Changed
 
-- **The dashboard opens faster.** It starts loading while the pointer rests on its menu bar icon, so the click only has to show it. If no
-  click comes within 8 seconds it frees its memory again. Settings › Dashboard › “Keep the dashboard ready after closing” set to Off turns
-  this off too, and so do the modes that save power.
 - **Settings › Menu bar is much shorter.** It starts with what is in your menu bar, everything else is one click to add, and the options
   for countdowns, weather, Bluetooth and the right-click menu stay folded until you open them. The Icon boxes are under Show advanced settings.
 - **Settings search understands everyday words.** “Start at login”, “bigger text”, “stop charging at 80”, “prevent sleep” or “wifi” now find
