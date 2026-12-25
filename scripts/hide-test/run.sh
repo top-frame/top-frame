@@ -176,7 +176,7 @@ echo "== a hidden app starts another one: macOS puts the new icon behind its swi
 bundle /Applications/IconJ2.app test.icon.j2 icon "$(colour j)"; bundle /Applications/IconH2.app test.icon.h2 icon "$(colour h)" /Applications/IconJ2.app/Contents/MacOS/icon 30
 open -n -g /Applications/IconH2.app; TRIES=16 soon starter h+ j-; sleep 2
 only test.icon.h2; soon starter-hidden a+ b+ c+ d+ e+ h- j-
-TRIES=50 soon started a+ b+ h- j+; still started-stays a+ b+ h- j+
+TRIES=50 soon started a+ b+ h- j+; sleep 4; still started-stays a+ b+ h- j+
 topframe reveal; soon started-reveal a+ b+ c+ d+ e+ h+ j+; topframe hide; soon started-hide a+ b+ h- j+
 stop; soon started-stopped a+ b+ c+ d+ e+ h+ j+; pkill -f 'Icon[HJ]2.app'
 echo "== an app that is nothing but its icon lives on"

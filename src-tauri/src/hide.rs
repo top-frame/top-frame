@@ -81,6 +81,8 @@ pub struct Status {
 static LISTED: AtomicBool = AtomicBool::new(false);
 /// A picked app that runs has no switch yet: macOS lists an app once it has shown an icon.
 static WAITING: AtomicBool = AtomicBool::new(false);
+/// A switch is only half way (`switches::Left::soon`): another call in a moment does the rest.
+static HALF_WAY: AtomicBool = AtomicBool::new(false);
 /// The allow-list was let go only for as long as Top Frame's own icons are made (`lift`): picked apps stay off.
 static LIFTED: AtomicBool = AtomicBool::new(false);
 /// What macOS said when it refused an allow-list, until one works again.
@@ -334,11 +336,11 @@ fn without_switch(left: switches::Left, running: &[String], regular: impl Fn(&st
 }
 
 /// Switches off the apps in `off`, and on again what an earlier call switched off. Returns the running ones it could
-/// not do, which only the allow-list can hide, and whether another try in a moment gets further. Main thread only.
-fn switch_off(off: &HashSet<String>) -> (Vec<String>, bool) {
+/// not do, which only the allow-list can hide. Main thread only.
+fn switch_off(off: &HashSet<String>) -> Vec<String> {
     let done = switches::hold(off);
     *lock(&UNSWITCHED) = done.as_ref().err().cloned();
-    let soon = done.as_ref().is_ok_and(|left| left.soon);
+    HALF_WAY.store(done.as_ref().is_ok_and(|left| left.soon), Relaxed);
     let (waiting, rest) = match done {
         Ok(left) if left == switches::Left::default() => (false, vec![]),
         Ok(left) => without_switch(left, &running_ids(), imp::is_regular),
@@ -357,7 +359,12 @@ fn switch_off(off: &HashSet<String>) -> (Vec<String>, bool) {
         }
     };
     WAITING.store(waiting, Relaxed);
-    (rest, soon)
+    rest
+}
+
+/// See `HALF_WAY`.
+pub fn half_way() -> bool {
+    HALF_WAY.load(Relaxed)
 }
 
 /// Switches the menu bar to `mode`. `force` re-applies an unchanged list (see `put`). Main thread only.
@@ -370,17 +377,22 @@ pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, Str
     set_mode(mode);
     LIFTED.store(false, Relaxed);
     // The switches first: letting go of a list before them would show the picked icons for a moment.
-    let (rest, soon) = switch_off(&picks(cfg, mode));
+    let rest = switch_off(&picks(cfg, mode));
     let listed = needs_list(cfg, mode, &rest);
     LISTED.store(listed, Relaxed);
+    if half_way() && !imp::is_active() {
+        // A new list makes the menu bar look at every switch, also at one that is the wrong way round for now.
+        return Ok(Applied::Released);
+    }
     if !listed {
         // Not even a list that allows every known app: it would still hide an app it has not seen yet.
         let_go();
-        return Ok(if soon { Applied::Released } else { Applied::Done });
+        return Ok(if half_way() { Applied::Released } else { Applied::Done });
     }
     // macOS 27 does not re-place an icon that a new list allows again (#30), so `put` lets go of the list when one has
     // to come back, and the caller hides again after `SETTLE`. Always Hidden apps stay off meanwhile (#67).
-    put(allowlist(cfg, OWN_ID, mode, &known()), force)
+    let done = put(allowlist(cfg, OWN_ID, mode, &known()), force)?;
+    Ok(if half_way() { Applied::Released } else { done })
 }
 
 /// Meeting mode's menu bar: the clock and Top Frame, plus the apps of its own Visible list (empty by
@@ -629,7 +641,8 @@ pub use imp::{accessory_names, activate, is_active, running, running_apps, suppo
 pub fn deactivate() -> bool {
     lift();
     LIFTED.store(false, Relaxed);
-    switch_off(&HashSet::new()).1
+    switch_off(&HashSet::new());
+    half_way()
 }
 
 /// Brings every icon back before Top Frame ends. Main thread only.

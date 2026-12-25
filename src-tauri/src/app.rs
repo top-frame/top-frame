@@ -5356,7 +5356,7 @@ fn reapply_soon(app: &AppHandle) {
         let _ = a.run_on_main_thread(move || {
             crate::platform::proc::autorelease(|| {
                 let st = a2.state::<AppState>();
-                if st.hide_gen.load(Relaxed) != gen || hide::is_active() {
+                if st.hide_gen.load(Relaxed) != gen || hide::is_active() && !hide::half_way() {
                     return;
                 }
                 let rules = hide_rules(&st, &st.effective_cfg().hide);
