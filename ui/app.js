@@ -123,7 +123,15 @@
     { id: "frosted", name: "Frosted", scheme: "light", c: ["#ffffff", "#dfeefb", "#2e86c8"] }];
   /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
   const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--accent", "--ok", "--warn", "--bad", "--gray"];
-  const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
+  // A custom theme is data, not CSS: in particular, a colour must never be able to become a URL
+  // (or a var() that later resolves to one). CSS.supports checks the actual colour grammar; the
+  // explicit token check also keeps var() out on engines that accept it as a pending substitution.
+  const plainColour = (value) => {
+    const v = value.trim();
+    if (!v || v.length >= 200 || /[;{}<>\\]/.test(v) || /\b(?:url|var|expression|attr|env)\s*\(/i.test(v)) return false;
+    return typeof CSS !== "undefined" && typeof CSS.supports === "function" ? CSS.supports("color", v) : true;
+  };
+  const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && plainColour(v)));
   /** Colours that came with an installed theme go when another theme is chosen; the user's own stay. */
   const dropInstalledVars = () => { const v = pref("theme-vars", ""); if (v && v === pref("customtheme", "")) setPref("customtheme", ""); if (v) setPref("theme-vars", ""); };
   const pickTheme = (id) => { dropInstalledVars(); setPref("theme", id); };
@@ -225,7 +233,9 @@
     Object.entries(vars).forEach(([k, v]) => st.setProperty(k, v));
     if (/^#[0-9a-f]{6}$/i.test(acc)) st.setProperty("--accent", acc);
     const textScale = Math.min(2, Math.max(0.9, Number(zoom) / 100 || 1));
-    h.classList.toggle("large-text", textScale >= 1.5);
+    // The 125% size needs the same wrapping rules as 150%: CSS `zoom` scales the
+    // content visually, but does not give narrow flex rows room to wrap.
+    h.classList.toggle("large-text", textScale >= 1.25);
     if (textScale !== 1) st.setProperty("--zoom", textScale);
     // A light or dark theme sets the window's appearance, so the stylesheet's dark-mode rules follow it.
     const scheme = th.scheme !== "auto" ? th.scheme : mode === "auto" ? "" : mode;
@@ -2914,14 +2924,38 @@
 
     const tr = card("Traceroute", "globe"), trIn = el("input"), trOut = el("div", "list"), trMsg = el("div", "msg"), trRow = el("div", "pill");
     trIn.type = "text"; trIn.placeholder = "example.com"; trIn.value = "1.1.1.1";
-    const trCancel = btn("Cancel", () => call("traceroute_cancel").then(failToast), "danger"); trCancel.hidden = true;
+    // A trace owns its polling loop. Slow replies must not accumulate, and a reply from an old or
+    // cancelled run must never replace the final hops (or a newer trace's hops).
+    let trRun = null;
+    const trCancel = btn("Cancel", async () => {
+      const run = trRun;
+      if (run) { trRun = null; clearInterval(run.poll); }
+      trGo.disabled = false; trCancel.hidden = true;
+      failToast(await call("traceroute_cancel"));
+    }, "danger"); trCancel.hidden = true;
     const trGo = btn("Trace", async (b) => {
-      b.disabled = true; trCancel.hidden = false; trMsg.className = "msg"; trMsg.textContent = "Tracing (up to 45 s)…"; trOut.replaceChildren();
-      // Hops are read while the run goes on (the backend keeps them as each line arrives).
-      const poll = setInterval(async () => { const h = await call("traceroute_hops"); if (ok(h) && Array.isArray(h)) trOut.replaceChildren(...h.map((x) => liRow(`${x.n}  ${x.ip || "*"}`, x.ms == null ? "" : ms(x.ms)))); }, 400);
-      const r = await call("traceroute", { host: trIn.value }); clearInterval(poll); b.disabled = false; trCancel.hidden = true;
-      say(trMsg, r, "");
-      if (ok(r)) trOut.replaceChildren(...r.map((h) => liRow(`${h.n}  ${h.ip || "*"}`, h.ms == null ? "" : ms(h.ms))));
+      const run = { poll: null, busy: false }; trRun = run;
+      b.disabled = true; trCancel.hidden = false; trMsg.className = "msg"; trMsg.textContent = "Tracing (up to 45 s)…";
+      trOut.replaceChildren(); delete trOut.dataset.k;
+      const draw = (hops) => {
+        if (trRun !== run || !ok(hops) || !Array.isArray(hops)) return;
+        swap(trOut, JSON.stringify(hops), () => hops.map((x) => liRow(`${x.n}  ${x.ip || "*"}`, x.ms == null ? "" : ms(x.ms))));
+      };
+      // Hops are read while the run goes on (the backend keeps them as each line arrives). Do not
+      // start another request while one is in flight: a slow Mac should not get a burst of RPCs.
+      run.poll = setInterval(async () => {
+        if (run.busy || trRun !== run) return;
+        run.busy = true;
+        try { draw(await call("traceroute_hops")); } finally { run.busy = false; }
+      }, 400);
+      try {
+        const r = await call("traceroute", { host: trIn.value });
+        if (trRun !== run) return;
+        draw(r); say(trMsg, r, "");
+      } finally {
+        clearInterval(run.poll);
+        if (trRun === run) { trRun = null; b.disabled = false; trCancel.hidden = true; }
+      }
     });
     trIn.addEventListener("keydown", (e) => { if (e.key === "Enter") trGo.click(); });
     trRow.append(trIn, trCancel, trGo);
@@ -5125,6 +5159,7 @@
     drawSw();
     const ta = el("textarea"), msg = el("div", "msg"), bar2 = el("div", "pill"), cw = el("div", "set col");
     ta.rows = 6; ta.placeholder = '{ "--accent": "#ff6b6b", "--panel": "#1b1b1f" }'; ta.value = pref("customtheme", "");
+    ta.setAttribute("aria-label", "Custom theme colours");
     bar2.append(
       btn("Export colours", async () => { const cs = getComputedStyle(document.documentElement); ta.value = JSON.stringify(Object.fromEntries(THEME_VARS.map((v) => [v, cs.getPropertyValue(v).trim()])), null, 2); msg.className = "msg"; msg.textContent = (await copyText(ta.value)) ? "Copied. Edit the colours, then Apply." : "Edit the colours, then Apply."; }),
       btn("Apply", () => {

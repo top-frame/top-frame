@@ -254,6 +254,28 @@ test("network tools rank DNS and show configured TLS target", async ({ page }) =
   await expect(page.getByText(/Xcode · 9921 · TCP/)).toBeVisible();
 });
 
+test("traceroute polls serially and keeps the final hops", async ({ page }) => {
+  await answers(page, () => {
+    window.__trace = { active: 0, max: 0 };
+    window.__own = {
+      traceroute_hops: async () => {
+        const s = window.__trace; s.active++; s.max = Math.max(s.max, s.active);
+        await new Promise((r) => setTimeout(r, 700)); s.active--;
+        return [{ n: 1, ip: "interim", ms: 1 }];
+      },
+      traceroute: async () => { await new Promise((r) => setTimeout(r, 1300)); return [{ n: 1, ip: "final", ms: 2 }]; },
+      traceroute_cancel: async () => null,
+    };
+  });
+  await page.goto("/index.html#mock-net");
+  const card = page.locator(".card", { hasText: "Traceroute" }).last();
+  await card.getByRole("button", { name: "Trace", exact: true }).click();
+  await page.waitForTimeout(2300);
+  expect(await page.evaluate(() => window.__trace.max)).toBe(1);
+  await expect(card.locator(".list")).toContainText("final");
+  await expect(card.locator(".list")).not.toContainText("interim");
+});
+
 test("process controls offer guarded signal and priority actions", async ({ page }) => {
   await page.goto("/index.html#mock-proc");
   await page.getByRole("button", { name: /More actions for/ }).first().click();
@@ -387,7 +409,7 @@ const sticksOut = (page, root = ".pane.on, .content") => page.evaluate((PAGE) =>
   return { looked, out: [...out] };
 }, root);
 // 440 px is the dashboard's usual width, 380 px its smallest, 900 px the Settings window. With large text rows wrap or stack instead.
-for (const size of [100, 125, 150, 200]) for (const [view, width] of [["dashboard", 440], ["dashboard", 380], ["Settings", 900]]) {
+for (const size of [100, 110, 125, 150, 200]) for (const [view, width] of [["dashboard", 440], ["dashboard", 380], ["Settings", 900]]) {
   test(`with text at ${size}% nothing sticks out of its box in the ${width} px ${view}`, async ({ page }) => {
     await page.clock.install();
     await page.emulateMedia({ reducedMotion: "reduce" }); // a page that is left is gone at once
@@ -496,6 +518,21 @@ test("confirm dialogs: Return accepts a plain confirm and cancels a destructive 
   await expect(page.getByRole("dialog", { name: "Delete it?" })).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(danger).resolves.toBe(null);
+});
+
+test("confirm dialog titles have unique accessible-name ids", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const first = page.evaluate(() => window.TopFrameDialogs.confirm("First?", { title: "First?" }));
+  await expect(page.getByRole("dialog", { name: "First?" })).toBeVisible();
+  const firstId = await page.getByRole("dialog").evaluate((d) => d.getAttribute("aria-labelledby"));
+  await page.keyboard.press("Escape");
+  await expect(first).resolves.toBe(null);
+  const second = page.evaluate(() => window.TopFrameDialogs.confirm("Second?", { title: "Second?" }));
+  await expect(page.getByRole("dialog", { name: "Second?" })).toBeVisible();
+  const secondId = await page.getByRole("dialog").evaluate((d) => d.getAttribute("aria-labelledby"));
+  expect(secondId).not.toBe(firstId);
+  await page.keyboard.press("Escape");
+  await expect(second).resolves.toBe(null);
 });
 
 test("shortcut helper finds the actions that share a key combination", async ({ page }) => {
@@ -1348,6 +1385,27 @@ test("action feedback and the saved state are polite live regions", async ({ pag
   await expect(page.locator("#saved")).toHaveAttribute("role", "status");
 });
 
+test("battery calibration exports JSON and CSV payloads", async ({ page }) => {
+  await answers(page, () => {
+    localStorage.setItem("bw-adv", "1");
+    window.__exports = [];
+    window.__own = { export_file: async (args, next) => { window.__exports.push(args); return next(); } };
+  });
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="battery"]').click();
+  await page.getByRole("button", { name: "Export JSON", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__exports.length)).toBe(1);
+  const json = await page.evaluate(() => window.__exports[0]);
+  expect(json.name).toMatch(/\.json$/);
+  expect(JSON.parse(json.text)[0]).toMatchObject({ start_pct: 7, end_pct: 100, cycles: 420 });
+  await page.getByRole("button", { name: "Export CSV", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__exports.length)).toBe(2);
+  const csv = await page.evaluate(() => window.__exports[1]);
+  expect(csv.name).toMatch(/\.csv$/);
+  expect(csv.text).toContain("date,ts,start_pct,end_pct,cycles,secs,manual,interrupted");
+  expect(csv.text).toContain("2026-11-01,1793520000,7,100,420,5400,false,false");
+});
+
 test("the Battery page draws its charge limit and smart charging without errors", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -2154,6 +2212,28 @@ test("an address the app cannot use is refused with a reason", async ({ page }) 
   }
   await dns.fill("2606:4700::1111"); await dns.press("Tab");
   await expect.poll(async () => (await savedSettings(page)).dns_custom).toBe("2606:4700::1111");
+});
+
+test("custom themes keep plain colours and reject CSS URLs and variables", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.locator('.nav[data-id="appearance"]').click();
+  await page.getByRole("checkbox", { name: "Show advanced settings" }).check();
+  const field = page.getByRole("textbox", { name: "Custom theme colours" });
+  await field.fill(JSON.stringify({
+    "--bg": "url(https://example.invalid/track)",
+    "--panel": "#112233",
+    "--accent": "var(--accent)",
+    "--ok": "rgb(1 2 3)",
+  }));
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("bw-customtheme") || "{}"));
+  expect(saved).toEqual({ "--panel": "#112233", "--ok": "rgb(1 2 3)" });
+  const colours = await page.evaluate(() => {
+    const s = getComputedStyle(document.documentElement);
+    return { bg: s.getPropertyValue("--bg"), panel: s.getPropertyValue("--panel").trim() };
+  });
+  expect(colours.bg).not.toContain("url");
+  expect(colours.panel).toBe("#112233");
 });
 
 test("another theme replaces the colours of an installed one, but not your own", async ({ page }) => {

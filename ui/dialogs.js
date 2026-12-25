@@ -1,26 +1,28 @@
 "use strict";
 (() => {
   const focusable = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex=\"-1\"])";
+  let dialogSeq = 0;
 
   function open({ title, message, text, initial = "", confirmLabel = "Continue", cancelLabel = "Cancel", danger = false }) {
     return new Promise((resolve) => {
       const previous = document.activeElement;
+      const id = `topframe-dialog-${++dialogSeq}`;
       const overlay = document.createElement("div");
       overlay.className = "inapp-dialog-backdrop";
       const panel = document.createElement("section");
       panel.className = "inapp-dialog";
       panel.setAttribute("role", "dialog");
       panel.setAttribute("aria-modal", "true");
-      panel.setAttribute("aria-labelledby", "inapp-dialog-title");
+      panel.setAttribute("aria-labelledby", `${id}-title`);
       panel.tabIndex = -1;
       const heading = document.createElement("h2");
-      heading.id = "inapp-dialog-title";
+      heading.id = `${id}-title`;
       heading.textContent = title;
       panel.append(heading);
       if (message) {
         const copy = document.createElement("p");
         copy.textContent = message;
-        copy.id = "inapp-dialog-message";
+        copy.id = `${id}-message`;
         panel.setAttribute("aria-describedby", copy.id);
         panel.append(copy);
       }

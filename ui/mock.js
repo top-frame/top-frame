@@ -71,6 +71,7 @@
   let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";
   let mockClip = [{ text: "https://example.com/some/long/link", at: Math.floor(Date.now() / 1000) - 90, pinned: false }, { text: "ssh deploy@example.com", at: Math.floor(Date.now() / 1000) - 600, pinned: true }];
   let mockNote = "Cellar keys are in the blue tin.";
+  const calibrationEntry = { date: "2026-11-01", ts: 1793520000, start_pct: 7, end_pct: 100, cycles: 420, secs: 5400, manual: false, interrupted: false };
   const mockAudio = { available: true, name: "MacBook Pro Speakers", volume: 42, muted: false, devices: ["MacBook Pro Speakers", "AirPods Pro"] };
   const toggles = { dark_mode: false, desktop_icons: true, hidden_files: false };
   const charge = { supported: true, limit: 80, limits: [80, 85, 90, 95, 100] };
@@ -120,7 +121,6 @@
       ifaces: [{ name: "en0", ips: ["192.168.1.24", "2a02:8109::24"] }],
       wifi: { on: true, ssid: null, rssi: -63, noise: -93, tx_rate: 288, channel: 44, band: 5, name_access: "ask", bssid: "aa:bb:cc:dd:ee:ff", phy: "802.11ax" },
       hotspot: { iface: "en0", ip: "172.20.10.2", since: Math.floor(Date.now() / 1000) - 3725, down: 1094713344, up: 251658240, rate_down: 2.2 * 1024 * 1024, rate_up: 80 * 1024, drain_w: 6.4 },
-      battery: { percent: 63, charging: false, plugged: false, on_ac: false, full: false, cycles: 497, health: 89.3, temp_c: 31.5, adapter_watts: null, watts: 6.4, minutes: 105, design_mah: 5700, design_mv: 11500, design_cycles: 1000 },
       btbatt: { on: true, devices: [{ name: "Magic Keyboard", percent: 72, connected: true }, { name: "Magic Trackpad", percent: null, connected: true }, { name: "AirPods Pro", percent: 41, connected: false }] },
       audio: { name: "MacBook Pro Speakers", volume: 42, muted: false, devices: ["MacBook Pro Speakers", "AirPods Pro"] },
       battery: { percent: 83, charging: true, plugged: true, on_ac: true, full: false, cycles: 497, health: 89.3, temp_c: 31.5, adapter_watts: 96, watts: 38.6, minutes: 47, design_mah: 5700, design_mv: 11500, design_cycles: 1000 },
@@ -165,13 +165,15 @@
     mode: ({ name } = {}) => { if (name === "undo") name = ""; if (name === "off") name = ""; if (name != null) modeName = name; return { requested: modeName, effective: modeName || "normal", cost: modeName ? "reduced" : "normal", pending: false, available: ["gaming", "work", "meeting", "battery-saver", "cooldown"] }; },
     dvr: ({ minutes }) => Array.from({ length: Math.min(144, Math.max(12, Math.floor(minutes / 10))) }, (_, i) => ({ ts: Math.floor(Date.now() / 1000) - (143 - i) * 600, cpu: H.cpu[i % H.cpu.length], gpu: H.gpu[i % H.gpu.length], mem: 45 * GB, read: 5e5 + i * 900, write: 4e5 + i * 500, down: H.down[i % H.down.length], up: H.up[i % H.up.length], battery: 83, temp: 65 + (i % 7), system_watts: 18 + i % 11, charger_watts: 52, top: { cpu: "Xcode", mem: "Chrome", disk: "mds_stores" }, marks: i % 29 === 0 ? ["CPU spike"] : [] })),
     battery_history: () => Array.from({ length: 8 }, (_, i) => ({ date: `2026-${String(i + 1).padStart(2, "0")}-01`, health: 96 - i, cycles: 420 + i * 11, avoided_cycles: i * .7, charge_limit: 80 })),
-    calibration: () => ({ entries: [{ date: "2026-11-01", ts: 1793520000, start_pct: 7, end_pct: 100, cycles: 420, secs: 5400, manual: false, interrupted: false }], days: 90, last: { date: "2026-11-01", ts: 1793520000, start_pct: 7, end_pct: 100, cycles: 420, secs: 5400, manual: false, interrupted: false }, due: false }),
+    calibration: () => ({ entries: [calibrationEntry], days: 90, last: calibrationEntry, due: false }),
     calibration_stamp: () => ({ stamped: true }),
-    calibration_export: () => ({ format: "json", data: "[]" }),
     calibration_full: () => ({ charge: { supported: true, limit: 100, limits: [80, 85, 90, 95, 100] } }), disk_history: () => Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, device: "APPLE SSD", status: "Verified", written: i * 4e9, written_delta: 4e9, wear_used_pct: 3 + i * .08 })),
     agent_sessions: () => ({ active: [{ name: "Codex", pid: 2012, started_at: Date.now() - 320000, duration_secs: 320, peak_cpu_pct: 34.2, peak_system_gpu_pct: 12, thermal_throttling_observed: false, working: true }], recent: [{ name: "Claude Code", pid: 4211, started_at: Date.now() - 7200000, duration_secs: 2100, peak_cpu_pct: 78.4, peak_system_gpu_pct: 22, thermal_throttling_observed: true, working: false }] }), mcp_audit: () => [{ ts: Math.floor(Date.now() / 1000) - 30, tool: "system_snapshot", success: true }],
     copy_spec: () => "MacBook-Pro · macOS 27.2.1 · Apple M3 Max · 96 GB memory", screenshot: () => "Screenshot saved to Downloads", quicklook_reset: () => "Quick Look cache cleared",
-    dvr_export: () => "/Downloads/topframe-incident.md", outages_export: () => "/Downloads/topframe-outages.csv", calibration_log: () => [{ ts: 1_797_000_000, start_pct: 100, cycles: 498, minutes: 312 }], calibration_export: () => "/Downloads/topframe-calibration.csv",
+    dvr_export: () => "/Downloads/topframe-incident.md", outages_export: () => "/Downloads/topframe-outages.csv", calibration_log: () => [{ ts: 1_797_000_000, start_pct: 100, cycles: 498, minutes: 312 }],
+    calibration_export: ({ format = "json" } = {}) => ({ format, data: format === "csv"
+      ? "date,ts,start_pct,end_pct,cycles,secs,manual,interrupted\n2026-11-01,1793520000,7,100,420,5400,false,false\n"
+      : JSON.stringify([calibrationEntry], null, 2) }),
     folders_scan: ({ path }) => ({ folders: [{ path: `${path}/Projects`, bytes: 8.4e9 }, { path: `${path}/Library/Caches`, bytes: 3.1e9 }], unreadable: 2, cancelled: false }),
     folders_cancel: () => true, reveal_path: () => null,
     running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
