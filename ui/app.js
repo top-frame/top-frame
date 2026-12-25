@@ -4033,16 +4033,29 @@
     return r;
   }
 
+  /** A group that shows only its title until it is opened. Search results show it in full. */
+  const openFolds = new Set();
+  function fold(g) {
+    const h = $("h2", g), title = h.textContent, b = tpl(`<button type="button" class="fold-b"><span></span><i aria-hidden="true">›</i></button>`);
+    const set = (on) => { g.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); if (on) openFolds.add(title); else openFolds.delete(title); };
+    $("span", b).textContent = title; h.replaceChildren(b); g.classList.add("fold"); g._unfold = () => set(true);
+    b.addEventListener("click", () => set(!g.classList.contains("open")));
+    set(openFolds.has(title));
+    return g;
+  }
+  /** Where a reading sits among the ones to add; one that is not listed goes to the last row. */
+  const MOD_KINDS = [["This Mac", ["gpu", "disk", "batt", "cpu", "mem", "temp", "power", "fan", "load"]], ["Network", ["net", "ping", "wifi", "today", "vpn", "hotspot"]],
+    ["Your day", ["clock", "date", "meeting", "reminders", "timer", "countdown", "weather"]], ["More", []]];
+
   function menuBarGroups() {
-    const order = () => [...S.bar, ...MODS.map((m) => m[0]).filter((m) => !S.bar.includes(m))];
-    const wrap = el("div", "mods2");
+    const wrap = el("div", "mods2"), addWrap = el("div", "addmods");
+    const add = (id) => { if (!S.bar.includes(id)) { S.bar = [...S.bar, id]; save(); redraw(); setup[id]?._unfold(); } };
+    const setup = {}; // readings with options further down: the group that holds them
     let drawPri = () => {}, refreshFit = () => {};
     const redraw = () => {
-      rebuild(wrap, () => order().map((id) => {
-        const on = S.bar.includes(id), name = modName(id), r = el("div", "modrow" + (on ? "" : " off")), extra = isExtra(id);
-        const cb = checkbox("", on);
-        cb.setAttribute("aria-label", name);
-        cb.addEventListener("change", () => { S.bar = cb.checked ? [...S.bar, id] : S.bar.filter((m) => m !== id); save(); redraw(); });
+      rebuild(wrap, () => !S.bar.length ? [el("div", "sub", "Nothing yet. Add a reading below.")] : S.bar.map((id) => {
+        const name = modName(id), r = el("div", "modrow"), extra = isExtra(id);
+        const rm = btn("Remove", () => { S.bar = S.bar.filter((m) => m !== id); save(); redraw(); }, "mini"); rm.setAttribute("aria-label", "Remove " + name + " from the menu bar");
         const opts = STYLE_OPTS[id], styles = STYLES.filter(([v]) => opts && opts.includes(v));
         const sel = extra || !opts ? el("span") : select(styles, () => (styles.some(([v]) => v === S.widgets[id]) ? S.widgets[id] : "auto"), (v) => { if (v === "auto") delete S.widgets[id]; else S.widgets[id] = v; });
         if (sel.tagName === "SELECT") sel.setAttribute("aria-label", name + " style");
@@ -4052,7 +4065,7 @@
         // F13: an SF Symbol name or one emoji replaces the module's drawn face (drawn in Rust).
         let iconIn = null;
         if (!extra) {
-          iconIn = el("input", "iconin"); iconIn.type = "text"; iconIn.value = (S.bar_icons || {})[id] || ""; iconIn.placeholder = "Icon"; iconIn.title = "SF Symbol name (like bolt.fill) or one emoji";
+          iconIn = el("input", "iconin" + ((S.bar_icons || {})[id] ? "" : " adv")); iconIn.type = "text"; iconIn.value = (S.bar_icons || {})[id] || ""; iconIn.placeholder = "Icon"; iconIn.title = "SF Symbol name (like bolt.fill) or one emoji";
           iconIn.setAttribute("aria-label", name + " icon");
           iconIn.addEventListener("change", () => {
             S.bar_icons = S.bar_icons || {};
@@ -4067,15 +4080,23 @@
             save();
           });
         }
-        r.append(cb, el("span", "grow", name), iconIn || el("span"), sel, wrapEl("updown", up, dn)); up.disabled = dn.disabled = !on; return r;
+        // The arrows stay enabled at both ends: a disabled one would drop the keyboard focus on arrival.
+        r.append(el("span", "grow", name), ...(iconIn ? [iconIn] : []), sel, wrapEl("updown", up, dn), rm); return r;
+      }));
+      const placed = MOD_KINDS.flatMap(([, ids]) => ids);
+      rebuild(addWrap, () => MOD_KINDS.map(([kind, ids], k) => {
+        const all = k === MOD_KINDS.length - 1 ? MODS.map(([id]) => id).filter((id) => !placed.includes(id)) : ids, rest = all.filter((id) => !S.bar.includes(id));
+        const line = el("div", "addrow"), chips = el("div", "mods"); line.hidden = !rest.length;
+        chips.append(...rest.map((id) => { const b = el("button", "addchip", "+ " + modName(id).replace(/ \(.*\)$/, "")); b.type = "button"; b.title = modName(id); b.setAttribute("aria-label", "Add " + modName(id)); b.addEventListener("click", () => add(id)); return b; }));
+        line.append(el("span", "mut small", kind), chips); return line;
       }));
       drawPri();
       refreshFit();
     };
     redraw();
     const sel = choose([["items", "Separate items"], ["single", "One combined item"]], S, "bar_mode", "items");
-    const modsRow = el("div", "set col"); modsRow.append(el("div", "t", "Tick what to show, then set the order and the look"), wrap);
-    const add = (id) => { if (!S.bar.includes(id)) { S.bar = [...S.bar, id]; save(); redraw(); } };
+    const modsRow = el("div", "set col"); modsRow.append(wrap);
+    const addMods = el("div", "set col"); addMods.append(el("div", "t", "Add to your menu bar"), addWrap);
     const appSel = el("select"), scIn = el("input");
     scIn.type = "text"; scIn.placeholder = "Shortcut name";
     call("running_apps_light").then((a) => { if (!ok(a)) return; a.forEach((x) => (appNames[x.id] = x.name)); redraw(); appSel.replaceChildren(el("option", "", "Pick an app…"), ...a.filter((x) => x.id !== "com.apple.systemuiserver").map((x) => { const o = el("option", "", x.name); o.value = x.id; return o; })); });
@@ -4131,7 +4152,7 @@
     };
     drawPri();
     // #B13: live bar_fit estimate and the modules macOS left off the bar right now.
-    const fitLine = el("div", "sub"); fitLine.hidden = true;
+    const fitLine = el("div", "sub"), fitWarn = el("div", "msg err"); fitLine.hidden = fitWarn.hidden = true;
     let fitTimer = 0;
     refreshFit = () => {
       clearTimeout(fitTimer);
@@ -4139,8 +4160,10 @@
         if (!fitLine.isConnected) return;
         const f = await call("bar_fit");
         if (!fitLine.isConnected) return;
-        if (!ok(f) || !f) { fitLine.hidden = true; return; }
+        if (!ok(f) || !f) { fitLine.hidden = fitWarn.hidden = true; return; }
         const off = Array.isArray(f.unplaced) ? f.unplaced : [];
+        fitWarn.hidden = !off.length;
+        if (off.length) fitWarn.textContent = `No room right now for ${off.map(modName).join(", ")}. Remove something, or choose what stays under “When the bar runs out of room”.`;
         if (off.length) {
           fitLine.className = "msg err";
           fitLine.textContent = `Left off the bar right now by macOS: ${off.map(modName).join(", ")}.`;
@@ -4159,6 +4182,7 @@
     };
     refreshFit();
     return [
+      group("In your menu bar", modsRow, fitWarn, addMods, adv(note("Type an SF Symbols name (like bolt.fill) or one emoji in an Icon box to replace that reading's look. Leave it empty for the normal face."))),
       group("Look",
         row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); })),
         row("Show labels", "A small CPU / MEM label above each value", onoff(S, "bar_labels")),
@@ -4171,14 +4195,13 @@
         macOnly(spacingRow()),
         row("Update every", "Longer intervals use less energy", choose(SPEEDS, S, "bar_interval_s")),
         adv(row("On battery, update every", "Saves battery while unplugged", choose([[0, "Same as above"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], S, "battery_interval_s", 0)))),
-      group("Modules", modsRow, note("Type an SF Symbols name (like bolt.fill) or one emoji in a module's Icon box to replace its look. Leave it empty for the normal face.")),
-      group("Countdowns", cdEditor(), note("The bar shows the nearest one as 12d, or today on the day. Past countdowns drop off the bar.")),
-      group("When the bar runs out of room",
+      setup.countdown = fold(group("Countdowns", cdEditor(), note("The bar shows the nearest one as 12d, or today on the day. Past countdowns drop off the bar."))),
+      fold(group("When the bar runs out of room",
         row("Keep my priority modules", "When the bar is full, the lowest-ranked modules are hidden first", onoff(S, "bar_overflow")),
         fitLine,
         priWrap,
-        note("macOS decides what fits; the width estimate above assumes app menus and system items take 35% of the screen. Ranked highest = created rightmost, which is the end macOS trims last.")),
-      group("Weather & Time Machine",
+        note("macOS decides what fits; the width estimate above assumes app menus and system items take 35% of the screen. Ranked highest = created rightmost, which is the end macOS trims last."))),
+      setup.weather = setup.timemachine = fold(group("Weather & Time Machine",
         row("Weather location", "A city, or lat,lon (52.52,13.41). Empty makes no request", (() => {
           // Mirrors weather::valid_location: empty, or valid lat,lon, or a name of letters, digits
           // and , . - ' ’ (at most 64). A value the tray would silently clear is refused here,
@@ -4207,22 +4230,22 @@
         row("Refresh weather every", null, amount(S.weather, "refresh_min", 5, 120, "min")),
         row("Air quality (U.S. AQI)", "Shown with the weather. Makes a second Open-Meteo request", onoff(S.weather, "air_quality")),
         row("Refresh air quality every", null, amount(S.weather, "air_refresh_min", 5, 120, "min")),
-        macOnly(row("Time Machine: warn when older than", "Hours since the last backup; 0 never warns", amount(S.timemachine, "stale_hours", 0, 8760, "h")))),
-      macOnly(group("Bluetooth & audio",
+        macOnly(row("Time Machine: warn when older than", "Hours since the last backup; 0 never warns", amount(S.timemachine, "stale_hours", 0, 8760, "h"))))),
+      setup.btbatt = setup.audio = macOnly(fold(group("Bluetooth & audio",
         row("Bluetooth batteries: show device", "A device name. Empty shows the one with the lowest battery", text(() => S.bt_device || "", (v) => (S.bt_device = v.trim()), "Magic Keyboard")),
         row("Read Bluetooth every", null, amount(S, "bt_interval_s", 15, 3600, "s")),
-        row("Read the audio output every", null, amount(S, "audio_interval_s", 1, 3600, "s")))),
-      group("Battery insights",
+        row("Read the audio output every", null, amount(S, "audio_interval_s", 1, 3600, "s"))))),
+      fold(group("Battery insights",
         macOnly(row("Power log", "Shows sleep and wake reasons. Each reading takes about 15 seconds of CPU, at most every 5 minutes", onoff(S.battery, "power_log"))),
         row("End of life at", "% battery health that counts as worn out for the aging forecast (50\u201395)", amount(S.battery, "eol_pct", 50, 95, "%")),
-        row("Charge graph window", "Minutes of battery history shown on the charge-rate graph (60\u20131440)", amount(S.battery, "graph_minutes", 60, 1440, "min"))),
-      group("Show only while active", (() => {
+        row("Charge graph window", "Minutes of battery history shown on the charge-rate graph (60\u20131440)", amount(S.battery, "graph_minutes", 60, 1440, "min")))),
+      fold(group("Show only while active", (() => {
         const box = el("div", "mods"), w = el("div", "set col");
         ONLY_ACTIVE.forEach(([id, label, mac]) => { const c = checkLabel(label, (S.bar_only_active || []).includes(id), (on) => { S.bar_only_active = (S.bar_only_active || []).filter((x) => x !== id); if (on) S.bar_only_active.push(id); save(); }); box.append(mac ? macOnly(c) : c); });
-        const t = el("div", "t", "These leave the menu bar while nothing is going on"); t.append(el("small", "", "For the ones you ticked above"));
+        const t = el("div", "t", "These leave the menu bar while nothing is going on"); t.append(el("small", "", "For the ones in your menu bar"));
         w.append(t, box); return w;
-      })()),
-      group("Right-click menu", (() => { // the same on each of your items, separators too
+      })())),
+      fold(group("Right-click menu", (() => { // the same on each of your items, separators too
         const box = el("div", "mods2"), w = el("div", "set col");
         const order = () => { const o = S.menu_order || []; return [...o, ...MENU_NAMES.map(([id]) => id).filter((id) => !o.includes(id))]; };
         const draw = () => rebuild(box, () => order().map((id, i, all) => {
@@ -4238,8 +4261,8 @@
         draw();
         const reset = btn("Default order", () => { S.menu_order = []; save(); draw(); }, "mini");
         w.append(el("div", "t", "Tick what the menu shows, and set the order"), box, reset); return w;
-      })()),
-      macOnly(adv(group("Extras", ...extrasRows, note("Each gets its own item in the menu bar. Untick one above to remove it.")))),
+      })())),
+      macOnly(adv(group("Extras", ...extrasRows, note("Each gets its own item in the menu bar. Remove takes one away again, at the top of this page.")))),
       macOnly(group("Troubleshooting", row("Items not showing?", "Allow Top Frame in System Settings › Menu Bar (macOS 26 and later), or show fewer modules.", btn("Open Menu Bar settings", () => call("open_menubar_settings").then(failToast))))),
     ];
   }
