@@ -3080,3 +3080,64 @@ test("a wide dashboard shows the connection banner across every column", async (
   await expect(banner).toBeVisible();
   expect((await banner.boundingBox()).width).toBeGreaterThan(700);
 });
+
+const onLinux = (page) => answers(page, () => {
+  const platform = { native: false, os: "linux", tray_hosting: true, system_stats: true, battery: true, wifi: true, icon_hiding: false, keep_awake: true, call_audio_triggers: false, charge_limit: false, lid_action: false, scheduled_power: false };
+  window.__own = { dash: async (a, next) => ({ ...(await next()), platform }) };
+});
+
+test("Settings on Linux leaves out the shortcuts and groups that only a Mac can use", async ({ page }) => {
+  await onLinux(page);
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=keys]").click();
+  await expect(page.getByText("Keep awake on or off")).toBeVisible();
+  await expect(page.getByText(/Reveal or hide menu bar icons|Reveal every icon|Open Notification Center/)).toHaveCount(0);
+  await page.locator(".nav[data-id=menubar]").click();
+  await expect(page.getByRole("button", { name: "Weather", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "When the bar runs out of room" })).toBeHidden();
+  await page.locator(".nav[data-id=about]").click();
+  await expect(page.locator(".cli")).not.toContainText("topframe://");
+});
+
+test("the largest text in the smallest Settings window breaks no word and leaves no box", async ({ page }) => {
+  await page.setViewportSize({ width: 660, height: 900 });
+  await page.addInitScript(() => { localStorage.setItem("bw-adv", "1"); localStorage.setItem("bw-textsize", "200"); });
+  await page.goto("/index.html#mock-settings");
+  await expect(page.locator(".nav[data-id=menubar]")).toBeVisible();
+  const bad = [];
+  for (const id of ["menubar", "alerts", "keys", "hide"]) {
+    await page.locator(`.nav[data-id="${id}"]`).click();
+    await expect(page.locator(`.nav[data-id="${id}"]`)).toHaveClass(/\bon\b/);
+    bad.push(...(await page.evaluate((section) => {
+      document.querySelectorAll(".content .fold:not(.open) .fold-b").forEach((b) => b.click());
+      const out = [], shown = (n) => n.getClientRects().length > 0;
+      for (const group of document.querySelectorAll(".content .group")) {
+        const right = group.getBoundingClientRect().right + 1;
+        for (const n of group.querySelectorAll("button, select, input, .fold-b span")) if (shown(n) && n.getBoundingClientRect().right > right) out.push(`${section}: "${n.textContent || n.className}" runs out of its box`);
+      }
+      // A word in two pieces has more than one box.
+      for (const b of document.querySelectorAll(".content :is(.btn, .addchip)")) for (const t of b.childNodes) if (t.nodeType === 3 && shown(b)) for (const m of t.data.matchAll(/\p{L}+/gu)) {
+        const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length);
+        if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(`${section}: "${m[0]}" is cut in two`);
+      }
+      return out;
+    }, id)));
+  }
+  expect(bad).toEqual([]);
+});
+
+test("in the smallest Settings window a system item keeps its menu beside its name, and conditions their × in one column", async ({ page }) => {
+  await page.setViewportSize({ width: 660, height: 900 });
+  await answers(page, () => { window.__own = { settings_get: async (a, next) => { const s = await next(); s.hide.icon_when = { "com.spotify.client": { power: "battery", battery_below: 30, wifi: "other", ssid: "Home", days: [1, 2, 3, 4, 5], from_min: 540, to_min: 1020 } }; return s; } }; });
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=hide]").click();
+  const rows = page.locator(".sysrow");
+  await expect(rows.first()).toBeVisible();
+  for (const row of await rows.all()) {
+    const [name, menu] = [await row.locator(".t").boundingBox(), await row.locator("select").boundingBox()];
+    expect(menu.x).toBeGreaterThan(name.x + name.width);
+  }
+  const gone = page.locator(".when-row > .btn");
+  await expect(gone).toHaveCount(4);
+  expect(new Set(await gone.evaluateAll((all) => all.map((n) => Math.round(n.getBoundingClientRect().right)))).size).toBe(1);
+});

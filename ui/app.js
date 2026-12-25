@@ -59,6 +59,8 @@
   /** On Windows and Linux, where `[data-mac]` parts are hidden: their commands are not asked either. */
   const portable = () => document.documentElement.classList.contains("portable");
   if (initialState.dash?.platform?.native === false) document.documentElement.classList.add("portable");
+  /** The shortcuts that do something here: those for menu bar icons need macOS (`register_hotkeys` in app.rs). */
+  const usableKeys = (defs) => (portable() ? defs.filter((h) => !["toggle", "reveal_all", "reveal_always", "find", "notifications"].includes(h.id)) : defs);
   const macOnly = (n) => { n.dataset.mac = "1"; return n; };
   /** The backend's message when there is one; otherwise names the action, so "Could not start the timer" beats "Failed". */
   const errText = (v, action) => (v && v.__error) || (action ? `Could not ${action}` : "Failed");
@@ -1141,7 +1143,7 @@
     if (!ok(defs)) return;
     const head = el("div", "sub", "Anywhere on the Mac (change them in Settings › Shortcuts)"); head.style.cssText = "grid-column:1/-1;margin-top:8px";
     grid.append(head);
-    defs.forEach((h) => add(accelText(ok(s) && s.hotkeys && h.id in s.hotkeys ? s.hotkeys[h.id] : h.default), h.what));
+    usableKeys(defs).forEach((h) => add(accelText(ok(s) && s.hotkeys && h.id in s.hotkeys ? s.hotkeys[h.id] : h.default), h.what));
   }
 
   // A switch is a dissolve: the new page is there at once, and the one you leave fades off the top of it.
@@ -1641,7 +1643,7 @@
       case "countdown": {
         const rowsC = cdCache.rows || [];
         set("Countdowns", rowsC.length ? String(rowsC.length) : "—", rowsC.length ? "Saved in Settings › Menu bar" : "No countdowns yet");
-        rowsC.forEach((r) => extra.push([r.label || "—", r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"} · ${r.date}` : r.days === 0 ? `today · ${r.date}` : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]));
+        rowsC.forEach((r) => extra.push([r.label || "—", r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"} · ${niceDay(r.date)}` : r.days === 0 ? `today · ${niceDay(r.date)}` : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]));
         break;
       }
       case "battin": {
@@ -1834,7 +1836,7 @@
     // Show the nearest upcoming countdown regardless of array order (matches the menu bar).
     const up = rows.filter((r) => r.days >= 0).reduce((best, r) => (!best || r.days < best.days ? r : best), null);
     set(ov.countdown.cv, up ? (up.days === 0 ? "today" : up.days + "d") : "");
-    swap(ov.countdown.body, JSON.stringify(rows), () => [listEl(rows.map((r) => [`${r.label} — ${r.date}`, r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"}` : r.days === 0 ? "today" : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]))]);
+    swap(ov.countdown.body, JSON.stringify(rows), () => [listEl(rows.map((r) => [`${r.label} — ${niceDay(r.date)}`, r.days > 0 ? `${r.days} day${r.days === 1 ? "" : "s"}` : r.days === 0 ? "today" : `${-r.days} day${r.days === -1 ? "" : "s"} ago`]))]);
   }
 
   // Phone hotspot: the Mac's internet through an iPhone or iPad Personal Hotspot (Wi-Fi or USB).
@@ -2327,7 +2329,7 @@
         const fRows = [];
         if (fc.health_now != null) fRows.push(["Health now", Number(fc.health_now).toFixed(1) + "%" + (fc.cycles_now != null ? ` · ${fc.cycles_now} cycles` : "")]);
         if (fc.health_per_30d != null) fRows.push(["Trend", Number(fc.health_per_30d).toFixed(2) + "% per 30 days"]);
-        if (fc.months_to_eol != null) fRows.push(["Reaches " + fc.eol_pct + "%", `about ${Math.round(fc.months_to_eol)} months${fc.eol_at ? " · " + fc.eol_at : ""}`]);
+        if (fc.months_to_eol != null) fRows.push(["Reaches " + fc.eol_pct + "%", `about ${Math.round(fc.months_to_eol)} months${fc.eol_at ? " · " + niceDay(fc.eol_at) : ""}`]);
         out.push(kvEl(fRows));
       } else out.push(el("div", "sub", fc.reason || "No aging forecast yet."));
       return out;
@@ -3964,7 +3966,7 @@
     const isChangedPref = control?._prefKey && pref(control._prefKey, control._prefDefault) !== control._prefDefault;
     r.append(t); if (control) { r.append(control); labelRow(control, name.id, subEl && subEl.id); }
     if (isChangedSetting || isChangedPref) {
-      r.classList.add("modified"); name.after(" ", el("span", "modified-mark", "Modified")); // beside the title: under the description it made the row taller
+      r.classList.add("modified"); name.after("\u2002", el("span", "modified-mark", "Modified")); // beside the title: under the description it made the row taller
       const reset = btn("Reset", () => resetRow(control), "mini"); reset.setAttribute("aria-label", "Reset to its default value"); reset.title = `Reset ${title} to its default`; r.append(reset);
     }
     return r;
@@ -4292,12 +4294,12 @@
         row("Update every", "Longer intervals use less energy", choose(SPEEDS, S, "bar_interval_s")),
         adv(row("On battery, update every", "Saves battery while unplugged", choose([[0, "Same as above"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], S, "battery_interval_s", 0)))),
       setup.countdown = fold(group("Countdowns", cdEditor(), note("The bar shows the nearest one as 12d, or today on the day. Past countdowns drop off the bar."))),
-      fold(group("When the bar runs out of room",
+      macOnly(fold(group("When the bar runs out of room",
         row("Keep my priority modules", "When the bar is full, the lowest-ranked modules are hidden first", onoff(S, "bar_overflow")),
         fitLine,
         priWrap,
-        note("macOS decides what fits; the width estimate above assumes app menus and system items take 35% of the screen. Ranked highest = created rightmost, which is the end macOS trims last."))),
-      setup.weather = setup.timemachine = fold(group("Weather & Time Machine",
+        note("macOS decides what fits; the width estimate above assumes app menus and system items take 35% of the screen. Ranked highest = created rightmost, which is the end macOS trims last.")))),
+      setup.weather = setup.timemachine = fold(group(portable() ? "Weather" : "Weather & Time Machine",
         row("Weather location", "A city, or lat,lon (52.52,13.41). Empty makes no request", (() => {
           // Mirrors weather::valid_location: empty, or valid lat,lon, or a name of letters, digits
           // and , . - ' ’ (at most 64). A value the tray would silently clear is refused here,
@@ -4903,7 +4905,7 @@
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "Older versions of macOS have no way to hide the icon of one app.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     // What macOS makes of the settings: whether it refuses to hide, and which icons it takes away on top.
-    const trouble = el("div", "also"), goneToo = el("div", "also"), denied = el("div", "also"), access = el("span", "chip"), allow = accessBtn("Allow", (s) => drawState(s), "mini"), im = el("div");
+    const trouble = el("div", "also"), goneToo = el("div", "also"), denied = el("div", "also"), access = el("span", "chip"), allow = accessBtn("Allow", (s) => drawState(s), "mini"), im = el("div", "also");
     const move = () => { flash("Moving Top Frame, it opens again in a moment"); call("move_to_applications").then(failToast); };
     const drawState = (status) => {
       Object.assign(hide, status);
@@ -5465,7 +5467,7 @@
       btn("GitHub", () => openUrl(REPO)),
       btn("Top Frame 2 preview", () => openUrl("https://top-frame.github.io/top-frame/top-frame-2/")),
     );
-    const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · schedule 23:30 reboot · search slack · status\nopen topframe://toggle    open topframe://timer?minutes=25");
+    const cli = el("pre", "cli", portable() ? "topframe open · settings · pause · resume · awake 30 · timer 25 · mode work · stats · status" : "topframe toggle · reveal-all · hide · open · awake · timer 25 · schedule 23:30 reboot · search slack · status\nopen topframe://toggle    open topframe://timer?minutes=25");
     const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", (portable() ? "Watch your network, monitor your computer." : "Hide icons, watch your network, monitor your Mac.") + " GPL-3.0-or-later · © 2026 OLLAMA123 and Sollama123.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());
     const ex = el("div", "pill"), exMsg = el("div", "msg"), exW = el("div", "set col");
     ex.append(btn("Data usage (CSV)", async () => say(exMsg, await exportUsage(), "Saved to Downloads")), btn("Snapshot (JSON)", async () => say(exMsg, await exportSnapshot(), "Saved to Downloads")));
@@ -5485,7 +5487,7 @@
     });
     wnBtn.setAttribute("aria-expanded", "false");
     const whatsNew = group("", row("What's new", "Release notes for this and earlier versions, bundled with the app.", wnBtn), wnBox);
-    return [about, whatsNew, phGroup, group("Export", row("Your data", "Daily download and upload as a spreadsheet, or everything the dashboard shows right now", null), exW), ...backupGroups(), adv(group("Scripting", row("Command line and URLs", "Bind them to Shortcuts, Raycast or BetterTouchTool.", null), (() => { const w = el("div", "set col"); w.append(cli); return w; })()))];
+    return [about, whatsNew, phGroup, group("Export", row("Your data", "Daily download and upload as a spreadsheet, or everything the dashboard shows right now", null), exW), ...backupGroups(), adv(group("Scripting", row(portable() ? "Command line" : "Command line and URLs", portable() ? "For your own scripts and keyboard shortcuts." : "Bind them to Shortcuts, Raycast or BetterTouchTool.", null), (() => { const w = el("div", "set col"); w.append(cli); return w; })()))];
   }
 
   /** First launch: the few choices worth making now, working at once, and where the rest is. */
@@ -6485,6 +6487,7 @@
     }, 20000);
     // Windows and Linux: sections and rows that need macOS are left out.
     document.documentElement.classList.toggle("portable", ctxData.platform?.native === false);
+    ctxData.hotkeys = usableKeys(ctxData.hotkeys);
     const sections = SECTIONS.filter(([id]) => !portable() || !["hide", "lid", "schedule", "plugins", "powerbank"].includes(id));
 
     const shell = tpl(`<div class="shell"><button class="btn skip">Skip to the settings</button><nav class="side" aria-label="Settings sections"><div class="brand">${brandLogo}<div><b>Top Frame</b><span data-r="ver"></span></div></div><div data-r="nav" style="display:contents"></div></nav><div class="content" role="main" data-r="content"></div></div>`);

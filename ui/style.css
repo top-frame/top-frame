@@ -277,6 +277,7 @@ html:not(.large-text) .stats3 b { white-space: nowrap; }
 #p-tools .list .li:not(.copy) { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; } /* a long value goes below the name instead of cutting it to three letters */
 .list .li > span:first-child { flex: 1 1 110px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .li > .sysico:first-child { flex: none; }
+#p-tools .list:not(#clip-list) .li:not(.copy) > span:first-child:not(.sysico) { flex-basis: auto; }
 .list .li > span:last-child { font-variant-numeric: tabular-nums; flex: none; }
 .list .li > span:last-child:not(.chip) { color: var(--fg2); }
 /* IP addresses and the ping figures can be longer than the line: they go on below, and the name beside them stays. */
@@ -344,7 +345,7 @@ html:not(.large-text) .stats3 b { white-space: nowrap; }
 select, textarea, input[type=text], input[type=search], input[type=number], input[type=date], input[type=time], input[type=password], input[type=url], input:not([type]) {
   border: 0; border-radius: calc(9px * var(--sq)); padding: 7px 11px; background: var(--well); color: var(--fg); outline: none; -webkit-user-select: text; user-select: text;
 }
-select { padding: 6px 12px; }
+select { padding: 6px 12px; text-overflow: ellipsis; }
 input[type=date], input[type=time], input[type=password], input[type=url], input:not([type]) { padding: 6px 10px; font-size: 13px; }
 input[type=text]:focus, input[type=search]:focus, input[type=number]:focus, textarea:focus, select:focus, input[type=date]:focus-visible, input[type=time]:focus-visible, input[type=password]:focus-visible, input[type=url]:focus-visible, input:not([type]):focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 42%, transparent); }
 input[type=search] { -webkit-appearance: none; appearance: none; }
@@ -408,8 +409,8 @@ body.settings-body { background: var(--panel); }
 .group > .pill + .msg:last-child:empty { display: block; min-height: 0; margin: 0 0 10px; }
 .group .kv + .sub { margin-top: 8px; }
 /* A folded group is one line with its title. In search results it looks like any other group. */
-.fold-b { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; }
-.fold-b i { font-style: normal; color: var(--fg2); transition: transform .15s ease; }
+.fold-b { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; gap: 10px; }
+.fold-b i { flex: none; font-style: normal; color: var(--fg2); transition: transform .15s ease; }
 .fold.open .fold-b i { transform: rotate(90deg); }
 .content.q .fold-b :is(i, small), .fold.open .fold-b small { display: none; }
 .fold-b small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--fg2); }
@@ -472,10 +473,13 @@ body.settings-body { background: var(--panel); }
 .mods { display: flex; flex-wrap: wrap; gap: 6px; }
 .set .modrow input.iconin { width: 64px; }
 .when-rows { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
-.when-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; max-width: 100%; font-size: 13px; }
+.when-row { position: relative; align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-height: 28px; padding-right: 36px; font-size: 13px; }
+.when-row > .btn { position: absolute; top: 2px; right: 0; } /* the × of every condition in one column, never on a line of its own */
 .when-to { display: inline-flex; align-items: center; gap: 7px; } /* "to" stays with its time */
 /* These menus stand at the left, so what they say does too. */
-.content :is(.when-rows, .layout-rule, .rule-new) select { text-align: left; }
+.content :is(.when-rows, .layout-rule, .rule-new) select, .content .mods2 > select, .large-text .content select { text-align: left; }
+@media (max-width: 720px) { .content select { text-align: left; } } /* most of them stand below the name here */
+.when-row .mods label { padding: 5px 9px; }
 .when-row input[type=number] { width: 70px; }
 .when-row input[type=text] { width: 170px; min-width: 0; }
 .when-rows select { max-width: 100%; }
@@ -487,7 +491,7 @@ body.settings-body { background: var(--panel); }
 .layout-rule > .pill > .grow { flex: 1; min-width: 0; }
 .layout-rule > .pill > .btn:last-child { margin-left: auto; }
 .layout-now { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.layout-saved > .pill { flex: none; margin-top: 0; }
+.layout-saved > .pill { flex: 0 1 auto; margin-top: 0; }
 .layout-saved > .grow { flex: 1 1 120px; }
 .set .modrow input.shortname { width: 120px; flex: none; padding: 3px 8px; font-size: 12px; }
 .modrow .iconin { width: 60px; flex: none; padding: 3px 6px; font-size: 12px; }
@@ -632,7 +636,7 @@ input.find { width: 100%; margin-top: 10px; }
 /* Values line up with the card's right edge; the drag grip sits in the padding beside them. */
 .card .ch > .drag-grip { margin: 0 -13px 0 -7px; }
 .drag-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: calc(4px * var(--sq)); }
-.modified-mark { display: inline-block; margin: 0 3px; color: var(--accent); font-size: 11px; font-weight: 600; }
+.modified-mark { display: inline-block; margin: 0 3px 0 0; color: var(--accent); font-size: 11px; font-weight: 600; }
 .dvr-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 0; height: 76px; margin: 12px 0 6px; overflow: hidden; }
 .dvr-mark { width: 100%; min-width: 0; height: var(--v, 5%); padding: 0; border: 0; border-radius: calc(2px * var(--sq)) calc(2px * var(--sq)) 0 0; background: color-mix(in srgb, var(--accent) 68%, var(--bar)); opacity: .76; }
 .dvr-track + input[type="range"] { width: 100%; }
@@ -824,6 +828,29 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 /* Settings: a module's name and icon, then its style and arrows. */
 .large-text .modrow { justify-content: flex-end; row-gap: 5px; padding: 7px 0; }
 .large-text .modrow .grow { flex-basis: 130px; }
+/* The largest text in the smallest window: a button, a chip or a key never breaks inside a word. It wraps to the next line. */
+.large-text :is(.btn, .chip, .addchip, .mods label, kbd) { overflow-wrap: break-word; }
+.large-text .updown, .large-text .limit { flex-wrap: wrap; max-width: 100%; }
+.large-text .modrow .updown { justify-content: flex-end; }
+.large-text .addrow { flex-wrap: wrap; gap: 4px 10px; }
+.large-text .addrow > .small { flex-basis: 100%; }
+/* The margins are enlarged as well, so a small window gives that room to the text. */
+@media (max-width: 860px) {
+  .large-text .content { padding: 26px 18px 48px; }
+  .large-text .content .group:not(.fold) { padding-inline: 14px; }
+  .large-text .content:not(.q) .fold > :not(h2) { margin-inline: 14px; }
+  .large-text .content:not(.q) .fold-b { padding-inline: 14px; }
+}
+.large-text .lane-hd, .large-text .set.col > .pill { flex-wrap: wrap; }
+.large-text .lane-hd { row-gap: 0; }
+.large-text :is(.mblive, .mbprev) { overflow: hidden; white-space: nowrap; }
+.large-text .group:not(.fold) > h2 { white-space: nowrap; } /* it stands above its card, where a second line would cover it */
+.large-text .when-to { flex-wrap: wrap; max-width: 100%; }
+.large-text .content .keys { grid-template-columns: minmax(0, 1fr); gap: 2px; justify-items: start; }
+.large-text .content .keys span { margin-bottom: 8px; }
+.large-text .keyrec { max-width: 100%; }
+.large-text .numwrap { white-space: normal; }
+.large-text .when-row input[type=text] { width: 100%; }
 .large-text .modrow select { width: 136px; }
 .large-text .modrow input:is([type=date], [type=text]:not(.iconin)) { flex: 1 1 120px; min-width: 0; }
 .large-text .field-col > .pill { max-width: 100%; }
@@ -1087,11 +1114,12 @@ html.mock-settings .shell { width: min(100%, 900px); height: 100%; max-height: 6
 
 .card > .kv + .btn, .card > .pill + .btn, .card > .kv + .pill, .card > .sub + .t { margin-top: 12px; }
 /* System items (#657): a grey glyph tile per row, like System Settings › Menu Bar. */
-.sysrow { justify-content: flex-start; gap: 12px; }
+.sysrow { justify-content: flex-start; gap: 10px; }
+.set.sysrow > .t { flex-basis: 90px; } /* the menu stays beside the name in the smallest window */
 .sysico { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: calc(8px * var(--sq)); font-size: 16px; color: var(--fg2); background: var(--well); }
 #p-net .btn + div > .sub, .mac + .sub, .card > .btn + .sub { margin-top: 10px; }
 .hero .sub + .stack, .hero .sub + div > .stack { margin-top: 5px; }
-.vol .bar + .btn, .vol .bar + .sub, .card .kv + .sub, .card .list + .sub, .card div > .bar + .kv { margin-top: 10px; }
+.vol .bar + .btn, .vol .bar + .sub, .card .kv + .sub, .card .list + .sub, .card .mut.small + .sub, .card div > .bar + .kv { margin-top: 10px; }
 .plugin-update { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0; padding: 8px 12px; border-radius: calc(12px * var(--sq)); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 13px; }
 .plugin-update span { flex: 1 1 180px; color: var(--fg2); }
 .pill > .grow { flex: 1; min-width: 0; }

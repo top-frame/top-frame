@@ -25,6 +25,17 @@ features of its own.**
 - **Settings › Appearance starts with light or dark, colour and text size,** and the themes follow. Settings › Dashboard lists only the
   numbers or cards of the style you use.
 
+### Fixed
+
+- **Settings with the largest text in a small window:** words in buttons no longer break in the middle (“Re-mo-ve”), nothing runs out of
+  its box, and the narrower margins leave more room for the text.
+- **Hide icons:** in a small window each system item keeps its menu beside its name, and the × of every condition stands in one column
+  instead of on a line of its own. Menus that are too short for their text end in “…”.
+- **Windows and Linux:** Settings no longer lists shortcuts for hiding icons and Notification Center, the group about a full menu bar and
+  the `topframe://` links, which do nothing there.
+- **Tools:** a long name in Agent sessions and System insights is shown whole, with its value below it.
+- Battery insights and Countdowns write dates the way your computer does.
+
 ## 5.1.3
 
 **The dashboard opens faster, modes follow your own rules, and Windows and Linux gain Wi-Fi.** Rules for modes are off until you add one.
