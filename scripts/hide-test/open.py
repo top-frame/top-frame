@@ -100,6 +100,10 @@ center, me = "com.apple.notificationcenterui", f"gui/{os.getuid()}"
 sh("launchctl", "enable", f"{me}/{center}.agent")
 sh("launchctl", "bootstrap", me, f"/System/Library/LaunchAgents/{center}.plist")
 sh("launchctl", "kickstart", f"{me}/{center}.agent")
+# It starts with a notification about a program of GitHub's, which has the same window as the open panel. Started again
+# it has nothing to tell.
+time.sleep(8)
+sh("launchctl", "kickstart", "-k", f"{me}/{center}.agent")
 logs, started = {}, []
 for name, colour in {"A": "ff0000", "B": "00c800", "C": "0050ff"}.items():
     binary = bundle(pathlib.Path(f"/Applications/Menu{name}.app"), f"test.menu.{name.lower()}", work / "menu")

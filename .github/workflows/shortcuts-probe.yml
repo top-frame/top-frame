@@ -1,4 +1,4 @@
-# Temporary, for this branch only: can an extension signed ad hoc bring actions into the Shortcuts app? Removed before merging.
+# Temporary, for this branch only: can macOS run Top Frame's actions for the Shortcuts app? Removed before merging.
 name: Shortcuts probe
 on:
   push:
@@ -6,14 +6,17 @@ on:
     paths: [.github/workflows/shortcuts-probe.yml, .github/shortcuts-probe/**]
 permissions:
   contents: read
+concurrency:
+  group: shortcuts-probe-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  shortcuts:
-    runs-on: xcode-27
+  direct:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26-intel, xcode-27] }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - run: bash .github/shortcuts-probe/try.sh
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with: { name: shortcuts, path: pictures, retention-days: 3 }
+      - run: bash .github/shortcuts-probe/direct.sh

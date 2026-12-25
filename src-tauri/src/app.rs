@@ -5813,23 +5813,25 @@ async fn icon_open(app: &AppHandle, id: &str, right: bool) -> Result<String, Str
     let clock = system == Some(CLOCK_ITEM);
     let was_open = clock && mouse::notifications_open();
     let clicked = blocking(move || axbar::click(point, right)).await?;
-    // Said only when it is true: nothing else tells whether macOS took the click.
-    let mut took = !clock || !clicked;
-    for _ in 0..15 {
-        if took {
+    // Nothing else tells whether macOS took the click. A notification on the screen has the same window as the open
+    // panel, so with one there it only counts when the window goes.
+    let mut is_open = was_open;
+    for _ in 0..if clock && clicked { 15 } else { 0 } {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        is_open = mouse::notifications_open();
+        if is_open != was_open {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        took = mouse::notifications_open() != was_open;
     }
     if brought || lifted {
         // Hides again soon after its menu or panel is closed (`schedule_rehide` waits for that).
         schedule_rehide(app, gen, 2);
     }
-    match (clicked, took) {
-        (false, _) => Err("a mouse button is held down".into()),
-        (_, false) => Err("macOS did not open Notification Center".into()),
-        _ if was_open => Ok("Closed".into()),
+    match (was_open, is_open) {
+        _ if !clicked => Err("a mouse button is held down".into()),
+        (false, false) if clock => Err("macOS did not open Notification Center".into()),
+        (true, false) => Ok("Closed".into()),
+        (true, true) => Ok("Clicked".into()),
         _ => Ok("Opened".into()),
     }
 }
@@ -5900,7 +5902,7 @@ fn icon_open_now(app: &AppHandle, id: &str) {
     let (a, id) = (app.clone(), id.to_string());
     tauri::async_runtime::spawn(async move {
         match icon_open(&a, &id, false).await {
-            Ok(text) if text == "Opened" || text == "Closed" => {}
+            Ok(text) if ["Opened", "Closed", "Clicked"].contains(&text.as_str()) => {}
             Ok(text) | Err(text) => alerts::notify("Menu bar icon", &text),
         }
     });

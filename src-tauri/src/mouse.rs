@@ -233,7 +233,8 @@ mod imp {
         window_list().into_iter().map(|(layer, _, rect)| (layer, rect)).collect()
     }
 
-    /// Whether Notification Center is open: its program then has a tall window that is not a desktop widget.
+    /// Whether Notification Center is open: its program then has a tall window that is not a desktop widget. It has
+    /// that window for as long as a notification is on the screen, too.
     pub fn notifications_open() -> bool {
         let running = crate::hide::running();
         let Some((_, pid)) = running.iter().find(|(id, _)| id == "com.apple.notificationcenterui") else { return false };
