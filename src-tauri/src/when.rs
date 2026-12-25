@@ -138,7 +138,7 @@ impl When {
 }
 
 /// Whether the local time `now` is on one of `days` (none: any) and between two minutes of the day (equal: all
-/// day). A window may pass midnight; its days are the days of the clock.
+/// day). A window may pass midnight; the hours after it belong to the day it started on.
 pub fn in_window(days: &[u8], from: u16, to: u16, now: u64) -> bool {
     use chrono::{Datelike, TimeZone, Timelike};
     if days.is_empty() && from == to {
@@ -146,12 +146,10 @@ pub fn in_window(days: &[u8], from: u16, to: u16, now: u64) -> bool {
     }
     let Some(local) = chrono::Local.timestamp_opt(now as i64, 0).single() else { return false };
     let minute = (local.hour() * 60 + local.minute()) as u16;
-    let inside = match from.cmp(&to) {
-        std::cmp::Ordering::Equal => true,
-        std::cmp::Ordering::Less => minute >= from && minute < to,
-        std::cmp::Ordering::Greater => minute >= from || minute < to,
-    };
-    inside && (days.is_empty() || days.contains(&(local.weekday().num_days_from_sunday() as u8)))
+    let late = from > to && minute < to;
+    let inside = from == to || late || minute >= from && (from > to || minute < to);
+    let day = (local.weekday().num_days_from_sunday() as u8 + if late { 6 } else { 0 }) % 7;
+    inside && (days.is_empty() || days.contains(&day))
 }
 
 pub fn sanitize_rules(rules: &mut Vec<LayoutRule>, known: impl Fn(&str) -> bool) {

@@ -579,6 +579,20 @@ mod tests {
     }
 
     #[test]
+    fn the_hours_after_midnight_belong_to_the_evening_before() {
+        // Friday nights, 23:00-06:00. 2027-01-08 is a Friday.
+        let mut s = store("night-days");
+        s.list.push(Rule { hold_s: 0, days: vec![5], from_min: 23 * 60, to_min: 6 * 60, ..cpu_rule() });
+        let snap = Snapshot { cpu: 95.0, ..Default::default() };
+        let mut fires = |at: u64| !s.check(at, &snap, &ping::View::default(), false, Env::default()).is_empty();
+        assert!(!fires(local_ts(2027, 1, 8, 1, 0)), "Friday 01:00 is still Thursday night");
+        assert!(fires(local_ts(2027, 1, 8, 23, 30)));
+        assert!(!fires(local_ts(2027, 1, 9, 12, 0)), "outside: armed again");
+        assert!(fires(local_ts(2027, 1, 9, 1, 0)), "Saturday 01:00 is Friday night");
+        assert!(!fires(local_ts(2027, 1, 9, 23, 30)));
+    }
+
+    #[test]
     fn a_hold_is_told_in_full() {
         assert_eq!([5, 60, 90, 600].map(held_text), ["5 s", "1 min", "1 min 30 s", "10 min"]);
     }

@@ -23,6 +23,7 @@ what your conditions ask for.
 ### Good to know
 
 - An icon or a layout goes away a few seconds after its condition ends, so a short drop of Wi-Fi changes nothing.
+- Hours past midnight belong to the day they started on: Friday 23:00 to 06:00 lasts until Saturday morning.
 - macOS tells the name of a Wi-Fi network only with Location Services. Top Frame asks once, when a condition first names one.
 
 ## 5.1.1
