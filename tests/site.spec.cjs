@@ -561,8 +561,13 @@ test("5.0 page: letters fall, can be thrown, and land on their place in the menu
   await page.waitForTimeout(1300); // every letter has let go
   await resting();
   const floor = page.viewportSize().height;
-  // The topmost letter: lift it, let go, and it drops back onto the heap.
-  const top = await letters.evaluateAll((all) => all.reduce((best, l, i) => l.getBoundingClientRect().y < all[best].getBoundingClientRect().y ? i : best, 0));
+  // The topmost letter: lift it, let go, and it drops back onto the heap. A neighbour's box can lie over the middle of a
+  // letter (every heap is different), and the pointer would take that one, so only letters it reaches count.
+  const top = await letters.evaluateAll((all) => {
+    const box = (l) => l.getBoundingClientRect();
+    const free = all.filter((l) => { const r = box(l); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === l; });
+    return all.indexOf(free.reduce((best, l) => box(l).y < box(best).y ? l : best));
+  });
   const [x, y] = await middle(top);
   expect(y).toBeGreaterThan(floor * 0.4);
   await page.mouse.move(x, y);
