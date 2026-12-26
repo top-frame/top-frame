@@ -41,7 +41,7 @@ chrono-tz = "0.10"
 # process table (Toolhelp) and the connected displays (QueryDisplayConfig).
 windows-sys = { version = "0.101", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_WiFi", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
 # The Wi-Fi network's name (WinRT has the one call for it that needs no Location permission) and the output's level meter. Tauri brings this crate.
-windows = { version = "0.62", features = ["Networking_Connectivity", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com"] }
+windows = { version = "0.101", features = ["Networking_Connectivity", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The name the desktop shows for the tray icon, which is the program's otherwise. Tauri brings this crate.
