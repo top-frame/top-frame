@@ -3319,3 +3319,33 @@ test("a small tile shows its whole number beside its line or bar", async ({ page
     expect(cut, `${size || "large"} tiles at ${text}%`).toEqual([]);
   }
 });
+
+test("with larger text a saved layout keeps its name on a line, and no box sticks out of its group", async ({ page }) => {
+  await page.setViewportSize({ width: 660, height: 900 });
+  await answers(page, () => {
+    localStorage.setItem("bw-textsize", "175"); localStorage.setItem("bw-adv", "1");
+    window.__own = { settings_get: async (a, next) => {
+      const s = await next(), snap = { bar: ["cpu"], visible: [], always_hidden: [], hidden: [] };
+      s.layouts = { folders: [], snapshots: { "Work at the office": snap }, internal: "Work at the office", auto: [] };
+      s.hide = { ...s.hide, enabled: true };
+      return s;
+    } };
+  });
+  await page.goto("/index.html#mock-settings");
+  await page.locator(".nav[data-id=hide]").click();
+  await page.evaluate(() => document.querySelectorAll(".content .fold:not(.open) .fold-b").forEach((b) => b.click()));
+  const name = page.locator(".layout-saved > .grow").first();
+  await expect(name).toBeVisible();
+  // Two lines at most: before, it was one letter on each.
+  expect(await name.evaluate((n) => n.offsetHeight / parseFloat(getComputedStyle(n).lineHeight || "20"))).toBeLessThan(2.5);
+  for (const [section, mark] of [["hide", ".layout-saved"], ["ping", "#dns-custom, .content input[type=text]"], ["alerts", "[aria-label='Rule template']"]]) {
+    await page.locator(`.nav[data-id=${section}]`).click();
+    await page.evaluate(() => document.querySelectorAll(".content .fold:not(.open) .fold-b").forEach((b) => b.click()));
+    await expect(page.locator(mark).first()).toBeAttached();
+    const out = await page.locator(".content .group :is(input, select):visible").evaluateAll((all) => all.flatMap((n) => {
+      const over = n.getBoundingClientRect().right - n.closest(".group").getBoundingClientRect().right;
+      return over > 0 ? [`${n.getAttribute("aria-label")} +${Math.round(over)}`] : [];
+    }));
+    expect(out, section).toEqual([]);
+  }
+});

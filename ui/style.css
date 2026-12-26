@@ -356,6 +356,7 @@ input[type=text]:focus, input[type=search]:focus, input[type=number]:focus, text
 input[type=search] { -webkit-appearance: none; appearance: none; }
 .pill input[type=text] { flex: 1; min-width: 0; }
 .pill select { flex: 1; }
+.pill > :is(input, select) { max-width: 100%; }
 .set .pill select { flex: 0 1 auto; }
 input[type=range] { accent-color: var(--accent); flex: 1; }
 .sw { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 99px; background: var(--track); transition: background .2s; }
@@ -440,14 +441,16 @@ body.settings-body { background: var(--panel); }
 .set:not(.col) { flex-wrap: wrap; row-gap: 8px; }
 .set:not(.col) > .t { flex: 1 1 130px; }
 .set:not(.col) > .t ~ * { max-width: 100%; }
-.set select { max-width: 200px; }
+.set select { max-width: min(200px, 100%); }
 .set select, .content select { padding: 5px 26px 5px 10px; border-radius: calc(8px * var(--sq)); color: var(--sel-t); font-weight: 500; background-color: color-mix(in srgb, var(--accent) 10%, transparent); text-align: right; }
 .set input[type=text] { width: 240px; }
 .set input[type=number] { width: 80px; }
 .set input[type=password] { width: 240px; }
+.set input:is([type=text], [type=password]), .field-col > *, .set.col > :is(.pill, details) { max-width: 100%; } /* a box never sticks out of its group */
 /* The smallest window: long values wrap instead of running out of the box. */
 .content .list .li > span:last-child { flex: 0 1 auto; white-space: normal; overflow-wrap: anywhere; text-align: right; }
 .content .list .li > span:first-child { flex: 1 0 auto; max-width: 60%; }
+.content .list.log .li > span:first-child { flex: 1 1 0; max-width: none; white-space: normal; overflow-wrap: anywhere; } /* what happened, whole */
 .numwrap { white-space: nowrap; }
 .numwrap input { margin-right: 4px; }
 .mods2 { display: flex; flex-direction: column; gap: 2px; }
@@ -497,7 +500,7 @@ body.settings-body { background: var(--panel); }
 .layout-rule > .pill > .btn:last-child { margin-left: auto; }
 .layout-now { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .layout-saved > .pill { flex: 0 1 auto; margin-top: 0; }
-.layout-saved > .grow { flex: 1 1 120px; }
+.content .layout-saved > .grow { flex: 1 1 120px; } /* without room, the name takes a row of its own */
 .set .modrow input.shortname { width: 120px; flex: none; padding: 3px 8px; font-size: 12px; }
 .modrow .iconin { width: 60px; flex: none; padding: 3px 6px; font-size: 12px; }
 .mods label { display: inline-flex; gap: 6px; align-items: center; padding: 5px 12px; border-radius: 99px; background: var(--well); cursor: pointer; font-size: 12px; }
@@ -533,7 +536,7 @@ body.settings-body { background: var(--panel); }
 .mblive .mbclock { font-weight: 500; font-variant-numeric: tabular-nums; }
 .lanes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 6px; }
 .lane { display: flex; flex-direction: column; gap: 8px; }
-.lane-hd { display: flex; align-items: baseline; gap: 8px; }
+.lane-hd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .lane-hd .ic { align-self: center; font-size: 17px; color: var(--fg2); }
 .lane-hd b { flex: none; max-width: 100%; font-size: 15px; font-weight: 700; }
 .lane-hd small { color: var(--fg2); font-size: 12px; }
@@ -863,8 +866,7 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
   .large-text .content:not(.q) .fold > :not(h2) { margin-inline: 14px; }
   .large-text .content:not(.q) .fold-b { padding-inline: 14px; }
 }
-.large-text .lane-hd, .large-text .set.col > .pill { flex-wrap: wrap; }
-.large-text .lane-hd { row-gap: 0; }
+.large-text .set.col > .pill { flex-wrap: wrap; }
 .large-text :is(.mblive, .mbprev) { overflow: hidden; white-space: nowrap; }
 .large-text .group:not(.fold) > h2 { white-space: nowrap; } /* it stands above its card, where a second line would cover it */
 .large-text .when-to { flex-wrap: wrap; max-width: 100%; }

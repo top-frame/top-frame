@@ -5,6 +5,14 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## Unreleased
+
+### Fixed
+
+- **With larger text, saved layouts in Hide icons keep their names on a line** instead of writing them one letter under the other.
+- **Boxes, menus and headings in Settings stay inside their groups** with larger text.
+- **The activity log of Lid action and Scheduled power shows each line whole.**
+
 ## 5.1.7
 
 **A bar of hidden icons, eight new plugins, traffic per app on Linux and a plainer Settings.**

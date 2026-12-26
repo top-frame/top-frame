@@ -4812,7 +4812,7 @@
         row("Measurement", "Passive uses the regular probes. Active sends short bursts.", choose([["passive", "Passive"], ["active", "Active bursts"]], S, "loss_mode")),
         row("Burst every", "Active mode only", amount(S, "active_interval_s", 5, 600, "s")),
         row("Burst size", "Active mode only", amount(S, "active_burst", 2, 20, "probes")))),
-      group("What Top Frame looks up online",
+      group("Online lookups",
         note("Each line names who is asked. Switch off what you do not want to send."),
         row("Detect captive portals", "Notices a Wi-Fi network that wants you to log in. Asks captive.apple.com once a minute", onoff(S, "captive_check")),
         macOnly(adv(row("Revert DNS on captive portals", "Restores your DNS afterwards. Asks for your password each time.", onoff(S, "dns_auto_revert")))),
@@ -5290,6 +5290,7 @@
   ];
   function lidGroups() {
     const L = S.lid, info = el("div", "msg"), ctl = el("div", "pill"), log = el("div", "list"), box = el("div"), helper = el("div", "pill"), hMsg = el("div", "sub");
+    log.classList.add("log");
     let key = "", hKey = null;
     const draw = (v) => {
       say(info, v, ok(v) && lidText(v));
@@ -5374,6 +5375,7 @@
   }
   function scheduleGroups() {
     const C = S.schedule, info = el("div", "msg"), ctl = el("div", "pill"), log = el("div", "list"), box = el("div"), helper = el("div", "pill"), hMsg = el("div", "sub");
+    log.classList.add("log");
     let key = "", hKey = null;
     const draw = (v) => {
       say(info, v, ok(v) ? scheduleText(v) : "");
