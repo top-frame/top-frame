@@ -49,7 +49,7 @@ pub const ONLY_ACTIVE: [&str; 5] = ["focus", "timemachine", "timer", "awake", "v
 /// Version of the settings file layout this build writes. A file without `schema` is version 0.
 /// New migrations go in `Settings::migrate`, and each one is covered by a test that starts from a
 /// fixture of the release it came from.
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 /// Migrating the settings brought back icons that used to hide (step 5): said once, after they are saved.
 pub static ONLY_PICKS_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The fields `Settings::load` last had to change, as (field, value now in use), for the Settings page.
@@ -1336,6 +1336,13 @@ impl Settings {
                 ONLY_PICKS_NOW.store(self.hide.enabled, std::sync::atomic::Ordering::Relaxed);
             }
         }
+        if self.schema < 6 {
+            // A display's minimal bar showed the time without anyone asking for it. It was the only
+            // list the switch could save, so exactly that list loses the clock; any other is left alone.
+            for list in self.bar_displays.values_mut().filter(|l| *l == &["cpu", "mem", "clock"]) {
+                list.pop();
+            }
+        }
         self.schema = SCHEMA_VERSION;
     }
 
@@ -2401,6 +2408,24 @@ mod tests {
         let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved["schema"], SCHEMA_VERSION);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_saved_minimal_bar_loses_the_clock_once() {
+        let dir = std::env::temp_dir().join(format!("tf-minimal-bar-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let load = |schema: u32| {
+            let lists = r#"{"A":["cpu","mem","clock"],"B":["clock","cpu"]}"#;
+            fs::write(&path, format!(r#"{{"schema":{schema},"bar":["cpu","clock"],"bar_displays":{lists}}}"#)).unwrap();
+            Settings::load(&path)
+        };
+        let s = load(5);
+        assert_eq!(s.bar_displays["A"], vec!["cpu", "mem"]);
+        assert_eq!(s.bar_displays["B"], vec!["clock", "cpu"], "another list is a choice");
+        assert!(s.bar.contains(&"clock".to_string()), "the full bar is left alone");
+        assert_eq!(load(SCHEMA_VERSION).bar_displays["A"], vec!["cpu", "mem", "clock"]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

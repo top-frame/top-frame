@@ -5081,7 +5081,7 @@
     // Per-display bar (#265): AppKit has no per-screen status item, so Top Frame shows the item
     // list of the display hosting the menu bar. Everything here is the global `bar` unless a
     // display is named below.
-    const MINIMAL_BAR = ["cpu", "mem", "clock"]; // what "minimal" means; the global bar is the rest
+    const MINIMAL_BAR = ["cpu", "mem"]; // what "minimal" means; the global bar is the rest
     const dispRows = el("div"), dispHide = el("div");
     out.push(fold(group("Hiding per display", dispHide, note("The display your pointer is on decides for all of them, because macOS shows the same icons on each.")), !!H.show_on.length, "Show every icon on a large display"));
     const displays = group("Bar per display",
