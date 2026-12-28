@@ -6353,11 +6353,7 @@ fn hidden_bar(app: &AppHandle) {
         ui::open_section(app, "hide");
         return;
     }
-    let at = {
-        let bar = lock(&st.bar);
-        bar::chevron_rect(&bar).or_else(|| bar::anchor(&bar))
-    };
-    if let Some(at) = at {
+    if let Some(at) = on_bar_now(app, |b| bar::chevron_rect(b).or_else(|| bar::anchor(b))).flatten() {
         ui::toggle_panel(app, at);
     }
 }
@@ -6535,6 +6531,19 @@ async fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce() -> T + Sen
     })
     .ok()?;
     tokio::time::timeout(Duration::from_secs(5), rx).await.ok()?.ok()
+}
+
+/// `on_bar` for code that cannot wait in async: runs at once when already on the main thread.
+pub(crate) fn on_bar_now<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&bar::Bar) -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let a = app.clone();
+    app.run_on_main_thread(move || {
+        crate::platform::proc::autorelease(|| {
+            let _ = tx.send(f(&lock(&a.state::<AppState>().bar)));
+        })
+    })
+    .ok()?;
+    rx.recv_timeout(Duration::from_secs(5)).ok()
 }
 
 /// Asks the status items something, on the main thread. Where an item sits is only answered there, so
