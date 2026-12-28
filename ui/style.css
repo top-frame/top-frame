@@ -548,8 +548,11 @@ body.settings-body { background: var(--panel); }
 .lanes .lane.over .lane-box { outline-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .lane-empty { color: var(--fg2); font-size: 12px; }
 .lane-find { margin: 2px 0 8px; max-width: 260px; }
-.achip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; width: 76px; font-size: 11px; text-align: center; cursor: grab; user-select: none; }
+.achip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; width: 76px; font-size: 11px; text-align: center; cursor: grab; user-select: none; -webkit-user-select: none; }
 .achip.drag { opacity: .35; }
+.draggable { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.app-dragging, .app-dragging * { cursor: grabbing !important; }
+.drag-ghost { position: fixed; top: 0; left: 0; z-index: 1000; width: max-content; pointer-events: none; will-change: transform; filter: drop-shadow(0 6px 10px rgb(0 0 0 / .3)); }
 .achip.drag .btn { visibility: hidden; }
 .achip.off { opacity: .6; }
 .achip .atile { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: calc(13px * var(--sq)); background: var(--well); }

@@ -1,5 +1,95 @@
 /* Editable folder and display profiles. Uses the settings page's existing save queue. */
 (() => {
+  /** Dragging between boxes with pointer events, not HTML5 drag: in the app's web view that one stuttered, showed a
+   *  poor picture of the app and flew it back. Here the picture follows the pointer and the page scrolls at its edges. */
+  const drag = (() => {
+    const targets = new WeakMap(); // box → { data → may it go here, data → take it }
+    let now = null; // the press or drag in progress
+    const under = (x, y) => {
+      for (let n = document.elementFromPoint(x, y); n; n = n.parentElement) {
+        const t = targets.get(n);
+        if (t) return t.accepts(now.data, n) ? n : null;
+      }
+      return null;
+    };
+    const light = (node) => { if (now.over === node) return; now.over?.classList.remove("over"); now.over = node; node?.classList.add("over"); };
+    const place = () => {
+      now.ghost.style.transform = `translate(${now.x - now.dx}px, ${now.y - now.dy}px)`;
+      light(under(now.x, now.y));
+    };
+    const scroller = (n) => {
+      for (; n; n = n.parentElement) if (n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
+      return document.scrollingElement;
+    };
+    // One frame at a time: near the top or bottom edge the list moves on, so a section off the screen can be reached.
+    const scroll = () => {
+      if (!now?.ghost) return;
+      const box = now.scroller.getBoundingClientRect(), top = Math.max(0, box.top), bottom = Math.min(innerHeight, box.bottom), edge = 48;
+      const by = now.y < top + edge ? -Math.min(1, (top + edge - now.y) / edge) : now.y > bottom - edge ? Math.min(1, (now.y - bottom + edge) / edge) : 0;
+      if (by) { const was = now.scroller.scrollTop; now.scroller.scrollTop += by * 14; if (now.scroller.scrollTop !== was) place(); }
+      now.frame = requestAnimationFrame(scroll);
+    };
+    const start = () => {
+      const { node, opts } = now, picture = opts.picture?.() || node, r = picture.getBoundingClientRect();
+      const ghost = document.createElement("div"), copy = picture.cloneNode(true);
+      ghost.className = "drag-ghost " + (opts.ghost || ""); ghost.setAttribute("aria-hidden", "true");
+      copy.style.width = r.width + "px";
+      ghost.append(copy);
+      // Keep the spot that was taken hold of under the pointer.
+      now.dx = Math.min(r.width, Math.max(0, now.x0 - r.left)); now.dy = Math.min(r.height, Math.max(0, now.y0 - r.top));
+      document.body.append(ghost);
+      now.ghost = ghost; now.scroller = scroller(node.parentElement);
+      node.classList.add("drag"); document.documentElement.classList.add("app-dragging");
+      opts.start?.();
+      now.frame = requestAnimationFrame(scroll);
+    };
+    const finish = (drop) => {
+      const d = now; if (!d) return;
+      const to = drop && d.ghost ? d.over : null;
+      if (d.ghost) light(null);
+      now = null;
+      removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true);
+      removeEventListener("pointercancel", cancel, true); removeEventListener("keydown", key, true);
+      removeEventListener("blur", cancel); removeEventListener("scroll", scrolled, true);
+      if (!d.ghost) return;
+      cancelAnimationFrame(d.frame); d.ghost.remove();
+      d.node.classList.remove("drag"); document.documentElement.classList.remove("app-dragging");
+      d.opts.end?.();
+      if (to) targets.get(to).drop(d.data);
+    };
+    const move = (e) => {
+      if (e.pointerId !== now.id) return;
+      if (!e.buttons) return finish(false); // the release was never told
+      now.x = e.clientX; now.y = e.clientY;
+      if (!now.ghost) { if (Math.hypot(now.x - now.x0, now.y - now.y0) < 4) return; start(); }
+      e.preventDefault();
+      place();
+    };
+    const up = (e) => { if (e.pointerId === now.id) finish(true); };
+    const cancel = () => finish(false);
+    const key = (e) => { if (e.key === "Escape" && now.ghost) { e.preventDefault(); e.stopPropagation(); finish(false); } };
+    const scrolled = () => { if (now.ghost) place(); };
+    return {
+      active: () => !!now?.ghost,
+      /** `node` can be dragged and carries `data`. */
+      source(node, data, opts = {}) {
+        node.classList.add("draggable");
+        node.addEventListener("pointerdown", (e) => {
+          if (e.button !== 0 || e.target.closest("button, input, select, textarea")) return;
+          finish(false);
+          e.preventDefault(); // no text selection on the way
+          if (node.tabIndex >= 0) node.focus({ preventScroll: true });
+          now = { node, data, opts, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, over: null, ghost: null };
+          addEventListener("pointermove", move, true); addEventListener("pointerup", up, true);
+          addEventListener("pointercancel", cancel, true); addEventListener("keydown", key, true);
+          addEventListener("blur", cancel); addEventListener("scroll", scrolled, true);
+        });
+      },
+      /** What is dropped on `node` goes to `drop`, if `accepts` says it can. */
+      target(node, accepts, drop) { targets.set(node, { accepts, drop }); },
+    };
+  })();
+  window.TopFrameDrag = drag;
   const make = (tag, text, cls) => {
     const node = document.createElement(tag);
     if (text) node.textContent = text;
@@ -85,27 +175,14 @@
       change();
     };
     const names = new Map(installed.map((app) => [app.id, app.name]));
-    let from = null; // the box a dragged app or folder comes from: it does not light up, and neither does any for a file or text
-    const dragFrom = (node, type, value) => {
-      node.draggable = true;
-      node.addEventListener("dragstart", (e) => { e.dataTransfer.setData(type, value); e.dataTransfer.effectAllowed = "move"; from = node.closest(".lane"); });
-      node.addEventListener("dragend", () => { from = null; });
-    };
-    function dropHere(node, action) {
-      node.addEventListener("dragover", (e) => { if (!from || from === node) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; node.classList.add("over"); });
-      node.addEventListener("dragleave", (e) => { if (!node.contains(e.relatedTarget)) node.classList.remove("over"); });
-      node.addEventListener("drop", (e) => {
-        e.preventDefault();
-        from = null;
-        node.classList.remove("over");
-        action(e.dataTransfer);
-      });
-    }
+    // The box a dragged app or folder comes from does not light up: dropping it there changes nothing.
+    const dragFrom = (node, data) => drag.source(node, data, { ghost: "lane-chips" });
+    const dropHere = (node, action) => drag.target(node, (data) => data.from() !== node, action);
     function appChip(id, canRemove) {
       const title = names.get(id) || nameOf(id);
       const chip = make("div", title, "achip");
       chip.title = id;
-      dragFrom(chip, "application/x-topframe-app", id);
+      dragFrom(chip, { app: id, from: () => chip.closest(".lane") });
       if (canRemove) {
         const remove = button("×", () => moveApp(id, null));
         remove.classList.add("mini");
@@ -120,11 +197,11 @@
       unused.append(make("strong", "Other apps"));
       const chips = (ids, canRemove) => { const box = make("div", "", "lane-chips"); box.append(...ids.map((id) => appChip(id, canRemove))); return box; };
       unused.append(chips(installed.filter((a) => !grouped.has(a.id)).map((a) => a.id), false));
-      dropHere(unused, (data) => moveApp(data.getData("application/x-topframe-app"), null));
+      dropHere(unused, (data) => { if (data.app) moveApp(data.app, null); });
       folders.replaceChildren(unused);
       layout.folders.forEach((folder, i) => {
         const lane = make("div", "", "lane lane-f"), title = make("strong", folder.name, "lane-h");
-        dragFrom(title, "application/x-topframe-folder", String(i));
+        dragFrom(title, { folder: i, from: () => lane });
         lane.append(title);
         if (folder.apps.length) lane.append(chips(folder.apps, true));
         lane.append(appPicker(folder));
@@ -161,9 +238,8 @@
         }));
         lane.append(controls);
         dropHere(lane, (data) => {
-          const other = data.getData("application/x-topframe-folder");
-          if (other !== "") reposition(Number(other), i);
-          else moveApp(data.getData("application/x-topframe-app"), folder);
+          if (data.folder != null) reposition(data.folder, i);
+          else moveApp(data.app, folder);
         });
         folders.append(lane);
       });
@@ -249,7 +325,7 @@
     }), status, folders, now, profiles);
     draw();
     // For names that come in later; not while the user is typing or dragging in here.
-    view.refresh = () => { if (!from && !view.contains(document.activeElement)) draw(); };
+    view.refresh = () => { if (!drag.active() && !view.contains(document.activeElement)) draw(); };
     return view;
   }
   window.TopFrameLayouts = { editor };

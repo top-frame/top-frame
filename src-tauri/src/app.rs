@@ -7457,7 +7457,11 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "toggle" => hide_toggle(app),
         "hide" => {
             announce_hidden(&st);
-            hide_to(app, hide::Mode::Hidden)
+            if hide::supported() && !st.effective_cfg().hide.enabled {
+                hide_enable(app);
+            } else {
+                hide_to(app, hide::Mode::Hidden)
+            }
         }
         "reveal" | "show" => hide_to(app, hide::Mode::Revealed),
         "reveal-all" | "show-all" => hide_to(app, hide::Mode::All),
@@ -7776,6 +7780,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "forget" => return Err(format!("{bundle} is not in any section")),
                 _ => return Err("the section is visible, hidden, always-hidden or forget".into()),
             }
+            // As in Settings: putting an app out of sight switches hiding on.
+            new.hide.enabled |= hide::supported() && !matches!(to, "visible" | "forget");
             apply_settings(app, &st, new)?;
         }
         // F38: read-only views a script or a `topframe://` link can ask for.
