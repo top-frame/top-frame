@@ -5793,7 +5793,13 @@
       const on = t.id === pref("theme", "system");
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
       b.dataset.theme = t.id;
-      b.addEventListener("click", () => { pickTheme(t.id); applyTheme(); redraw(); flash("Theme: " + t.name); });
+      b.addEventListener("click", () => {
+        // A theme picked in the sheet also appears in the grid. Restore focus in the same list.
+        const list = document.activeElement === b ? b.parentElement : null;
+        pickTheme(t.id); applyTheme(); redraw();
+        if (list) $(".theme-card.on", list)?.focus({ preventScroll: true });
+        flash("Theme: " + t.name);
+      });
       return b;
     };
     /** The grid shows the featured fifteen, plus whatever theme is in use right now. */
@@ -5819,8 +5825,7 @@
         box.append(head, el("div", "sub", "The other themes built into Top Frame. Click one to use it — the theme grid keeps the one you pick."), moreBox);
         themeDlg.append(box);
         themeDlg.addEventListener("pointerdown", (e) => { if (e.target === themeDlg) closeMore(); });
-        // Clicking a card redraws the sheet and drops focus to the body, so Escape is heard on the
-        // document (capture, so nothing else claims it first) rather than on the sheet.
+        // Listen on the document in capture so Escape works even if a pointer click left focus outside.
       }
       drawMore(); themeDlg.hidden = false;
       document.body.append(themeDlg); document.addEventListener("keydown", onEsc, true);

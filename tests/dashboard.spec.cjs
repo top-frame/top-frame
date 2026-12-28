@@ -388,6 +388,22 @@ test("Appearance keeps 15 themes in the grid and puts the rest under More themes
   await expect(dlg).toBeHidden();
 });
 
+for (const sheet of [false, true]) test(`choosing a theme keeps keyboard focus in the ${sheet ? "More themes sheet" : "Appearance grid"}`, async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Appearance" }).click();
+  if (sheet) await page.getByRole("button", { name: /More themes/ }).click();
+  const cards = page.locator(sheet ? ".themes-more .theme-card" : ".themes:not(.themes-more) .theme-card");
+  const card = cards.nth(2);
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(card).toHaveAttribute("aria-pressed", "true");
+  await expect(card).toBeFocused();
+  if (sheet) {
+    await page.keyboard.press("Tab");
+    await expect(cards.nth(3)).toBeFocused();
+  }
+});
+
 test("new themes and the snow switch apply from Appearance", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Appearance" }).click();
