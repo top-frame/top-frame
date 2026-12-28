@@ -5,6 +5,16 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.1.12
+
+**A freeze is fixed.**
+
+### Fixed
+
+- **macOS could freeze Top Frame** when `topframe toggle`, `topframe bar`, `topframe settings` or a `topframe://`
+  link opened a window: the app asked where its menu bar item was while holding the list of items that the main
+  thread was waiting for.
+
 ## 5.1.11
 
 **Putting an icon out of sight now switches hiding on.**

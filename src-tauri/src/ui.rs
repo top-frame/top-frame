@@ -212,10 +212,12 @@ fn recent(closed_at: u64, now: u64) -> bool {
 }
 
 fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome: bool, focus: Option<&str>) {
+    // Asked before any lock here: only the main thread knows where an item is, and it may be waiting for `STARTING`
+    // or for the items. Asking from another thread with either held froze the app (`topframe toggle`).
+    let anchor = anchor.or_else(|| crate::app::on_bar_now(app, bar::anchor).flatten()).map(anchor_arr);
     let _one = lock(&STARTING);
     let st = app.state::<AppState>();
     rpc::check_socket();
-    let anchor = || anchor.or_else(|| bar::anchor(&lock(&st.bar))).map(anchor_arr);
     // A dashboard kept ready after closing, or started ahead of the click: wake it instead of starting WebKit again.
     let kept = kind == "popover" && st.pop_hidden.load(Relaxed);
     if kept {
@@ -224,7 +226,7 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
         }
         let pid = *lock(&st.pop_pid);
         if let Some(pid) = pid {
-            let a = anchor();
+            let a = anchor;
             // Under the lock of `ui_req`, like "ui_ready": either the dashboard is ready and gets the
             // signal, or it finds this request when it reports ready.
             let ready = {
@@ -256,7 +258,7 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
     if kind == "popover" && just_closed(&st) {
         return;
     }
-    start(app, kind, anchor(), welcome, focus, false);
+    start(app, kind, anchor, welcome, focus, false);
 }
 
 /// Starts the UI process. `warm`: the window loads out of sight and waits for the click.
