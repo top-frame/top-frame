@@ -1248,6 +1248,21 @@ test("changing the unsorted policy redraws the hide layout immediately", async (
   await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
 });
 
+test("moving an app or a macOS icon out of sight switches hiding on", async ({ page }) => {
+  for (const pick of [
+    () => page.locator(".lanes .lane").nth(0).getByRole("button", { name: "Move to Hidden" }).first().click(),
+    () => page.locator(".sysrow select").first().selectOption("hidden"),
+  ]) {
+    await page.goto("/index.html#mock-settings");
+    await page.reload();
+    await page.getByRole("button", { name: "Hide icons" }).click();
+    await expect(page.getByRole("button", { name: "Turn on hiding" })).toBeVisible();
+    await pick();
+    await expect(page.getByRole("button", { name: "Turn on hiding" })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: "Hide menu bar icons" })).toBeChecked();
+  }
+});
+
 test("the hide layout says when hiding is off or takes every other app along", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
@@ -3079,9 +3094,28 @@ test("dragging an app lights up only a section it can move to", async ({ page })
   await expect(page.locator(".lane.over")).toHaveCount(0);
   await page.mouse.move(to.x + 200, to.y + 40, { steps: 5 });
   await expect(lanes.nth(1)).toHaveClass(/\bover\b/);
+  const ghost = await page.locator(".drag-ghost").boundingBox(); // the app's picture stays under the pointer
+  expect(Math.abs(ghost.x + ghost.width / 2 - (to.x + 200))).toBeLessThan(40);
   await page.mouse.up();
   await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
-  await expect(page.locator(".lane.over, .lanes.dragging, .achip.drag")).toHaveCount(0);
+  await expect(page.locator(".lane.over, .lanes.dragging, .achip.drag, .drag-ghost")).toHaveCount(0);
+});
+
+test("Escape lets go of a dragged app, and a list too long for the window scrolls along", async ({ page }) => {
+  await answer(page, { running_apps_light: Array.from({ length: 40 }, (_, i) => ({ id: `com.example.a${i}`, name: `Example ${i}` })) });
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const lanes = page.locator(".lanes").first().locator(".lane"), chip = lanes.nth(0).locator(".achip", { hasText: "Example 0" });
+  await chip.scrollIntoViewIfNeeded();
+  await chip.hover(); await page.mouse.down();
+  const before = await lanes.nth(1).boundingBox();
+  await page.mouse.move(500, 595, { steps: 5 });
+  await expect.poll(async () => (await lanes.nth(1).boundingBox()).y).toBeLessThan(before.y - 100);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".drag-ghost, .lane.over, .lanes.dragging, .achip.drag")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(lanes.nth(0).getByText("Example 0", { exact: true })).toBeVisible();
 });
 
 test("the apps of a section fill its rows from the left", async ({ page }) => {

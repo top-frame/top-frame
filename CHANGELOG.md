@@ -5,6 +5,18 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.1.11
+
+**Putting an icon out of sight now switches hiding on.**
+
+### Fixed
+
+- **Hide icons.** With the switch off, moving an app or a macOS icon to Hidden or Always hidden did nothing. It now
+  switches hiding on, in Settings and with `topframe move`. `topframe hide` switches it on too.
+- **Dragging apps between the sections and into folders** follows the pointer smoothly, and the page scrolls when
+  you drag to its top or bottom edge.
+- The theme picker keeps the keyboard focus.
+
 ## 5.1.10
 
 **Colour your menu bar, pick any colour off the screen, and let the lid action arm and disarm itself every day.**

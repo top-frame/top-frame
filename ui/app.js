@@ -5056,6 +5056,8 @@
       }, "primary"))]));
     const mouse = (k) => { const c = onoff(H, k); c.addEventListener("change", drawMouse); return c; };
     for (const c of [showNew, hideOn]) c.addEventListener("change", () => { redrawLanes(); drawMouse(); });
+    // Putting something out of sight asks for it to be hidden: with the switch off, the pick did nothing.
+    const hideFor = (to) => { if (to === "visible" || H.enabled) return; H.enabled = hideOn.checked = true; redrawLanes(); drawMouse(); };
     drawState({});
     // Where hidden icons show up is the first thing to choose, so it sits at the top, not among the reveal settings.
     const chevron = onoff(H, "chevron"), revealAs = choose([["bar", "Brings the icons back"], ["panel", "Shows them in a bar below"], ["list", "Lists them in a menu"]], H, "reveal_as", "bar");
@@ -5099,7 +5101,6 @@
       note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts."));
     if (apps) {
       // Layout editor: drag app chips between the three sections (or use the arrow on a chip, or ← → on a focused chip).
-      let from = null; // the section a dragged app comes from
       const LANES = [["visible", "Visible", "Always there when you need them", "eye"], ["hidden", "Hidden", "Out of the way, back with a hover or a click", "eyeoff"], ["always", "Always hidden", "Only when you reveal everything", "eyeoff"]];
       const lanes = el("div", "lanes");
       // Sorted apps that are not running stay in the editor (dimmed), so a quit app can still be moved or forgotten.
@@ -5127,32 +5128,27 @@
       const draw = () => { drawPreview(); drawWhy(); rebuild(lanes, () => LANES.map(([id, title, sub, ico], li) => {
         const lane = el("div", "lane"), box = el("div", "lane-box"), hd = tpl(`<div class="lane-hd">${icon(ico)}<b></b><small></small></div>`);
         $("b", hd).textContent = title; $("small", hd).textContent = sub; lane.append(hd, box);
-        const move = (app, to) => { moveApp(H, app, to); save(); draw(); };
+        const move = (app, to) => { moveApp(H, app, to); hideFor(to); save(); draw(); };
         const q = find.value.trim().toLowerCase();
         laneApps().filter((a) => !(S.layouts?.folders || []).some((f) => f.apps.includes(a.id)) && SECTION_OF(H, a.id) === id && (!q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q))).forEach((a) => {
-          const chip = el("div", a.off ? "achip off" : "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = (a.off ? `${a.id} (not running)` : a.name) + " · drag, or ← → to move";
+          const chip = el("div", a.off ? "achip off" : "achip"); chip.tabIndex = 0; chip.title = (a.off ? `${a.id} (not running)` : a.name) + " · drag, or ← → to move";
           chip.setAttribute("aria-label", `${a.name}, ${title}`); chip.dataset.focus = a.id; // follows the app to its new lane
           const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini amove"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title); next.dataset.focus = a.id + " ›";
           const tile = el("span", "atile"); // the letter shows only while there is no icon
           if (a.id === "com.apple.systemuiserver") tile.append(tpl(`<span class="sysico">${icon("sliders")}</span>`)); else tile.append(appIcon(a), el("em", "", (a.name || "?").trim().charAt(0).toUpperCase()));
           chip.append(tile, el("span", "aname", a.name), next);
           if (a.off) { const x = btn("×", () => forget(a.id), "mini aforget"); x.title = "Forget " + a.id; x.setAttribute("aria-label", x.title); chip.append(x); }
-          chip.addEventListener("dragstart", (e) => {
-            const r = tile.getBoundingClientRect();
-            e.dataTransfer.setData("text/plain", a.id); e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setDragImage(tile, Math.min(r.width, Math.max(0, e.clientX - r.left)), Math.min(r.height, Math.max(0, e.clientY - r.top)));
-            from = id;
-            setTimeout(() => { if (from) { chip.classList.add("drag"); lanes.classList.add("dragging"); } }); // after the browser took its picture of the tile
+          window.TopFrameDrag.source(chip, { app: a.id, from: id }, {
+            ghost: "achip", picture: () => tile,
+            start: () => lanes.classList.add("dragging"),
+            end: () => { lanes.classList.remove("dragging"); if (late) { late = false; setTimeout(draw); } },
           });
-          chip.addEventListener("dragend", () => { from = null; chip.classList.remove("drag"); lanes.classList.remove("dragging"); if (late) { late = false; draw(); } });
           chip.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); move(a.id, LANES[(li + (e.key === "ArrowRight" ? 1 : 2)) % 3][0]); } });
           box.append(chip);
         });
         if (!box.children.length) { box.classList.add("none"); box.append(el("span", "lane-empty", q ? "No match" : "Drag apps here")); }
-        // Only an app that can move here lights the section up: not a file or text, and not one that is already in it.
-        lane.addEventListener("dragover", (e) => { if (!from || from === id) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; lane.classList.add("over"); });
-        lane.addEventListener("dragleave", (e) => { if (!lane.contains(e.relatedTarget)) lane.classList.remove("over"); });
-        lane.addEventListener("drop", (e) => { e.preventDefault(); from = null; lane.classList.remove("over"); lanes.classList.remove("dragging"); const app = e.dataTransfer.getData("text/plain"); if (app && SECTION_OF(H, app) !== id) move(app, id); });
+        // Only an app that can move here lights the section up: not one that is already in it, and not a folder.
+        window.TopFrameDrag.target(lane, (d) => !!d.app && d.from !== id && typeof d.from === "string", (d) => move(d.app, id));
         return lane;
       })); };
       redrawLanes = draw;
@@ -5161,7 +5157,7 @@
       let late = false;
       loadIcons([...new Set([...laneApps().map((a) => a.id), ...(S.layouts?.folders || []).flatMap((f) => f.apps)])]).then((news) => {
         if (!news) return;
-        if (from) late = true; else draw();
+        if (window.TopFrameDrag.active()) late = true; else draw();
         folderEditor?.refresh?.();
       });
       const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections, or click › on an app" + ((S.layouts?.folders || []).length ? ". Apps in a folder are further down" : "")), ...(laneApps().length > 8 ? [find] : []), lanes);
@@ -5176,6 +5172,7 @@
       const r = row(label, null, select([["visible", "Visible"], ["hidden", "Hidden"], ["always", "Always hidden"]], () => sysAt(id), (to) => {
         H.system_items = H.system_items.filter((x) => x !== id); H.system_always_hidden = H.system_always_hidden.filter((x) => x !== id);
         if (to === "visible") H.system_items.push(id); else if (to === "always") H.system_always_hidden.push(id);
+        hideFor(to);
       }));
       r.classList.add("sysrow"); r.prepend(tpl(`<span class="sysico">${icon(SYS_ICON[id])}</span>`));
       return r;
