@@ -872,7 +872,15 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 }
 .large-text .set.col > .pill { flex-wrap: wrap; }
 .large-text :is(.mblive, .mbprev) { overflow: hidden; white-space: nowrap; }
-.large-text .group:not(.fold) > h2 { white-space: nowrap; } /* it stands above its card, where a second line would cover it */
+.large-text .group:not(.fold):has(> h2) { margin-top: 22px; }
+.large-text .group:not(.fold) > h2 {
+  position: static;
+  max-width: 100%;
+  margin: 0 0 10px 2px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .large-text .when-to { flex-wrap: wrap; max-width: 100%; }
 .large-text .content .keys { grid-template-columns: minmax(0, 1fr); gap: 2px; justify-items: start; }
 .large-text .content .keys span { margin-bottom: 8px; }
