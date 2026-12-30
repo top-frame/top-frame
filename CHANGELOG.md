@@ -5,6 +5,15 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.1.13
+
+**Large-text layout and Windows startup are fixed.**
+
+### Fixed
+
+- **200% text in Settings.** Group headings now wrap in their own space instead of crossing into the card below.
+- **Windows RPC startup.** A stale local endpoint file is replaced with the native atomic move operation before the tray opens its listener.
+
 ## 5.1.12
 
 **A freeze is fixed.**
