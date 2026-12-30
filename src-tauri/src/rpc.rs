@@ -104,8 +104,33 @@ async fn listen() -> io::Result<(Listener, Option<String>)> {
     let path = socket_path();
     let temp = path.with_extension("tmp");
     std::fs::write(&temp, json!({ "port": port, "token": token }).to_string())?;
-    std::fs::rename(&temp, &path)?;
+    replace_endpoint_file(&temp, &path)?;
     Ok((listener, Some(token)))
+}
+
+/// Replace a stale endpoint. Windows uses an atomic MoveFileEx replacement because
+/// std::fs::rename does not replace an existing file there.
+#[cfg(windows)]
+fn replace_endpoint_file(temp: &std::path::Path, path: &std::path::Path) -> io::Result<()> {
+    use std::iter::once;
+    use std::os::windows::ffi::OsStrExt;
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    let temp: Vec<u16> = temp.as_os_str().encode_wide().chain(once(0)).collect();
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain(once(0)).collect();
+    // SAFETY: both buffers are UTF-16 strings terminated with a NUL and remain alive
+    // for the duration of the move.
+    let ok = unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(temp.as_ptr(), path.as_ptr(), MOVEFILE_REPLACE_EXISTING) };
+    if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(all(not(windows), test))]
+fn replace_endpoint_file(temp: &std::path::Path, path: &std::path::Path) -> io::Result<()> {
+    let _ = std::fs::remove_file(path);
+    std::fs::rename(temp, path)
 }
 
 #[cfg(unix)]
@@ -414,6 +439,21 @@ mod tests {
         assert!(same_token("abc", "abc"));
         assert!(!same_token("abc", "abd"));
         assert!(!same_token("ab", "abc"));
+    }
+
+    #[test]
+    fn endpoint_file_replaces_a_stale_destination() {
+        let root = std::env::temp_dir().join(format!("topframe-endpoint-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let temp = root.join("rpc.tmp");
+        let path = root.join("rpc.json");
+        std::fs::write(&temp, "new").unwrap();
+        std::fs::write(&path, "old").unwrap();
+        replace_endpoint_file(&temp, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert!(!temp.exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
