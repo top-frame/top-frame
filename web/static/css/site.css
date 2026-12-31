@@ -537,10 +537,10 @@
 }
 
 .hero {
-  --preview-width: min(65vw, 56rem);
+  --preview-width: min(82%, 54rem);
   isolation: isolate;
   text-align: center;
-  padding-top: calc(var(--header-height)  + clamp(2.35rem, 4vw, 4.5rem));
+  padding-top: calc(var(--header-height) + clamp(2rem, 3vw, 3.5rem));
   position: relative;
 }
 
@@ -553,7 +553,7 @@
 }
 
 .hero-landscape img {
-  object-fit: fill;
+  object-fit: cover;
   width: 100%;
   max-width: none;
   height: 110%;
@@ -589,7 +589,7 @@
   letter-spacing: -.04em;
   word-spacing: .015em;
   padding-right: .045em;
-  font-size: clamp(5.5rem, 8.65vw, 8rem);
+  font-size: clamp(5.25rem, 7.5vw, 7rem);
   font-weight: 660;
   line-height: 1;
   animation: .61s cubic-bezier(.2, .74, .3, 1) both enter;
@@ -611,8 +611,25 @@
   color: #eff2ff;
 }
 
-.hero-note { width: fit-content; max-width: 100%; margin: .35rem auto 0; padding: .32rem .85rem; border-radius: 999px; text-align: center; color: var(--ink); font-size: .85rem; background: color-mix(in srgb, var(--paper) 80%, transparent); }
+.hero-meta {
+  display: grid;
+  justify-items: center;
+  gap: .35rem;
+  margin: .9rem auto 0;
+  color: var(--ink);
+  font-size: .85rem;
+  line-height: 1.45;
+}
+.hero-note {
+  width: fit-content;
+  max-width: 100%;
+  padding: .4rem .8rem;
+  border-radius: calc(.65rem * var(--sq));
+  background: var(--paper);
+  text-wrap: balance;
+}
 .hero-note .text-link { font-size: inherit; }
+.hero-note .phone-note { display: block; margin-top: .25rem; font-weight: 550; }
 .hero-actions {
   --cta-height: 3.375rem;
   flex-wrap: wrap;
@@ -744,7 +761,7 @@
 .product-preview {
   cursor: zoom-in;
   width: var(--preview-width);
-  margin: clamp(3.1rem, 4.5vw, 4.65rem) auto 0;
+  margin: clamp(2.5rem, 3.3vw, 3.75rem) auto 0;
   animation: .85s cubic-bezier(.18, .8, .22, 1) .16s both arrive;
   display: block;
   position: relative;
@@ -837,9 +854,6 @@
     --preview-width: min(80vw, 44rem);
   }
 
-  .hero-landscape img {
-    width: 108%;
-  }
 }
 
 @media (max-width: 40rem) {
@@ -861,7 +875,7 @@
   }
 
   .hero {
-    --preview-width: min(77%, 22rem);
+    --preview-width: min(88%, 28rem);
     padding-top: calc(var(--header-height)  + 2.9rem);
   }
 
@@ -905,7 +919,7 @@
   }
 
   .product-preview {
-    margin-top: 3.6rem;
+    margin-top: 2.5rem;
   }
 
   .product-window {
@@ -929,13 +943,13 @@
 }
 
 @media (max-width: 31rem) {
-  .github-button.button {
+  .download-split:not([hidden]) + .github-button.button {
     width: var(--cta-height);
     min-height: var(--cta-height);
     padding-inline: 0;
   }
 
-  .github-button span {
+  .download-split:not([hidden]) + .github-button span {
     display: none;
   }
 }
@@ -2369,7 +2383,7 @@ svg {
 .palette-open:hover svg { transform: scale(1.12) rotate(-8deg); }
 .palette-key[hidden] { display: none; }
 .palette-key { margin-left: .4rem; padding: .12rem .4rem; border-radius: calc(.4rem * var(--sq)); box-shadow: inset 0 0 0 1px currentColor; opacity: .85; font-size: .75rem; font-weight: 600; white-space: nowrap; }
-.checksum-hint { align-self: center; font-size: .9rem; }
+.checksum-hint { padding: .25rem .55rem; border-radius: calc(.5rem * var(--sq)); background: var(--paper); color: var(--ink); text-decoration: underline; }
 .checksum-hint[hidden] { display: none; }
 
 /* Hero */
@@ -3109,6 +3123,8 @@ svg {
 .hero-launch-out { display: none; }
 .hero-launch.is-out .hero-launch-out { display: inline; }
 .hero-launch.is-out .hero-launch-pre, .hero-launch.is-out .hero-launch-tail, .hero-launch.is-out .hero-launch-clock { display: none; }
+.hero-launch.is-out { flex-flow: row wrap; justify-content: center; padding: .65rem .85rem; }
+.hero-launch.is-out .hero-launch-copy b { font-size: clamp(1.02rem, 1.65vw, 1.35rem); }
 .hero-launch-clock { display: inline-flex; align-items: stretch; gap: .4rem; }
 /* Its place is held until launch.js fills it in, so the title below does not jump. */
 .hero-launch-clock[hidden] { visibility: hidden; }
@@ -3150,6 +3166,9 @@ svg {
 .snow-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .snow-toggle[aria-pressed="true"] { border-color: color-mix(in srgb, var(--blue) 55%, transparent); }
 .snow-toggle-ico { font-size: .95rem; line-height: 1; }
+@media (max-width: 40rem) {
+  .snow-toggle { position: static; display: flex; width: fit-content; margin: .75rem auto 1.25rem; }
+}
 @media (prefers-reduced-motion: reduce) { .snow-toggle { transition: none; } .snow-toggle:hover { transform: none; } }
 
 /* ---------- Top Frame 2 vision (always dark, at the end of the home page) ---------- */

@@ -403,7 +403,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECT
 
 ### How do I hide menu bar icons on a Mac for free?
 
-Install Top Frame, open Settings › Hide icons, switch hiding on and drag the apps you want gone into Hidden or Always hidden — the rest stay visible. Reveal with the chevron or press <kbd>⌥⌘,</kbd>. Needs macOS 27 (hiding uses a private macOS 27 API, so it is experimental).
+Install Top Frame, open Settings › Hide icons, and drag apps to Hidden or Always hidden. Hiding is enabled for new installs, and all icons start visible. Turn off Menu bar preview if you want more room in the editor. Reveal with the chevron or press <kbd>⌥⌘,</kbd>. Needs macOS 27 (hiding uses a private macOS 27 API, so it is experimental).
 
 ### Is Top Frame a Bartender or Ice alternative?
 

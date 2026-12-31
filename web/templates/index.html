@@ -226,7 +226,6 @@
 <h1 id="product-title"><span class="sr-only">Top Frame: free, open-source menu bar app for Mac</span><span class="title-letters" aria-hidden="true"><span style="--i:0">T</span><span style="--i:1">o</span><span style="--i:2">p</span><span style="--i:3">&nbsp;</span><span style="--i:4">F</span><span style="--i:5">r</span><span style="--i:6">a</span><span style="--i:7">m</span><span style="--i:8">e</span></span></h1>
 <p>One free, open-source app to organize your menu bar, monitor your Mac, test your network and manage power.</p>
 <div class="hero-actions">
-<p class="phone-note" hidden>Top Frame is a Mac app. Open this page on your Mac to download it.</p>
 <div class="download-split button-dark">
 <a href="{{ dl }}macOS.dmg" class="mac-download" download="" aria-haspopup="dialog">
 <svg class="shrink-0" width="21" height="21" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
@@ -271,8 +270,6 @@
 </div>
 </details>
 </div>
-<a class="checksum-hint" data-checksum="windows" href="{{ dlbase }}SHA256SUMS-windows.txt" hidden>SHA-256 checksums</a>
-<a class="checksum-hint" data-checksum="linux" href="{{ dlbase }}SHA256SUMS-linux.txt" hidden>SHA-256 checksums</a>
 <a href="https://github.com/top-frame/top-frame" class="button github-button" aria-label="Star on GitHub">
 <svg class="shrink-0" width="21" height="21" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
 <use href="images/marks.svg#github">
@@ -280,7 +277,11 @@
 </svg>
 <span>Star on GitHub</span>
 </a>
-<p class="hero-note">Stable v{{ v }} for macOS 12 or later, with Windows and Linux previews below.{% if v is not starting_with(pat="5") %} Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a>.{% endif %}</p>
+</div>
+<div class="hero-meta">
+<p class="hero-note">Stable v{{ v }} for macOS 12 or later, with Windows and Linux previews below.{% if v is not starting_with(pat="5") %} Top Frame 5.0 is in <a class="text-link" href="{{ config.extra.repo }}/releases">public beta on GitHub</a>.{% endif %}<span class="phone-note" hidden>Open this page on your computer to download.</span></p>
+<a class="checksum-hint" data-checksum="windows" href="{{ dlbase }}SHA256SUMS-windows.txt" hidden>SHA-256 checksums</a>
+<a class="checksum-hint" data-checksum="linux" href="{{ dlbase }}SHA256SUMS-linux.txt" hidden>SHA-256 checksums</a>
 </div>
 </div>
 <a class="product-preview" href="shots/settings-dark.webp" aria-haspopup="dialog">

@@ -5043,6 +5043,7 @@
       if (s.asks && !asked) { asked = true; if (await window.TopFrameDialogs.confirm("macOS keeps the switches for single menu bar icons to itself until you allow it once. In the window that opens, click Allow. Nothing else is read or changed.", { title: "Hide only the icons you pick?", confirmLabel: "Continue" })) askAccess(drawState); }
     }, 1000);
     const showNew = onoff(H, "show_new"), hideOn = onoff(H, "enabled");
+    const hideEditors = [];
     // Hover, click-away and the clicks need a global mouse monitor, which macOS only delivers with Input
     // Monitoring; without it they silently do nothing, so say so (#114). Only once hiding is on and one of them is.
     const MOUSE = ["hover", "middle_click", "click_away", "empty_click", "empty_right_click", "empty_double"];
@@ -5055,12 +5056,18 @@
         flash(r && r.input_monitoring ? "Input Monitoring allowed" : "Turn on Top Frame in System Settings › Privacy & Security › Input Monitoring");
       }, "primary"))]));
     const mouse = (k) => { const c = onoff(H, k); c.addEventListener("change", drawMouse); return c; };
-    for (const c of [showNew, hideOn]) c.addEventListener("change", () => { redrawLanes(); drawMouse(); });
-    // Putting something out of sight asks for it to be hidden: with the switch off, the pick did nothing.
-    const hideFor = (to) => { if (to === "visible" || H.enabled) return; H.enabled = hideOn.checked = true; redrawLanes(); drawMouse(); };
+    const syncEditors = () => {
+      hideEditors.forEach((g) => { g.hidden = !H.enabled; });
+      if (H.enabled) redrawLanes();
+      drawMouse();
+    };
+    showNew.addEventListener("change", () => redrawLanes());
+    hideOn.addEventListener("change", syncEditors);
     drawState({});
     // Where hidden icons show up is the first thing to choose, so it sits at the top, not among the reveal settings.
-    const chevron = onoff(H, "chevron"), revealAs = choose([["bar", "Brings the icons back"], ["panel", "Shows them in a bar below"], ["list", "Lists them in a menu"]], H, "reveal_as", "bar");
+    const chevron = onoff(H, "chevron"), chevronSide = choose([[false, "Left end"], [true, "Right end"]], H, "chevron_right");
+    const revealAs = choose([["bar", "Brings the icons back"], ["panel", "Shows them in a bar below"], ["list", "Lists them in a menu"]], H, "reveal_as", "bar");
+    [chevron, chevronSide].forEach((c) => c.addEventListener("change", () => redrawLanes()));
     const CLICK_SAYS = {
       bar: "The chevron can instead show hidden icons in a small bar below the menu bar, which stays as it is",
       panel: "Click the chevron in the menu bar: a small bar under it shows the hidden icons, and a click there opens that icon's menu",
@@ -5086,7 +5093,7 @@
     const out = [], back = group("Bringing icons back",
       row("Chevron in the menu bar", "Click reveals or hides, double-click reveals everything, ⌥-click only what is Always hidden", chevron),
       adv(row("Chevron style", null, choose([["chevron", "Chevrons"], ["wide", "Wide chevron"], ["arrow", "Arrow"], ["dots", "Dots"], ["twodots", "Two dots"], ["dot", "Dot"], ["smalldot", "Small dot"], ["eye", "Eye"], ["line", "Line"], ["circle", "Circle"], ["grid", "Grid"], ["panel", "Panel"]], H, "chevron_style"))),
-      adv(row("Chevron position", "Among Top Frame's own items", choose([[false, "Left end"], [true, "Right end"]], H, "chevron_right"))),
+      adv(row("Chevron position", "Among Top Frame's own items", chevronSide)),
       im,
       row("Reveal on hover", "Rest the pointer in the right part of the menu bar", mouse("hover")),
       adv(row("Hover delay", null, choose([...new Set([100, 200, 300, 500, 800, 1200, 2000, H.hover_delay_ms])].sort((a, b) => a - b).map((v) => [v, v < 1000 ? v + " ms" : v / 1000 + " s"]), H, "hover_delay_ms"))),
@@ -5105,32 +5112,47 @@
       const lanes = el("div", "lanes");
       // Sorted apps that are not running stay in the editor (dimmed), so a quit app can still be moved or forgotten.
       const laneApps = () => { const on = new Set(apps.map((a) => a.id)); return [...apps, ...[...new Set([...H.visible, ...(H.hidden || []), ...H.always_hidden])].filter((id) => !on.has(id)).map((id) => ({ id, name: appInfo.get(id)?.name || id.split(".").pop(), off: true }))]; };
+      const looseApps = () => {
+        const inFolders = new Set((S.layouts?.folders || []).flatMap((f) => f.apps));
+        return laneApps().filter((a) => !inFolders.has(a.id));
+      };
       const forget = (id) => { H.visible = H.visible.filter((x) => x !== id); H.always_hidden = H.always_hidden.filter((x) => x !== id); H.hidden = (H.hidden || []).filter((x) => x !== id); save(); draw(); };
       // With many menu bar apps the lanes get long: a filter narrows every lane at once.
       const find = el("input", "lane-find"); find.type = "search"; find.placeholder = "Filter apps"; find.setAttribute("aria-label", "Filter apps");
       find.addEventListener("input", () => draw());
+      find.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || !find.value) return;
+        e.preventDefault(); e.stopPropagation();
+        find.value = ""; draw();
+      });
       // A live picture of the menu bar: the chevron and the Visible apps, as they will sit next to the clock.
       const preview = el("div", "mblive"); preview.setAttribute("aria-hidden", "true");
+      const previewSwitch = checkbox("sw", pref("hide-preview", "on") !== "off");
+      previewSwitch._prefKey = "hide-preview"; previewSwitch._prefDefault = "on";
       const drawPreview = () => {
-        const vis = laneApps().filter((a) => !a.off && SECTION_OF(H, a.id) === "visible").slice(0, 9);
+        preview.hidden = !previewSwitch.checked;
+        if (preview.hidden) return;
+        const vis = looseApps().filter((a) => !a.off && SECTION_OF(H, a.id) === "visible").slice(0, 9);
         const clock = el("span", "mbclock", new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
-        preview.replaceChildren(el("b", "", "Top Frame"), el("span", "grow"), ...(H.chevron ? [el("span", "mbchev", "›")] : []), ...vis.map((a) => { const i = appIcon(a); i.title = a.name; return i; }), clock);
+        const icons = wrapEl("mbicons", ...vis.map((a) => { const i = appIcon(a); i.title = a.name; return i; }));
+        const marker = H.chevron ? [el("span", "mbchev", "›")] : [];
+        preview.replaceChildren(el("b", "", "Top Frame"), el("span", "grow"), ...(H.chevron_right ? [icons, ...marker] : [...marker, icons]), clock);
       };
-      // Says why a pick seems to do nothing (hiding is off) or to hide everything (the rest hides too).
+      previewSwitch.addEventListener("change", () => {
+        setPref("hide-preview", previewSwitch.checked ? "on" : "off");
+        drawPreview();
+      });
       const why = el("div");
       const drawWhy = () => {
-        const hints = [
-          H.show_new === false && [`Every app that is not in Visible ${H.enabled ? "is hidden" : "will hide"}, not only the ones you pick.`, "Hide only my picks", "show_new", showNew],
-          !H.enabled && ["Hiding is off, so every icon shows.", "Turn on hiding", "enabled", hideOn]].filter(Boolean);
-        // Set here, not by a click on the switch: search results show this group without the one the switch is in.
-        why.replaceChildren(...hints.map(([text, label, key, control], i) => wrapEl("perm-hint", note(text), btn(label, () => { H[key] = control.checked = true; save(); draw(); }, i ? "" : "primary"))));
+        why.replaceChildren(...(H.show_new !== false ? [] : [wrapEl("perm-hint", note("Every app that is not in Visible is hidden, not only the ones you pick."),
+          btn("Hide only my picks", () => { H.show_new = showNew.checked = true; save(); draw(); }, "primary"))]));
       };
-      const draw = () => { drawPreview(); drawWhy(); rebuild(lanes, () => LANES.map(([id, title, sub, ico], li) => {
+      const draw = () => { if (!H.enabled) return; drawPreview(); drawWhy(); rebuild(lanes, () => LANES.map(([id, title, sub, ico], li) => {
         const lane = el("div", "lane"), box = el("div", "lane-box"), hd = tpl(`<div class="lane-hd">${icon(ico)}<b></b><small></small></div>`);
         $("b", hd).textContent = title; $("small", hd).textContent = sub; lane.append(hd, box);
-        const move = (app, to) => { moveApp(H, app, to); hideFor(to); save(); draw(); };
+        const move = (app, to) => { if (H.enabled) { moveApp(H, app, to); save(); draw(); } };
         const q = find.value.trim().toLowerCase();
-        laneApps().filter((a) => !(S.layouts?.folders || []).some((f) => f.apps.includes(a.id)) && SECTION_OF(H, a.id) === id && (!q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q))).forEach((a) => {
+        looseApps().filter((a) => SECTION_OF(H, a.id) === id && (!q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q))).forEach((a) => {
           const chip = el("div", a.off ? "achip off" : "achip"); chip.tabIndex = 0; chip.title = (a.off ? `${a.id} (not running)` : a.name) + " · drag, or ← → to move";
           chip.setAttribute("aria-label", `${a.name}, ${title}`); chip.dataset.focus = a.id; // follows the app to its new lane
           const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini amove"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title); next.dataset.focus = a.id + " ›";
@@ -5152,7 +5174,6 @@
         return lane;
       })); };
       redrawLanes = draw;
-      draw();
       // An app that is not running has its name only now. A drag in progress is not redrawn under the pointer.
       let late = false;
       loadIcons([...new Set([...laneApps().map((a) => a.id), ...(S.layouts?.folders || []).flatMap((f) => f.apps)])]).then((news) => {
@@ -5160,23 +5181,24 @@
         if (window.TopFrameDrag.active()) late = true; else draw();
         folderEditor?.refresh?.();
       });
-      const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections, or click › on an app" + ((S.layouts?.folders || []).length ? ". Apps in a folder are further down" : "")), ...(laneApps().length > 8 ? [find] : []), lanes);
-      out.push(group("Apps", r1));
+      const r1 = el("div", "set col"); r1.append(preview, why, el("div", "t", "Drag apps between the sections, or click › on an app" + ((S.layouts?.folders || []).length ? ". Apps in a folder are further down" : "")), find, lanes);
+      hideEditors.push(group("Apps", row("Menu bar preview", null, previewSwitch), r1));
     }
     // System items (#657): the clock, Control Center and macOS's other items get the same three
     // sections as apps, one row each like System Settings › Menu Bar. Shown even when the app list
     // could not be read.
     H.system_always_hidden ||= [];
     const sysAt = (id) => (H.system_items.includes(id) ? "visible" : H.system_always_hidden.includes(id) ? "always" : "hidden");
-    out.push(group("System items", note("While one of these is hidden, macOS also hides Focus, AirDrop and apps that run from outside the Applications folder. Always hidden items only come back with Reveal all."), ...SYS.map(([id, label]) => {
+    hideEditors.push(group("System items", note("While one of these is hidden, macOS also hides Focus, AirDrop and apps that run from outside the Applications folder. Always hidden items only come back with Reveal all."), ...SYS.map(([id, label]) => {
       const r = row(label, null, select([["visible", "Visible"], ["hidden", "Hidden"], ["always", "Always hidden"]], () => sysAt(id), (to) => {
         H.system_items = H.system_items.filter((x) => x !== id); H.system_always_hidden = H.system_always_hidden.filter((x) => x !== id);
         if (to === "visible") H.system_items.push(id); else if (to === "always") H.system_always_hidden.push(id);
-        hideFor(to);
       }));
       r.classList.add("sysrow"); r.prepend(tpl(`<span class="sysico">${icon(SYS_ICON[id])}</span>`));
       return r;
     })));
+    syncEditors();
+    out.push(...hideEditors);
     H.when_battery ||= ""; H.when_wifi ||= ""; H.show_on ||= []; H.live_activities ??= true;
     out.push(back);
     // The rest is for later: one line each, open where something is set.
@@ -5224,13 +5246,20 @@
     // The switch and the quick actions come first: they are what you open this page for most often.
     const now = el("div", "pill");
     [["hidden", "Hide now"], ["revealed", "Reveal"], ["all", "Reveal all"]].forEach(([m, label]) => now.append(btn(label, async () => {
+      await flushSave();
       const picked = (H.hidden || []).length + H.always_hidden.length + (S.layouts?.folders || []).flatMap((f) => f.apps).length;
       const r = await call("hide_mode", { mode: m });
-      if (ok(r)) { drawState(r); await pull(); afterSave(); } // the first hide switches hiding on
+      if (ok(r)) {
+        drawState(r);
+        await pull(); // the first hide switches hiding on
+        hideOn.checked = H.enabled;
+        syncEditors(); // also when the checkbox still holds focus and pull defers the redraw
+        afterSave();
+      }
       flash(!ok(r) ? errText(r) : r.problem ? "Did not work as it should" : m === "hidden" && !picked && H.show_new !== false && H.system_items.length === SYS.length ? "Nothing is picked to hide yet" : "Done");
     })));
     out.unshift(group(null,
-      row("Hide menu bar icons", "Turn it on, then pick the icons below. Quitting Top Frame brings every icon back", hideOn),
+      row("Hide menu bar icons", "Choose which apps and system items to hide. Quitting Top Frame brings every icon back", hideOn),
       row("Right now", "Reveal leaves out what is Always hidden", now), ...onlyWith(chevron, () => H.chevron, chevronClick, axHint), trouble, denied, goneToo,
       note("Experimental: a hidden app can show for a moment when it starts, and a macOS update can break hiding.")));
     return out;
@@ -6009,11 +6038,11 @@
     alerts: ["alerts", "mode_auto", "mode_when", "rules_allow_commands", "webhooks"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "vpn_geo", "dns_auto_revert", "net_apps", "net_apps_history", "dns_custom", "plan_down_mbps", "plan_up_mbps", "ptr_lookups", "slow_probes_on_battery", "metered_wifi", "data_plan"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts", "bar_displays"], lid: ["lid"], schedule: ["schedule"], battery: ["charge_smart", "charge_full_by", "charge_hot_pause"], keys: ["hotkeys"], appearance: [] , about: [], thanks: []
   };
-  const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp", "animation"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme"] };
+  const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp", "animation"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "lights", "snow", "schedule-dark", "schedule-light", "focus-theme"], hide: ["hide-preview"] };
   function resetSection(id, refresh) {
     if (!DEFAULTS) return;
     (SECTION_FIELDS[id] || []).forEach((key) => { if (key in DEFAULTS) S[key] = JSON.parse(JSON.stringify(DEFAULTS[key])); });
-    const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: CARDS_OFF, "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy", lights: "", snow: "", "schedule-dark": "20:00", "schedule-light": "07:00", "focus-theme": "" };
+    const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: CARDS_OFF, "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy", lights: "", snow: "", "schedule-dark": "20:00", "schedule-light": "07:00", "focus-theme": "", "hide-preview": "on" };
     (sectionPrefKeys[id] || []).forEach((key) => setPref(key, defaults[key]));
     if (sectionPrefKeys[id]) { applyTheme(); applyMotion(); } // a reset is visible at once, not on the next tick (#79)
     if (refresh) saveNow().then(() => refresh());

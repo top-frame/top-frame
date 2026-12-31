@@ -1248,29 +1248,29 @@ test("changing the unsorted policy redraws the hide layout immediately", async (
   await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
 });
 
-test("moving an app or a macOS icon out of sight switches hiding on", async ({ page }) => {
-  for (const pick of [
-    () => page.locator(".lanes .lane").nth(0).getByRole("button", { name: "Move to Hidden" }).first().click(),
-    () => page.locator(".sysrow select").first().selectOption("hidden"),
-  ]) {
-    await page.goto("/index.html#mock-settings");
-    await page.reload();
-    await page.getByRole("button", { name: "Hide icons" }).click();
-    await expect(page.getByRole("button", { name: "Turn on hiding" })).toBeVisible();
-    await pick();
-    await expect(page.getByRole("button", { name: "Turn on hiding" })).toHaveCount(0);
-    await expect(page.getByRole("checkbox", { name: "Hide menu bar icons" })).toBeChecked();
-  }
-});
-
-test("the hide layout says when hiding is off or takes every other app along", async ({ page }) => {
+test("turning hiding off removes the editors and keeps their assignments", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
-  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
+  const hiding = page.getByRole("checkbox", { name: "Hide menu bar icons" });
+  const apps = page.locator(".lanes").first(), system = page.getByRole("heading", { name: "System items" });
+  await expect(hiding).toBeChecked();
+  await apps.locator(".achip", { hasText: "Tailscale" }).press("ArrowRight");
+  await expect(apps.locator(".lane").nth(1).getByText("Tailscale")).toBeVisible();
+  await hiding.uncheck();
+  await expect(apps).toBeHidden();
+  await expect(system).toBeHidden();
+  await expect.poll(async () => (await lastSaved(page)).hide).toMatchObject({ enabled: false, hidden: expect.arrayContaining(["com.tailscale.ipn.macos"]) });
+  await hiding.check();
+  await expect(apps.locator(".lane").nth(1).getByText("Tailscale")).toBeVisible();
+  await expect(system).toBeVisible();
+});
+
+test("the hide layout warns when it takes every other app along", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await page.getByRole("button", { name: "More about hiding", exact: true }).click();
   const lanes = page.locator(".lanes .lane"), onlyPicks = page.getByRole("button", { name: "Hide only my picks" });
-  const toggle = page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input");
-  await page.getByRole("button", { name: "Turn on hiding" }).click();
-  await expect(page.getByRole("button", { name: "Turn on hiding" })).toHaveCount(0);
+  const toggle = page.getByRole("checkbox", { name: "Keep other apps visible" });
   await expect(onlyPicks).toHaveCount(0);
   await toggle.uncheck();
   await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
@@ -1281,23 +1281,15 @@ test("the hide layout says when hiding is off or takes every other app along", a
   await expect(onlyPicks).toHaveCount(0);
 });
 
-test("hiding off does not keep quiet about the other apps that will hide", async ({ page }) => {
+test("Hide now enables the editors even if the off switch is still saving", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
-  await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
-  await page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input").uncheck();
-  await expect(page.getByText("Every app that is not in Visible will hide, not only the ones you pick.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Turn on hiding" })).toBeVisible();
-});
-
-test("Hide now switches hiding on, and the page follows", async ({ page }) => {
-  await page.goto("/index.html#mock-settings");
-  await page.getByRole("button", { name: "Hide icons" }).click();
-  const hiding = page.locator(".set", { has: page.getByText("Hide menu bar icons", { exact: true }) }).locator("input");
-  await expect(hiding).not.toBeChecked();
+  const hiding = page.getByRole("checkbox", { name: "Hide menu bar icons" });
+  await hiding.uncheck();
   await page.getByRole("button", { name: "Hide now" }).click();
   await expect(hiding).toBeChecked();
-  await expect(page.getByText("Hiding is off, so every icon shows.")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Apps", exact: true })).toBeVisible();
+  await expect.poll(async () => (await lastSaved(page)).hide.enabled).toBe(true);
 });
 
 test("Hide icons starts with the switch and folds away what is for later", async ({ page }) => {
@@ -1329,6 +1321,7 @@ test("the Input Monitoring hint shows only while hiding needs it, and goes once 
   const allow = page.getByRole("button", { name: "Allow Input Monitoring" });
   const sw = (name) => page.locator(".set", { has: page.getByText(name, { exact: true }) }).locator("input");
   await expect(sw("Reveal on hover")).toBeVisible();
+  await sw("Hide menu bar icons").uncheck();
   await expect(allow).toHaveCount(0); // hiding is off
   await sw("Hide menu bar icons").check();
   await expect(allow).toBeVisible();
@@ -1340,18 +1333,43 @@ test("the Input Monitoring hint shows only while hiding needs it, and goes once 
   await expect(allow).toHaveCount(0);
 });
 
-test("the hints of the hide layout work from the search results", async ({ page }) => {
+test("the menu bar preview is on initially and remembers its own switch", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
-  await page.getByRole("searchbox", { name: "Search settings" }).fill("drag apps");
-  await page.getByRole("button", { name: "Turn on hiding" }).click();
-  await expect(page.getByRole("button", { name: "Turn on hiding" })).toHaveCount(0);
-  await expect.poll(async () => (await page.evaluate(() => window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }))).hide.enabled).toBe(true);
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const display = page.getByRole("checkbox", { name: "Menu bar preview" }), preview = page.locator(".mblive");
+  await expect(display).toBeChecked();
+  await expect(preview).toBeVisible();
+  await display.uncheck();
+  await expect(preview).toBeHidden();
+  await expect(page.getByRole("searchbox", { name: "Filter apps" })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  await expect(display).not.toBeChecked();
+  await display.check();
+  await expect(preview).toBeVisible();
+});
+
+test("the app filter works for short lists and clears with Escape", async ({ page }) => {
+  await answer(page, { running_apps_light: [
+    { id: "com.apple.Safari", name: "Safari" },
+    { id: "com.tailscale.ipn.macos", name: "Tailscale" },
+    { id: "com.spotify.client", name: "Spotify" },
+  ] });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const filter = page.getByRole("searchbox", { name: "Filter apps" }), chips = page.locator(".lanes").first().locator(".achip");
+  await expect(chips).toHaveCount(4);
+  await filter.fill("COM.TAILSCALE");
+  await expect(chips).toHaveCount(1);
+  await expect(chips.first()).toContainText("Tailscale");
+  await filter.press("Escape");
+  await expect(filter).toHaveValue("");
+  await expect(chips).toHaveCount(4);
 });
 
 test("Settings names the icons macOS takes away along with a system item, and says when it refuses to hide", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
-  await page.getByRole("button", { name: "Turn on hiding" }).click();
   const gone = page.getByText("Hidden by macOS as well now: iStat Menus Menubar.");
   await expect(gone).toBeVisible(); // the clock and Control Center are hidden in the sample settings
   for (const item of ["Clock", "Control Center"]) await page.locator(".sysrow", { hasText: item }).getByRole("combobox").selectOption("visible");
@@ -1379,13 +1397,12 @@ test("a pick waits for one click on Allow instead of taking other icons along", 
   });
   await page.getByRole("button", { name: "Hide icons" }).click();
   await page.getByRole("button", { name: "More about hiding", exact: true }).click(); // folded until opened
-  await page.getByRole("button", { name: "Turn on hiding" }).click(); // asks macOS again
+  await page.locator(".sysrow", { hasText: "Clock" }).getByRole("combobox").selectOption("visible");
   const row = page.locator(".set", { has: page.getByText("Hide only what I pick", { exact: true }) });
   await expect(row).toContainText("Not allowed");
   const hint = page.locator(".perm-hint", { hasText: "macOS would also hide Sketchy, Tiny Tool" });
   await expect(hint.getByRole("button", { name: "Allow" })).toBeVisible();
-  // The question comes with the next change, once, and "Continue" opens macOS's panel.
-  await page.locator(".sysrow", { hasText: "Clock" }).getByRole("combobox").selectOption("visible");
+  // The question comes with a saved change, once, and "Continue" opens macOS's panel.
   const dialog = page.getByRole("dialog", { name: "Hide only the icons you pick?" });
   await expect(dialog).toContainText("click Allow");
   await dialog.getByRole("button", { name: "Continue" }).click();
@@ -1410,7 +1427,8 @@ test("a copy outside the Applications folder offers to move itself before macOS 
     };
   });
   await page.getByRole("button", { name: "Hide icons" }).click();
-  await page.getByRole("button", { name: "Turn on hiding" }).click();
+  await page.getByRole("checkbox", { name: "Hide menu bar icons" }).uncheck();
+  await page.getByRole("checkbox", { name: "Hide menu bar icons" }).check();
   const dialog = page.getByRole("dialog", { name: "Move Top Frame to Applications?" });
   await expect(dialog).toContainText("The old copy goes to the Trash");
   await dialog.getByRole("button", { name: "Move and reopen" }).click();
@@ -1422,7 +1440,6 @@ test("a copy outside the Applications folder offers to move itself before macOS 
 test("when macOS refuses the other way too, Settings offers the switches", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
-  await page.getByRole("button", { name: "Turn on hiding" }).click();
   await page.evaluate(() => {
     const invoke = window.__TAURI__.core.invoke;
     window.asked = 0;
@@ -3167,6 +3184,7 @@ test("the chevron position is saved as a yes or no, not as text", async ({ page 
   await page.getByText("Show advanced settings").click();
   await page.getByRole("combobox", { name: "Chevron position" }).selectOption({ label: "Right end" });
   await expect.poll(async () => (await lastSaved(page)).hide.chevron_right).toBe(true);
+  await expect(page.locator(".mblive .mbicons + .mbchev")).toBeVisible();
 });
 
 test("resetting the menu bar section also resets the menu order and the items shown only while active", async ({ page }) => {

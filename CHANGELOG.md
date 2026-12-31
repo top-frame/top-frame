@@ -5,6 +5,18 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 5.1.14
+
+### Added
+
+- **Hide icons** is enabled on new macOS 27 installs. Icons start visible, and upgrades keep your saved setting.
+- **Menu bar preview** has a switch, on by default. **Filter apps** now works with lists of any size. Press Escape to clear it.
+
+### Fixed
+
+- Turning off **Hide menu bar icons** closes the Apps and System items editors until you turn it back on.
+- The website keeps install text below the download buttons on desktop. Its version note uses a solid background on phones, and Android tablets get the mobile download instructions.
+
 ## 5.1.13
 
 **Large-text layout and Windows startup are fixed.**
