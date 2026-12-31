@@ -10,6 +10,7 @@ Hiding menu bar icons is experimental and uses a private macOS API, so results c
 - [Download and install](https://top-frame.github.io/top-frame/#download): Homebrew, DMG, ZIP, Windows EXE/MSI, Linux DEB/AppImage
 - [Source code and README](https://github.com/top-frame/top-frame): documentation, limits and license
 - [Latest release](https://github.com/top-frame/top-frame/releases/latest)
+- [RAM measurements](https://github.com/top-frame/top-frame/blob/main/docs/RAM.md): from 12 MB at idle for the macOS menu bar process in a minimal configuration
 - [Platform comparison](https://github.com/top-frame/top-frame/blob/main/docs/PLATFORMS.md)
 - [Report an issue](https://github.com/top-frame/top-frame/issues)
 

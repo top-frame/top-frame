@@ -1,7 +1,7 @@
 +++
 title = "Top Frame press kit: facts, logos and screenshots"
 description = "Facts, a short description, the app icon and screenshots for writing about Top Frame, the free open-source macOS menu bar app. Everything is free to use."
-updated = 2026-12-22
+updated = 2026-12-31
 template = "page.html"
 [extra]
 kind = "press"
@@ -16,7 +16,7 @@ Top Frame is a free, open-source macOS menu bar app. This page has the facts, a 
 
 ## In one sentence
 
-Top Frame is a free, open-source macOS menu bar app that hides menu bar icons, monitors the Mac, tests the network and keeps the Mac awake, in about 13 MB of memory in everyday use on the 5.0 beta.
+Top Frame is a free, open-source Mac menu bar app for organizing icons, monitoring your Mac, testing the network and managing power, with idle RAM as low as 12 MB for the menu bar process.
 
 ## In one paragraph
 
@@ -28,10 +28,10 @@ Top Frame is a free, open-source (GPL-3.0-or-later) menu bar app for macOS 12 an
 | --- | --- |
 | Name | Top Frame (one word in the command line: `topframe`) |
 | Price | Free |
-| Version | 5.1.12 is the current stable release. 5.0 came out on 24 December 2026. |
+| Version | [Latest stable release](https://github.com/top-frame/top-frame/releases/latest). 5.0 came out on 24 December 2026. |
 | License | GPL-3.0-or-later |
 | Platforms | macOS 12 and later, Apple silicon and Intel; Windows 10/11 and Linux x86_64 previews |
-| Memory | 16 MB at idle on an M3 Max; 13 MB in everyday use on the 5.0 beta (one Mac, 12 hours) |
+| Memory | As low as 12 MB RAM at idle with just the CPU item and the dashboard closed. [M3 Max test and method](https://github.com/top-frame/top-frame/blob/main/docs/RAM.md). |
 | Built with | Rust, AppKit for the menu bar, Tauri for the dashboard |
 | Privacy | No account, no telemetry; every outbound request is listed in the README |
 | Install | Homebrew cask, DMG, or ZIP from GitHub Releases |

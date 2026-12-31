@@ -21,8 +21,8 @@ wherever you already look.
 
 ## What stays the same
 
-- **Still tiny** — the menu bar process stays around 20 MB idle; every new surface has to earn the
-  memory it costs.
+- **Still tiny** — the goal is to keep the core as light as today’s menu bar process, which can run with as little
+  as 12 MB RAM at idle. [See the measurement](RAM.md).
 - **Local-first** — answers, history and automations stay on your Mac. There is no account and no
   telemetry.
 - **Opt-in** — every new surface, sensor and automation is off until you ask for it.
