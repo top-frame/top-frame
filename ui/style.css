@@ -528,12 +528,13 @@ body.settings-body { background: var(--panel); }
 .appico.none { background: var(--well2); }
 /* Hide icons: a live menu bar, then one row of app tiles per section. */
 .mblive { display: flex; align-items: center; gap: 12px; height: 38px; margin: 6px 0 14px; padding: 0 16px; border-radius: calc(12px * var(--sq)); background: var(--well); font-size: 13px; }
-.mblive b { font-weight: 600; }
+.mblive b { font-weight: 600; white-space: nowrap; }
 .mblive .grow { flex: 1; }
+.mblive .mbicons { display: flex; justify-content: flex-end; gap: 12px; min-width: 0; overflow: hidden; }
 .mblive .appico { width: 17px; height: 17px; }
 .mblive .appico.none { display: none; }
 .mblive .mbchev { font-weight: 700; font-size: 15px; }
-.mblive .mbclock { font-weight: 500; font-variant-numeric: tabular-nums; }
+.mblive .mbclock { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lanes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 6px; }
 .lane { display: flex; flex-direction: column; gap: 8px; }
 .lane-hd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }

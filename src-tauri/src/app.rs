@@ -4121,9 +4121,11 @@ fn spawn_sampler(app: AppHandle) {
                 // Apps launching during a reveal or in Hidden mode (#73, #68): checked every 2 s, and
                 // only while hiding is on (or an icon it hid could not be brought back). Also in Battery
                 // Saver, whose ticks are a minute apart: nothing else hides a picked app that starts.
-                if (cfg.hide.enabled || hide::stuck()) && !dark && !powerbank_on(&st) && apps_watched.elapsed() >= Duration::from_secs(2) {
+                if !dark && !powerbank_on(&st) && apps_watched.elapsed() >= Duration::from_secs(2) {
                     apps_watched = Instant::now();
-                    watch_apps(&a);
+                    if hide::stuck() || cfg.hide.enabled && hide::supported() {
+                        watch_apps(&a);
+                    }
                 }
                 // Per-display bars (#265): the menu-bar display can change while running. Independent
                 // of hiding, which `watch_apps` only reconciles while it is on.
@@ -5700,8 +5702,12 @@ fn watch_apps(app: &AppHandle) {
             if meeting {
                 return;
             }
-            let running = hide::running();
             let rules = hide_rules(&st, &cfg.hide);
+            // Fresh installs leave every icon visible. There is nothing to reconcile until an icon is picked.
+            if hide::hides_nothing(&rules) && !hide::holding() && !hide::unfinished() {
+                return;
+            }
+            let running = hide::running();
             let picked = hide::picked(&rules, &running);
             let running = hide::ids_of(&running);
             let before = WATCH.with(|w| w.borrow().apps.seen().to_vec());

@@ -428,6 +428,8 @@ impl TintSettings {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct HideSettings {
+    // Older layouts that omit the switch must not start hiding their saved picks.
+    #[serde(default)]
     pub enabled: bool,
     /// Seconds before icons hide again after a reveal; 0 = never.
     pub auto_rehide_s: u32,
@@ -495,7 +497,7 @@ pub struct HideSettings {
 impl Default for HideSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             auto_rehide_s: 10,
             visible: vec![],
             hidden: vec![],
@@ -1900,6 +1902,15 @@ mod tests {
         assert!(bad.is_empty() && unknown.is_empty(), "{bad:?} {unknown:?}");
         s.sanitize();
         s
+    }
+
+    #[test]
+    fn hiding_starts_enabled_with_no_picks_and_saved_off_stays_off() {
+        let fresh = Settings::default();
+        assert!(fresh.hide.enabled && fresh.hide.chevron);
+        assert!(crate::hide::hides_nothing(&fresh.hide));
+        assert!(!loaded(r#"{"hide":{"enabled":false}}"#).hide.enabled);
+        assert!(!loaded(r#"{"hide":{"hidden":["com.a.b"]}}"#).hide.enabled);
     }
 
     #[test]

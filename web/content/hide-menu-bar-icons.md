@@ -27,8 +27,8 @@ All of these remove the icon for good. You cannot look at it for a moment and ha
 [Top Frame](../) is free and open source. It hides the icons you choose and brings them back when you ask.
 
 1. [Install it](@/help.md#install) and open **Settings › Hide icons**.
-2. Switch hiding on.
-3. Drag apps to **Hidden** or **Always hidden**. Apps you do not touch stay **Visible**.
+2. Leave **Hide menu bar icons** on. It's enabled on new installs, with every icon visible to start.
+3. Filter the list by app name and drag icons to **Hidden** or **Always hidden**. You can switch off **Menu bar preview** for more room.
 4. Click the chevron in the menu bar to see the hidden icons. After 10 seconds they hide again. You can change that.
 
 ### Ways to show hidden icons

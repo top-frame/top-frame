@@ -2122,6 +2122,7 @@ mod tests {
     #[test]
     fn item_layout_by_mode() {
         let mut cfg = Settings::default();
+        cfg.hide.enabled = false;
         assert_eq!(item_modules(&cfg), vec!["cpu", "mem", "ping", "hotspot"]);
         cfg.bar_mode = "single".into();
         assert_eq!(item_modules(&cfg), vec![MAIN]);
@@ -2133,6 +2134,7 @@ mod tests {
     #[test]
     fn single_item_keeps_the_listed_order_of_extras() {
         let mut cfg = Settings { bar_mode: "single".into(), ..Settings::default() };
+        cfg.hide.enabled = false;
         cfg.bar = ["sep:1", "cpu", "app:com.apple.Safari", "mem", "sep:2"].map(String::from).to_vec();
         assert_eq!(item_modules(&cfg), ["sep:1", MAIN, "app:com.apple.Safari", "sep:2"]);
         cfg.bar = ["cpu", "sep:1", "mem"].map(String::from).to_vec();
@@ -2317,6 +2319,7 @@ mod tests {
     #[test]
     fn each_display_shows_its_own_items() {
         let mut cfg = Settings { bar: ["cpu", "mem", "ping"].map(String::from).to_vec(), ..Settings::default() };
+        cfg.hide.enabled = false;
         cfg.bar_displays.insert("Built-in Retina Display".into(), ["cpu", "mem"].map(String::from).to_vec());
         cfg.bar_displays.insert("DELL U2720Q".into(), vec![]);
         assert_eq!(display_bar(&cfg, "Built-in Retina Display").to_vec(), ["cpu", "mem"]);

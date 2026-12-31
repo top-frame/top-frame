@@ -4,6 +4,23 @@ const { test, expect } = require("@playwright/test");
 
 const web = (file) => readFileSync(join(__dirname, "../web", file), "utf8");
 
+test("the home hero keeps the version note below its download controls at desktop and phone widths", async ({ page }) => {
+  const hero = web("templates/index.html").match(/<section class="hero"[\s\S]*?<\/section>/)[0]
+    .replace(/\{\{.*?\}\}/g, "5.1.14").replace(/\{%.*?%\}/g, "");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setContent(hero);
+  await page.addStyleTag({ content: web("static/css/site.css") });
+  for (const [width, height] of [[1366, 768], [320, 640]]) {
+    await page.setViewportSize({ width, height });
+    const actions = page.locator(".hero-actions"), note = page.locator(".hero-note");
+    const [bar, copy] = await Promise.all([actions.boundingBox(), note.boundingBox()]);
+    expect(copy.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    expect(copy.x).toBeGreaterThan(0);
+    expect(copy.x + copy.width).toBeLessThan(width);
+    await expect(note).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  }
+});
+
 // The templates need Zola, so the test keeps only their HTML: the demos themselves use no template values.
 async function open(page) {
   const main = web("templates/top-frame-2.html").split("{% block main %}")[1]

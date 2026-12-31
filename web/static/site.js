@@ -66,7 +66,8 @@ disclosures.forEach(d => $('.popover', d).addEventListener('click', e => { if (e
 const radios = $$('.platform-options input');
 const pill = $('.platform-pill');
 const ua = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent).toLowerCase();
-const phone = navigator.userAgentData?.mobile || /iphone|ipod|android/.test(ua);
+const phone = navigator.userAgentData?.mobile || /iphone|ipad|ipod|android/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const visitor = phone ? 'phone' : ua.includes('win') ? 'windows' : ua.includes('linux') && !ua.includes('android') ? 'linux' : 'macos';
 function movePill() {
   const label = radios.find(r => r.checked)?.closest('label');
@@ -107,7 +108,6 @@ if (primary) {
       const hint = $('.sr-only', a);
       if (hint) hint.textContent = primary[2] === 'windows' ? 'Windows setup EXE' : 'Linux AppImage';
     }
-    a.removeAttribute('aria-haspopup');
   }
   $(`[data-checksum="${visitor}"]`).hidden = false;
 }
