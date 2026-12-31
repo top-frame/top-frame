@@ -158,9 +158,8 @@ jobs:
       - run: npm ci
 
       # Builds both architectures, joins them with lipo and signs the bundle (ad hoc).
-      # Tauri runs cargo once per architecture, Apple silicon first. The extra --target makes that first
-      # run compile Intel at the same time, so the second one finds its work done. Linking uses one core
-      # per architecture; the disk image's tools and background are made next to it, on a free one.
+      # Tauri builds one architecture at a time because both build scripts write to the same
+      # generated capabilities file. Prepare the disk image tools and background in parallel.
       - name: Build the universal app and sign it
         run: |
           (
@@ -171,7 +170,7 @@ jobs:
             swift scripts/dmg-background.swift "$RUNNER_TEMP/dmg-background"
           ) &
           prepare=$!
-          npx tauri build --target universal-apple-darwin --bundles app -- --locked --target x86_64-apple-darwin
+          npx tauri build --target universal-apple-darwin --bundles app -- --locked
           wait "$prepare"
 
       - name: Add the actions for the Shortcuts app
