@@ -23,8 +23,8 @@ launch; the numbers and OS requirements move.
 | --- | --- | --- |
 | What it is | A free, open-source macOS menu bar app: hide menu bar icons, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping and DNS, keep the Mac awake, limit the charge and shut down when you close the lid | README |
 | License | GPL-3.0-or-later | `LICENSE`, README badge |
-| Current version | 5.1.12 stable | GitHub releases |
-| Memory | 13 MB in everyday use (5.0 beta, one Mac, 12 hours); 19 to 22 MB idle in the 1.0 measurement | `docs/RAM.md` |
+| Current version | [Latest stable](https://github.com/top-frame/top-frame/releases/latest) | GitHub releases |
+| Memory | As low as 12 MB RAM at idle for the macOS menu bar process with just the CPU item and the dashboard closed | `docs/RAM.md` |
 | CPU | About 0.35% of one core over 12 hours of everyday use (5.0 beta, one Mac) | `docs/RAM.md` |
 | macOS | Monitoring on macOS 12 and later; icon hiding on macOS 27, experimental, uses a private API | README, FAQ |
 | Build | Universal (arm64 and x86_64); release builds tested on arm64 only | README FAQ |
@@ -111,7 +111,7 @@ The problem: a crowded menu bar, and several apps just to see CPU, memory and ne
 
 What is new in 5.0: weather, meetings and reminders in the menu bar, automation rules, webhooks, energy profiles and 35 plugins. Everything is opt-in: nothing starts sampling, notifying or sending until you switch it on.
 
-The technical part: two processes. The menu bar process is Rust with native AppKit status items, and it never creates a web view. The dashboard is a Tauri window in a second process that exits when you close it. On one Mac (M3 Max, macOS 27.3), the menu bar process used 13 MB in everyday use over 12 hours, about 0.35% of one core. docs/RAM.md has the method and the commands, so you can check it.
+The technical part: two processes. The menu bar process is Rust with native AppKit status items, and it never creates a web view. The dashboard is a Tauri window in a second process that exits when you close it. On one Mac (M3 Max, macOS 27.3), the 5.1.14 menu bar process used as little as 12 MB of RAM at idle with just the CPU item and the dashboard closed. docs/RAM.md has the method and the commands, so you can check it.
 
 Two limits. Hiding icons needs macOS 27 and uses a private Apple interface, so it is experimental and a macOS update can break it. The app is ad-hoc signed, not notarized, so Homebrew or the install script clears the quarantine. Monitoring works on macOS 12 and later.
 
@@ -184,7 +184,7 @@ A crowded Mac menu bar often means several apps: one for stats, one for ping, on
 **Post 3 of 4**
 
 ```
-The menu bar process has no web view. The dashboard is a second process that exits when you close it. On one Mac, the menu bar process used 13 MB in everyday use over 12 hours. docs/RAM.md has the method and the commands.
+The menu bar process has no web view. The dashboard is a second process that exits when you close it. With a minimal layout and the dashboard closed, the menu bar process can use as little as 12 MB of RAM at idle. docs/RAM.md has the method and the commands.
 ```
 
 **Post 4 of 4**

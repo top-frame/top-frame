@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>A lightweight macOS menu bar monitor &amp; manager.</b><br>
-  Hide menu bar icons, watch every stat, and see your network — free, open source, and about 16 MB idle.<br>
+  Hide menu bar icons, watch every stat, and see your network — free, open source, and as low as 12 MB RAM at idle.<br>
   Built and maintained by <a href="https://github.com/OLLAMA123">@OLLAMA123</a> and <a href="https://github.com/Sollama123">@Sollama123</a>.
 </p>
 
@@ -18,7 +18,7 @@
   <img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green">
   <img alt="macOS 12+" src="https://img.shields.io/badge/macOS-12%2B-blue">
   <img alt="Universal: Apple silicon and Intel" src="https://img.shields.io/badge/universal-arm64%20%2B%20x86__64-8e8e93">
-  <img alt="About 16 MB of RAM while idle" src="https://img.shields.io/badge/RAM-16%20MB%20idle-a284ff">
+  <img alt="As low as 12 MB of RAM at idle" src="https://img.shields.io/badge/RAM-from%2012%20MB%20idle-a284ff">
   <a href="https://github.com/top-frame/top-frame/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/top-frame/top-frame/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/top-frame/top-frame/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/top-frame/top-frame/total?color=30d158"></a>
   <a href="https://github.com/top-frame/top-frame"><img alt="GitHub stars" src="https://img.shields.io/github/stars/top-frame/top-frame?color=ff9f0a"></a>
@@ -156,7 +156,7 @@ and [the release notes](CHANGELOG.md#100).
 ## Why Top Frame
 
 - **One app instead of four.** The calm menu bar of Dimble, the network and DNS view of PingBar and the system monitor of Stats, plus keep-awake, a charge limit and a lid action.
-- **Tiny by design.** About **16 MB** of memory while idle, no web view until you open the dashboard, and the dashboard is a separate process that exits when you close it.
+- **Tiny by design.** As low as **12 MB RAM at idle** with a minimal menu bar. The dashboard runs in a separate process that exits when you close it.
 - **Private.** No account, no telemetry. Settings and recorded history stay on your Mac; the app's outbound requests are listed under [Privacy & security](#privacy--security).
 - **Free and open.** GPL-3.0-or-later. It reimplements ideas from other open-source apps in Rust — see [Credits](#license--credits).
 
@@ -168,10 +168,10 @@ Top Frame is deliberately small. The menu bar process never loads a web view; it
 
 | | Measured on an M3 Max, macOS 27 |
 |---|---|
-| **Menu bar process, idle** | **16 MB** on the 5.0 beta, 13 MB after 12 hours of everyday use (1.0: 19–22 MB) |
+| **Menu bar process, idle** | **12 MB** with just the CPU item and **15 MB** with the default items in a 5.1.14 test |
 | **Web views at idle** | **0** |
 | **Dashboard** | a separate process, gone when closed |
-| **CPU** | about 0.35% of one core over those 12 hours |
+| **CPU** | about 0.35% of one core over 12 hours on the 5.0 beta |
 
 - **Sampling is selective.** Sensors, Wi-Fi, Bluetooth and process data are sampled when a dashboard, menu module, alert or recording requests them. History lives in fixed-size ring buffers, and the heap is trimmed back to the OS after start-up and every close.
 - **Graphs are plain Rust.** Status items are 36 px template images drawn without a chart library, and sent to macOS only when they change.
@@ -334,7 +334,7 @@ Top Frame is a free alternative to Bartender, Ice, iStat Menus, Stats, Amphetami
 | | Bartender + iStat + Amphetamine + AlDente | Top Frame |
 |---|---|---|
 | **Cost** | Bartender and iStat Menus are paid, Amphetamine is free | **Free, GPL-3.0 open source** |
-| **Memory** | Four apps running side by side | **About 16 MB idle** |
+| **Memory** | Four apps running side by side | **From 12 MB RAM at idle** |
 | **Privacy** | Each app has its own policy | **Zero telemetry, no account** |
 | **Menu bar hiding** | Mature, animated | Experimental (macOS 27), per app |
 
@@ -411,7 +411,7 @@ Yes for hiding icons, though that part is still experimental while Bartender's i
 
 ### How much memory and battery does it use?
 
-About 16 MB with the dashboard closed, measured on the 5.0 beta. The dashboard is a separate process that exits when you close it. See [docs/RAM.md](docs/RAM.md).
+As low as 12 MB of RAM for the macOS menu bar process with just the CPU item and the dashboard closed. Memory use varies with your Mac and settings. See [docs/RAM.md](docs/RAM.md).
 
 ### Does it work on Apple Silicon and Intel?
 
@@ -504,8 +504,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 ## Top Frame 2 — what could come next
 
 Top Frame 5.0 is the last major release of Top Frame 1. Here is the direction we are exploring for
-**Top Frame 2**, the next generation expected in early 2027 — still tiny (about 20 MB idle for the
-core), local-first, opt-in and GPL-3.0. **These are rough concept prototypes drawn for the concept,
+**Top Frame 2**, the next generation expected in early 2027. The goal is to keep the core lightweight, local-first, opt-in and GPL-3.0. **These are rough concept prototypes drawn for the concept,
 not shipping software and not a commitment.**
 
 <p align="center">

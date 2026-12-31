@@ -23,7 +23,7 @@ Legend: ✅ done · 🟡 partly · ❌ not implemented.
 | | Bartender + iStat Menus + Amphetamine + AlDente | Top Frame |
 |---|---|---|
 | **Cost** | Bartender and iStat Menus are paid, Amphetamine is free | **Free, GPL-3.0-or-later open source** |
-| **Memory** | Four apps running side by side | **About 16 MB idle** |
+| **Memory** | Four apps running side by side | **From 12 MB RAM at idle** |
 | **Privacy** | Each app has its own policy | **Zero telemetry, no account** |
 | **Approach** | Four separate menu bar apps | One app, one menu bar process |
 

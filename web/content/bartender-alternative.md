@@ -32,7 +32,7 @@ macOS 26 and later also ask you to allow each app's menu bar items under System 
 - The hidden icons as a menu under the chevron, and real icons in the order you choose (5.1).
 - Separators and app launchers.
 - Actions in the Shortcuts app, a command line (`topframe hide`, `topframe reveal`) and `topframe://` links.
-- Free, GPL-3.0, no account, no telemetry. The menu bar process uses about 16 MB at idle in the project's measurements.
+- Free, GPL-3.0, no account, no telemetry. The menu bar process can use as little as 12 MB of RAM at idle with a minimal layout and the dashboard closed.
 
 ## Honest differences from Bartender
 
