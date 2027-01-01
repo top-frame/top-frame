@@ -46,6 +46,8 @@ jobs:
     if: github.ref_name == github.event.repository.default_branch && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    env:
+      USE_OPENCODE: ${{ secrets.ORCAROUTER_API_KEY == '' }}
     permissions:
       contents: read
       actions: read
@@ -60,9 +62,11 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - name: Install pinned OpenCode
+        if: env.USE_OPENCODE == 'true'
         run: npm install --prefix "$RUNNER_TEMP/opencode" --no-audit --no-fund @opencode/cli@2.7.0
       - name: Audit public source and PR checks
         env:
+          ORCAROUTER_API_KEY: ${{ secrets.ORCAROUTER_API_KEY }}
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
