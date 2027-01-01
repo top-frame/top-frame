@@ -1,0 +1,298 @@
+{% extends "page.html" %}
+{% block head %}
+<link rel="stylesheet" href="{{ get_url(path='year.css', cachebust=true) }}">
+<script defer src="{{ get_url(path='year.js', cachebust=true) }}"></script>
+{% endblock %}
+{% block main %}
+{% set repo = config.extra.repo %}
+{% set pulse = [
+  ["28 Nov", "28 November", 1, 1],
+  ["29 Nov", "29 November", 2, 2],
+  ["30 Nov", "30 November", 5, 2],
+  ["1 Dec", "1 December", 3, 3],
+  ["2 Dec", "2 December", 1, 3],
+  ["3 Dec", "3 December", 1, 3],
+  ["4 Dec", "4 December", 1, 3],
+  ["5 Dec", "5 December", 4, 3],
+  ["6 Dec", "6 December", 0, 3],
+  ["7 Dec", "7 December", 4, 3],
+  ["8 Dec", "8 December", 3, 3],
+  ["9 Dec", "9 December", 8, 4],
+  ["10 Dec", "10 December", 1, 5],
+  ["11 Dec", "11 December", 8, 5],
+  ["12 Dec", "12 December", 6, 5],
+  ["13 Dec", "13 December", 5, 5],
+  ["14 Dec", "14 December", 4, 5],
+  ["15 Dec", "15 December", 3, 5],
+  ["16 Dec", "16 December", 0, 6],
+  ["17 Dec", "17 December", 0, 6],
+  ["18 Dec", "18 December", 1, 6],
+  ["19 Dec", "19 December", 2, 6],
+  ["20 Dec", "20 December", 5, 6],
+  ["21 Dec", "21 December", 8, 6],
+  ["22 Dec", "22 December", 3, 6],
+  ["23 Dec", "23 December", 1, 6],
+  ["24 Dec", "24 December", 4, 6],
+  ["25 Dec", "25 December", 9, 7],
+  ["26 Dec", "26 December", 4, 7],
+  ["27 Dec", "27 December", 0, 7],
+  ["28 Dec", "28 December", 3, 7],
+  ["29 Dec", "29 December", 0, 7],
+  ["30 Dec", "30 December", 1, 7],
+  ["31 Dec", "31 December", 1, 7]
+] %}
+<main id="main" class="yr">
+
+<section class="yr-hero" aria-labelledby="yr-title">
+<div class="yr-aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+<div class="yr-wrap">
+<p class="yr-hero-kicker">Top Frame · Year in review</p>
+<h1 id="yr-title"><span class="yr-year">2026</span><span class="yr-headline">Thirty-four days that changed the menu bar.</span></h1>
+<p class="yr-lede">The first public build of Top Frame went out on 28 November 2026. By New Year’s Eve it had shipped 102 releases, grown from one Mac to three platforms, and stopped being a small utility. This is how it happened — every chapter, every release — and where 2027 goes next.</p>
+<div class="yr-hero-actions">
+<a class="button button-light" href="#timeline">Explore the timeline <span aria-hidden="true">↓</span></a>
+<a class="button button-glass" href="#next-2027">2027 goals <span aria-hidden="true">→</span></a>
+<span class="yr-hero-cd" data-ny-long hidden></span>
+</div>
+<ul class="yr-stats">
+<li class="yr-stat" data-yr-reveal><b>34</b><span>days from first beta to 5.1.14</span></li>
+<li class="yr-stat" data-yr-reveal><b>102</b><span>releases, 16 of them pre-releases</span></li>
+<li class="yr-stat" data-yr-reveal><b>747</b><span>issues and pull requests</span></li>
+<li class="yr-stat" data-yr-reveal><b>2,198</b><span>release downloads</span></li>
+<li class="yr-stat" data-yr-reveal><b>29</b><span>GitHub stars — goal: 1,000</span></li>
+</ul>
+</div>
+</section>
+
+<section class="yr-section yr-timeline" id="timeline" aria-labelledby="timeline-title">
+<div class="yr-wrap">
+<header class="yr-sec-head">
+<p class="yr-kicker">The timeline</p>
+<h2 id="timeline-title">Seven chapters, 34 days</h2>
+<p class="yr-sec-sub">Every release from the first public beta to 5.1.14. Pick a chapter from the rail, scroll through, or click a bar in the release pulse.</p>
+</header>
+
+<div class="yr-pulse">
+<div class="yr-pulse-head">
+<h3 class="yr-pulse-title">The release pulse</h3>
+<p class="yr-pulse-note">One bar per day, 28 November – 31 December. Each links to its chapter.</p>
+</div>
+<div class="yr-pulse-chart">
+{% for p in pulse %}
+{% if p[2] > 0 %}
+<a class="yr-pulse-bar{% if p[2] == 9 %} is-peak{% endif %}" href="#ch-{{ p[3] }}" style="--h:{{ (p[2] * 100 / 9) | round(precision=1) }}%" title="{{ p[1] }} · {{ p[2] }} release{% if p[2] != 1 %}s{% endif %}" aria-label="{{ p[1] }}: {{ p[2] }} release{% if p[2] != 1 %}s{% endif %} — chapter {{ p[3] }}"></a>
+{% else %}
+<span class="yr-pulse-bar is-quiet" aria-hidden="true"></span>
+{% endif %}
+{% endfor %}
+</div>
+<div class="yr-pulse-axis" aria-hidden="true"><span>28 Nov</span><span>15 Dec</span><span>31 Dec</span></div>
+</div>
+
+<div class="yr-tl-grid">
+<nav aria-label="Chapters">
+<ol class="yr-rail">
+<li><a href="#ch-1"><span class="yr-dot" aria-hidden="true"></span><span class="yr-rail-txt"><b>First light</b><small>28 Nov</small></span></a></li>
+<li><a href="#ch-2"><span class="yr-dot" aria-hidden="true"></span><span class="yr-rail-txt"><b>A weekend of firsts</b><small>29–30 Nov</small></span></a></li>
+<li><a href="#ch-3"><span class="yr-dot" aria-hidden="true"></span><span class="yr-rail-txt"><b>The dashboard era</b><small>1–8 Dec</small></span></a></li>
+<li><a href="#ch-4"><span class="yr-dot" aria-hidden="true"></span><span class="yr-rail-txt"><b>The platform</b><small>9 Dec</small></span></a></li>
+<li><a href="#ch-5"><span class="yr-dot" aria-hidden="true"></span><span class="yr-rail-txt"><b>Beyond the Mac</b><small>10–15 Dec</small></span></a></li>
+<li><a href="#ch-6"><span class="yr-dot" aria-hidden="true"></span><span class="yr-rail-txt"><b>The road to 5.0</b><small>16–24 Dec</small></span></a></li>
+<li><a href="#ch-7"><span class="yr-dot" aria-hidden="true"></span><span class="yr-rail-txt"><b>The finishing week</b><small>25–31 Dec</small></span></a></li>
+</ol>
+</nav>
+
+<div class="yr-chapters">
+
+<article class="yr-chapter" id="ch-1" aria-labelledby="ch-1-title">
+<header class="yr-ch-head">
+<span class="yr-ch-num" aria-hidden="true">01</span>
+<div>
+<p class="yr-ch-meta"><time class="yr-ch-date" datetime="2026-11-28">28 November 2026</time><span class="yr-ch-vers">v0.2.0</span></p>
+<h2 id="ch-1-title">First light</h2>
+</div>
+</header>
+<p class="yr-ch-lead">The first public tag landed at 23:21 UTC on 28 November. One free app already did the work of three: hide menu bar icons, watch the Mac, and test the network.</p>
+<ul class="yr-cards">
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v0.2.0</span> One app, three jobs</h3><p>Icon hiding, live CPU, memory, GPU, disk, network, battery and sensor readings, and ping and DNS checks with captive-portal detection — all in one menu bar item.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.2.0</span> Native widgets</h3><p>Compact menu bar widgets drawn natively, a redesigned dashboard and a Settings sidebar.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">Day one</span> Free and open source</h3><p>GPL-3.0-or-later, published on GitHub. No account, no telemetry.</p></li>
+</ul>
+</article>
+
+<article class="yr-chapter" id="ch-2" aria-labelledby="ch-2-title">
+<header class="yr-ch-head">
+<span class="yr-ch-num" aria-hidden="true">02</span>
+<div>
+<p class="yr-ch-meta"><time class="yr-ch-date" datetime="2026-11-29">29–30 November 2026</time><span class="yr-ch-vers">v0.3 – v0.8</span></p>
+<h2 id="ch-2-title">A weekend of firsts</h2>
+</div>
+</header>
+<p class="yr-ch-lead">Seven releases in two days turned a monitor into an app that could keep a Mac awake, run a lid action — and update itself.</p>
+<ul class="yr-cards">
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.3</span> Liquid Glass, keep awake, timers</h3><p>The Liquid Glass look, an optional see-through material, and keep awake with timers and triggers.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.4</span> The lid action</h3><p>Power off or restart when the lid closes, with a root helper and a hook script.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.5</span> Type-to-find and probes</h3><p>The helper became a LaunchDaemon — one password, ever. A Dimble-parity layout editor, middle click, type-to-find and HTTP(S) probes.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.6</span> It updates itself</h3><p>Automatic updates, data usage, a keep-awake menu bar module — and a Wi-Fi memory leak fixed.</p></li>
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v0.7</span> A new name</h3><p>Barwatch became <strong>Top Frame</strong> on 30 November — the repo, the command and the app.</p></li>
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v0.8</span> Agents, charge limit, speed test</h3><p>Keep-awake for AI agents, more triggers, a charge limit, per-app data usage and a speed test.</p></li>
+</ul>
+</article>
+
+<article class="yr-chapter" id="ch-3" aria-labelledby="ch-3-title">
+<header class="yr-ch-head">
+<span class="yr-ch-num" aria-hidden="true">03</span>
+<div>
+<p class="yr-ch-meta"><time class="yr-ch-date" datetime="2026-12-01">1–8 December 2026</time><span class="yr-ch-vers">v0.8.1 – v0.16</span></p>
+<h2 id="ch-3-title">The dashboard era</h2>
+</div>
+</header>
+<p class="yr-ch-lead">Seventeen releases in eight days: rings, a command palette, a power bank and a full theme system.</p>
+<ul class="yr-cards">
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.9</span> Sensors like Stats</h3><p>Fans, power, voltages, currents and clocks, plus Dimble’s lid extras: cut power, Lid Page, preview, test and report.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.10 – v0.11</span> Calmer and faster</h3><p>Simple view and Numbers only, then about 40% less menu bar CPU and compact tiles that open their details.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.12</span> Battery care</h3><p>Battery cycle care with avoided-cycle estimates.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.13</span> Six times faster</h3><p>The dashboard opens about 6x faster. New icons, pinning, Settings search, network reliability and a restart reminder.</p></li>
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v0.14</span> Rings and ⌘K</h3><p>Activity Rings give a one-word verdict — “All good”, “CPU high”. ⌘K opens a command palette, and the dashboard resizes from any edge, with Reduce Motion, Reduce Transparency and Increase Contrast respected.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.15</span> Power bank</h3><p>Charge a phone from a lid-closed Mac in a bag, with a battery floor and an 85 °C safety stop.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v0.16 – v0.17</span> 18 themes, then the lights</h3><p>Follow the Mac or force Light or Dark, pick an accent colour and text size, write JSON themes — then switch on the String Lights theme with twinkling, toggleable Christmas lights.</p></li>
+</ul>
+</article>
+
+<article class="yr-chapter" id="ch-4" aria-labelledby="ch-4-title">
+<header class="yr-ch-head">
+<span class="yr-ch-num" aria-hidden="true">04</span>
+<div>
+<p class="yr-ch-meta"><time class="yr-ch-date" datetime="2026-12-09">9 December 2026</time><span class="yr-ch-vers">v0.18 – v1.0.0</span></p>
+<h2 id="ch-4-title">The platform</h2>
+</div>
+</header>
+<p class="yr-ch-lead">Eight releases on 9 December. By the end of the day Top Frame was no longer a monitor with extras — it was a platform other people could build on.</p>
+<ul class="yr-cards">
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v0.18</span> Menu bar folders</h3><p>Drag icons into named folders — “AI”, “Work”, “VPN”, “Media” — and show a folder as an icon, a count or a dot. Hover to peek; layout snapshots put the bar back the way it was.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">Plugins</span> A runtime and a gallery</h3><p>Install local xbar-style packages or choose from the checksum-verified gallery. Scripts start disabled and run in a restricted process group.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">Modes</span> Gaming, Work, Meeting, Battery Saver, Cooldown</h3><p>Each is a named bundle of settings applied at runtime and restored on exit, with optional automatic switching.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">History</span> A 24-hour DVR for the Mac</h3><p>Opt in to a record of CPU, GPU, memory, disk, network, battery and temperatures, with incident export.</p></li>
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v1.0.0</span> The platform</h3><p>Menu bar folders, plugins, modes, local history and a local MCP bridge with read tools by default — plus rebuilt docs and <code>topframe status</code> returning a machine-readable snapshot.</p></li>
+</ul>
+</article>
+
+<article class="yr-chapter" id="ch-5" aria-labelledby="ch-5-title">
+<header class="yr-ch-head">
+<span class="yr-ch-num" aria-hidden="true">05</span>
+<div>
+<p class="yr-ch-meta"><time class="yr-ch-date" datetime="2026-12-10">10–15 December 2026</time><span class="yr-ch-vers">v1.0.1 – v2.7.1</span></p>
+<h2 id="ch-5-title">Beyond the Mac</h2>
+</div>
+</header>
+<p class="yr-ch-lead">Twenty-seven releases in six days. The app learned to install plugins by pasting text, to install top-bar apps by typing one word, and it crossed over to Windows and Linux.</p>
+<ul class="yr-cards">
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v1.1</span> Tools, sorted</h3><p>The Tools tab was a 16-card column; it became five labelled clusters, and tabs finally share their width evenly.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v1.2</span> Foundations for Windows and Linux</h3><p><code>topframe platform</code> prints what a build can do, feature by feature — the platform boundary made explicit.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v1.3 – v1.4</span> Paste a plugin, type an app</h3><p>Paste one JSON object and Top Frame writes the plugin itself. Then install a top-bar-compatible app by typing its name.</p></li>
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v2.0</span> Windows and Linux previews</h3><p>Plus the reliability release: about 60 issues from the audit fixed or answered, four open pull requests merged, and small dashboard features built from data Top Frame already had.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v2.1 – v2.2</span> Pick exactly what to hide, schedule power</h3><p>Hiding no longer empties your menu bar: every app stays visible until you put it in Hidden or Always Hidden. And power off or restart can run on a clock.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v2.4 – v2.7</span> VPN, a battery page, tidier Settings</h3><p>Plugins that describe and place themselves, the hide-icons fixes and a new website — rolled into 2.7.0, the one version to install.</p></li>
+</ul>
+</article>
+
+<article class="yr-chapter" id="ch-6" aria-labelledby="ch-6-title">
+<header class="yr-ch-head">
+<span class="yr-ch-num" aria-hidden="true">06</span>
+<div>
+<p class="yr-ch-meta"><time class="yr-ch-date" datetime="2026-12-16">16–24 December 2026</time><span class="yr-ch-vers">v2.7.2 – v5.0.3</span></p>
+<h2 id="ch-6-title">The road to 5.0</h2>
+</div>
+</header>
+<p class="yr-ch-lead">After a quiet 16 and 17 December, a stream of 5.0 betas ran from the 20th to the 23rd. On Christmas Eve, v5.0.0 arrived — the biggest update ever — and 5.0.1 to 5.0.3 followed the same day.</p>
+<ul class="yr-cards">
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v2.8 – v2.9</span> 300 fixes, four forks</h3><p>Fixes for about 300 issues filed on 18–19 December, three security fixes, four pull requests from forks merged — and most of what the Windows and Linux previews lacked.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v2.7.2</span> Quieter lid-closed sessions</h3><p>Keep-awake sessions with the lid closed switched to macOS’s process-scoped clamshell-mode assertion.</p></li>
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v5.0.0</span> New menu bar modules</h3><p>Weather, meetings, reminders and countdowns sit in the menu bar.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v5.0.0</span> Two insight packs, one score</h3><p>Battery and system insights, a health check that scores the Mac out of 100 and lists only what needs attention, quick actions, and Copy report (⌘⇧R).</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v5.0.0</span> Automation and webhooks</h3><p>Rules with conditions that act on readings, plus outgoing webhooks.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v5.0.0</span> 35 plugins and a gallery</h3><p>Thirty-five bundled plugins, a plugin gallery, Overview drag-and-drop, and 40 built-in themes.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v5.0.0</span> Memory cut down</h3><p>The menu bar process stopped growing ~20 MB an hour and stays near 20 MB; the dashboard’s helper holds ~10 MB instead of ~230 MB.</p></li>
+</ul>
+</article>
+
+<article class="yr-chapter" id="ch-7" aria-labelledby="ch-7-title">
+<header class="yr-ch-head">
+<span class="yr-ch-num" aria-hidden="true">07</span>
+<div>
+<p class="yr-ch-meta"><time class="yr-ch-date" datetime="2026-12-25">25–31 December 2026</time><span class="yr-ch-vers">v5.0.4 – v5.1.14</span></p>
+<h2 id="ch-7-title">The finishing week</h2>
+</div>
+</header>
+<p class="yr-ch-lead">Eighteen releases in the last seven days of the year. Hiding icons was measured again on a real macOS 27 menu bar, and the final week brought the most hands-on control of the menu bar yet.</p>
+<ul class="yr-cards">
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v5.0.4 – v5.0.6</span> Hiding, fixed properly</h3><p>Hiding one icon no longer takes the others along, Full Disk Access keeps other apps’ icons in place, and the half-second flash on every change is gone.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v5.1.0</span> Say what you want</h3><p>⌥⌘K opens any icon’s real menu by typing a few letters. Hidden icons can live in a menu under the chevron, and Battery and Wi-Fi come back when they matter.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v5.1.0</span> Order, per display</h3><p>Put real icons in any order — from Settings or with <code>topframe move Tailscale after Wi-Fi</code> — and let a display show every icon while the pointer is on it.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v5.1.2 – v5.1.6</span> Conditions and layouts</h3><p>The menu bar changes with what you’re doing; rules for modes are off until you add one. A display’s minimal bar no longer shows the time.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v5.1.7 – v5.1.8</span> A bar of hidden icons</h3><p>Eight new plugins, per-app traffic on Linux, a plainer Settings, type-to-find in the hidden-icon bar — and sleep and media controls on Windows and Linux.</p></li>
+<li class="yr-card" data-yr-reveal><h3><span class="yr-tag">v5.1.10</span> Colour your menu bar</h3><p>One colour or two, five strengths, an optional line, red on trouble — and <code>topframe color</code> copies any colour you click off the screen.</p></li>
+<li class="yr-card is-wide" data-yr-reveal><h3><span class="yr-tag">v5.1.13 – v5.1.14</span> New Year’s Eve polish</h3><p>Large-text layout, Windows startup, and hiding the clock no longer takes CPU, RAM and the rest of Top Frame with it.</p></li>
+</ul>
+</article>
+
+</div>
+</div>
+</div>
+</section>
+
+<section class="yr-next" id="next-2027" aria-labelledby="next-title">
+<div class="yr-wrap">
+<header class="yr-sec-head">
+<p class="yr-kicker">What comes next</p>
+<h2 id="next-title">2027: the next frame</h2>
+<p class="yr-sec-sub">Three resolutions for the year ahead: reach more people, finish the foundations, and build what comes after Top Frame 1.</p>
+</header>
+<div class="yr-goals">
+<article class="yr-goal" data-yr-reveal>
+<p class="yr-goal-kicker">Resolution one · Community</p>
+<p class="yr-goal-num">1,000</p>
+<p class="yr-goal-unit">GitHub stars by the end of 2027</p>
+<div class="yr-progress" role="img" aria-label="29 of 1,000 stars: 2.9 percent"><span style="width:2.9%"></span></div>
+<p class="yr-goal-note">29 stars on New Year’s Eve — 2.9% of the way there. Star the repo and the next milestone gets a little closer.</p>
+<div class="yr-goal-foot"><a class="button button-dark" href="{{ repo }}">Star Top Frame on GitHub <span aria-hidden="true">→</span></a></div>
+</article>
+<article class="yr-goal" data-yr-reveal>
+<p class="yr-goal-kicker">Resolution two · The next generation</p>
+<h3>Top Frame 2</h3>
+<p class="yr-goal-note">Expected in early 2027. Four ideas are already playable with made-up data: replay your day, ask what happened in plain words, test rules, and keep AI agents cool.</p>
+<div class="yr-goal-foot"><a class="button button-outline" href="{{ get_url(path='@/top-frame-2.md') }}">Try the Top Frame 2 concepts <span aria-hidden="true">→</span></a></div>
+</article>
+<article class="yr-goal yr-roadmap" data-yr-reveal>
+<p class="yr-goal-kicker">Resolution three · The roadmap</p>
+<h3>What ships next in 5.x</h3>
+<ul class="yr-road-list">
+<li><div><b>Sign and notarize the app <a href="{{ repo }}/issues/262">#262</a></b><span>No more “damaged” message. Needs a paid Apple developer account; it also lets macOS manage the power helper without a password dialog.</span></div></li>
+<li><div><b>Hidden icons per display <a href="{{ repo }}/issues/265">#265</a></b><span>Readings per display are already here; a separate set of hidden icons for each display is still open.</span></div></li>
+<li><div><b>Hide icons while the screen is shared <a href="{{ repo }}/issues/511">#511</a></b><span>An option to hide icons while presenting or sharing the screen.</span></div></li>
+<li><div><b>Accessibility: the VoiceOver and keyboard pass <a href="{{ repo }}/issues/264">#264</a></b><span>Finish the pass so the app works by VoiceOver and keyboard alone.</span></div></li>
+<li><div><b>Try Windows and Linux builds by hand <a href="{{ repo }}/issues/632">#632</a></b><span>Only automated checks run those builds so far. Screenshots from real desktops are welcome.</span></div></li>
+</ul>
+<p class="yr-goal-note">Ideas and plans, not promises. <a href="{{ repo }}/blob/main/ROADMAP.md">Read the full roadmap →</a></p>
+</article>
+</div>
+</div>
+</section>
+
+<section class="yr-cta" aria-labelledby="cta-title">
+<div class="yr-wrap">
+<div class="cta">
+<h2 id="cta-title">Start 2027 with a tidier menu bar.</h2>
+<p>Top Frame is free and open source. Everything here shipped in 2026, from the first beta to New Year’s Eve.</p>
+<div class="actions">
+<a class="button button-dark" href="{{ dl }}">Download for macOS</a>
+<a class="button button-outline" href="{{ repo }}">Star on GitHub</a>
+<a class="button button-outline" href="{{ repo }}/blob/main/CHANGELOG.md">Read the changelog</a>
+</div>
+<p class="small">Also in <a href="{{ repo }}/releases">Windows and Linux (preview)</a> · <a href="{{ get_url(path='@/whats-new-5.md') }}">Everything in 5.0</a> · <a href="{{ home }}">Back to Top Frame</a></p>
+</div>
+</div>
+</section>
+
+</main>
+{% endblock %}

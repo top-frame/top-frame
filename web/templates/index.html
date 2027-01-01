@@ -2,6 +2,7 @@
 {%- set dlbase = config.extra.repo ~ "/releases/download/v" ~ v ~ "/" -%}
 {%- set dl = dlbase ~ "Top-Frame-" ~ v ~ "-" -%}
 {%- set whatsnew = get_url(path='@/whats-new-5.md') -%}
+{%- set yearreview = get_url(path='@/2026.md') -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -53,6 +54,7 @@
 <link rel="preload" as="image" type="image/avif" href="images/alpine.avif" fetchpriority="high" media="(prefers-color-scheme: light)">
 <link rel="preload" as="image" type="image/avif" href="images/alpine-night.avif" fetchpriority="high" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="{{ get_url(path='css/site.css', cachebust=true) }}">
+<link rel="stylesheet" href="{{ get_url(path='year.css', cachebust=true) }}">
 <script>
   // Theme before first paint: saved choice, else the system setting.
   try {
@@ -64,6 +66,7 @@
 <script type="module" src="{{ get_url(path='site.js', cachebust=true) }}"></script>
 <script defer src="{{ get_url(path='launch.js', cachebust=true) }}"></script>
 <script defer src="{{ get_url(path='tf2.js', cachebust=true) }}"></script>
+<script defer src="{{ get_url(path='year.js', cachebust=true) }}"></script>
 <noscript><style>.js-only { display: none !important; }</style></noscript>
 </head>
 <body>
@@ -213,6 +216,15 @@
 <span class="meteor" style="--d:0s;--x:72%;--y:8%"></span><span class="meteor" style="--d:3.2s;--x:38%;--y:4%"></span><span class="meteor" style="--d:6.4s;--x:88%;--y:18%"></span>
 </div>
 <div class="hero-intro">
+<a class="ny-banner" href="{{ yearreview }}">
+<span class="ny-banner-year">2026</span>
+<span class="ny-banner-copy">
+<span class="ny-banner-kicker">Year in review<span class="ny-banner-dot" aria-hidden="true"></span><span class="ny-banner-cd" data-ny-countdown hidden></span></span>
+<span class="ny-banner-title">34 days, 102 releases, one big year.</span>
+<span class="ny-banner-sub">How Top Frame went from first beta to 5.1 — and where 2027 goes next.</span>
+</span>
+<span class="ny-banner-cta">Explore the timeline <span class="ny-banner-arrow" aria-hidden="true">→</span></span>
+</a>
 <div class="hero-new hero-launch{% if v is starting_with(pat="5") %} is-out{% endif %}" data-xmas="2026-12-24T00:00:00">
 <div class="hero-launch-top">
 <span class="hero-launch-50" aria-hidden="true">5.0</span>
