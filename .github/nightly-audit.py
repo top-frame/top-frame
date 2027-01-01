@@ -7,7 +7,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import urllib.request
 
 MODEL = "deepseek-v4.1-flash-free"
 CANONICAL = "deepseek/deepseek-v4.1-flash-1214"
@@ -69,8 +68,10 @@ def collect():
 
 
 def verify_free_model():
-    with urllib.request.urlopen("https://opencode.ai/inference/v1/models", timeout=20) as response:
-        catalog = json.load(response)["data"]
+    catalog = json.loads(command(
+        "curl", "--fail", "--silent", "--show-error", "--max-time", "20",
+        "https://opencode.ai/inference/v1/models",
+    ))["data"]
     model = next((item for item in catalog if item["id"] == MODEL), None)
     if not model or model["canonical_id"] != CANONICAL:
         raise RuntimeError("Exact free DeepSeek checkpoint is unavailable.")
@@ -139,7 +140,7 @@ def main():
     report = output / "audit.md"
     try:
         answer = infer(evidence, binary)
-    except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
         report.write_text(f"Free DeepSeek audit unavailable. {error}\n")
         raise SystemExit(str(error)) from None
     else:
