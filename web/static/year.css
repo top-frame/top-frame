@@ -224,7 +224,7 @@
   color: var(--yr-ink);
 }
 
-/* Let the site chrome on this page share the warm paper. */
+/* Let the site chrome on this page share its active theme. */
 body:has(> main.yr) .lp-head {
   background: color-mix(in srgb, var(--yr-paper) 80%, transparent);
   box-shadow: 0 1px 0 var(--yr-rule-soft);
@@ -1177,6 +1177,61 @@ body:has(> main.yr) .lp-foot {
   .yr-rel-ch { display: none; }
   .yr-filter { gap: .5rem; }
   .yr-search { flex-basis: 100%; }
+}
+
+@media (max-width: 36rem) {
+  .yr-wrap { width: min(92%, 68rem); }
+  .yr-masthead { padding-top: 1.25rem; }
+  .yr-year { font-size: clamp(4.5rem, 22vw, 6rem); }
+  .yr-headline { max-width: none; font-size: clamp(1.65rem, 7.8vw, 2rem); }
+  .yr-stats {
+    gap: .55rem;
+    padding-top: .8rem;
+    border-top: 0;
+  }
+  .yr-stat,
+  .yr-stat:first-child,
+  .yr-stat:nth-child(odd) {
+    min-width: 0;
+    padding: .8rem;
+    border: 1px solid var(--yr-rule);
+    border-radius: calc(.85rem * var(--sq));
+    background: var(--yr-paper-2);
+  }
+  .yr-stat b { font-size: clamp(1.45rem, 7vw, 1.8rem); }
+  .yr-stat span { font-size: .74rem; }
+  .yr-stat:last-child { grid-column: 1 / -1; }
+  .yr-rail { gap: .4rem; padding-block: .25rem; border-top: 0; scroll-snap-type: x proximity; }
+  .yr-rail li,
+  .yr-rail li:first-child { border: 0; scroll-snap-align: start; }
+  .yr-rail a,
+  .yr-rail li:first-child a {
+    min-height: 2.75rem;
+    align-items: center;
+    padding: .55rem .8rem;
+    border: 1px solid var(--yr-rule);
+    border-radius: calc(.8rem * var(--sq));
+    background: var(--yr-paper-2);
+  }
+  .yr-rail a[aria-current="true"] {
+    border-color: var(--yr-blue);
+    background: color-mix(in srgb, var(--yr-blue) 10%, var(--yr-paper));
+  }
+  .yr-readout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .3rem .75rem;
+  }
+  .yr-readout-date { font-size: clamp(1.25rem, 5.5vw, 1.55rem); }
+  .yr-readout-count { margin: 0; }
+  .yr-readout-count b { font-size: 1.9rem; }
+  .yr-readout-count span { font-size: .68rem; }
+  .yr-readout-ch,
+  .yr-readout-tags { grid-column: 1 / -1; }
+  .yr-pulse-axis { display: flex; justify-content: space-between; gap: .5rem; font-size: .62rem; }
+  .yr-pulse-axis span { white-space: nowrap; }
+  .yr-rel { min-height: 2.75rem; padding-block: .6rem; }
 }
 
 /* Early days: a drawn model of the first builds, one stop per week of releases */
