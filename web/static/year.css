@@ -1,31 +1,17 @@
-/* Top Frame in 2026 — homepage cover banner and the /2026/ almanac page.
-   Editorial print look: warm paper, ink type, hairline rules. No gradients. */
+/* Top Frame in 2026 — homepage cover banner and the /2026/ year-in-review page. */
 
 :root {
-  --yr-paper: #f4f1ea;
-  --yr-paper-2: #eae4d6;
-  --yr-ink: #15140f;
-  --yr-ink-2: #57523f;
-  --yr-rule: #c7c0ac;
-  --yr-rule-soft: #ddd7c6;
-  --yr-blue: #145dbd;
-  --yr-signal: #b83a12;
-  --yr-signal-ink: #fff;
-  --yr-serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
-  --yr-shadow: 0 1px 0 rgb(21 20 15 / .1), 0 22px 44px -26px rgb(15 14 10 / .55);
-}
-
-:root[data-theme="dark"] {
-  --yr-paper: #14130f;
-  --yr-paper-2: #1c1a15;
-  --yr-ink: #f3eee0;
-  --yr-ink-2: #b0a997;
-  --yr-rule: #3a362c;
-  --yr-rule-soft: #2a2720;
-  --yr-blue: #93b8ff;
-  --yr-signal: #ff8f63;
-  --yr-signal-ink: #1a1207;
-  --yr-shadow: 0 1px 0 rgb(0 0 0 / .55), 0 22px 44px -24px rgb(0 0 0 / .8);
+  --yr-paper: var(--paper);
+  --yr-paper-2: var(--surface);
+  --yr-ink: var(--ink);
+  --yr-ink-2: var(--muted);
+  --yr-rule: var(--line);
+  --yr-rule-soft: var(--line);
+  --yr-blue: var(--blue);
+  --yr-signal: var(--blue);
+  --yr-signal-ink: var(--control-text);
+  --yr-serif: var(--font-sans);
+  --yr-shadow: 0 18px 42px -26px rgb(10 20 40 / .3);
 }
 
 /* ---------- Homepage banner: the annual-report cover ---------- */
@@ -38,8 +24,9 @@
   width: 100%;
   margin: 0 0 1.05rem;
   padding: clamp(1.15rem, 2.6vw, 1.95rem) clamp(1.15rem, 2.8vw, 2.35rem) clamp(1.15rem, 2.6vw, 1.8rem);
-  border-top: 4px solid var(--yr-ink);
-  border-radius: 0;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--yr-blue);
+  border-radius: calc(1.2rem * var(--sq));
   background: var(--yr-paper);
   box-shadow: var(--yr-shadow);
   color: var(--yr-ink);
@@ -143,9 +130,9 @@
   gap: .5rem;
   margin-top: clamp(.9rem, 1.8vw, 1.3rem);
   padding: .62rem 1.05rem;
-  border-radius: 2px;
-  background: var(--yr-ink);
-  color: var(--yr-paper);
+  border-radius: calc(.75rem * var(--sq));
+  background: var(--yr-blue);
+  color: var(--control-text);
   font-size: .9rem;
   font-weight: 600;
   letter-spacing: -.005em;
@@ -342,7 +329,7 @@ body:has(> main.yr) .lp-foot {
 .yr .button {
   min-height: 2.6rem;
   padding: .6rem 1.05rem;
-  border-radius: 2px;
+  border-radius: calc(.75rem * var(--sq));
   font-size: .9rem;
   font-weight: 600;
   letter-spacing: -.01em;
@@ -450,9 +437,10 @@ body:has(> main.yr) .lp-foot {
 /* Release pulse: a scrubber over the 34 days */
 .yr-pulse {
   margin: clamp(1.5rem, 3.5vw, 2.25rem) 0 clamp(2rem, 4.5vw, 3rem);
-  padding: clamp(1rem, 2.4vw, 1.6rem) 0;
-  border-top: 2px solid var(--yr-ink);
-  border-bottom: 1px solid var(--yr-rule);
+  padding: clamp(1rem, 2.4vw, 1.6rem);
+  border: 1px solid var(--yr-rule);
+  border-radius: calc(1.1rem * var(--sq));
+  background: var(--yr-paper-2);
 }
 
 .yr-pulse-head {
@@ -482,7 +470,7 @@ body:has(> main.yr) .lp-foot {
   min-height: 2.5rem;
   padding: .5rem .95rem;
   border: 1px solid var(--yr-ink);
-  border-radius: 2px;
+  border-radius: calc(.7rem * var(--sq));
   background: transparent;
   color: var(--yr-ink);
   font: inherit;
@@ -645,7 +633,7 @@ body:has(> main.yr) .lp-foot {
   display: inline-block;
   padding: .16rem .4rem;
   border: 1px solid var(--yr-rule);
-  border-radius: 2px;
+  border-radius: calc(.4rem * var(--sq));
   color: var(--yr-ink);
   font-family: var(--font-mono);
   font-size: .76rem;
@@ -789,7 +777,13 @@ body:has(> main.yr) .lp-foot {
   list-style: none;
 }
 
-.yr-card { padding-top: .8rem; border-top: 1px solid var(--yr-rule); line-height: 1.5; }
+.yr-card {
+  padding: 1rem;
+  border: 1px solid var(--yr-rule);
+  border-radius: calc(.9rem * var(--sq));
+  background: var(--yr-paper-2);
+  line-height: 1.5;
+}
 .yr-card.is-wide { grid-column: 1 / -1; }
 
 .yr-card h3 {
@@ -820,7 +814,7 @@ body:has(> main.yr) .lp-foot {
 .yr-goal code {
   padding: .08em .3em;
   border: 1px solid var(--yr-rule-soft);
-  border-radius: 2px;
+  border-radius: calc(.35rem * var(--sq));
   background: var(--yr-paper-2);
   font-family: var(--font-mono);
   font-size: .86em;
@@ -849,7 +843,7 @@ body:has(> main.yr) .lp-foot {
   min-height: 2.65rem;
   padding: .5rem .75rem;
   border: 1px solid var(--yr-rule);
-  border-radius: 2px;
+  border-radius: calc(.7rem * var(--sq));
   background: transparent;
   color: var(--yr-ink);
   font: inherit;
@@ -863,7 +857,7 @@ body:has(> main.yr) .lp-foot {
   max-width: 100%;
   padding: .45rem 2rem .45rem .7rem;
   border: 1px solid var(--yr-rule);
-  border-radius: 2px;
+  border-radius: calc(.7rem * var(--sq));
   background-color: transparent;
   color: var(--yr-ink);
   font: inherit;
@@ -953,7 +947,7 @@ body:has(> main.yr) .lp-foot {
 .yr-rel-pre {
   padding: .05rem .32rem;
   border: 1px solid var(--yr-signal);
-  border-radius: 2px;
+  border-radius: calc(.35rem * var(--sq));
   color: var(--yr-signal);
   font-size: .62rem;
   letter-spacing: .1em;
@@ -1003,8 +997,11 @@ body:has(> main.yr) .lp-foot {
   flex-direction: column;
   gap: .45rem;
   min-width: 0;
-  padding-top: .9rem;
-  border-top: 2px solid var(--yr-ink);
+  padding: 1rem;
+  border: 1px solid var(--yr-rule);
+  border-top: 3px solid var(--yr-blue);
+  border-radius: calc(.9rem * var(--sq));
+  background: var(--yr-paper);
 }
 
 .yr-goal-kicker {
@@ -1092,11 +1089,11 @@ body:has(> main.yr) .lp-foot {
 
 .yr .cta {
   margin: 0;
-  padding: clamp(1.25rem, 3vw, 2rem) 0 0;
-  border-top: 2px solid var(--yr-ink);
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--yr-rule);
+  border-radius: calc(1.25rem * var(--sq));
+  background: var(--yr-paper-2);
+  box-shadow: var(--yr-shadow);
 }
 
 .yr .cta h2 {
@@ -1193,16 +1190,16 @@ body:has(> main.yr) .lp-foot {
   margin: clamp(1.4rem, 3vw, 2rem) 0 0;
 }
 
-.yr-demo-pick { display: none; gap: 1px; background: var(--yr-ink); border: 1px solid var(--yr-ink); }
+.yr-demo-pick { display: none; gap: .4rem; }
 .yr-js .yr-demo-pick { display: grid; }
 
 .yr-demo-btn {
   display: grid;
   gap: .18rem;
   padding: .62rem .72rem;
-  border: 0;
-  border-radius: 0;
-  background: var(--yr-paper);
+  border: 1px solid var(--yr-rule);
+  border-radius: calc(.75rem * var(--sq));
+  background: var(--yr-paper-2);
   color: var(--yr-ink);
   font: inherit;
   font-size: .95rem;
@@ -1214,13 +1211,15 @@ body:has(> main.yr) .lp-foot {
 .yr-demo-btn b { font-weight: 640; letter-spacing: -.005em; }
 .yr-demo-btn small { font-size: .72rem; color: var(--yr-ink-2); }
 .yr-demo-btn:hover { background: var(--yr-paper-2); }
-.yr-demo-btn[aria-pressed="true"] { background: var(--yr-ink); color: var(--yr-paper); }
-.yr-demo-btn[aria-pressed="true"] small { color: var(--yr-paper); opacity: .78; }
+.yr-demo-btn[aria-pressed="true"] { border-color: var(--yr-blue); background: var(--yr-blue); color: var(--control-text); }
+.yr-demo-btn[aria-pressed="true"] small { color: var(--control-text); opacity: .82; }
 .yr-demo-btn:focus-visible { outline: 3px solid var(--yr-blue); outline-offset: -3px; }
 
 .yr-demo-stage {
   min-width: 0;
-  border: 1px solid var(--yr-ink);
+  overflow: hidden;
+  border: 1px solid var(--yr-rule);
+  border-radius: calc(1rem * var(--sq));
   background: var(--yr-paper);
   box-shadow: var(--yr-shadow);
 }
@@ -1230,8 +1229,8 @@ body:has(> main.yr) .lp-foot {
   justify-content: space-between;
   gap: 1rem;
   padding: .42rem .8rem;
-  background: var(--yr-ink);
-  color: var(--yr-paper);
+  background: var(--yr-paper-2);
+  color: var(--yr-ink);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: .72rem;
   font-weight: 600;
@@ -1264,7 +1263,7 @@ body:has(> main.yr) .lp-foot {
   flex: 0 0 auto;
   padding: .22rem .35rem;
   border: 1px solid var(--yr-rule);
-  border-radius: 2px;
+  border-radius: calc(.35rem * var(--sq));
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: .68rem;
   font-weight: 650;
@@ -1304,7 +1303,7 @@ body:has(> main.yr) .lp-foot {
   height: 1.1rem;
   margin: 0;
   border: 1px solid var(--yr-ink-2);
-  border-radius: 2px;
+  border-radius: calc(.25rem * var(--sq));
   background: transparent;
   appearance: none;
   -webkit-appearance: none;
