@@ -282,4 +282,76 @@
     });
     filter();
   }
+
+  // Early days: pick a build to see what it added, search those commands, tick switches.
+  var demo = document.querySelector('[data-yr-demo]');
+  if (demo) {
+    var builds = Array.prototype.slice.call(demo.querySelectorAll('[data-yr-build]'));
+    var drows = Array.prototype.slice.call(demo.querySelectorAll('.yr-demo-row'));
+    var dsearch = demo.querySelector('[data-yr-demo-search]');
+    var dver = demo.querySelector('[data-yr-demo-ver]');
+    var dclock = demo.querySelector('[data-yr-demo-clock]');
+    var dcount = demo.querySelector('[data-yr-demo-count]');
+    var dnote = demo.querySelector('[data-yr-demo-note]');
+    var dnames = ['v0.2.0', 'v0.3–v0.8', 'v0.8.1–v0.16', 'v1.0.1–v2.7.1'];
+    var dvers = [
+      'v0.2.0 · 28 November 2026',
+      'v0.3 – v0.8 · 29–30 November 2026',
+      'v0.8.1 – v0.16 · 1–8 December 2026',
+      'v1.0.1 – v2.7.1 · 10–15 December 2026'
+    ];
+    var dclocks = ['Sat 28 Nov', 'Sun 29 Nov', 'Tue 1 Dec', 'Thu 10 Dec'];
+    var dflat = 'Drawn from the release notes — a small model of the app, not the app itself.';
+    var build = 0;
+
+    var demoFilter = function () {
+      var q = (dsearch.value || '').trim().toLowerCase();
+      var inBuild = 0, shown = 0, on = 0, later = -1;
+      drows.forEach(function (row) {
+        var era = Number(row.getAttribute('data-era'));
+        var match = !q || row.textContent.toLowerCase().indexOf(q) !== -1;
+        var here = era <= build;
+        if (here) {
+          inBuild++;
+          if (match) shown++;
+          if (row.querySelector('input').checked) on++;
+        } else if (match && later < 0) {
+          later = era;
+        }
+        row.hidden = !(here && match);
+      });
+      dcount.textContent = q
+        ? 'Showing ' + shown + ' of ' + inBuild + ' commands'
+        : inBuild + ' commands in ' + dnames[build] + ' · ' + on + ' on';
+      dnote.textContent = q && shown === 0
+        ? (later >= 0
+          ? 'That one arrives in ' + dnames[later] + ' — pick that build to see it.'
+          : 'No early build had a command matching “' + q + '”.')
+        : dflat;
+    };
+
+    builds.forEach(function (btn, i) {
+      btn.addEventListener('click', function () {
+        build = Number(btn.getAttribute('data-yr-build'));
+        builds.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+        dver.textContent = dvers[build];
+        dclock.textContent = dclocks[build];
+        demoFilter();
+      });
+      if (i === 0 && btn.getAttribute('aria-pressed') !== 'true') btn.setAttribute('aria-pressed', 'true');
+    });
+
+    dsearch.addEventListener('input', demoFilter);
+    dsearch.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && dsearch.value) {
+        e.preventDefault();
+        dsearch.value = '';
+        demoFilter();
+      }
+    });
+    drows.forEach(function (row) {
+      row.querySelector('input').addEventListener('change', demoFilter);
+    });
+    demoFilter();
+  }
 })();
