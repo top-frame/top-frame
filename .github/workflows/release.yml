@@ -231,11 +231,12 @@ jobs:
         if: github.ref_type == 'tag' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           version="$(jq -r .version src-tauri/tauri.conf.json)"
           tag="v$version"
           # A pre-release gets its own tag and the pre-release flag, so releases/latest (the updater) skips it.
-          pre="${{ inputs.prerelease }}"
+          pre="$PRERELEASE"
           flags=()
           title="$APP_NAME $version"
           if [ -n "$pre" ]; then
@@ -247,6 +248,9 @@ jobs:
           fi
           # An exact "## <version>" heading is required; an empty section would publish notes with no changes.
           changes="$(awk -v v="$version" '$0 == "## " v {f=1; next} /^## / {f=0} f' CHANGELOG.md)"
+          if [[ "$pre" =~ ^nightly\.[0-9]+$ ]]; then
+            changes="Automated preview of #${pre#nightly.} at ${GITHUB_SHA}."
+          fi
           if [ -z "$(printf '%s' "$changes" | tr -d '[:space:]')" ]; then
             echo "::error::CHANGELOG.md has no section headed exactly '## $version'"; exit 1
           fi
@@ -276,7 +280,10 @@ jobs:
             if [ "$try" = 3 ]; then echo "::error::could not upload the files"; exit 1; fi
             sleep 20
           done
-          gh release edit "$tag" --draft=false --title "$title" --notes-file notes.md "${flags[@]}"
+          # Nightly previews stay drafts until all platform assets are attached.
+          if [[ ! "$pre" =~ ^nightly\.[0-9]+$ ]]; then
+            gh release edit "$tag" --draft=false --title "$title" --notes-file notes.md "${flags[@]}"
+          fi
 
       - name: Update the Homebrew cask
         if: (github.ref_type == 'tag' || inputs.publish) && !inputs.prerelease
@@ -309,7 +316,10 @@ jobs:
   # Runs even when a platform build failed, so the Mac release still gets the packages that did build.
   attach:
     needs: [release, windows, linux]
-    if: always() && needs.release.result == 'success' && (github.ref_type == 'tag' || inputs.publish)
+    if: >-
+      always() && needs.release.result == 'success' && (github.ref_type == 'tag' || inputs.publish) &&
+      (!startsWith(inputs.prerelease, 'nightly.') ||
+        (needs.windows.result == 'success' && needs.linux.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -327,14 +337,20 @@ jobs:
       - name: Attach the Windows and Linux packages
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
           GH_REPO: ${{ github.repository }}
         run: |
           tag="v$(jq -r .version src-tauri/tauri.conf.json)"
-          pre="${{ inputs.prerelease }}"
+          pre="$PRERELEASE"
           if [ -n "$pre" ]; then tag="$tag-$pre"; fi
           ls -la dist
           for try in 1 2 3; do
-            if gh release upload "$tag" dist/* --clobber; then exit 0; fi
+            if gh release upload "$tag" dist/* --clobber; then
+              if [[ "$pre" =~ ^nightly\.[0-9]+$ ]]; then
+                gh release edit "$tag" --draft=false --prerelease --latest=false
+              fi
+              exit 0
+            fi
             sleep 20
           done
           echo "::error::could not attach the packages"; exit 1

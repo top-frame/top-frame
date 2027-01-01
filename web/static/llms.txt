@@ -42,3 +42,4 @@ Hiding menu bar icons is experimental and uses a private macOS API, so results c
 - [Free Stats alternative for Mac menu bar](https://top-frame.github.io/top-frame/stats-alternative/): Stats (MIT, macOS 12+) compared with Top Frame: monitoring, ping and DNS, keep-awake, charge limit
 - [Free AlDente alternative for a Mac charge limit](https://top-frame.github.io/top-frame/aldente-alternative/): Apple's built-in charge limit (macOS 26.4+, Apple silicon) and Top Frame compared with AlDente's free and Pro versions
 - [Free Amphetamine alternative: Caffeine and KeepingYouAwake](https://top-frame.github.io/top-frame/amphetamine-alternative/): Amphetamine, KeepingYouAwake, caffeinate and Top Frame compared for keeping a Mac awake
+- [Top Frame in 2026: the year in review](https://top-frame.github.io/top-frame/2026/): the first public beta, 102 releases in 34 days, the interactive 2026 timeline, and the 2027 goals: 1,000 stars and Top Frame 2
