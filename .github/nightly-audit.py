@@ -1,6 +1,8 @@
 """Collect public CI evidence and run the signed-out DeepSeek performance audit."""
 
 import datetime
+from decimal import Decimal
+import http.client
 import json
 import os
 from pathlib import Path
@@ -84,8 +86,44 @@ def verify_free_model():
         raise RuntimeError("Max reasoning is unavailable for the free DeepSeek route.")
 
 
+def infer_orcarouter(prompt, key):
+    host = "api.orcarouter.ai"
+    model_id = CANONICAL + "-free"
+    catalog = json.loads(command(
+        "curl", "--fail", "--silent", "--show-error", "--max-time", "20", f"https://{host}/v1/models",
+    ))["data"]
+    model = next((item for item in catalog if item["id"] == model_id), None)
+    rates = model.get("pricing", {}) if model else {}
+    if "request" not in rates or any(Decimal(str(value)) != 0 for value in rates.values()):
+        raise RuntimeError("OrcaRouter no longer lists the exact model at zero cost.")
+    body = json.dumps({
+        "model": model_id,
+        "messages": [{"role": "user", "content": prompt}],
+        "reasoning_effort": "max",
+        "max_tokens": 16000,
+    })
+    connection = http.client.HTTPSConnection(host, timeout=360)
+    try:
+        connection.request("POST", "/v1/chat/completions", body, {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        })
+        response = connection.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"OrcaRouter free request returned HTTP {response.status}.")
+        result = json.load(response)
+    finally:
+        connection.close()
+    if result.get("model") != model_id or not result.get("choices"):
+        raise RuntimeError("OrcaRouter did not report the exact free DeepSeek model and a completion.")
+    choice = result["choices"][0]
+    answer = (choice["message"]["content"] or "").strip()
+    if not answer or choice.get("finish_reason") != "stop":
+        raise RuntimeError("OrcaRouter free DeepSeek request did not complete an audit report.")
+    return answer
+
+
 def infer(evidence, binary):
-    verify_free_model()
     prompt = (
         "Audit the provided public repository evidence for performance, preference persistence, "
         "correctness, regressions, and CI health. Triage the open PRs from their supplied check "
@@ -102,6 +140,10 @@ def infer(evidence, binary):
     while len(payload) > 96_000 and evidence["open_prs"]:
         evidence["open_prs"].pop()
         payload = json.dumps(evidence)
+    key = os.environ.get("ORCAROUTER_API_KEY")
+    if key:
+        return infer_orcarouter(prompt + payload, key)
+    verify_free_model()
     with tempfile.TemporaryDirectory() as empty:
         env = {
             "PATH": os.environ["PATH"],
@@ -140,7 +182,7 @@ def main():
     report = output / "audit.md"
     try:
         answer = infer(evidence, binary)
-    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+    except (RuntimeError, OSError, ValueError, ArithmeticError, subprocess.SubprocessError) as error:
         report.write_text(f"Free DeepSeek audit unavailable. {error}\n")
         raise SystemExit(str(error)) from None
     else:
