@@ -596,7 +596,15 @@
 }
 
 .hero-intro > p {
-  color: #2c3240;
+  width: fit-content;
+  padding: .8rem 1.15rem;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: calc(1.15rem * var(--sq));
+  background: rgb(17 20 30 / 76%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%), 0 16px 36px -24px rgb(5 12 36 / 72%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  backdrop-filter: blur(18px) saturate(155%);
+  color: #f6f7fb;
   letter-spacing: -.018em;
   text-wrap: balance;
   max-width: 32em;
@@ -605,10 +613,6 @@
   font-weight: 435;
   line-height: 1.43;
   animation: .62s cubic-bezier(.2, .74, .3, 1) 75ms both enter;
-}
-
-[data-theme="dark"] .hero-intro > p {
-  color: #eff2ff;
 }
 
 .hero-meta {
@@ -889,6 +893,7 @@
 
   .hero-intro > p {
     max-width: 25rem;
+    padding: .7rem .9rem;
     margin-top: 1.32rem;
     font-size: 1.0875rem;
     line-height: 1.48;
@@ -3207,11 +3212,6 @@ svg {
 @media (max-width:56rem){.vision-principles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:40rem){.vision-grid{grid-template-columns:1fr}.vision-title{font-size:clamp(2.2rem,11vw,3.1rem)}}
 @media (prefers-reduced-motion:reduce){.vision-open{transition:none}}
-
-/* Narrow screens put the hero line over the snowy peaks: a soft halo in the page colour keeps it readable. */
-@media (max-width: 49rem) {
-  .hero h1 + p { background: radial-gradient(closest-side, color-mix(in srgb, var(--paper) 72%, transparent) 55%, transparent); color: var(--ink); text-shadow: 0 0 2px var(--paper), 0 0 14px var(--paper), 0 0 28px color-mix(in srgb, var(--paper) 70%, transparent); }
-}
 
 /* ---------- Top Frame 2, playable (web/static/tf2.js): home section and /top-frame-2/ ---------- */
 .vision.page-section{padding-block:0}
