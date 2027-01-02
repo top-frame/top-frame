@@ -633,6 +633,7 @@
   text-wrap: balance;
 }
 .hero-note .text-link { font-size: inherit; }
+.hero-recap { text-decoration: underline; text-underline-offset: .18em; white-space: nowrap; }
 .hero-note .phone-note { display: block; margin-top: .25rem; font-weight: 550; }
 .hero-actions {
   --cta-height: 3.375rem;
