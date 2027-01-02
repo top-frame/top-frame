@@ -1131,6 +1131,7 @@ test("Shift+Enter pins and unpins the highlighted command without running it", a
 });
 
 test("scheduled appearance flips light/dark by the two times", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2027, 0, 1, 12, 0));
   await page.addInitScript(() => { localStorage.setItem("bw-theme", "graphite"); localStorage.setItem("bw-appearance", "schedule"); localStorage.setItem("bw-schedule-dark", "00:00"); localStorage.setItem("bw-schedule-light", "23:59"); });
   await page.goto("/index.html#mock-settings");
   await expect.poll(() => page.evaluate(() => document.documentElement.style.colorScheme)).toBe("dark");
