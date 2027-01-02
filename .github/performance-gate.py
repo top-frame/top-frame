@@ -1,5 +1,6 @@
 """Compare benchmark results for two revisions measured on the same runner."""
 
+import html
 import json
 import math
 import os
@@ -48,6 +49,7 @@ def measure(root, mode):
 
 def compare(base, current, approved, previous):
     failures = []
+    explanations = []
     rows = ["| Metric | Base | Current | Change | Assessment |",
             "| --- | ---: | ---: | ---: | --- |"]
     if set(base["metrics"]) != set(current["metrics"]):
@@ -68,10 +70,16 @@ def compare(base, current, approved, previous):
                     and isinstance(budget, (int, float)) and math.isfinite(budget)
                     and delta <= budget):
                 outcome = "Documented increase"
+                explanations.append(
+                    f"- `{name}` (+{delta:g}, allowed +{budget:g}): "
+                    + html.escape(" ".join(reason.split()))
+                )
             else:
                 outcome = "Unexplained increase"
                 failures.append(name)
-        rows.append(f"| {name} | {old:g} | {value:g} | {delta:+g} | {outcome} |")
+        rows.append(f"| {name} | {old:,} | {value:,} | {delta:+,} | {outcome} |")
+    if explanations:
+        rows.extend(["", "### Documented changes", "", *explanations])
     missing = sorted(set(base.get("screens", [])) - set(current.get("screens", [])))
     if missing:
         rows.extend(["", "Missing fixture screens: " + ", ".join(missing)])

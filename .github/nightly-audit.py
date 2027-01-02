@@ -31,12 +31,13 @@ COMMIT = os.environ["GITHUB_SHA"]
 SCOPES = {
     "macshed/banish": (
         ["Sources/BanishCore/SizeCache.swift", "Sources/BanishCore/Scanner.swift",
-         "Sources/Banish/AppModel.swift", "Scripts/perf.sh"],
+         "Sources/Banish/AppModel.swift", "Sources/Banish/BanishApp.swift",
+         "Sources/Banish/Shared.swift", "Scripts/perf.sh"],
         ["Sources", "Tests"],
     ),
     "top-frame/top-frame": (
         ["src-tauri/src/settings.rs", "src-tauri/src/stats.rs", "src-tauri/src/app.rs",
-         "ui/app.js", "scripts/measure-ram.sh"],
+         "ui/app.js", "ui/layouts.js", "scripts/measure-ram.sh"],
         ["src-tauri/src", "ui", "tests"],
     ),
 }
