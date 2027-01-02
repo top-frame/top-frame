@@ -66,6 +66,7 @@ jobs:
       - name: Audit public source and PR checks
         env:
           ORCAROUTER_API_KEY: ${{ secrets.ORCAROUTER_API_KEY }}
+          FLOPMESH_API_KEY: ${{ secrets.FLOPMESH_API_KEY }}
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |

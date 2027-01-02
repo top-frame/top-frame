@@ -113,7 +113,7 @@ def completion(host, model_id, prompt, parameters, key=None, path="/v1/chat/comp
     body = json.dumps({
         "model": model_id,
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 10000,
+        "max_tokens": 8000,
         **parameters,
     })
     headers = {"Content-Type": "application/json"}
@@ -148,15 +148,15 @@ def infer_orcarouter(prompt, key):
 
 
 def infer_kilo(prompt, attempts):
-    host = "ai-gateway.kilo.ai/api"
-    catalog = {model["id"]: model for model in catalog_for(host)}
+    host = "ai-gateway.kilo.ai"
+    catalog = {model["id"]: model for model in catalog_for(f"{host}/api")}
     for model_id in KILO_MODELS:
         model = catalog.get(model_id, {})
         if not zero_cost(model.get("pricing", {}), ("prompt", "completion")):
             continue
         try:
             # No credentials are sent to Kilo. Anonymous requests can use free models only.
-            answer, usage = completion("ai-gateway.kilo.ai", model_id, prompt, {
+            answer, usage = completion(host, model_id, prompt, {
                 "reasoning": {"effort": "high"},
             }, path="/api/v1/chat/completions")
             if "cost" not in usage or Decimal(str(usage["cost"])) != 0:
@@ -165,6 +165,16 @@ def infer_kilo(prompt, attempts):
         except PROVIDER_ERRORS as error:
             attempts.append(f"Kilo Gateway / {model_id}: {provider_error(error)}")
     raise RuntimeError("No allowlisted Kilo free model completed the audit.")
+
+
+def infer_flopmesh(prompt, key):
+    host = "api.flopmesh.com"
+    model_id = "qwen/qwen3-14b"
+    model = next((item for item in catalog_for(host) if item["id"] == model_id), {})
+    if not zero_cost(model.get("pricing", {}), ("prompt", "completion")):
+        raise RuntimeError("Free FLOPMesh route is unavailable.")
+    answer, _ = completion(host, model_id, prompt, {"max_tokens": 6000}, key)
+    return answer
 
 
 def infer_opencode(prompt, binary):
@@ -213,10 +223,10 @@ def infer(evidence, binary, attempts):
     )
     payload = json.dumps(evidence)
     # Linux limits each individual process argument to 128 KiB.
-    while len(payload) > 96_000 and evidence["source"]:
+    while len(payload) > 70_000 and evidence["source"]:
         evidence["source"].popitem()
         payload = json.dumps(evidence)
-    while len(payload) > 96_000 and evidence["open_prs"]:
+    while len(payload) > 70_000 and evidence["open_prs"]:
         evidence["open_prs"].pop()
         payload = json.dumps(evidence)
     prompt = instruction + payload
@@ -231,7 +241,14 @@ def infer(evidence, binary, attempts):
         return f"OpenCode / {CANONICAL} / max", infer_opencode(prompt, binary)
     except PROVIDER_ERRORS as error:
         attempts.append(f"OpenCode: {provider_error(error)}")
-    return infer_kilo(prompt, attempts)
+    try:
+        return infer_kilo(prompt, attempts)
+    except PROVIDER_ERRORS as error:
+        attempts.append(f"Kilo Gateway: {provider_error(error)}")
+    key = os.environ.get("FLOPMESH_API_KEY")
+    if key:
+        return "FLOPMesh / qwen/qwen3-14b", infer_flopmesh(prompt, key)
+    raise RuntimeError("All configured free routes were unavailable.")
 
 
 def main():
