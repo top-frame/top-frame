@@ -52,10 +52,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.event.pull_request.base.sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MODE: ${{ matrix.mode }}
         run: |
           if [ -z "$BASE_REF" ]; then
-            BASE_REF=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-maintenance.yml/runs?branch=$DEFAULT_BRANCH&status=success&per_page=20" \
-              --jq '.workflow_runs[0].head_sha // ""')
+            candidates=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-maintenance.yml/runs?branch=$DEFAULT_BRANCH&status=success&per_page=20" \
+              --jq '.workflow_runs[] | [.id, .head_sha] | @tsv')
+            while IFS=$'\t' read -r run_id sha; do
+              [ -n "$run_id" ] || continue
+              artifacts=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" \
+                -f "name=regression-$MODE" --jq '[.artifacts[] | select(.expired == false)] | length')
+              if [ "$artifacts" -gt 0 ] && git merge-base --is-ancestor "$sha" HEAD; then
+                BASE_REF=$sha
+                break
+              fi
+            done <<< "$candidates"
           fi
           if [ -z "$BASE_REF" ] || ! git merge-base --is-ancestor "$BASE_REF" HEAD; then
             BASE_REF=$(git rev-parse HEAD^)
