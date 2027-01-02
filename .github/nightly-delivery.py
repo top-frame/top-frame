@@ -10,9 +10,9 @@ REPO = os.environ["GITHUB_REPOSITORY"]
 BASE = os.environ["DEFAULT_BRANCH"]
 LABEL = "nightly-release"
 BANISH = REPO == "macshed/banish"
-CHECKS = ("ci.yml",) if BANISH else ("ci.yml", "platforms.yml", "macos.yml")
+CHECKS = ("ci.yml", "performance.yml") if BANISH else ("ci.yml", "platforms.yml", "macos.yml", "performance.yml")
 ENDPOINT = f"repos/{REPO}"
-MERGED_PR = "number,mergeCommit,baseRefName,isCrossRepository"
+MERGED_PR = "number,mergeCommit,headRefOid,isCrossRepository"
 OPEN_PR = "number,headRefOid,baseRefName,isCrossRepository,isDraft,mergeStateStatus"
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 
@@ -127,6 +127,8 @@ def main():
         tag = tag_for(commit, pr["number"])
         runs = api(f"actions/workflows/release.yml/runs?event=workflow_dispatch&branch={tag}&head_sha={commit}")
         if not runs["workflow_runs"] or runs["workflow_runs"][0]["conclusion"] != "success":
+            if not checks_pass(pr["headRefOid"], pr["number"]):
+                continue
             publish(commit, pr["number"])
             return
         break
