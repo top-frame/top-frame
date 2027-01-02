@@ -12,6 +12,11 @@ on:
     paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, scripts/make-actions.sh, scripts/test-actions.sh, .github/workflows/macos.yml]
   pull_request:
     paths: [src-tauri/**, plugins/**, scripts/plugin-lint.sh, scripts/make-actions.sh, scripts/test-actions.sh, .github/workflows/macos.yml]
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        default: macos-latest
   workflow_dispatch:
     inputs:
       runner:
@@ -23,7 +28,7 @@ on:
         description: Run only the tests with this in their name, and none of the other steps
 
 concurrency:
-  group: macos-${{ github.ref }}-${{ inputs.only }}
+  group: macos-${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 permissions:
