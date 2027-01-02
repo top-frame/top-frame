@@ -283,6 +283,8 @@ def infer(evidence, binary, attempts):
         "If the source is insufficient, explain the cleanup target without a patch. "
         "Keep the report under 800 words.\n\n"
     )
+    # Keep the full evidence intact for the deterministic report.
+    evidence = {**evidence, "source": dict(evidence["source"]), "open_prs": list(evidence["open_prs"])}
     payload = json.dumps(evidence)
     # Linux limits each individual process argument to 128 KiB.
     while len(payload) > 70_000 and evidence["source"]:
@@ -309,8 +311,50 @@ def infer(evidence, binary, attempts):
         attempts.append(f"Kilo Gateway: {provider_error(error)}")
     key = os.environ.get("FLOPMESH_API_KEY")
     if key:
-        return "FLOPMesh / qwen/qwen3-14b", infer_flopmesh(prompt, key)
+        try:
+            return "FLOPMesh / qwen/qwen3-14b", infer_flopmesh(prompt, key)
+        except PROVIDER_ERRORS as error:
+            attempts.append(f"FLOPMesh: {provider_error(error)}")
     raise RuntimeError("All configured free routes were unavailable.")
+
+
+def evidence_report(evidence):
+    lines = ["## Measured evidence", ""]
+    results = evidence["measured_performance"]
+    if not results:
+        lines.append("No performance artifact was available.")
+    for name, result in results.items():
+        lines.append(f"- {name} compared {result['base'][:12]} against {result['head'][:12]}.")
+        for metric, value in result["current"]["metrics"].items():
+            old = result["baseline"]["metrics"][metric]
+            flag = " (gate failed)" if metric in result["failures"] else ""
+            lines.append(f"  - {metric} = {value:,.2f} (change {value - old:+,.2f}){flag}")
+        if result["failures"]:
+            lines.append("  - Failed gates: " + ", ".join(result["failures"]))
+    lines.extend(["", "## CI and open PRs", ""])
+    latest = {}
+    for run in evidence["recent_default_branch_ci"]:
+        latest.setdefault(run["name"], run)
+    for name, run in latest.items():
+        status = run["conclusion"] or run["status"]
+        lines.append(f"- {name}: {status} for {run['head_sha'][:12]}")
+    prs = evidence["open_prs"]
+    if not prs:
+        lines.append("- No open PRs.")
+    for pr in prs:
+        checks = pr["statusCheckRollup"]
+        failed = sum((check.get("conclusion") or check.get("state")) in {
+            "ACTION_REQUIRED", "CANCELLED", "ERROR", "FAILURE", "STALE", "STARTUP_FAILURE", "TIMED_OUT",
+        } for check in checks)
+        waiting = sum(
+            check.get("status") in {"IN_PROGRESS", "PENDING", "QUEUED", "REQUESTED", "WAITING"}
+            or check.get("state") in {"EXPECTED", "PENDING"}
+            for check in checks
+        )
+        lines.append(f"- PR #{pr['number']} · {pr['mergeStateStatus']} · "
+                     f"{len(checks)} observed checks, {failed} failed, {waiting} waiting.")
+    return "\n".join(lines) + "\n"
+
 
 
 def main():
@@ -327,22 +371,29 @@ def main():
     report = output / "audit.md"
     attempts = []
     header = f"# {REPOSITORY} nightly audit\n\nCommit `{COMMIT}`\n\n"
+    measured = evidence_report(evidence)
     try:
         route, answer = infer(evidence, binary, attempts)
-        header += f"Model: {route}\n\n"
-        proposal = cleanup_patch(answer, output)
-        report.write_text(header + answer + "\n\n" + proposal + "\n")
     except PROVIDER_ERRORS as error:
-        report.write_text(header + f"Model audit unavailable. {provider_error(error)}\n")
-        raise SystemExit(provider_error(error)) from None
-    finally:
-        with report.open("a") as out:
-            if attempts:
-                out.write("\nProvider attempts:\n" + "\n".join(f"- {attempt}" for attempt in attempts) + "\n")
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-            # Display model output as text, so it cannot create links or load images.
-            summary.write("## Free model audit\n\n")
-            summary.write("".join(f"    {line}\n" for line in report.read_text().splitlines()))
+        route = None
+        model = (
+            "Model review unavailable. This run completed the evidence-only review.\n\n"
+            + provider_error(error) + " Cleanup proposals require a model response.\n"
+        )
+        print("Free model routes unavailable. Keeping the measured audit and CI gates.")
+    else:
+        model = f"Model: {route}\n\n{answer}\n\n{cleanup_patch(answer, output)}\n"
+    report.write_text(header + measured + "\n## Model review\n\n" + model)
+    if attempts:
+        with report.open("a") as stream:
+            stream.write("\nProvider attempts:\n" + "\n".join(f"- {item}" for item in attempts) + "\n")
+    (output / "audit-status.json").write_text(json.dumps({
+        "mode": "model" if route else "evidence-only", "route": route, "attempts": attempts,
+    }, indent=2) + "\n")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        # Display report text without enabling Markdown links or images from inputs.
+        summary.write("## Nightly audit\n\n")
+        summary.write("".join(f"    {line}\n" for line in report.read_text().splitlines()))
 
 
 if __name__ == "__main__":

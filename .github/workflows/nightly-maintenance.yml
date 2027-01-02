@@ -4,6 +4,8 @@ on:
   schedule:
     # Fixed Mountain Standard Time (UTC−07:00), including summer.
     - cron: '0 8 * * *'
+    # Retry a missed or unsuccessful overnight run off the hour.
+    - cron: '17 8 * * *'
   workflow_dispatch:
     inputs:
       audit_only:
@@ -19,30 +21,62 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  checks:
+  schedule_gate:
     if: github.ref_name == github.event.repository.default_branch && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.deduplicate.outputs.run }}
+    steps:
+      - name: Skip duplicate scheduled runs
+        id: deduplicate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            day=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.created_at[:10]')
+            successful=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-maintenance.yml/runs" \
+              -f event=schedule -f "branch=$DEFAULT_BRANCH" -f status=success -f "created=$day" \
+              --jq '.total_count')
+            if [ "$successful" -gt 0 ]; then
+              echo "A scheduled nightly already succeeded for $day." >> "$GITHUB_STEP_SUMMARY"
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: schedule_gate
+    if: needs.schedule_gate.outputs.run == 'true'
     uses: ./.github/workflows/ci.yml
 
   macos:
-    if: github.ref_name == github.event.repository.default_branch && !github.event.repository.private
+    needs: schedule_gate
+    if: needs.schedule_gate.outputs.run == 'true'
     uses: ./.github/workflows/macos.yml
     with:
       runner: macos-26-intel
 
   platforms:
-    if: github.ref_name == github.event.repository.default_branch && !github.event.repository.private
+    needs: schedule_gate
+    if: needs.schedule_gate.outputs.run == 'true'
     uses: ./.github/workflows/platforms.yml
 
   regression:
-    if: github.ref_name == github.event.repository.default_branch && !github.event.repository.private
+    needs: schedule_gate
+    if: needs.schedule_gate.outputs.run == 'true'
     uses: ./.github/workflows/performance.yml
     permissions:
       contents: read
       actions: read
 
   audit:
-    needs: regression
-    if: "!cancelled() && github.ref_name == github.event.repository.default_branch && !github.event.repository.private"
+    needs: [schedule_gate, regression]
+    if: "!cancelled() && needs.schedule_gate.outputs.run == 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
