@@ -33,7 +33,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: matrix.mode == 'native'
         with:
-          workspaces: src-tauri -> ${{ runner.temp }}/top-frame-regression-target
+          workspaces: src-tauri
           key: nightly-release-profile
           save-if: ${{ github.event_name != 'pull_request' }}
       - uses: actions/setup-node@v7

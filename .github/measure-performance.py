@@ -14,7 +14,7 @@ import time
 
 def native(source):
     manifest = source / "src-tauri/Cargo.toml"
-    target = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "top-frame-regression-target"
+    target = Path(__file__).resolve().parents[1] / "src-tauri" / "target"
     cargo = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
     env = {**os.environ, "CARGO_TARGET_DIR": str(target)}
     subprocess.run([cargo, "build", "--manifest-path", str(manifest), "--release",
