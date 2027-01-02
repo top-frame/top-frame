@@ -47,7 +47,7 @@ def tray_metrics(binary):
                     footprint = subprocess.check_output(
                         ["footprint", "-f", "bytes", "-p", str(tray.pid)], text=True, timeout=20,
                     )
-                    measured = re.search(r"^\s*Footprint:\s*([0-9,]+)", footprint, re.M)
+                    measured = re.search(r"\bFootprint:\s*([0-9,]+)\s+B\b", footprint)
                     if tray.poll() is not None or not measured:
                         raise RuntimeError("Could not measure the live tray's physical footprint.")
                     samples.append(int(measured[1].replace(",", "")))
