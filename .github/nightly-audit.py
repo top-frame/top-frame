@@ -85,8 +85,9 @@ def measured_evidence():
     location = os.environ.get("PERFORMANCE_REPORTS")
     if not location:
         return {}
-    return {file.parent.name: json.loads(file.read_text())
-            for file in sorted(Path(location).glob("*/measurements.json"))}
+    root = Path(location)
+    return {file.parent.name if file.parent != root else "regression":
+            json.loads(file.read_text()) for file in sorted(root.rglob("measurements.json"))}
 
 
 # Proposals never modify the checkout. A small patch may be attached for review.
